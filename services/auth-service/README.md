@@ -18,3 +18,14 @@ Các API browser có prefix /admin/account hoặc /api/v1/auth. Thao tác ghi c�
 MongoDB standalone dùng được cho login/logout; nghiệp vụ dùng transaction như đổi/reset mật khẩu và cập nhật tài khoản cần replica set hoặc Atlas. SMTP_URL và MAIL_FROM cần được điền để gửi email. Database của Auth tách riêng database Tenant.
 
 .env là file riêng tư, đã được gitignore. Chỉ .env.example được commit.
+
+## Actor Delegation
+
+Auth cấp opaque reference ngắn hạn cho Chat tại `POST /internal/actor-delegations`, ràng buộc
+actor/tenant/course/chat:ask từ JWT và CSRF gốc. Chỉ Chat credential được cấp/thu hồi;
+chỉ Tenant credential được introspect. Retrieval/Document không nhận JWT_SECRET hoặc cookie browser.
+Feature mặc định tắt; cấu hình ACTOR_DELEGATION_ENABLED, CHAT_SERVICE_TOKEN và tùy chọn
+AUTH_ACTOR_DELEGATION_TTL_SECONDS ngoài Git. Reference có hash/TTL/revoke trong DB Auth,
+không phải quyền course cache. Main logout chỉ xóa cookie; phải revoke rõ ràng khi hoàn tất/hủy.
+Xem [contract/runbook](../../docs/architecture/actor-delegation-v1.md) và
+[OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml). Không import PR17 hoặc deploy production trong thay đổi này.
