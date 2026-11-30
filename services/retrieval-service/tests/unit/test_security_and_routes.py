@@ -1,0 +1,389 @@
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import get_settings
+from app.core.errors import AccessDeniedError, ActorVerificationUnavailableError
+from app.main import create_app
+
+TEST_SERVICE_TOKEN = "local-test-chat-to-retrieval-token-0001"
+
+
+async def test_liveness_is_independent_of_auth_and_actor_state(client):
+    response = await client.get("/health/live")
+    assert response.status_code == 200
+    assert response.json() == {"status": "live"}
+
+
+async def test_readiness_fails_closed_without_actor_verifier(client):
+    response = await client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
+
+
+class AvailableActorVerifier:
+    @property
+    def is_available(self):
+        return True
+
+    async def verify(self, claims):
+        raise AssertionError("readiness must not verify an actor")
+
+
+async def test_readiness_stays_blocked_until_retrieval_backend_exists():
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=AvailableActorVerifier())),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "DEPENDENCY_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("token_value", [None, ""])
+async def test_unconfigured_service_credential_fails_closed(monkeypatch, token_value):
+    if token_value is None:
+        monkeypatch.delenv("CHAT_TO_RETRIEVAL_SERVICE_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("CHAT_TO_RETRIEVAL_SERVICE_TOKEN", token_value)
+    get_settings.cache_clear()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json={
+                "request_id": "req-1",
+                "scope": "course_only",
+                "tenant_id": "tenant-1",
+                "course_id": "course-1",
+                "actor_user_id": "user-1",
+                "action": "chat:ask",
+                "query": "Question",
+                "pipeline_variant": "A",
+            },
+        )
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "SERVICE_AUTH_UNAVAILABLE"
+    get_settings.cache_clear()
+
+
+async def test_missing_service_bearer_returns_401(client, valid_request):
+    response = await client.post("/internal/v1/retrieval/search", json=valid_request)
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+
+
+async def test_malformed_or_wrong_service_bearer_returns_401(client, valid_request):
+    for authorization in ("Basic credentials", "Bearer wrong-service-token"):
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={"Authorization": authorization},
+        )
+        assert response.status_code == 401
+        assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+
+
+class CountingActorVerifier:
+    def __init__(self):
+        self.calls = 0
+
+    @property
+    def is_available(self):
+        return True
+
+    async def verify(self, _claims):
+        self.calls += 1
+        raise ActorVerificationUnavailableError()
+
+
+@pytest.mark.parametrize(
+    "authorization_values",
+    [
+        [f"Bearer {TEST_SERVICE_TOKEN}", "Bearer invalid-duplicate-token"],
+        ["Bearer invalid-duplicate-token", f"Bearer {TEST_SERVICE_TOKEN}"],
+        [f"Bearer {TEST_SERVICE_TOKEN}", f"Bearer {TEST_SERVICE_TOKEN}"],
+        ["Bearer invalid-duplicate-token", "Bearer invalid-duplicate-token"],
+        [
+            f"Bearer {TEST_SERVICE_TOKEN}",
+            "Bearer invalid-duplicate-token",
+            "Basic third-value",
+        ],
+    ],
+)
+async def test_duplicate_authorization_headers_are_rejected_before_actor_verification(
+    valid_request, authorization_values
+):
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers=[("Authorization", value) for value in authorization_values],
+        )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+    assert verifier.calls == 0
+    assert TEST_SERVICE_TOKEN not in response.text
+    assert "invalid-duplicate-token" not in response.text
+
+
+async def test_duplicate_authorization_header_names_are_case_insensitive(valid_request):
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers=[
+                (b"Authorization", f"Bearer {TEST_SERVICE_TOKEN}".encode()),
+                (b"aUtHoRiZaTiOn", b"Bearer another-invalid-token"),
+            ],
+        )
+
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+    assert verifier.calls == 0
+    assert TEST_SERVICE_TOKEN not in response.text
+
+
+async def test_unconfigured_service_auth_still_returns_503_for_duplicate_headers(
+    monkeypatch, valid_request
+):
+    monkeypatch.delenv("CHAT_TO_RETRIEVAL_SERVICE_TOKEN", raising=False)
+    get_settings.cache_clear()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers=[
+                ("Authorization", f"Bearer {TEST_SERVICE_TOKEN}"),
+                ("authorization", "Bearer another-invalid-token"),
+            ],
+        )
+    get_settings.cache_clear()
+
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "SERVICE_AUTH_UNAVAILABLE"
+    assert TEST_SERVICE_TOKEN not in response.text
+
+
+@pytest.mark.parametrize(
+    "ambiguous_token",
+    [
+        f"{TEST_SERVICE_TOKEN}, Bearer {TEST_SERVICE_TOKEN}",
+        f"{TEST_SERVICE_TOKEN} {TEST_SERVICE_TOKEN}",
+    ],
+)
+async def test_combined_bearer_values_are_rejected_even_if_configured(
+    monkeypatch, valid_request, ambiguous_token
+):
+    get_settings.cache_clear()
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={"Authorization": f"Bearer {ambiguous_token}"},
+        )
+    get_settings.cache_clear()
+
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+    assert verifier.calls == 0
+    assert ambiguous_token not in response.text
+
+
+async def test_valid_service_bearer_still_fails_closed_for_actor_verification(
+    client, valid_request, service_headers
+):
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        json=valid_request,
+        headers=service_headers,
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
+    assert response.json()["data"] is None
+
+
+async def test_forged_actor_fields_never_authorize_or_return_evidence(
+    client, valid_request, service_headers
+):
+    valid_request.update(
+        tenant_id="attacker-selected-tenant",
+        course_id="attacker-selected-course",
+        actor_user_id="attacker-selected-user",
+    )
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        json=valid_request,
+        headers=service_headers,
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
+    assert response.json()["data"] is None
+    assert "attacker-selected" not in response.text
+
+
+async def test_parseable_invalid_request_maps_to_422(client, valid_request, service_headers):
+    valid_request["scope"] = "combined"
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        json=valid_request,
+        headers=service_headers,
+    )
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["error"]["errorCode"] == "REQUEST_VALIDATION_FAILED"
+    assert "input" not in response.text
+    assert "combined" not in response.text
+
+
+async def test_explicit_null_k_maps_to_422(client, valid_request, service_headers):
+    valid_request["candidate_k"] = None
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        json=valid_request,
+        headers=service_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["errorCode"] == "REQUEST_VALIDATION_FAILED"
+
+
+async def test_parseable_invalid_body_checks_auth_before_model_validation(client, valid_request):
+    valid_request["scope"] = "combined"
+    response = await client.post("/internal/v1/retrieval/search", json=valid_request)
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+
+
+async def test_malformed_json_maps_to_400_before_auth_dependency(client):
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        content="{",
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["errorCode"] == "INVALID_JSON"
+
+
+async def test_error_responses_do_not_echo_credentials_or_query(client, valid_request):
+    secret = "local-test-chat-to-retrieval-token-0001"
+    valid_request["query"] = "sensitive query that must not echo"
+    response = await client.post(
+        "/internal/v1/retrieval/search",
+        json=valid_request,
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    assert response.status_code == 503
+    assert secret not in response.text
+    assert "sensitive query that must not echo" not in response.text
+
+
+async def test_interactive_api_docs_are_disabled():
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app()),
+        base_url="http://retrieval.test",
+    ) as client:
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/redoc")).status_code == 404
+        assert (await client.get("/openapi.json")).status_code == 404
+
+
+class DenyingActorVerifier:
+    @property
+    def is_available(self):
+        return True
+
+    async def verify(self, claims):
+        raise AccessDeniedError()
+
+
+async def test_verified_actor_denial_maps_to_403(valid_request, service_headers):
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=DenyingActorVerifier())),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search", json=valid_request, headers=service_headers
+        )
+    assert response.status_code == 403
+    assert response.json()["error"]["errorCode"] == "ACCESS_DENIED"
+
+
+async def test_unexpected_exception_returns_sanitized_common_500_envelope():
+    app = create_app()
+
+    async def raise_unexpected_exception():
+        raise RuntimeError("SENSITIVE_TEST_SENTINEL")
+
+    app.add_api_route("/__test/unexpected", raise_unexpected_exception, methods=["GET"])
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.get("/__test/unexpected")
+
+    assert response.status_code == 500
+    payload = response.json()
+    assert payload["successful"] is False
+    assert payload["data"] is None
+    assert payload["error"] == {
+        "errorCode": "INTERNAL_ERROR",
+        "errorMessage": "The retrieval request could not be completed.",
+        "fieldErrors": {},
+    }
+    assert "SENSITIVE_TEST_SENTINEL" not in response.text
+    assert "Traceback" not in response.text
+
+
+async def test_valid_padded_token68_reaches_actor_verifier(monkeypatch, valid_request):
+    token = "Token._~+/" * 3 + "=="
+    monkeypatch.setenv("CHAT_TO_RETRIEVAL_SERVICE_TOKEN", token)
+    get_settings.cache_clear()
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    get_settings.cache_clear()
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
+    assert verifier.calls == 1
+
+
+async def test_invalid_token68_caller_credential_is_rejected_before_actor_verification(
+    valid_request,
+):
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={"Authorization": f"Bearer {'A' * 39}!"},
+        )
+    assert response.status_code == 401
+    assert response.json()["error"]["errorCode"] == "SERVICE_UNAUTHENTICATED"
+    assert verifier.calls == 0

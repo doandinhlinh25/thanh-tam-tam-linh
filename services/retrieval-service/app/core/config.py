@@ -1,0 +1,189 @@
+from functools import lru_cache
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.token_policy import is_token68
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        case_sensitive=False,
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    app_name: str = "retrieval-service"
+    app_env: Literal["development", "test", "production"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    retrieval_default_candidate_k: int = Field(default=20, ge=1, le=100)
+    retrieval_default_final_k: int = Field(default=8, ge=1, le=100)
+    retrieval_max_k: int = Field(default=100, ge=1, le=100)
+    retrieval_max_query_length: int = Field(default=4000, ge=1, le=4000)
+    retrieval_max_request_body_bytes: int = Field(default=65_536, ge=1)
+
+    retrieval_http_host: str = "127.0.0.1"
+    retrieval_http_port: int = Field(default=8002, ge=1, le=65_535)
+    retrieval_http_max_concurrency: int = Field(default=32, ge=1, le=1024)
+    retrieval_http_backlog: int = Field(default=128, ge=1, le=4096)
+    retrieval_http_keepalive_seconds: int = Field(default=5, ge=1, le=120)
+    retrieval_http_graceful_shutdown_seconds: int = Field(default=15, ge=1, le=120)
+    retrieval_http_h11_max_incomplete_event_size: int = Field(default=16_384, ge=1024, le=65_536)
+    retrieval_telemetry_force_flush_timeout_seconds: float = Field(
+        default=2.5, gt=0, allow_inf_nan=False
+    )
+    retrieval_telemetry_shutdown_timeout_seconds: float = Field(
+        default=3.5, gt=0, allow_inf_nan=False
+    )
+    retrieval_shutdown_safety_margin_seconds: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    retrieval_container_stop_grace_seconds: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False
+    )
+    otel_exporter_otlp_traces_endpoint: str | None = None
+
+    chat_to_retrieval_service_token: SecretStr | None = None
+    document_base_url: str | None = None
+    retrieval_to_document_token: SecretStr | None = None
+
+    document_connect_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    document_read_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    document_write_timeout_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    document_pool_timeout_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    document_total_timeout_seconds: float = Field(default=8.0, gt=0, allow_inf_nan=False)
+
+    document_max_connections: int = Field(default=20, ge=1)
+    document_max_keepalive_connections: int = Field(default=10, ge=0)
+    document_max_response_bytes: int = Field(default=2_097_152, ge=1)
+
+    @field_validator("retrieval_http_host")
+    @classmethod
+    def validate_http_host(cls, value: str) -> str:
+        if not value or value != value.strip() or any(char.isspace() for char in value):
+            raise ValueError("HTTP bind host must be a non-empty host value")
+        return value
+
+    @field_validator("otel_exporter_otlp_traces_endpoint", mode="before")
+    @classmethod
+    def validate_otel_endpoint(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or value != value.strip():
+            raise ValueError("OTLP trace endpoint must be an absolute HTTP(S) URL")
+        try:
+            parsed = urlsplit(value)
+            _ = parsed.port
+        except ValueError as exc:
+            raise ValueError("OTLP trace endpoint must be an absolute HTTP(S) URL") from exc
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or "?" in value
+            or "#" in value
+        ):
+            raise ValueError("OTLP trace endpoint must not contain credentials or query data")
+        return value
+
+    @field_validator("chat_to_retrieval_service_token", mode="before")
+    @classmethod
+    def validate_service_token(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str):
+            raise ValueError("service credential must be a string")
+        if not value.strip():
+            raise ValueError("service credential must not be whitespace-only")
+        if len(value) < 32:
+            raise ValueError("service credential must contain at least 32 characters")
+        if not is_token68(value):
+            raise ValueError("service credential must be a valid Bearer token")
+        return value
+
+    @field_validator("document_base_url", mode="before")
+    @classmethod
+    def validate_document_base_url(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or value != value.strip():
+            raise ValueError("Document base URL must be a valid absolute HTTP(S) URL")
+        try:
+            parsed = urlsplit(value)
+            _ = parsed.port
+        except ValueError as exc:
+            raise ValueError("Document base URL must be a valid absolute HTTP(S) URL") from exc
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or "?" in value
+            or "#" in value
+        ):
+            raise ValueError(
+                "Document base URL must be a valid HTTP(S) origin without credentials or path"
+            )
+        return value.rstrip("/")
+
+    @field_validator("retrieval_to_document_token", mode="before")
+    @classmethod
+    def validate_document_service_token(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str):
+            raise ValueError("Document service credential must be a string")
+        if len(value) < 32 or not is_token68(value):
+            raise ValueError(
+                "Document service credential must be a Bearer token of at least 32 characters"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def validate_retrieval_limits(self) -> "Settings":
+        if self.retrieval_default_candidate_k > self.retrieval_max_k:
+            raise ValueError("default candidate K exceeds configured maximum")
+        if self.retrieval_default_final_k > self.retrieval_default_candidate_k:
+            raise ValueError("default final K exceeds default candidate K")
+        if self.document_max_keepalive_connections > self.document_max_connections:
+            raise ValueError("Document keepalive connections exceed maximum connections")
+        if (
+            self.retrieval_container_stop_grace_seconds is not None
+            and self.retrieval_container_stop_grace_seconds
+            < self.required_container_stop_grace_seconds
+        ):
+            raise ValueError("container stop grace is below the configured shutdown budget")
+        if self.app_env == "production" and self.chat_to_retrieval_service_token is None:
+            raise ValueError("service credential is required in production")
+        return self
+
+    @property
+    def telemetry_cleanup_budget_seconds(self) -> float:
+        return (
+            self.retrieval_telemetry_force_flush_timeout_seconds
+            + self.retrieval_telemetry_shutdown_timeout_seconds
+        )
+
+    @property
+    def required_container_stop_grace_seconds(self) -> float:
+        return (
+            self.retrieval_http_graceful_shutdown_seconds
+            + self.telemetry_cleanup_budget_seconds
+            + self.retrieval_shutdown_safety_margin_seconds
+        )
+
+    @property
+    def service_auth_configured(self) -> bool:
+        return self.chat_to_retrieval_service_token is not None
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
