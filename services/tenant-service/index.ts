@@ -8,6 +8,9 @@ import mongoose from "mongoose";
 import { connectDB } from "./config/database";
 import adminRoutes from "./routes/admin/index.route";
 import internalRoutes from "./routes/internal.route";
+import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
+import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
+import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
 import { errorResponse } from "./helpers/error.helper";
 
 if (process.env.NODE_ENV !== "test") dotenv.config();
@@ -39,6 +42,7 @@ app.use((_req, res, next) => {
 
 // Thiết lập đường dẫn.
 app.use("/admin", adminRoutes);
+app.use("/internal", actorDelegationRoutes);
 app.use("/internal", internalRoutes);
 registerHealthRoutes(app, SERVICE_NAME);
 app.get("/health/live", (_req, res) => res.json({ code: "success", service: SERVICE_NAME }));
@@ -57,8 +61,10 @@ app.get("/health/ready", async (_req, res) => {
 app.use((_req, res) => {
   res.status(404).json({ code: "error", message: "Không tìm thấy đường dẫn!" });
 });
-app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  errorResponse(res, error);
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (req.path.toLowerCase().replace(/\/+$/, "") === ACTOR_DELEGATION.path) {
+    delegationErrorResponse(error, req, res, next);
+  } else errorResponse(res, error);
 });
 
 const start = async () => {

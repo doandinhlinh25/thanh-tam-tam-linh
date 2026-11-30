@@ -1,0 +1,163 @@
+{
+  "contractVersion": "1.0.1",
+  "note": "Illustrative synthetic IDs/reference only. Fill service credentials from secret management, never commit real values.",
+  "issue": {
+    "service": "auth",
+    "method": "POST",
+    "path": "/internal/actor-delegations",
+    "headers": {
+      "Authorization": "Bearer ${CHAT_SERVICE_TOKEN}",
+      "Cookie": "tokenAdmin=${ORIGINAL_VERIFIED_BROWSER_JWT}",
+      "X-CSRF-Token": "${ORIGINAL_SESSION_CSRF}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tenantId": "507f1f77bcf86cd799439011",
+      "courseId": "507f1f77bcf86cd799439012",
+      "action": "chat:ask"
+    },
+    "responseStatus": 201,
+    "response": {
+      "successful": true,
+      "data": {
+        "actorDelegation": "ad1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "actorId": "507f1f77bcf86cd799439013",
+        "tenantId": "507f1f77bcf86cd799439011",
+        "courseId": "507f1f77bcf86cd799439012",
+        "action": "chat:ask",
+        "audiences": ["retrieval", "document"],
+        "expiresAt": "2030-01-01T00:01:00Z"
+      },
+      "error": null
+    }
+  },
+  "retrievalCheck": {
+    "service": "tenant",
+    "method": "POST",
+    "path": "/internal/authorization/actor-delegation",
+    "headers": {
+      "Authorization": "Bearer ${RETRIEVAL_SERVICE_TOKEN}",
+      "X-Actor-Delegation": "${ACTOR_DELEGATION_FROM_ISSUE}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tenantId": "507f1f77bcf86cd799439011",
+      "courseId": "507f1f77bcf86cd799439012",
+      "action": "chat:ask"
+    },
+    "responseStatus": 200,
+    "response": {
+      "successful": true,
+      "data": {
+        "allowed": true,
+        "actorId": "507f1f77bcf86cd799439013",
+        "tenantId": "507f1f77bcf86cd799439011",
+        "courseId": "507f1f77bcf86cd799439012",
+        "action": "chat:ask",
+        "audience": "retrieval",
+        "expiresAt": "2030-01-01T00:01:00Z",
+        "checkedAt": "2030-01-01T00:00:05Z"
+      },
+      "error": null
+    }
+  },
+  "documentRecheck": {
+    "service": "tenant",
+    "method": "POST",
+    "path": "/internal/authorization/actor-delegation",
+    "headers": {
+      "Authorization": "Bearer ${DOCUMENT_SERVICE_TOKEN}",
+      "X-Actor-Delegation": "${ACTOR_DELEGATION_FROM_ISSUE}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tenantId": "507f1f77bcf86cd799439011",
+      "courseId": "507f1f77bcf86cd799439012",
+      "action": "chat:ask"
+    },
+    "onSuccess": "Require audience=document; use returned actorId, tenantId, courseId to filter document ownership/READY/deleted/version ACLs. Recheck again before releasing candidates. Never send Cookie or accept caller actorId as proof."
+  },
+  "authIntrospection": {
+    "service": "auth",
+    "method": "POST",
+    "path": "/internal/actor-delegations/introspect",
+    "headers": {
+      "Authorization": "Bearer ${AUTH_TENANT_TOKEN}",
+      "X-Actor-Delegation": "${ACTOR_DELEGATION_FROM_ISSUE}",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "tenantId": "507f1f77bcf86cd799439011",
+      "courseId": "507f1f77bcf86cd799439012",
+      "action": "chat:ask",
+      "audience": "document"
+    },
+    "note": "Only Tenant calls this. Retrieval/Document call Tenant instead. Auth success is identity proof, not permission."
+  },
+  "revoke": {
+    "service": "auth",
+    "method": "POST",
+    "path": "/internal/actor-delegations/revoke",
+    "headers": {
+      "Authorization": "Bearer ${CHAT_SERVICE_TOKEN}",
+      "X-Actor-Delegation": "${ACTOR_DELEGATION_FROM_ISSUE}",
+      "Content-Type": "application/json"
+    },
+    "body": {},
+    "response": {
+      "successful": true,
+      "data": { "revoked": true },
+      "error": null
+    }
+  },
+  "errors": [
+    {
+      "status": 403,
+      "response": {
+        "successful": false,
+        "data": null,
+        "error": {
+          "errorCode": "ACTOR_SESSION_INVALID",
+          "errorMessage": "Auth từ chối Actor Delegation!",
+          "fieldErrors": {}
+        }
+      }
+    },
+    {
+      "status": 401,
+      "response": {
+        "successful": false,
+        "data": null,
+        "error": {
+          "errorCode": "SERVICE_CREDENTIAL_INVALID",
+          "errorMessage": "Service credential không hợp lệ!",
+          "fieldErrors": {}
+        }
+      }
+    },
+    {
+      "status": 403,
+      "response": {
+        "successful": false,
+        "data": null,
+        "error": {
+          "errorCode": "COURSE_ACCESS_DENIED",
+          "errorMessage": "Actor không có quyền chat:ask hiện tại trong môn học!",
+          "fieldErrors": {}
+        }
+      }
+    },
+    {
+      "status": 503,
+      "response": {
+        "successful": false,
+        "data": null,
+        "error": {
+          "errorCode": "AUTH_SERVICE_CREDENTIAL_INVALID",
+          "errorMessage": "Credential Tenant–Auth không hợp lệ!",
+          "fieldErrors": {}
+        }
+      }
+    }
+  ]
+}

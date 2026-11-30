@@ -58,3 +58,16 @@ Sau khi đã có MFA, **không rollback về binary cũ bỏ qua MFA/session**. 
 Từ gốc: `npm run build`, `npm run typecheck`, `npm test`. Lệnh `npm run test:auth-features` chạy unit crypto/TOTP và integration với Auth/Tenant, Mongo replica set, SMTP cục bộ tạm. Không kiểm tra frontend, production gateway hoặc SMTP thật. Không dùng dữ liệu hay secret thật cho test.
 
 .env là file riêng tư, đã được gitignore. Chỉ .env.example được commit.
+
+## Actor Delegation
+
+Auth cấp opaque reference ngắn hạn cho Chat tại `POST /internal/actor-delegations`, ràng buộc
+actor/tenant/course/chat:ask từ JWT và CSRF gốc. Chỉ Chat credential được cấp/thu hồi;
+chỉ Tenant credential được introspect. Retrieval/Document không nhận JWT_SECRET hoặc cookie browser.
+Feature mặc định tắt; cấu hình ACTOR_DELEGATION_ENABLED, CHAT_SERVICE_TOKEN và tùy chọn
+AUTH_ACTOR_DELEGATION_TTL_SECONDS ngoài Git. Reference có hash/TTL/revoke trong DB Auth,
+không phải quyền course cache. Trong nhánh tích hợp Session Management này, revoke session/logout/logout-all
+và session expiry làm reference bị từ chối ở lần kiểm tra tiếp theo; vẫn revoke rõ ràng khi hoàn tất/hủy.
+Xem [contract/runbook](../../docs/architecture/actor-delegation-v1.md) và
+[OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml), phiên bản1.0.1 và
+[dependency handoff](../../docs/handoffs/2026-11-30-actor-session-dependency.md). Chưa merge/deploy production.
