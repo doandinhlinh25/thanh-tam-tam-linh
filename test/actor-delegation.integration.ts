@@ -48,6 +48,7 @@ let disabledAuth: string;
 let faultTenant: string;
 let upstreamStatus = 401;
 let upstreamPayload: unknown = {};
+let upstreamBodyDelayMs = 0;
 let forwardedCookie: string | undefined;
 let forwardedCredential: string | undefined;
 let forwardedAudience: string | undefined;
@@ -63,7 +64,13 @@ const upstream = createHttpServer(async (req, res) => {
   for await (const part of req) body += part;
   forwardedAudience = JSON.parse(body || "{}").audience;
   res.statusCode = upstreamStatus;
-  res.end(typeof upstreamPayload === "string" ? upstreamPayload : JSON.stringify(upstreamPayload));
+  const payload =
+    typeof upstreamPayload === "string" ? upstreamPayload : JSON.stringify(upstreamPayload);
+  if (upstreamBodyDelayMs) {
+    res.flushHeaders();
+    await new Promise((done) => setTimeout(done, upstreamBodyDelayMs));
+  }
+  if (!res.destroyed) res.end(payload);
 });
 
 async function freePort() {
@@ -90,9 +97,6 @@ async function startService(service: string, overrides: Record<string, string> =
         service === "auth-service" ? "actor_auth_test" : "actor_tenant_test"
       ),
       JWT_SECRET: jwtSecret,
-      AUTH_MFA_ENCRYPTION_KEY: mfaEncryptionKey,
-      AUTH_MFA_KEY_ID: "actor-delegation-test",
-      AUTH_MFA_ISSUER: "Actor Delegation Test",
       ALLOWED_ORIGINS: origin,
       APP_URL: origin,
       AUTH_SERVICE_URL: authUrl,
@@ -101,6 +105,9 @@ async function startService(service: string, overrides: Record<string, string> =
       DOCUMENT_SERVICE_TOKEN: credentials.document,
       RETRIEVAL_SERVICE_TOKEN: credentials.retrieval,
       ACTOR_DELEGATION_ENABLED: "true",
+      AUTH_MFA_ENCRYPTION_KEY: mfaEncryptionKey,
+      AUTH_MFA_KEY_ID: "actor-integration-test-key",
+      AUTH_MFA_ISSUER: "Actor Session Integration Test",
       SUPER_ADMIN_ID: "aaaaaaaaaaaaaaaaaaaaaaaa",
       SUPER_ADMIN_EMAIL: "super-admin@example.com",
       SUPER_ADMIN_PASSWORD: "Actor-super-test-password-2026!",
@@ -126,10 +133,11 @@ async function request(
   base: string,
   path: string,
   body: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  method = "POST"
 ) {
   const response = await fetch(base + path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000)
@@ -592,11 +600,177 @@ test("Tenant uses its Auth credential, derived audience, no cookie forwarding, a
   const expiredInTransit = await check(ref, "document", scope, {}, faultTenant);
   assert.equal(expiredInTransit.status, 403);
   assert.equal(expiredInTransit.body.error.errorCode, "ACTOR_DELEGATION_INVALID");
+  upstreamBodyDelayMs = 3500;
+  const timedOut = await check(ref, "document", scope, {}, faultTenant);
+  upstreamBodyDelayMs = 0;
+  assert.equal(timedOut.status, 503);
+  assert.equal(
+    timedOut.body.error.errorCode,
+    "AUTH_DEPENDENCY_UNAVAILABLE",
+    "Body timeout is transport failure, not malformed JSON or browser logout"
+  );
   await new Promise<void>((done) => upstream.close(() => done()));
   assert.equal(
     (await check(ref, "retrieval", scope, {}, faultTenant)).body.error.errorCode,
     "AUTH_DEPENDENCY_UNAVAILABLE"
   );
+});
+
+test("integrated sessions: single revoke, logout, logout-all, expiry and membership API revoke invalidate existing actor references", async () => {
+  await authDb.collection("rate_limits").deleteMany({});
+  const actorId = new mongoose.Types.ObjectId();
+  const email = "delegated-session-revocation@example.com";
+  await authDb.collection("accounts-admin").insertOne({ ...users.student, _id: actorId, email });
+  const member = await tenantDb.collection("tenant_memberships").insertOne({
+    tenantId: new mongoose.Types.ObjectId(scope.tenantId),
+    userId: actorId,
+    role: "student",
+    status: "active",
+    deleted: false
+  });
+  await tenantDb.collection("course_enrollments").insertOne({
+    tenantId: new mongoose.Types.ObjectId(scope.tenantId),
+    courseId: new mongoose.Types.ObjectId(scope.courseId),
+    userId: actorId,
+    status: "active"
+  });
+  const login = async () => {
+    const signedIn = await request(
+      authUrl,
+      "/api/v1/auth/login",
+      { email, password },
+      { Origin: origin }
+    );
+    assert.equal(signedIn.status, 200);
+    return { cookie: signedIn.cookie!, csrfToken: signedIn.body.csrfToken as string };
+  };
+  const browserHeaders = (session: { cookie: string; csrfToken: string }) => ({
+    Origin: origin,
+    Cookie: session.cookie,
+    "X-CSRF-Token": session.csrfToken
+  });
+  const mint = async (session: { cookie: string; csrfToken: string }) => {
+    const result = await request(authUrl, "/internal/actor-delegations", scope, {
+      ...browserHeaders(session),
+      Authorization: "Bearer " + credentials.chat
+    });
+    assert.equal(result.status, 201);
+    const ref = result.body.data.actorDelegation as string;
+    assert.equal((await check(ref)).status, 200);
+    return ref;
+  };
+  const assertSessionDenied = async (ref: string) => {
+    for (const consumer of ["retrieval", "document"] as const) {
+      const result = await check(ref, consumer);
+      assert.equal(result.status, 403);
+      assert.equal(result.body.error.errorCode, "ACTOR_SESSION_INVALID");
+    }
+    const grant = await authDb.collection("actor_delegations").findOne({
+      referenceHash: createHash("sha256").update(ref).digest("hex")
+    });
+    assert.equal(
+      grant?.revokedAt,
+      null,
+      "Denial must come from live parent-session enforcement, not explicit grant revocation"
+    );
+    assert.ok(grant!.expiresAt.getTime() > Date.now(), "Reference TTL itself must still be valid");
+  };
+  const control = (await issue("owner")).body.data.actorDelegation;
+  const first = await login(),
+    second = await login();
+  const firstRef = await mint(first),
+    secondRef = await mint(second);
+  const sessionList = await request(
+    authUrl,
+    "/api/v1/auth/sessions",
+    undefined,
+    browserHeaders(second),
+    "GET"
+  );
+  assert.equal(sessionList.status, 200);
+  const secondId = sessionList.body.data.items.find(
+    (item: { current: boolean }) => item.current
+  ).id;
+  const singleRevoke = await request(
+    authUrl,
+    "/api/v1/auth/sessions/" + secondId,
+    undefined,
+    browserHeaders(first),
+    "DELETE"
+  );
+  assert.equal(singleRevoke.status, 200);
+  await assertSessionDenied(secondRef);
+  assert.equal(
+    (await check(firstRef)).status,
+    200,
+    "Other session of the same actor remains valid"
+  );
+  assert.equal((await check(control)).status, 200, "Other actor remains valid");
+
+  assert.equal(
+    (await request(authUrl, "/api/v1/auth/logout", {}, browserHeaders(first))).status,
+    200
+  );
+  await assertSessionDenied(firstRef);
+  assert.equal(
+    (
+      await request(authUrl, "/internal/actor-delegations", scope, {
+        ...browserHeaders(first),
+        Authorization: "Bearer " + credentials.chat
+      })
+    ).body.error.errorCode,
+    "SESSION_INVALID",
+    "Revoked parent cannot mint a new reference"
+  );
+
+  const third = await login(),
+    fourth = await login();
+  const thirdRef = await mint(third),
+    fourthRef = await mint(fourth);
+  assert.equal(
+    (await request(authUrl, "/api/v1/auth/logout-all", { password }, browserHeaders(fourth)))
+      .status,
+    200
+  );
+  await assertSessionDenied(thirdRef);
+  await assertSessionDenied(fourthRef);
+  assert.equal((await check(control)).status, 200);
+
+  const expiringSession = await login();
+  const expiringRef = await mint(expiringSession);
+  const claims = jwt.decode(expiringSession.cookie.slice("tokenAdmin=".length));
+  await authDb.collection("auth_sessions").updateOne(
+    {
+      userId: actorId,
+      tokenIdHash: createHash("sha256").update(claims.jti).digest("hex")
+    },
+    { $set: { expiresAt: new Date(Date.now() - 1) } }
+  );
+  await assertSessionDenied(expiringRef);
+
+  const activeSession = await login();
+  const activeRef = await mint(activeSession);
+  const membershipRevoke = await request(
+    tenantUrl,
+    `/admin/tenant/${scope.tenantId}/members/${member.insertedId}/revoke`,
+    {},
+    browserHeaders(sessions.owner),
+    "PATCH"
+  );
+  assert.equal(membershipRevoke.status, 200);
+  const liveIdentity = await request(
+    authUrl,
+    "/internal/actor-delegations/introspect",
+    { ...scope, audience: "document" },
+    { Authorization: "Bearer " + credentials.authTenant, "X-Actor-Delegation": activeRef }
+  );
+  assert.equal(liveIdentity.status, 200, "Membership revoke does not revoke the Auth session");
+  for (const consumer of ["retrieval", "document"] as const) {
+    const result = await check(activeRef, consumer);
+    assert.equal(result.status, 403);
+    assert.equal(result.body.error.errorCode, "COURSE_ACCESS_DENIED");
+  }
+  assert.equal((await check(control)).status, 200);
 });
 
 test("new parser errors stay shared; existing Auth and cookie-based course authorization remain unchanged", async () => {

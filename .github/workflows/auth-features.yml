@@ -1,8 +1,8 @@
-name: Auth features on main
+name: Auth and Actor Session dependency
 
 on:
   push:
-    branches: [feat/duy-tam-auth-only-main-20261129]
+    branches: [feat/duy-tam-auth-only-main-20261129, feat/duy-tam-actor-session-handoff-20261130]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -30,16 +30,25 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/document-service/pom.xml
       - name: Capture exact head
         run: |
           mkdir -p .test-data/ci-auth
           git rev-parse HEAD | tee .test-data/ci-auth/head.txt
-      - name: Enforce Auth-only scope
+      - name: Enforce Auth and Actor dependency scope
         run: |
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
               services/auth-service/*|contracts/openapi/auth-account.v1.yaml|docs/*|test/auth-features.integration.ts|test/platform.integration.ts|package.json|package-lock.json|.github/workflows/auth-features.yml) ;;
-              *) echo "Outside Auth scope: $file"; exit 1 ;;
+              contracts/openapi/actor-delegation.v1.yaml|contracts/examples/actor-delegation.v1.json|test/actor-delegation.integration.ts) ;;
+              services/tenant-service/.env.example|services/tenant-service/README.md|services/tenant-service/index.ts|services/tenant-service/*/actor-delegation.*|services/tenant-service/*/internal/actor-delegation.*|services/tenant-service/dto/request/actor-delegation.request.ts) ;;
+              services/document-service/.env.example|services/document-service/README.md|services/document-service/src/main/resources/application.properties|services/document-service/src/*/java/com/linh/document/services/authorization/*DelegatedCourseAuthorizationGateway*|services/document-service/src/main/java/com/linh/document/services/authorization/AuthorizedActor.java) ;;
+              *) echo "Outside dependency scope: $file"; exit 1 ;;
             esac
           done
       - run: npm ci
@@ -47,23 +56,31 @@ jobs:
         run: npm test 2>&1 | tee .test-data/ci-auth/tests.log
       - name: Typecheck
         run: npm run typecheck 2>&1 | tee .test-data/ci-auth/typecheck.log
+      - name: Document delegated gateway regression
+        run: mvn -B -ntp -f services/document-service/pom.xml test 2>&1 | tee .test-data/ci-auth/document-tests.log
       - name: Summarize
         if: always()
         env:
           CI_JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo '# Auth-only main CI'
+            echo '# Auth and Actor Session dependency CI'
             echo "Exact checkout: $(git rev-parse HEAD)"
             echo "Status before report: $CI_JOB_STATUS"
-            echo 'Full npm test includes build, shared/root regression, main Tenant integration and Auth unit/security/features tests.'
+            echo 'Full npm test includes build, shared/root, platform, Auth features and Actor Delegation session/membership revocation integration.'
+            echo 'Document gateway tests run separately with JDK21. No production deployment.'
             echo 'Production rollout and human reviewer approval are separate gates.'
           } | tee .test-data/ci-auth/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: auth-main-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .test-data/ci-auth/
+          name: auth-actor-session-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .test-data/ci-auth/head.txt
+            .test-data/ci-auth/tests.log
+            .test-data/ci-auth/typecheck.log
+            .test-data/ci-auth/document-tests.log
+            .test-data/ci-auth/summary.md
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

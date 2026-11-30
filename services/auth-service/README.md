@@ -66,6 +66,8 @@ actor/tenant/course/chat:ask từ JWT và CSRF gốc. Chỉ Chat credential đư
 chỉ Tenant credential được introspect. Retrieval/Document không nhận JWT_SECRET hoặc cookie browser.
 Feature mặc định tắt; cấu hình ACTOR_DELEGATION_ENABLED, CHAT_SERVICE_TOKEN và tùy chọn
 AUTH_ACTOR_DELEGATION_TTL_SECONDS ngoài Git. Reference có hash/TTL/revoke trong DB Auth,
-không phải quyền course cache. Main logout chỉ xóa cookie; phải revoke rõ ràng khi hoàn tất/hủy.
+không phải quyền course cache. Trong nhánh tích hợp Session Management này, revoke session/logout/logout-all
+và session expiry làm reference bị từ chối ở lần kiểm tra tiếp theo; vẫn revoke rõ ràng khi hoàn tất/hủy.
 Xem [contract/runbook](../../docs/architecture/actor-delegation-v1.md) và
-[OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml). Không import PR17 hoặc deploy production trong thay đổi này.
+[OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml), phiên bản1.0.1 và
+[dependency handoff](../../docs/handoffs/2026-11-30-actor-session-dependency.md). Chưa merge/deploy production.

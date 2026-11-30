@@ -1,13 +1,15 @@
 openapi: 3.0.3
 info:
   title: Auth Actor Delegation and Tenant current course authorization
-  version: 1.0.0
+  version: 1.0.1
   description: >-
     Auth-owned opaque references, not signed JWTs. Auth proves identity/scope; Tenant alone decides
     current chat:ask permission through CourseService.canAccessCourse. Retrieval and Document do not
     need a browser cookie. Internal TLS/network isolation and distinct service credentials are required.
     No positive authorization caching. V1 requires an explicit tenant and course; personal-only/no-course
     delegation, vector search implementation and production deployment are outside this contract.
+    This dependency-handoff profile integrates Session Management from PR17 and Actor Delegation from
+    PR18 on an isolated branch; neither integration nor deployment to main is implied by this contract.
 paths:
   /internal/actor-delegations:
     post:
@@ -74,9 +76,10 @@ paths:
         Auth endpoint. No Cookie/Origin/CSRF needed. Caller must be Tenant, not Retrieval/Document/Chat.
         Reject unknown/expired/revoked proof, scope/audience mismatch and invalid live identity.
         AuthService.getIdentity rechecks active account/authVersion/email/Super Admin config. No JWT
-        key is shared. On main, logout only clears the browser cookie, so immediate logout revocation
-        is not promised: Chat must revoke explicitly; short expiry bounds residual lifetime. If PR17
-        session enforcement is integrated separately, this same identity method also enforces sessions.
+        key is shared. In this integrated profile, getIdentity also verifies the live AuthSession record
+        and security version. Session revoke, logout, logout-all or parent-session expiry invalidate
+        previously minted references on the next check, even while the reference TTL remains valid.
+        These cases produce ACTOR_SESSION_INVALID403. Revoke on Chat completion/cancellation as cleanup.
       security:
         - tenantAuthService: []
           actorReference: []
