@@ -1,11 +1,17 @@
 """Chat controller handling RAG QA endpoints."""
+
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header
 
-from app.dependencies import get_uow
+from app.core.exceptions import ForbiddenException
+from app.dependencies import (
+    get_course_chat_context,
+    get_mutating_verified_tenant_context,
+    get_uow,
+)
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.database.unit_of_work import UnitOfWork
 from app.schemas.chat.request import CourseChatRequest, PersonalChatRequest
@@ -14,6 +20,9 @@ from app.services.chat_service import ChatService
 
 router = APIRouter()
 _UOW_DEPENDENCY = Depends(get_uow)
+_COURSE_CONTEXT_DEPENDENCY = Depends(get_course_chat_context)
+_MUTATING_CONTEXT_DEPENDENCY = Depends(get_mutating_verified_tenant_context)
+
 
 def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
     for k in keys:
@@ -27,7 +36,9 @@ def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
-def _extract_citation_schema(c: Any, default_source: str = "official") -> CitationSchema:
+def _extract_citation_schema(
+    c: Any, default_source: str = "official"
+) -> CitationSchema:
     ev_id = _get_attr_or_key(c, "evidence_id", "chunk_id", "evidenceId", default="")
     doc_id = _get_attr_or_key(c, "document_id", "documentId", default="")
     doc_name = _get_attr_or_key(c, "document_name", "title", "documentName", default="")
@@ -51,8 +62,12 @@ def _extract_citation_schema(c: Any, default_source: str = "official") -> Citati
     )
 
 
-async def get_chat_service(uow: UnitOfWork = _UOW_DEPENDENCY) -> AsyncIterator[ChatService]:
-    chat_service = ChatService(uow=uow, conversation_repo=uow.conversations, message_repo=uow.messages)
+async def get_chat_service(
+    uow: UnitOfWork = _UOW_DEPENDENCY,
+) -> AsyncIterator[ChatService]:
+    chat_service = ChatService(
+        uow=uow, conversation_repo=uow.conversations, message_repo=uow.messages
+    )
     try:
         yield chat_service
     finally:
@@ -67,23 +82,21 @@ async def ask_course_chat(
     course_id: str,
     payload: CourseChatRequest,
     x_request_id: str | None = Header(None),
-    x_tenant_id: str | None = Header(None),
-    x_user_id: str | None = Header(None),
+    context: TenantContext = _COURSE_CONTEXT_DEPENDENCY,
     chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
 ):
     """Ask a question using authorized course and personal documents."""
-    req_id = x_request_id or f"req-{uuid.uuid4().hex[:12]}"
-    tenant_id = x_tenant_id or "default-tenant"
-    user_id = x_user_id or "anonymous-user"
-
+    req_id = x_request_id or context.request_id or f"req-{uuid.uuid4().hex[:12]}"
     context = TenantContext(
-        tenant_id=tenant_id,
-        user_id=user_id,
+        tenant_id=context.tenant_id,
+        user_id=context.user_id,
         course_id=course_id,
         request_id=req_id,
     )
 
-    scope = payload.source_scope or ("combined" if payload.include_personal_docs else "course_only")
+    scope = payload.source_scope or (
+        "combined" if payload.include_personal_docs else "course_only"
+    )
 
     # Pass question, and if conversation_id is present or service accepts it
     try:
@@ -97,7 +110,9 @@ async def ask_course_chat(
         # Backward compatibility for mocks or services accepting only (context, question)
         result = await chat_service.answer_question(context, payload.question)
 
-    citations = [_extract_citation_schema(c, default_source="official") for c in result.citations]
+    citations = [
+        _extract_citation_schema(c, default_source="official") for c in result.citations
+    ]
 
     is_refused = (
         getattr(result, "status", "") == "insufficient_evidence"
@@ -132,58 +147,8 @@ async def ask_course_chat(
 async def ask_personal_chat(
     payload: PersonalChatRequest,
     x_request_id: str | None = Header(None),
-    x_tenant_id: str | None = Header(None),
-    x_user_id: str | None = Header(None),
-    chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
+    _context: TenantContext = _MUTATING_CONTEXT_DEPENDENCY,
 ):
-    """Ask a question using the caller's personal documents."""
-    req_id = x_request_id or f"req-{uuid.uuid4().hex[:12]}"
-    tenant_id = x_tenant_id or "default-tenant"
-    user_id = x_user_id or "anonymous-user"
-
-    context = TenantContext(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        course_id=None,
-        request_id=req_id,
-    )
-
-    try:
-        result = await chat_service.answer_question(
-            context=context,
-            question=payload.question,
-            conversation_id=payload.conversation_id,
-            source_scope="personal_only",
-        )
-    except TypeError:
-        result = await chat_service.answer_question(context, payload.question)
-
-    citations = [_extract_citation_schema(c, default_source="personal") for c in result.citations]
-
-    is_refused = (
-        getattr(result, "status", "") == "insufficient_evidence"
-        or getattr(result, "result_state", "") == "insufficient_evidence"
-        or getattr(result, "refused", False)
-    )
-
-    conv_id = (
-        getattr(result, "conversation_id", None)
-        or payload.conversation_id
-        or f"conv-{uuid.uuid4().hex[:12]}"
-    )
-    msg_id = getattr(result, "message_id", None) or f"msg-{uuid.uuid4().hex[:12]}"
-
-    return ChatResponse(
-        conversation_id=conv_id,
-        message_id=msg_id,
-        answer=result.answer,
-        refused=is_refused,
-        refusal_reason="insufficient_evidence" if is_refused else None,
-        citations=citations,
-        status="insufficient_evidence" if is_refused else "answered",
-        source_scope="personal_only",
-        pipeline=getattr(result, "metadata", None),
-        request_id=req_id,
-        successful=True,
-        data=getattr(result, "data", None),
-    )
+    """Fail closed after verifying the browser boundary for unsupported personal chat."""
+    del payload, x_request_id, _context
+    raise ForbiddenException("Personal-document chat is not available.")

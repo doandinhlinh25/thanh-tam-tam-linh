@@ -1,20 +1,61 @@
 """Integration tests for Chat API endpoints."""
+
 from datetime import UTC
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import Request
 
 from app.ai.pipeline import PipelineResult
 from app.api.controllers.chat_controller import get_chat_service
-from app.dependencies import get_uow
+from app.dependencies import (
+    get_course_chat_context,
+    get_mutating_verified_tenant_context,
+    get_uow,
+    get_verified_tenant_context,
+)
 from app.domain.value_objects.citation import ChatCitation
+from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.tenant_authorization.errors import invalid_session
 from app.main import app
 
 
 def test_chat_api_placeholder():
     """Placeholder test preserved for backward compatibility."""
     assert True
+
+
+@pytest.fixture(autouse=True)
+def legacy_persistence_route_context_overrides():
+    """Keep persistence regressions focused while auth has dedicated integration tests."""
+    previous = app.dependency_overrides.copy()
+
+    def make_context(request: Request, course_id=None):
+        user_id = request.headers.get("x-user-id")
+        if not user_id:
+            raise invalid_session()
+        return TenantContext(
+            tenant_id=request.headers.get("x-tenant-id") or "default-tenant",
+            user_id=user_id,
+            course_id=course_id,
+            request_id=request.headers.get("x-request-id"),
+        )
+
+    def context_for_test(request: Request):
+        return make_context(request)
+
+    def course_context_for_test(request: Request, course_id: str):
+        return make_context(request, course_id)
+
+    app.dependency_overrides[get_verified_tenant_context] = context_for_test
+    app.dependency_overrides[get_mutating_verified_tenant_context] = context_for_test
+    app.dependency_overrides[get_course_chat_context] = course_context_for_test
+    try:
+        yield
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous)
 
 
 @pytest.mark.asyncio
@@ -41,7 +82,9 @@ async def test_ask_course_chat_answered_scenario():
     app.dependency_overrides[get_chat_service] = lambda: mock_service
     try:
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
             response = await client.post(
                 "/api/v1/courses/course-101/chat",
                 json={"question": "Học phần này có mấy tín chỉ?"},
@@ -82,10 +125,16 @@ async def test_ask_course_chat_insufficient_evidence():
     app.dependency_overrides[get_chat_service] = lambda: mock_service
     try:
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
             response = await client.post(
                 "/api/v1/courses/course-101/chat",
                 json={"question": "Thời tiết hôm nay thế nào?"},
+                headers={
+                    "X-Tenant-Id": "tenant-insufficient",
+                    "X-User-Id": "user-insufficient",
+                },
             )
 
         assert response.status_code == 200
@@ -99,6 +148,40 @@ async def test_ask_course_chat_insufficient_evidence():
 
 
 @pytest.mark.asyncio
+async def test_ask_course_chat_preserves_legacy_service_signature_fallback():
+    mock_service = AsyncMock()
+    mock_service.answer_question.side_effect = [
+        TypeError("legacy signature"),
+        PipelineResult(
+            result_state="answered",
+            answer="legacy response",
+            citations=[],
+            metadata={},
+        ),
+    ]
+    app.dependency_overrides[get_chat_service] = lambda: mock_service
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/courses/course-legacy/chat",
+                json={"question": "legacy query"},
+                headers={
+                    "X-Tenant-Id": "tenant-legacy",
+                    "X-User-Id": "user-legacy",
+                },
+            )
+
+        assert response.status_code == 200
+        assert response.json()["answer"] == "legacy response"
+        assert len(mock_service.answer_question.await_args_list) == 2
+        assert mock_service.answer_question.await_args_list[1].args[1] == "legacy query"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
 async def test_ask_course_chat_validation_error_empty_question(mongo_uow):
     """POST /api/v1/courses/{course_id}/chat returns 422 when question violates schema constraints."""
     app.dependency_overrides[get_uow] = lambda: mongo_uow
@@ -107,6 +190,10 @@ async def test_ask_course_chat_validation_error_empty_question(mongo_uow):
         response = await client.post(
             "/api/v1/courses/course-101/chat",
             json={"question": ""},  # min_length: 1 violation
+            headers={
+                "X-Tenant-Id": "tenant-validation",
+                "X-User-Id": "user-validation",
+            },
         )
 
     assert response.status_code == 422
@@ -183,7 +270,9 @@ async def test_conversations_list_filter_and_pagination(mongo_uow):
         assert all(c["conversation_id"] in ("conv-api-1", "conv-api-2") for c in items)
 
         # Filter by course_id
-        res_filter = await client.get("/api/v1/conversations?course_id=course-api-101", headers=headers)
+        res_filter = await client.get(
+            "/api/v1/conversations?course_id=course-api-101", headers=headers
+        )
         assert res_filter.status_code == 200
         filtered_items = res_filter.json()["data"]["items"]
         assert len(filtered_items) == 1
@@ -250,7 +339,9 @@ async def test_conversation_detail_and_owner_isolation(mongo_uow):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Owner can view details and messages
-        res = await client.get("/api/v1/conversations/conv-detail-test", headers=owner_headers)
+        res = await client.get(
+            "/api/v1/conversations/conv-detail-test", headers=owner_headers
+        )
         assert res.status_code == 200
         body = res.json()
         assert body["successful"] is True
@@ -263,11 +354,15 @@ async def test_conversation_detail_and_owner_isolation(mongo_uow):
         assert asst["citations"][0]["document_id"] == "doc-owasp"
 
         # 2. Non-owner receives 404 (preventing resource existence disclosure)
-        res_other = await client.get("/api/v1/conversations/conv-detail-test", headers=other_headers)
+        res_other = await client.get(
+            "/api/v1/conversations/conv-detail-test", headers=other_headers
+        )
         assert res_other.status_code == 404
 
         # 3. Non-existent conversation receives 404
-        res_missing = await client.get("/api/v1/conversations/conv-does-not-exist", headers=owner_headers)
+        res_missing = await client.get(
+            "/api/v1/conversations/conv-does-not-exist", headers=owner_headers
+        )
         assert res_missing.status_code == 404
 
 
@@ -298,7 +393,9 @@ async def test_conversation_deletion_and_cleanup(mongo_uow):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # Delete conversation
-        del_res = await client.delete("/api/v1/conversations/conv-to-delete", headers=headers)
+        del_res = await client.delete(
+            "/api/v1/conversations/conv-to-delete", headers=headers
+        )
         assert del_res.status_code == 200
         del_body = del_res.json()
         assert del_body["successful"] is True
@@ -306,7 +403,9 @@ async def test_conversation_deletion_and_cleanup(mongo_uow):
         assert del_body["data"]["deleted"] is True
 
         # Subsequent GET returns 404
-        get_res = await client.get("/api/v1/conversations/conv-to-delete", headers=headers)
+        get_res = await client.get(
+            "/api/v1/conversations/conv-to-delete", headers=headers
+        )
         assert get_res.status_code == 404
 
 
@@ -321,10 +420,17 @@ async def test_submit_message_feedback_endpoint(mongo_uow):
     uow = mongo_uow
     app.dependency_overrides[get_uow] = lambda: mongo_uow
     now = datetime.now(UTC)
-    await uow.conversations.save(Conversation(
-        id="conv-fb", tenant_id="tenant-fb", user_id="user-fb", course_id="c1",
-        title="Feedback", created_at=now, updated_at=now,
-    ))
+    await uow.conversations.save(
+        Conversation(
+            id="conv-fb",
+            tenant_id="tenant-fb",
+            user_id="user-fb",
+            course_id="c1",
+            title="Feedback",
+            created_at=now,
+            updated_at=now,
+        )
+    )
     asst_msg = Message(
         id="msg-fb-asst",
         conversation_id="conv-fb",
@@ -411,7 +517,9 @@ async def test_conversations_invalid_cursor_returns_400(mongo_uow):
     headers = {"X-Tenant-Id": "t1", "X-User-Id": "u1"}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        res = await client.get("/api/v1/conversations?cursor=not-a-valid-cursor", headers=headers)
+        res = await client.get(
+            "/api/v1/conversations?cursor=not-a-valid-cursor", headers=headers
+        )
         assert res.status_code == 400
         body = res.json()
         assert body["successful"] is False
@@ -456,7 +564,9 @@ async def test_conversation_messages_pagination_with_next_cursor(mongo_uow):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # Page 1: limit 2
-        res1 = await client.get("/api/v1/conversations/conv-pag-api?limit=2", headers=headers)
+        res1 = await client.get(
+            "/api/v1/conversations/conv-pag-api?limit=2", headers=headers
+        )
         assert res1.status_code == 200
         b1 = res1.json()
         assert len(b1["data"]["messages"]) == 2
@@ -464,7 +574,10 @@ async def test_conversation_messages_pagination_with_next_cursor(mongo_uow):
         assert next_cur is not None
 
         # Page 2: with cursor
-        res2 = await client.get(f"/api/v1/conversations/conv-pag-api?limit=2&cursor={next_cur}", headers=headers)
+        res2 = await client.get(
+            f"/api/v1/conversations/conv-pag-api?limit=2&cursor={next_cur}",
+            headers=headers,
+        )
         assert res2.status_code == 200
         b2 = res2.json()
         assert len(b2["data"]["messages"]) == 1
@@ -546,7 +659,9 @@ async def test_chat_response_contains_complete_data_envelope():
             "X-Tenant-Id": "tenant-env",
             "X-User-Id": "user-env",
         }
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
             res = await client.post(
                 "/api/v1/courses/course-101/chat",
                 json={"question": "Test query for envelope"},
@@ -570,8 +685,8 @@ async def test_chat_response_contains_complete_data_envelope():
 
 
 @pytest.mark.asyncio
-async def test_personal_documents_chat_endpoint_success():
-    """POST /api/v1/personal-documents/chat returns 200 with personal_only scope and valid envelope."""
+async def test_personal_documents_chat_endpoint_fails_closed():
+    """Personal Chat keeps its route while failing closed after boundary verification."""
     mock_service = AsyncMock()
     mock_cit = ChatCitation(
         citation_id="cit-p-1",
@@ -598,18 +713,17 @@ async def test_personal_documents_chat_endpoint_success():
             "X-Tenant-Id": "tenant-p",
             "X-User-Id": "user-p",
         }
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
             res = await client.post(
                 "/api/v1/personal-documents/chat",
                 json={"question": "Hỏi trong ghi chú cá nhân?"},
                 headers=headers,
             )
-            assert res.status_code == 200
-            body = res.json()
-            assert body["successful"] is True
-            assert body["source_scope"] == "personal_only"
-            assert body["data"]["source_scope"] == "personal_only"
-            assert "Ghi chú cá nhân" in body["answer"]
+            assert res.status_code == 403
+            assert res.json()["error"]["errorCode"] == "FORBIDDEN"
+            mock_service.answer_question.assert_not_awaited()
     finally:
         app.dependency_overrides.clear()
 
@@ -659,8 +773,8 @@ async def test_chat_cross_scope_conflicts_return_409(mongo_uow):
             json={"question": "Ask personal", "conversation_id": "conv-crs-scope-test"},
             headers=headers,
         )
-        assert res_pers.status_code == 409
-        assert res_pers.json()["error"]["errorCode"] == "CONFLICT"
+        assert res_pers.status_code == 403
+        assert res_pers.json()["error"]["errorCode"] == "FORBIDDEN"
 
         # B: Passing personal conversation into /courses/{course_id}/chat -> 409
         res_crs = await client.post(
@@ -732,12 +846,16 @@ async def test_conversation_deletion_purges_associated_messages_and_feedback(mon
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         # Delete conversation
-        del_res = await client.delete("/api/v1/conversations/conv-cascade-del", headers=headers)
+        del_res = await client.delete(
+            "/api/v1/conversations/conv-cascade-del", headers=headers
+        )
         assert del_res.status_code == 200
         assert del_res.json()["data"]["deleted"] is True
 
         # Verify conversation is gone
-        get_res = await client.get("/api/v1/conversations/conv-cascade-del", headers=headers)
+        get_res = await client.get(
+            "/api/v1/conversations/conv-cascade-del", headers=headers
+        )
         assert get_res.status_code == 404
 
     # Direct database verification that message and feedback rows were purged
@@ -745,7 +863,9 @@ async def test_conversation_deletion_purges_associated_messages_and_feedback(mon
     app.dependency_overrides[get_uow] = lambda: mongo_uow
     msg_found = await uow.messages.get_by_id("msg-casc-asst", "t-casc", "u-casc")
     assert msg_found is None
-    fb_found = await uow.feedbacks.get_by_message_and_user("msg-casc-asst", "u-casc", "t-casc")
+    fb_found = await uow.feedbacks.get_by_message_and_user(
+        "msg-casc-asst", "u-casc", "t-casc"
+    )
     assert fb_found is None
 
 
@@ -773,7 +893,9 @@ async def test_ask_course_chat_with_dict_citations():
     app.dependency_overrides[get_chat_service] = lambda: mock_service
     try:
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
             response = await client.post(
                 "/api/v1/courses/course-dict-test/chat",
                 json={"question": "Quy chế giữa kỳ thế nào?"},
@@ -795,5 +917,3 @@ async def test_ask_course_chat_with_dict_citations():
         assert cit["evidence_id"] == "ev-dict-999"
     finally:
         app.dependency_overrides.clear()
-
-
