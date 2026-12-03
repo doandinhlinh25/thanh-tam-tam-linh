@@ -1,12 +1,18 @@
 import json
+import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from app.api.schemas.retrieval import RetrievalSearchRequest
 from app.clients.document_client import DocumentHttpClient
-from app.core.actor_context import VerifiedActorContext
+from app.core.actor_delegation import OpaqueActorDelegation
 from app.core.config import Settings
+from app.core.delegated_actor_context import (
+    DelegatedVerifiedActorContext,
+    DelegationTransportContext,
+)
 from app.core.errors import (
     AccessDeniedError,
     RetrievalUnavailableError,
@@ -47,8 +53,27 @@ def settings() -> Settings:
     )
 
 
-def actor() -> VerifiedActorContext:
-    return VerifiedActorContext("tenant-a", "course-a", "user-a", "chat:ask")
+def actor() -> DelegatedVerifiedActorContext:
+    now = datetime.now(UTC)
+    return DelegatedVerifiedActorContext(
+        request_id="req-a",
+        tenant_id="tenant-a",
+        course_id="course-a",
+        actor_user_id="user-a",
+        action="chat:ask",
+        scope="course_only",
+        audience="retrieval",
+        checked_at=now,
+        expires_at=now + timedelta(minutes=1),
+    )
+
+
+def proof() -> DelegationTransportContext:
+    return DelegationTransportContext(OpaqueActorDelegation("ad1_" + "A" * 43))
+
+
+async def search(service: RetrievalService, search_request: RetrievalSearchRequest):
+    return await service.search(search_request, actor(), proof(), deadline=time.monotonic() + 5)
 
 
 def request() -> RetrievalSearchRequest:
@@ -112,7 +137,7 @@ async def run_adapter(body_or_error: object) -> tuple[object, list[httpx.Request
 
     client = DocumentHttpClient(settings(), transport=httpx.MockTransport(handler))
     async with client:
-        result = await RetrievalService(client).search(request(), actor())
+        result = await search(RetrievalService(client), request())
     return result, observed
 
 
@@ -198,7 +223,7 @@ async def test_provider_forbidden_response_propagates_as_access_denied():
         settings(), transport=httpx.MockTransport(forbidden_handler)
     ) as client:
         with pytest.raises(AccessDeniedError):
-            await RetrievalService(client).search(request(), actor())
+            await search(RetrievalService(client), request())
 
 
 @pytest.mark.asyncio
@@ -212,5 +237,5 @@ async def test_adapter_orchestrator_does_not_retry_upstream_call():
 
     async with DocumentHttpClient(settings(), transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(RetrievalUnavailableError):
-            await RetrievalService(client).search(request(), actor())
+            await search(RetrievalService(client), request())
     assert calls == 1

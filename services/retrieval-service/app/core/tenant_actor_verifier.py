@@ -46,6 +46,10 @@ class TenantActorContextVerifier:
         self._utc_now = utc_now or (lambda: datetime.now(UTC))
         self._monotonic = monotonic
 
+    @property
+    def is_available(self) -> bool:
+        return True
+
     async def verify(
         self,
         requested: RequestedActorContext,

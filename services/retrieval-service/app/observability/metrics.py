@@ -29,7 +29,7 @@ _ALLOWED_ERROR_CODES = frozenset(
         "HTTP_ERROR",
     }
 )
-_ALLOWED_DEPENDENCIES = frozenset({"document"})
+_ALLOWED_DEPENDENCIES = frozenset({"tenant", "document"})
 _ALLOWED_OUTCOMES = frozenset({"success", "failure", "timeout", "denied", "unavailable"})
 
 

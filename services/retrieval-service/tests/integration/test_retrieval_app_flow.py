@@ -1,0 +1,295 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.clients.document_client import DocumentHttpClient
+from app.clients.tenant_authorization import (
+    TenantAuthorizationConfig,
+    TenantAuthorizationHttpClient,
+)
+from app.core.actor_context import ActorContextVerifier
+from app.core.actor_delegation import ServiceBearerCredential
+from app.core.config import Settings
+from app.core.delegated_actor_context import ActorVerificationPolicy
+from app.core.tenant_actor_verifier import TenantActorContextVerifier
+from app.main import create_app
+
+SERVICE_TOKEN = "local-test-chat-to-retrieval-token-0001"
+TENANT_TOKEN = "retrieval-to-tenant-service-token-0001"
+DOCUMENT_TOKEN = "retrieval-to-document-service-token-0001"
+PROOF = "ad1_" + "A" * 43
+TENANT_ID = "507f1f77bcf86cd799439011"
+COURSE_ID = "507f1f77bcf86cd799439012"
+ACTOR_ID = "507f1f77bcf86cd799439013"
+
+
+class BytesStream(httpx.AsyncByteStream):
+    def __init__(self, payload: bytes) -> None:
+        self.payload = payload
+
+    async def __aiter__(self):
+        yield self.payload
+
+    async def aclose(self) -> None:
+        return None
+
+
+def settings() -> Settings:
+    return Settings(
+        app_env="test",
+        chat_to_retrieval_service_token=SERVICE_TOKEN,
+        tenant_base_url="https://tenant.test",
+        retrieval_to_tenant_token=TENANT_TOKEN,
+        document_base_url="https://document.test",
+        retrieval_to_document_token=DOCUMENT_TOKEN,
+    )
+
+
+def tenant_body(*, allowed: bool = True) -> dict[str, object]:
+    if not allowed:
+        return {
+            "successful": False,
+            "data": None,
+            "error": {
+                "errorCode": "COURSE_ACCESS_DENIED",
+                "errorMessage": "denied",
+                "fieldErrors": {},
+            },
+        }
+    now = datetime.now(UTC)
+    return {
+        "successful": True,
+        "data": {
+            "allowed": True,
+            "actorId": ACTOR_ID,
+            "tenantId": TENANT_ID,
+            "courseId": COURSE_ID,
+            "action": "chat:ask",
+            "audience": "retrieval",
+            "expiresAt": (now + timedelta(minutes=2)).isoformat(),
+            "checkedAt": now.isoformat(),
+        },
+        "error": None,
+    }
+
+
+def document_body(candidates: list[dict[str, object]]) -> dict[str, object]:
+    return {
+        "successful": True,
+        "data": {
+            "requestId": "req-e2e-1",
+            "indexVersion": "index-e2e-1",
+            "embeddingModelVersion": "embedding-e2e-1",
+            "candidates": candidates,
+        },
+        "error": None,
+    }
+
+
+def candidate() -> dict[str, object]:
+    return {
+        "tenantId": TENANT_ID,
+        "courseId": COURSE_ID,
+        "chunkId": "chunk-e2e-1",
+        "documentId": "document-e2e-1",
+        "documentVersion": 1,
+        "documentName": "lesson.pdf",
+        "pageFrom": 1,
+        "pageTo": 2,
+        "text": "Synthetic component evidence.",
+        "retrievalScore": 0.9,
+        "rank": 1,
+    }
+
+
+def build_runtime(
+    *,
+    deny: bool = False,
+    deny_at_authority_call: int | None = None,
+    candidates: list[dict[str, object]] | None = None,
+):
+    tenant_requests: list[httpx.Request] = []
+    document_requests: list[httpx.Request] = []
+
+    async def tenant_handler(request: httpx.Request) -> httpx.Response:
+        tenant_requests.append(request)
+        call_number = len(tenant_requests)
+        denied = deny or call_number == deny_at_authority_call
+        status = 403 if denied else 200
+        return httpx.Response(
+            status,
+            stream=BytesStream(
+                json.dumps(tenant_body(allowed=not denied), separators=(",", ":")).encode()
+            ),
+            headers={"content-type": "application/json"},
+        )
+
+    async def document_handler(request: httpx.Request) -> httpx.Response:
+        document_requests.append(request)
+        return httpx.Response(
+            200,
+            stream=BytesStream(
+                json.dumps(document_body(candidates or []), separators=(",", ":")).encode()
+            ),
+            headers={"content-type": "application/json"},
+        )
+
+    resolved = settings()
+    tenant_config = TenantAuthorizationConfig(
+        base_url="https://tenant.test",
+        service_credential=ServiceBearerCredential(TENANT_TOKEN),
+        connect_timeout=0.5,
+        read_timeout=1,
+        write_timeout=0.5,
+        pool_timeout=0.25,
+        total_timeout=1.5,
+        max_response_bytes=16_384,
+        max_connections=4,
+        max_keepalive_connections=2,
+        max_checked_at_age=30,
+        max_future_clock_skew=2,
+    )
+    tenant_http = httpx.AsyncClient(transport=httpx.MockTransport(tenant_handler), trust_env=False)
+    tenant_gateway = TenantAuthorizationHttpClient(tenant_config, client=tenant_http)
+    verifier: ActorContextVerifier = TenantActorContextVerifier(
+        tenant_gateway,
+        policy=ActorVerificationPolicy(max_checked_at_age=30, max_future_clock_skew=2),
+    )
+    document = DocumentHttpClient(resolved, transport=httpx.MockTransport(document_handler))
+    return (
+        create_app(verifier, document),
+        tenant_requests,
+        document_requests,
+        tenant_http,
+        document,
+    )
+
+
+def request_body() -> dict[str, object]:
+    return {
+        "request_id": "req-e2e-1",
+        "scope": "course_only",
+        "tenant_id": TENANT_ID,
+        "course_id": COURSE_ID,
+        "actor_user_id": ACTOR_ID,
+        "action": "chat:ask",
+        "query": "Find a lesson reference",
+        "candidate_k": 4,
+        "final_k": 2,
+        "pipeline_variant": "A",
+    }
+
+
+async def call(app, *, proof: str = PROOF, duplicate_proof: bool = False):
+    headers = [("Authorization", f"Bearer {SERVICE_TOKEN}")]
+    if proof:
+        headers.append(("X-Actor-Delegation", proof))
+        if duplicate_proof:
+            headers.append(("x-actor-delegation", proof))
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://retrieval.test"
+    ) as client:
+        return await client.post(
+            "/internal/v1/retrieval/search", json=request_body(), headers=headers
+        )
+
+
+@pytest.mark.asyncio
+async def test_public_asgi_tenant_document_flow_preserves_proof_and_returns_evidence():
+    app, tenant_requests, document_requests, tenant_http, document = build_runtime(
+        candidates=[candidate()]
+    )
+    try:
+        response = await call(app)
+    finally:
+        await document.aclose()
+        await tenant_http.aclose()
+
+    assert response.status_code == 200, (
+        f"{response.text} tenant_calls={len(tenant_requests)} "
+        f"document_calls={len(document_requests)}"
+    )
+    assert response.json()["data"]["candidates"][0]["chunk_id"] == "chunk-e2e-1"
+    assert len(tenant_requests) == 2
+    assert len(document_requests) == 1
+    for outbound in (*tenant_requests, *document_requests):
+        assert outbound.headers.get_list("x-actor-delegation") == [PROOF]
+        assert PROOF not in outbound.url.query.decode()
+    assert tenant_requests[0].headers.get_list("authorization") == [f"Bearer {TENANT_TOKEN}"]
+    assert document_requests[0].headers.get_list("authorization") == [f"Bearer {DOCUMENT_TOKEN}"]
+    assert PROOF not in json.dumps(response.json())
+
+
+@pytest.mark.asyncio
+async def test_tenant_denial_fails_before_document_and_valid_empty_remains_success():
+    denied_app, denied_tenant, denied_document, denied_http, denied_client = build_runtime(
+        deny=True
+    )
+    try:
+        denied = await call(denied_app)
+    finally:
+        await denied_client.aclose()
+        await denied_http.aclose()
+    assert denied.status_code == 403, denied.text
+    assert denied_document == []
+    assert len(denied_tenant) == 1
+
+    empty_app, empty_tenant, empty_document, empty_http, empty_client = build_runtime()
+    try:
+        empty = await call(empty_app)
+    finally:
+        await empty_client.aclose()
+        await empty_http.aclose()
+    assert empty.status_code == 200
+    assert empty.json()["data"]["candidates"] == []
+    assert len(empty_tenant) == 2
+    assert len(empty_document) == 1
+
+
+@pytest.mark.asyncio
+async def test_post_document_authority_denial_discards_candidates_before_response():
+    app, tenant_requests, document_requests, tenant_http, document = build_runtime(
+        deny_at_authority_call=2,
+        candidates=[candidate()],
+    )
+    try:
+        response = await call(app)
+    finally:
+        await document.aclose()
+        await tenant_http.aclose()
+
+    assert response.status_code == 403
+    assert response.json()["error"]["errorCode"] == "ACCESS_DENIED"
+    assert response.json()["data"] is None
+    assert "Synthetic component evidence." not in response.text
+    assert "chunk-e2e-1" not in response.text
+    assert len(tenant_requests) == 2
+    assert len(document_requests) == 1
+
+
+@pytest.mark.parametrize(
+    "proof,duplicate_proof",
+    [("", False), ("malformed-proof", False), (PROOF, True)],
+)
+@pytest.mark.asyncio
+async def test_invalid_actor_proof_causes_no_tenant_or_document_calls(proof, duplicate_proof):
+    app, tenant_requests, document_requests, tenant_http, document = build_runtime(
+        candidates=[candidate()]
+    )
+    try:
+        response = await call(app, proof=proof, duplicate_proof=duplicate_proof)
+    finally:
+        await document.aclose()
+        await tenant_http.aclose()
+
+    assert response.status_code == 403
+    assert response.json()["error"]["errorCode"] == "ACCESS_DENIED"
+    assert response.json()["data"] is None
+    assert tenant_requests == []
+    assert document_requests == []
+    assert PROOF not in response.text

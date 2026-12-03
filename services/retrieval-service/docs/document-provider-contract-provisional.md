@@ -36,9 +36,9 @@ Example body:
 
 `requestId`, `scope`, `tenantId`, `courseId`, `actorUserId`, `action`, `query`, and `candidateK` are required in the proposed wire DTO. `expectedIndexVersion` is optional. If no expected version is provided, Retrieval omits the field; it does not send JSON null. If present, it must be a non-empty string and Document should reject a mismatch with a typed failure. Query vector generation remains Document-owned; Retrieval sends raw query text.
 
-`scope` is fixed to `course_only` and `action` to `chat:ask`. Actor fields are populated exclusively from a `VerifiedActorContext` supplied to the adapter. The current production verifier remains unavailable. Test fixtures that instantiate this context test request construction only; they do not prove authorization. Document must verify caller and current actor/course access and ACL-prefilter results before responding.
+`scope` is fixed to `course_only` and `action` to `chat:ask`. Actor fields are populated exclusively from a request-local `DelegatedVerifiedActorContext` returned by the Tenant authority verifier. The same opaque `X-Actor-Delegation` reference is forwarded separately from the Retrieval-to-Document bearer credential. The Retrieval adapter and local synthetic tests do not prove that Document authenticates this proof or enforces current actor/course/document ACLs. Document must verify its caller and current actor/course access and ACL-prefilter results before responding. This endpoint and proof transport remain provisional and are not approved by Document.
 
-The outbound bearer credential is Retrieval-to-Document-specific. No inbound Chat authorization header, arbitrary header, final K, pipeline variant, or caller-controlled URL is forwarded.
+The outbound bearer credential is Retrieval-to-Document-specific. No inbound Chat service authorization header, browser cookie, CSRF value, arbitrary header, final K, pipeline variant, or caller-controlled URL is forwarded. The delegation reference is a narrowly named, explicit transport value and is neither logged nor persisted by Retrieval.
 
 ## Proposed success response
 
@@ -123,8 +123,10 @@ Before provider verification or runtime integration, confirm:
 
 ## Verification status
 
-- Adapter behavior: to be tested with local HTTPX MockTransport only.
+- Adapter behavior: synthetic HTTPX MockTransport tests only.
+- Component ASGI flow: synthetic Tenant and Document HTTP fixtures only; no production provider was called.
 - Consumer-side contract tests: validate the Retrieval adapter's own provisional request/response DTOs.
 - Provider verification: **NOT TESTED**; no Document implementation was called.
-- Runtime E2E and current actor authorization: **BLOCKED** by the unresolved provider contract and actor-delegation mechanism.
-- Production search route: remains disconnected and fail-closed.
+- Live Chat-to-Retrieval proof issuance/forwarding and Document current-ACL enforcement: **NOT VERIFIED**; the available Chat client source does not supply the required proof header/service bearer.
+- Production readiness requires all fixed service credentials and configured dependencies. Even if configured, this provisional Document contract is not evidence of owner-approved authorization enforcement.
+- Production behavior remains fail-closed when required configuration or authority/provider capabilities are absent.
