@@ -7,7 +7,7 @@ import { spawn, ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { resolve, join, sep } from "node:path";
 import { createRequire } from "node:module";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import argon2 from "argon2";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
@@ -16,6 +16,7 @@ const jwt = createRequire(resolve("services/auth-service/package.json"))("jsonwe
 const origin = "http://localhost:3000";
 const password = "Actor-test-password-2026!";
 const jwtSecret = "actor-test-jwt-secret-at-least-32-characters";
+const mfaEncryptionKey = randomBytes(32).toString("base64");
 const credentials = {
   authTenant: "actor-test-auth-tenant-secret-at-least-32-characters",
   chat: "actor-test-chat-secret-at-least-32-characters",
@@ -89,6 +90,9 @@ async function startService(service: string, overrides: Record<string, string> =
         service === "auth-service" ? "actor_auth_test" : "actor_tenant_test"
       ),
       JWT_SECRET: jwtSecret,
+      AUTH_MFA_ENCRYPTION_KEY: mfaEncryptionKey,
+      AUTH_MFA_KEY_ID: "actor-delegation-test",
+      AUTH_MFA_ISSUER: "Actor Delegation Test",
       ALLOWED_ORIGINS: origin,
       APP_URL: origin,
       AUTH_SERVICE_URL: authUrl,
