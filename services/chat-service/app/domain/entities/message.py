@@ -1,4 +1,5 @@
 """Message domain entity."""
+
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -17,3 +18,5 @@ class Message:
     refusal_reason: str | None = None
     citations: list[Any] | None = None
     status: str | None = None
+    request_id: str | None = None
+    retrieval_provenance: Any | None = None

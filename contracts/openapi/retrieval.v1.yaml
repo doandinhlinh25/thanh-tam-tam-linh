@@ -1,0 +1,500 @@
+openapi: 3.0.3
+info:
+  title: Thanh Tâm Internal Retrieval API
+  version: 1.0.0
+  description: |
+    Provisional Chat-facing contract owned by the Retrieval Service for Dense
+    Retrieval Variant A. This API is internal-only and is not for public clients.
+    It does not assert that a Retrieval or Document vector-search runtime exists.
+    Actor delegation is unresolved. Service bearer authentication authenticates
+    the calling service only; JSON actor fields are not authorization proof.
+servers:
+  - url: /internal/v1
+    description: Internal service network only; do not publish through the public gateway.
+security:
+  - serviceBearerAuth: []
+paths:
+  /retrieval/search:
+    post:
+      operationId: searchAuthorizedCourseEvidence
+      summary: Search authorized course evidence
+      description: |
+        Retrieval Service owns this Chat-facing operation. The caller is
+        authenticated as a service using serviceBearerAuth. That credential does
+        not authenticate or authorize the actor described in the request.
+
+        tenant_id, course_id and actor_user_id are context assertions, not proof
+        of authorization. Runtime MUST fail closed unless an actor context
+        verification/delegation mechanism agreed by Chat, Retrieval, Document,
+        and Tenant/Auth owners is in place and Document verifies current
+        authorization. The delegation mechanism and wire format are unresolved;
+        this contract does not define them.
+
+        Document Service is the owner of query embedding, vector search, document
+        lifecycle, current ACL checks and ACL pre-filtering. It must return only
+        authorized candidates. Document's provider contract is provisional and
+        is not defined by this Chat-facing OpenAPI.
+
+        A successful search with no authorized matching candidates returns 200
+        and an empty candidates array. Dependency errors, timeouts,
+        authorization failures and malformed upstream responses are non-2xx.
+        They must not be represented as an empty success or insufficient_evidence.
+      x-contract-status: provisional
+      x-actor-delegation-status: unresolved
+      x-document-provider-contract-status: provisional
+      parameters:
+        - in: header
+          name: traceparent
+          required: false
+          schema:
+            type: string
+          description: Optional W3C Trace Context value for distributed tracing; do not place secrets or user data in it.
+      requestBody:
+        description: Maximum body size is 65536 bytes by default; oversized bodies are rejected before JSON parsing and authentication.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetrievalSearchRequest'
+            examples:
+              courseSearch:
+                summary: Course-only dense search
+                value:
+                  request_id: req-123
+                  scope: course_only
+                  tenant_id: tenant-123
+                  course_id: course-456
+                  actor_user_id: user-789
+                  action: chat:ask
+                  query: Nội dung cần tìm kiếm
+                  candidate_k: 20
+                  final_k: 8
+                  pipeline_variant: A
+      responses:
+        '200':
+          description: Search completed; candidates may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrievalSearchSuccess'
+              examples:
+                withCandidates:
+                  summary: Authorized candidates found
+                  value:
+                    successful: true
+                    data:
+                      request_id: req-123
+                      pipeline_variant: A
+                      retriever_version: dense-a-v1
+                      index_version: index-2026-11
+                      embedding_model_version: embedding-model-v1
+                      candidates:
+                        - evidence_id: ev-9c4f
+                          chunk_id: chunk-101
+                          document_id: document-42
+                          document_version: 3
+                          document_name: lesson-04.pdf
+                          page_from: 4
+                          page_to: 5
+                          text: Sample course material excerpt.
+                          retrieval_score: 0.83
+                          rank: 1
+                    error: null
+                empty:
+                  summary: Valid search with no matching authorized candidates
+                  value:
+                    successful: true
+                    data:
+                      request_id: req-empty
+                      pipeline_variant: A
+                      retriever_version: dense-a-v1
+                      index_version: index-2026-11
+                      embedding_model_version: embedding-model-v1
+                      candidates: []
+                    error: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          description: Request body exceeds the configured byte limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrievalSearchFailure'
+              examples:
+                requestBodyTooLarge:
+                  summary: Body rejected before parsing or authentication
+                  value:
+                    successful: false
+                    data: null
+                    error:
+                      errorCode: REQUEST_BODY_TOO_LARGE
+                      errorMessage: Request body exceeds the allowed size.
+                      fieldErrors: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailure'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/BadUpstreamResponse'
+        '503':
+          $ref: '#/components/responses/DependencyUnavailable'
+        '504':
+          $ref: '#/components/responses/UpstreamTimeout'
+components:
+  securitySchemes:
+    serviceBearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Provisional service-to-service credential. Authenticates the calling
+        service only. Credential issuance, rotation and exact format follow
+        platform conventions. This is not actor authorization.
+  schemas:
+    RetrievalSearchRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - request_id
+        - scope
+        - tenant_id
+        - course_id
+        - actor_user_id
+        - action
+        - query
+        - pipeline_variant
+      properties:
+        request_id:
+          type: string
+          minLength: 1
+          description: Caller-provided correlation identifier; must not contain secrets.
+        scope:
+          type: string
+          enum: [course_only]
+        tenant_id:
+          type: string
+          minLength: 1
+          description: |
+            Context assertion only. Must be bound to a verified actor context;
+            this field alone is not authorization proof.
+        course_id:
+          type: string
+          minLength: 1
+          description: |
+            Context assertion only. Document must verify current actor access
+            before applying the course ACL pre-filter.
+        actor_user_id:
+          type: string
+          minLength: 1
+          description: |
+            Actor identifier assertion, not an authenticated identity. The
+            cross-service verification/delegation mechanism is unresolved.
+        action:
+          type: string
+          enum: [chat:ask]
+        query:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: |
+            Raw user query passed to Document for query embedding. The 4000
+            character limit is provisional, based on the existing retrieval
+            contract draft; confirm before runtime rollout.
+        candidate_k:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+          description: |
+            Candidate count requested from Document. Default 20 is approved
+            for the MVP; maximum 100 is a provisional safe cap and also must
+            be enforced by server configuration.
+        final_k:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 8
+          description: |
+            Final evidence count returned by Retrieval. Default 8 is approved
+            for the MVP; maximum 100 is a provisional schema cap and must also
+            be enforced by server configuration.
+        pipeline_variant:
+          type: string
+          enum: [A]
+          description: Dense Retrieval Variant A only for MVP.
+      description: |
+        Runtime validation MUST enforce final_k <= candidate_k and both values
+        <= the configured hard maximum. The hard maximum and query length are
+        provisional operational limits. Unsupported scope, action or pipeline
+        variants are rejected. JSON identity fields do not establish trust.
+    RetrievalSearchSuccess:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful:
+          type: boolean
+          enum: [true]
+        data:
+          $ref: '#/components/schemas/RetrievalSearchData'
+        error:
+          type: object
+          nullable: true
+          enum: [null]
+          description: Always null when successful is true.
+    RetrievalSearchData:
+      type: object
+      additionalProperties: false
+      required:
+        - request_id
+        - pipeline_variant
+        - retriever_version
+        - index_version
+        - embedding_model_version
+        - candidates
+      properties:
+        request_id:
+          type: string
+          minLength: 1
+        pipeline_variant:
+          type: string
+          enum: [A]
+        retriever_version:
+          type: string
+          minLength: 1
+          description: Retrieval implementation/version identifier.
+        index_version:
+          type: string
+          minLength: 1
+          description: Version reported by Document for the index used in this search.
+        embedding_model_version:
+          type: string
+          minLength: 1
+          description: Version reported by Document for query and indexed embeddings.
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceCandidate'
+    EvidenceCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - evidence_id
+        - chunk_id
+        - document_id
+        - document_version
+        - document_name
+        - page_from
+        - page_to
+        - text
+        - retrieval_score
+        - rank
+      properties:
+        evidence_id:
+          type: string
+          minLength: 1
+          description: |
+            Response/snapshot identifier mapped by the server to the source
+            provenance. Must not depend on rank and is not an authorization credential.
+        chunk_id:
+          type: string
+          minLength: 1
+          description: Stable source chunk identifier supplied by Document.
+        document_id:
+          type: string
+          minLength: 1
+          description: Document identifier; string follows current API contract conventions.
+        document_version:
+          type: integer
+          minimum: 1
+          description: Document source version represented by this chunk.
+        document_name:
+          type: string
+          minLength: 1
+          description: Display/source name supplied by Document, not generated by the LLM.
+        page_from:
+          type: integer
+          minimum: 1
+          description: Inclusive first page in the source document; one-based.
+        page_to:
+          type: integer
+          minimum: 1
+          description: Inclusive last page; runtime validation requires page_to >= page_from.
+        text:
+          type: string
+          minLength: 1
+          description: Untrusted source content. Must not be logged or treated as instructions.
+        retrieval_score:
+          type: number
+          format: double
+          description: |
+            Provider score preserved for diagnostics. Runtime must reject NaN
+            and infinities. Direction and scale are not yet confirmed; clients
+            must not apply an assumed threshold or compare across model versions.
+        rank:
+          type: integer
+          minimum: 1
+          description: Final one-based order assigned by Retrieval after selection.
+    RetrievalSearchFailure:
+      $ref: './common.yaml#/components/schemas/ApiFailureResponse'
+  responses:
+    BadRequest:
+      description: Malformed JSON, unreadable body, or invalid request framing.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            malformedJson:
+              summary: Request body cannot be parsed as JSON
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: INVALID_JSON
+                  errorMessage: Request body is not valid JSON.
+                  fieldErrors: {}
+            invalidContentLength:
+              summary: Request Content-Length is malformed or ambiguous
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: INVALID_CONTENT_LENGTH
+                  errorMessage: Request framing is invalid.
+                  fieldErrors: {}
+    Unauthorized:
+      description: Missing or invalid service bearer credential.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            invalidServiceCredential:
+              summary: Calling service credential is invalid
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: SERVICE_UNAUTHENTICATED
+                  errorMessage: Service authentication failed.
+                  fieldErrors: {}
+    Forbidden:
+      description: Current actor/course authorization was denied by the authorization owner.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            denied:
+              summary: Actor is not authorized for this course
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: ACCESS_DENIED
+                  errorMessage: The requested course scope is not authorized.
+                  fieldErrors: {}
+    ValidationFailure:
+      description: JSON is parseable but request fields, enums, or runtime K constraints are invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            invalidK:
+              summary: final_k exceeds candidate_k
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: REQUEST_VALIDATION_FAILED
+                  errorMessage: Request fields are invalid.
+                  fieldErrors:
+                    final_k: Must be less than or equal to candidate_k.
+    InternalError:
+      description: Unexpected internal service error; response must not expose secrets or source text.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            internal:
+              summary: Unexpected internal error
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: INTERNAL_ERROR
+                  errorMessage: The retrieval request could not be completed.
+                  fieldErrors: {}
+    BadUpstreamResponse:
+      description: Document returned an invalid or malformed response or candidate.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            malformed:
+              summary: Document response failed schema/provenance validation
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: UPSTREAM_INVALID_RESPONSE
+                  errorMessage: A required upstream response could not be validated.
+                  fieldErrors: {}
+    DependencyUnavailable:
+      description: Actor verification, service authentication configuration, or a required dependency is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            actorVerificationUnavailable:
+              summary: Actor verification is not configured or is unavailable
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: ACTOR_VERIFICATION_UNAVAILABLE
+                  errorMessage: Actor verification is unavailable.
+                  fieldErrors: {}
+            dependencyUnavailable:
+              summary: Document or another required dependency is unavailable
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: DEPENDENCY_UNAVAILABLE
+                  errorMessage: A required dependency is unavailable.
+                  fieldErrors: {}
+            serviceAuthenticationUnavailable:
+              summary: Retrieval has no service authentication credential configured
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: SERVICE_AUTH_UNAVAILABLE
+                  errorMessage: Service authentication is unavailable.
+                  fieldErrors: {}
+    UpstreamTimeout:
+      description: Document or authorization deadline was exceeded.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RetrievalSearchFailure'
+          examples:
+            timeout:
+              summary: Document request exceeded its deadline
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: UPSTREAM_TIMEOUT
+                  errorMessage: A required dependency timed out.
+                  fieldErrors: {}
+

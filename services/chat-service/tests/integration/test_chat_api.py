@@ -11,12 +11,14 @@ from app.ai.pipeline import PipelineResult
 from app.api.controllers.chat_controller import get_chat_service
 from app.dependencies import (
     get_course_chat_context,
+    get_delegation_issue_context,
     get_mutating_verified_tenant_context,
     get_uow,
     get_verified_tenant_context,
 )
 from app.domain.value_objects.citation import ChatCitation
 from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.tenant_authorization.errors import invalid_session
 from app.main import app
 
@@ -51,6 +53,18 @@ def legacy_persistence_route_context_overrides():
     app.dependency_overrides[get_verified_tenant_context] = context_for_test
     app.dependency_overrides[get_mutating_verified_tenant_context] = context_for_test
     app.dependency_overrides[get_course_chat_context] = course_context_for_test
+
+    def delegation_context_for_test(request: Request, course_id: str):
+        return DelegationIssueContext(
+            tenant_id=request.headers.get("x-tenant-id") or "test-tenant",
+            course_id=course_id,
+            actor_user_id=request.headers.get("x-user-id") or "test-user",
+            request_id=request.headers.get("x-request-id") or "test-request",
+            session_cookie="tokenAdmin=synthetic",
+            csrf_token="synthetic-csrf",
+        )
+
+    app.dependency_overrides[get_delegation_issue_context] = delegation_context_for_test
     try:
         yield
     finally:
@@ -148,7 +162,7 @@ async def test_ask_course_chat_insufficient_evidence():
 
 
 @pytest.mark.asyncio
-async def test_ask_course_chat_preserves_legacy_service_signature_fallback():
+async def test_ask_course_chat_does_not_retry_legacy_service_signature():
     mock_service = AsyncMock()
     mock_service.answer_question.side_effect = [
         TypeError("legacy signature"),
@@ -162,7 +176,8 @@ async def test_ask_course_chat_preserves_legacy_service_signature_fallback():
     app.dependency_overrides[get_chat_service] = lambda: mock_service
     try:
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://test",
         ) as client:
             response = await client.post(
                 "/api/v1/courses/course-legacy/chat",
@@ -173,17 +188,134 @@ async def test_ask_course_chat_preserves_legacy_service_signature_fallback():
                 },
             )
 
+        assert response.status_code == 500
+        assert len(mock_service.answer_question.await_args_list) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"question": "question", "source_scope": "combined"},
+        {"question": "question", "source_scope": "personal_only"},
+        {"question": "question", "include_personal_docs": True},
+        {"question": "question", "source_scope": "unexpected"},
+        {"question": "question", "source_scope": ""},
+    ],
+)
+async def test_unsupported_scope_fails_before_chat_service(payload):
+    mock_service = AsyncMock()
+    app.dependency_overrides[get_chat_service] = lambda: mock_service
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/courses/course-101/chat",
+                json=payload,
+                headers={"X-Tenant-Id": "tenant", "X-User-Id": "user"},
+            )
+        assert response.status_code == 400
+        assert response.json()["error"]["errorCode"] == "VALIDATION_ERROR"
+        mock_service.answer_question.assert_not_called()
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"question": "question"},
+        {"question": "question", "source_scope": None},
+        {"question": "question", "include_personal_docs": False},
+    ],
+    ids=["omitted", "null", "personal-false"],
+)
+async def test_course_chat_defaults_to_course_only_without_scope_widening(payload):
+    mock_service = AsyncMock()
+    mock_service.answer_question.return_value = PipelineResult(
+        result_state="answered", answer="answer [1].", citations=[], metadata={}
+    )
+    app.dependency_overrides[get_chat_service] = lambda: mock_service
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/courses/course-101/chat",
+                json=payload,
+                headers={"X-Tenant-Id": "tenant", "X-User-Id": "user"},
+            )
         assert response.status_code == 200
-        assert response.json()["answer"] == "legacy response"
-        assert len(mock_service.answer_question.await_args_list) == 2
-        assert mock_service.answer_question.await_args_list[1].args[1] == "legacy query"
+        assert response.json()["data"]["source_scope"] == "course_only"
+        mock_service.answer_question.assert_awaited_once()
+        assert mock_service.answer_question.await_args.kwargs["source_scope"] == (
+            "course_only"
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_public_llm_failure_uses_standard_sanitized_error_envelope():
+    from app.services.errors import ProviderInvalidResponseError
+
+    mock_service = AsyncMock()
+    mock_service.answer_question.side_effect = ProviderInvalidResponseError()
+    app.dependency_overrides[get_chat_service] = lambda: mock_service
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/courses/course-101/chat",
+                json={"question": "question"},
+                headers={"X-Tenant-Id": "tenant", "X-User-Id": "user"},
+            )
+
+        body = response.json()
+        assert response.status_code == 502
+        assert body["successful"] is False
+        assert body["data"] is None
+        assert body["error"]["code"] == "LLM_INVALID_RESPONSE"
+        assert body["error"]["errorCode"] == "LLM_INVALID_RESPONSE"
+        assert body["error"]["fieldErrors"] == {}
+        assert "upstream" not in response.text.lower()
+        mock_service.answer_question.assert_awaited_once()
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_default_actor_capability_fails_closed_before_uow_or_business_work():
+    from app.dependencies import get_delegation_issue_context
+
+    app.dependency_overrides.pop(get_delegation_issue_context, None)
+    app.state.auth_actor_delegation_client = None
+    uow = AsyncMock()
+    app.dependency_overrides[get_uow] = lambda: uow
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                "/api/v1/courses/course-101/chat",
+                json={"question": "question"},
+                headers={"X-Tenant-Id": "tenant", "X-User-Id": "user"},
+            )
+        assert response.status_code == 503
+        assert response.json()["error"]["errorCode"] == "AUTH_DEPENDENCY_FAILURE"
+        uow.assert_not_called()
     finally:
         app.dependency_overrides.clear()
 
 
 @pytest.mark.asyncio
 async def test_ask_course_chat_validation_error_empty_question(mongo_uow):
-    """POST /api/v1/courses/{course_id}/chat returns 422 when question violates schema constraints."""
+    """Malformed public questions retain FastAPI's established 422 validation status."""
     app.dependency_overrides[get_uow] = lambda: mongo_uow
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -197,6 +329,12 @@ async def test_ask_course_chat_validation_error_empty_question(mongo_uow):
         )
 
     assert response.status_code == 422
+    body = response.json()
+    assert body["successful"] is False
+    assert body["data"] is None
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["error"]["errorCode"] == "VALIDATION_ERROR"
+    assert "input" not in response.text.lower()
 
 
 @pytest.mark.asyncio
@@ -760,8 +898,19 @@ async def test_chat_cross_scope_conflicts_return_409(mongo_uow):
         created_at=now,
         updated_at=now,
     )
+    c_combined = Conversation(
+        id="conv-historical-combined",
+        tenant_id="t-scope",
+        user_id="u-scope",
+        course_id="math-101",
+        source_scope="combined",
+        title="Historical combined conversation",
+        created_at=now,
+        updated_at=now,
+    )
     await uow.conversations.save(c_course)
     await uow.conversations.save(c_pers)
+    await uow.conversations.save(c_combined)
     await uow.commit()
 
     headers = {"X-Tenant-Id": "t-scope", "X-User-Id": "u-scope"}
@@ -785,7 +934,7 @@ async def test_chat_cross_scope_conflicts_return_409(mongo_uow):
         assert res_crs.status_code == 409
         assert res_crs.json()["error"]["errorCode"] == "CONFLICT"
 
-        # C: Passing course_only conversation with combined scope -> 409
+        # C: combined scope is explicitly unsupported for new asks -> 400
         res_combined = await client.post(
             "/api/v1/courses/math-101/chat",
             json={
@@ -795,8 +944,27 @@ async def test_chat_cross_scope_conflicts_return_409(mongo_uow):
             },
             headers=headers,
         )
-        assert res_combined.status_code == 409
-        assert res_combined.json()["error"]["errorCode"] == "CONFLICT"
+        assert res_combined.status_code == 400
+        assert res_combined.json()["error"]["errorCode"] == "VALIDATION_ERROR"
+
+        # Historical combined records remain readable but cannot continue in course scope.
+        res_legacy = await client.get(
+            "/api/v1/conversations/conv-historical-combined", headers=headers
+        )
+        assert res_legacy.status_code == 200
+        assert res_legacy.json()["data"]["source_scope"] == "combined"
+
+        res_continue = await client.post(
+            "/api/v1/courses/math-101/chat",
+            json={
+                "question": "Continue historical conversation",
+                "conversation_id": "conv-historical-combined",
+                "source_scope": "course_only",
+            },
+            headers=headers,
+        )
+        assert res_continue.status_code == 409
+        assert res_continue.json()["error"]["errorCode"] == "CONFLICT"
 
 
 @pytest.mark.asyncio

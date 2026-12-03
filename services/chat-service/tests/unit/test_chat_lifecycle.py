@@ -5,9 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from starlette.requests import Request
 
 from app.core.config import Settings
 from app.dependencies import _session_cookie, get_tenant_authorization_client
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.tenant_authorization.errors import ChatAuthorizationError
 from app.main import create_app
 from app.services.chat_service import ChatService
@@ -48,7 +50,25 @@ async def test_chat_service_dependency_closes_after_success_or_failure(
     service = AsyncMock()
     monkeypatch.setattr(controller, "ChatService", lambda **_kwargs: service)
     uow = AsyncMock()
-    dependency = controller.get_chat_service(uow)
+    uow.conversations = AsyncMock()
+    uow.messages = AsyncMock()
+    request = Request(
+        {
+            "type": "http",
+            "app": SimpleNamespace(state=SimpleNamespace()),
+        }
+    )
+    delegation_context = DelegationIssueContext(
+        tenant_id="tenant-1",
+        course_id="course-1",
+        actor_user_id="actor-1",
+        request_id="request-1",
+        session_cookie="tokenAdmin=test",
+        csrf_token="test-csrf",
+    )
+    dependency = controller.get_chat_service(
+        request, delegation_context=delegation_context, uow=uow
+    )
     assert await anext(dependency) is service
 
     if request_fails:

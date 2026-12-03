@@ -1,4 +1,5 @@
 """Chat service orchestrating RAG query workflow and persistence."""
+
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -11,12 +12,14 @@ from app.domain.entities.message import Message
 from app.domain.repositories.conversation_repository import IConversationRepository
 from app.domain.repositories.message_repository import IMessageRepository
 from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.database.unit_of_work import UnitOfWork
 
 
 @dataclass
 class ChatServiceResult(PipelineResult):
     """Result object bridging PipelineResult and OpenAPI response envelope."""
+
     request_id: str = ""
     conversation_id: str = ""
     message_id: str = ""
@@ -82,10 +85,23 @@ class ChatService:
         conversation_repo: IConversationRepository | None = None,
         message_repo: IMessageRepository | None = None,
         owns_pipeline: bool | None = None,
+        delegation_context: DelegationIssueContext | None = None,
+        auth_delegation_client: Any | None = None,
     ):
-        self._owns_pipeline = pipeline is None if owns_pipeline is None else owns_pipeline
+        self._owns_pipeline = (
+            pipeline is None if owns_pipeline is None else owns_pipeline
+        )
         self._pipeline_closed = False
-        self.pipeline = pipeline if pipeline is not None else AIPipeline()
+        self.pipeline = (
+            pipeline
+            if pipeline is not None
+            else (
+                AIPipeline()
+                if auth_delegation_client is None
+                else AIPipeline(auth_delegation_client=auth_delegation_client)
+            )
+        )
+        self.delegation_context = delegation_context
         self.uow = uow
         self.conversation_repo = conversation_repo
         self.message_repo = message_repo
@@ -153,22 +169,47 @@ class ChatService:
             # persisted precision before the pipeline so fast responses and
             # equal-millisecond clocks cannot sort the assistant first.
             user_now = datetime.now(UTC)
-            user_created_at = user_now.replace(microsecond=(user_now.microsecond // 1000) * 1000)
+            user_created_at = user_now.replace(
+                microsecond=(user_now.microsecond // 1000) * 1000
+            )
             # 3. Execute AIPipeline.run()
-            pipeline_res = await self.pipeline.run(user_query=question, tenant_context=context)
+            if self.delegation_context is None:
+                pipeline_res = await self.pipeline.run(
+                    user_query=question, tenant_context=context
+                )
+            else:
+                pipeline_res = await self.pipeline.run(
+                    user_query=question,
+                    tenant_context=context,
+                    delegation_context=self.delegation_context,
+                )
 
             # 4. Persist assistant response and citations
             asst_msg_id = f"msg-{uuid.uuid4().hex[:12]}"
             status = pipeline_res.result_state
-            is_refused = (status == "insufficient_evidence")
+            is_refused = status == "insufficient_evidence"
             refusal_reason = "insufficient_evidence" if is_refused else None
             now = datetime.now(UTC)
-            assistant_created_at = now.replace(microsecond=(now.microsecond // 1000) * 1000)
-            assistant_created_at = max(assistant_created_at, user_created_at + timedelta(milliseconds=1))
+            assistant_created_at = now.replace(
+                microsecond=(now.microsecond // 1000) * 1000
+            )
+            assistant_created_at = max(
+                assistant_created_at, user_created_at + timedelta(milliseconds=1)
+            )
 
-            asst_msg = Message(id=asst_msg_id, conversation_id=active_conv_id, role="assistant",
-                content=pipeline_res.answer, refused=is_refused, refusal_reason=refusal_reason,
-                citations=pipeline_res.citations, status=status, created_at=assistant_created_at)
+            asst_msg = Message(
+                id=asst_msg_id,
+                conversation_id=active_conv_id,
+                role="assistant",
+                content=pipeline_res.answer,
+                refused=is_refused,
+                refusal_reason=refusal_reason,
+                citations=pipeline_res.citations,
+                status=status,
+                created_at=assistant_created_at,
+                request_id=getattr(context, "request_id", None),
+                retrieval_provenance=pipeline_res.retrieval_provenance,
+            )
 
             # Update conversation timestamp
             if conv and conv_repo:
@@ -202,12 +243,24 @@ class ChatService:
             # 5. Build OpenAPI response envelope
             formatted_citations = []
             for c in pipeline_res.citations:
-                ev_id = _get_attr_or_key(c, "evidence_id", "chunk_id", "evidenceId", default="")
-                doc_name = _get_attr_or_key(c, "document_name", "title", "documentName", default="")
-                p_from = _get_attr_or_key(c, "page_from", "page_number", "pageFrom", default=1)
-                p_to = _get_attr_or_key(c, "page_to", "page_number", "pageTo", default=p_from)
-                cit_id = _get_attr_or_key(c, "citation_id", "citationId", default=f"cit-{ev_id}")
-                src_type = _get_attr_or_key(c, "source_type", "sourceType", default="official")
+                ev_id = _get_attr_or_key(
+                    c, "evidence_id", "chunk_id", "evidenceId", default=""
+                )
+                doc_name = _get_attr_or_key(
+                    c, "document_name", "title", "documentName", default=""
+                )
+                p_from = _get_attr_or_key(
+                    c, "page_from", "page_number", "pageFrom", default=1
+                )
+                p_to = _get_attr_or_key(
+                    c, "page_to", "page_number", "pageTo", default=p_from
+                )
+                cit_id = _get_attr_or_key(
+                    c, "citation_id", "citationId", default=f"cit-{ev_id}"
+                )
+                src_type = _get_attr_or_key(
+                    c, "source_type", "sourceType", default="official"
+                )
                 doc_id = _get_attr_or_key(c, "document_id", "documentId", default="")
                 snippet = _get_attr_or_key(c, "snippet", default="")
                 formatted_citations.append(
@@ -227,7 +280,9 @@ class ChatService:
                     }
                 )
 
-            req_id = getattr(context, "request_id", None) or f"req-{uuid.uuid4().hex[:12]}"
+            req_id = (
+                getattr(context, "request_id", None) or f"req-{uuid.uuid4().hex[:12]}"
+            )
             data_envelope = {
                 "request_id": req_id,
                 "conversation_id": active_conv_id,
@@ -262,7 +317,11 @@ class ChatService:
 
     async def close(self) -> None:
         """Close underlying pipeline resources."""
-        if self._owns_pipeline and not self._pipeline_closed and hasattr(self.pipeline, "close"):
+        if (
+            self._owns_pipeline
+            and not self._pipeline_closed
+            and hasattr(self.pipeline, "close")
+        ):
             self._pipeline_closed = True
             await self.pipeline.close()
 
@@ -273,5 +332,7 @@ class ChatService:
     async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    async def __aexit__(
+        self, exc_type: object, exc_val: object, exc_tb: object
+    ) -> None:
         await self.close()

@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator
 from fastapi import Depends, Request
 
 from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
+from app.integrations.auth_actor_delegation.errors import ActorDelegationException
 from app.integrations.database.session import get_client, get_database
 from app.integrations.database.unit_of_work import UnitOfWork
 from app.integrations.tenant_authorization.client import TenantAuthorizationClient
@@ -161,4 +163,28 @@ async def get_course_chat_context(
         user_id=context.user_id,
         course_id=course_id,
         request_id=context.request_id,
+    )
+
+
+async def get_delegation_issue_context(
+    request: Request,
+    context: TenantContext = Depends(get_course_chat_context),  # noqa: B008
+) -> DelegationIssueContext:
+    """Expose browser proof only after course authorization and only to the Auth adapter."""
+    if getattr(request.app.state, "auth_actor_delegation_client", None) is None:
+        raise ActorDelegationException("Actor delegation is unavailable.")
+    csrf_values = request.headers.getlist("x-csrf-token")
+    if (
+        len(csrf_values) != 1
+        or not csrf_values[0]
+        or any(c in csrf_values[0] for c in "\r\n")
+    ):
+        raise csrf_invalid()
+    return DelegationIssueContext(
+        tenant_id=context.tenant_id,
+        course_id=context.course_id or "",
+        actor_user_id=context.user_id,
+        request_id=context.request_id or "",
+        session_cookie=_session_cookie(request),
+        csrf_token=csrf_values[0],
     )

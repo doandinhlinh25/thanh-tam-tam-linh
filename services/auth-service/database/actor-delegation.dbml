@@ -1,0 +1,21 @@
+Project auth_actor_delegation {
+  Note: 'Additive Mongo collection. Auth owns identities/proof; Tenant owns authorization. No cross-service foreign keys.'
+}
+
+Table actor_delegations {
+  _id varchar [pk]
+  referenceHash varchar [unique, note: 'SHA256 of ad1 plus256 random bits; select:false; never raw proof']
+  issuerKeyBinding varchar [note: 'select:false; domain-separated HMAC binds proof to current Auth JWT signing configuration, never a shared key']
+  actorId varchar [note: 'Indexed Auth identity ObjectId']
+  binding json [note: 'select:false; minimal JWT claims copied only after signature/current identity validation; no raw cookie/JWT/CSRF/password']
+  tenantId varchar [note: 'Scope selector; not a foreign key or permission snapshot']
+  courseId varchar [note: 'Scope selector; Tenant CourseService checks current access']
+  action varchar [note: 'chat:ask only']
+  audiences json [note: 'Fixed retrieval and document audiences']
+  expiresAt timestamp [note: 'TTL expireAfterSeconds0; explicitly checked in every query; capped by JWT expiry']
+  revokedAt timestamp
+  createdAt timestamp
+  updatedAt timestamp
+}
+
+// Existing startup model.init creates indexes. No backfill, production migration or legacy session import.

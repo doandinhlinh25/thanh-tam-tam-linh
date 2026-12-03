@@ -1,4 +1,5 @@
 """Unit tests for CitationValidator."""
+
 import pytest
 
 from app.ai.citation_validator import CitationValidator
@@ -14,7 +15,9 @@ def test_citation_validator_placeholder():
 
 def test_extract_citation_indices():
     validator = CitationValidator()
-    text = "Theo quy trình tuyển sinh [1], học sinh cần nộp hồ sơ trước hạn [2] hoặc [1]."
+    text = (
+        "Theo quy trình tuyển sinh [1], học sinh cần nộp hồ sơ trước hạn [2] hoặc [1]."
+    )
     indices = validator.extract_citation_indices(text)
     assert indices == [1, 2]
 
@@ -30,13 +33,28 @@ def test_extract_citation_indices_empty_or_none():
     validator = CitationValidator()
     assert validator.extract_citation_indices("") == []
     assert validator.extract_citation_indices(None) == []
-    assert validator.extract_citation_indices("Câu trả lời không có trích dẫn nguồn.") == []
+    assert (
+        validator.extract_citation_indices("Câu trả lời không có trích dẫn nguồn.")
+        == []
+    )
 
 
 def test_validate_citations_valid():
     validator = CitationValidator()
-    ev1 = Evidence(evidence_id="ev-1", document_id="doc-1", document_name="Doc 1", text="Sample 1", retrieval_score=0.9)
-    ev2 = Evidence(evidence_id="ev-2", document_id="doc-2", document_name="Doc 2", text="Sample 2", retrieval_score=0.85)
+    ev1 = Evidence(
+        evidence_id="ev-1",
+        document_id="doc-1",
+        document_name="Doc 1",
+        text="Sample 1",
+        retrieval_score=0.9,
+    )
+    ev2 = Evidence(
+        evidence_id="ev-2",
+        document_id="doc-2",
+        document_name="Doc 2",
+        text="Sample 2",
+        retrieval_score=0.85,
+    )
 
     answer = "Thông tin phần một [1] và phần hai [2]."
     assert validator.validate_citations(answer, [ev1, ev2]) is True
@@ -44,7 +62,13 @@ def test_validate_citations_valid():
 
 def test_validate_citations_out_of_bounds():
     validator = CitationValidator()
-    ev1 = Evidence(evidence_id="ev-1", document_id="doc-1", document_name="Doc 1", text="Sample 1", retrieval_score=0.9)
+    ev1 = Evidence(
+        evidence_id="ev-1",
+        document_id="doc-1",
+        document_name="Doc 1",
+        text="Sample 1",
+        retrieval_score=0.9,
+    )
 
     answer = "Thông tin tham khảo từ [2]."
     assert validator.validate_citations(answer, [ev1]) is False
@@ -52,7 +76,13 @@ def test_validate_citations_out_of_bounds():
 
 def test_validate_citations_zero_index():
     validator = CitationValidator()
-    ev1 = Evidence(evidence_id="ev-1", document_id="doc-1", document_name="Doc 1", text="Sample 1", retrieval_score=0.9)
+    ev1 = Evidence(
+        evidence_id="ev-1",
+        document_id="doc-1",
+        document_name="Doc 1",
+        text="Sample 1",
+        retrieval_score=0.9,
+    )
 
     answer = "Nguồn trích dẫn [0]."
     assert validator.validate_citations(answer, [ev1]) is False
@@ -60,7 +90,13 @@ def test_validate_citations_zero_index():
 
 def test_validate_citations_no_citations_in_answer():
     validator = CitationValidator()
-    ev1 = Evidence(evidence_id="ev-1", document_id="doc-1", document_name="Doc 1", text="Sample 1", retrieval_score=0.9)
+    ev1 = Evidence(
+        evidence_id="ev-1",
+        document_id="doc-1",
+        document_name="Doc 1",
+        text="Sample 1",
+        retrieval_score=0.9,
+    )
 
     answer = "Câu trả lời đúng sự thật nhưng không có trích dẫn nguồn nào."
     assert validator.validate_citations(answer, [ev1]) is False
@@ -121,7 +157,13 @@ def test_build_citations_success():
 
 def test_build_citations_out_of_bounds_raises_exception():
     validator = CitationValidator()
-    ev1 = Evidence(evidence_id="ev-1", document_id="doc-1", document_name="Doc 1", text="Sample", retrieval_score=0.9)
+    ev1 = Evidence(
+        evidence_id="ev-1",
+        document_id="doc-1",
+        document_name="Doc 1",
+        text="Sample",
+        retrieval_score=0.9,
+    )
 
     answer = "Tham khảo [5]."
     with pytest.raises(CitationVerificationFailedException) as exc_info:
@@ -175,21 +217,32 @@ def test_extract_citation_indices_huge_range_guarded():
 
 def test_build_citations_enforces_openapi_page_and_snippet_rules():
     validator = CitationValidator()
-    ev_empty_text = Evidence(
+    ev_inverted = Evidence(
         evidence_id="ev-empty",
         document_id="doc-1",
         document_name="Regulations.pdf",
         text="",
         page_from=8,
-        page_to=3,  # Invalid: page_to < page_from
+        page_to=3,
         retrieval_score=0.9,
     )
+    assert ev_inverted.page_to == 3
+    with pytest.raises(CitationVerificationFailedException):
+        validator.build_citations("Nguồn [1]", [ev_inverted])
 
-    citations = validator.build_citations("Nguồn [1]", [ev_empty_text])
+    ev_valid = Evidence(
+        evidence_id="ev-valid",
+        document_id="doc-1",
+        document_name="Regulations.pdf",
+        text="",
+        page_from=8,
+        page_to=8,
+        retrieval_score=0.9,
+    )
+    citations = validator.build_citations("Nguồn [1]", [ev_valid])
     assert len(citations) == 1
     cit = citations[0]
 
-    # page_to must be >= page_from
     assert cit.page_from == 8
     assert cit.page_to == 8
     assert cit.page_to >= cit.page_from
@@ -197,6 +250,26 @@ def test_build_citations_enforces_openapi_page_and_snippet_rules():
     # snippet minLength >= 1
     assert len(cit.snippet) > 0
     assert cit.snippet == "Regulations.pdf"
+
+
+def test_build_citations_keeps_large_page_numbers_exact():
+    """A citation preserves integer pages beyond float's exact range."""
+    import json
+
+    large_page = 9007199254740993
+    evidence = Evidence(
+        evidence_id="ev-large",
+        document_id="doc-large",
+        document_name="Large.pdf",
+        text="content",
+        page_from=large_page,
+        page_to=large_page + 1,
+    )
+    citation = CitationValidator().build_citations("Nguồn [1]", [evidence])[0]
+
+    assert citation.page_from == large_page
+    assert citation.page_to == large_page + 1
+    assert json.loads(json.dumps(citation.to_dict()))["page_from"] == large_page
 
 
 def test_extract_citation_indices_asian_brackets():
@@ -215,12 +288,25 @@ def test_extract_citation_indices_asian_brackets():
 def test_extract_citation_indices_round_brackets():
     validator = CitationValidator()
     # At sentence boundary or after word
-    assert validator.extract_citation_indices("Thời hạn nộp bài là 15 tháng 12 (1).") == [1]
-    assert validator.extract_citation_indices("Khóa học gồm 3 tín chỉ (1, 2).") == [1, 2]
-    assert validator.extract_citation_indices("Chi tiết điểm quá trình (1-3).") == [1, 2, 3]
+    assert validator.extract_citation_indices(
+        "Thời hạn nộp bài là 15 tháng 12 (1)."
+    ) == [1]
+    assert validator.extract_citation_indices("Khóa học gồm 3 tín chỉ (1, 2).") == [
+        1,
+        2,
+    ]
+    assert validator.extract_citation_indices("Chi tiết điểm quá trình (1-3).") == [
+        1,
+        2,
+        3,
+    ]
     # Explicit prefix inside parentheses
-    assert validator.extract_citation_indices("Theo tài liệu (Source 1), thời gian thi là tuần 16.") == [1]
-    assert validator.extract_citation_indices("Theo tài liệu (Doc 2), điểm liệt là 4.") == [2]
+    assert validator.extract_citation_indices(
+        "Theo tài liệu (Source 1), thời gian thi là tuần 16."
+    ) == [1]
+    assert validator.extract_citation_indices(
+        "Theo tài liệu (Doc 2), điểm liệt là 4."
+    ) == [2]
 
 
 def test_extract_citation_indices_ignores_numbered_lists_in_round_brackets():
@@ -232,7 +318,10 @@ def test_extract_citation_indices_ignores_numbered_lists_in_round_brackets():
 
 def test_extract_citation_indices_with_citation_prefixes():
     validator = CitationValidator()
-    assert validator.extract_citation_indices("Trích từ [Source 1] và [Source 2].") == [1, 2]
+    assert validator.extract_citation_indices("Trích từ [Source 1] và [Source 2].") == [
+        1,
+        2,
+    ]
     assert validator.extract_citation_indices("Nguồn tham khảo [Doc 3].") == [3]
     assert validator.extract_citation_indices("Theo [Tài liệu 1-3].") == [1, 2, 3]
     assert validator.extract_citation_indices("Theo quy định [#1] và [#2].") == [1, 2]
@@ -305,4 +394,3 @@ def test_build_citations_float_string_page_numbers():
     assert len(cits) == 1
     assert cits[0].page_from == 2
     assert cits[0].page_to == 4
-

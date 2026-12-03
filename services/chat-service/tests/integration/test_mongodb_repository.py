@@ -1,4 +1,5 @@
 """Repository and transaction integration tests against a real rs0 deployment."""
+
 import asyncio
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -10,12 +11,21 @@ from app.domain.entities.conversation import Conversation
 from app.domain.entities.feedback import Feedback
 from app.domain.entities.message import Message
 from app.domain.value_objects.citation import ChatCitation
+from app.domain.value_objects.retrieval_provenance import RetrievalProvenance
 
 
 def conversation(owner="u1", tenant="t1", identifier=None):
     now = datetime.now(UTC)
-    return Conversation(identifier or f"conv-{uuid4().hex}", tenant, owner, "course-1", "title",
-                        now, now, source_scope="course_only")
+    return Conversation(
+        identifier or f"conv-{uuid4().hex}",
+        tenant,
+        owner,
+        "course-1",
+        "title",
+        now,
+        now,
+        source_scope="course_only",
+    )
 
 
 @pytest.mark.asyncio
@@ -41,21 +51,30 @@ async def test_message_order_citations_and_cursor_pagination(mongo_uow):
     conv = conversation()
     await mongo_uow.conversations.save(conv)
     created = datetime(2026, 1, 1, tzinfo=UTC)
-    citation = ChatCitation("cit-1", "ev-1", "official", "doc-1", "Doc", 3, 4, "snippet")
+    citation = ChatCitation(
+        "cit-1", "ev-1", "official", "doc-1", "Doc", 3, 4, "snippet"
+    )
     for mid in ("msg-a", "msg-b", "msg-c"):
-        await mongo_uow.messages.save(Message(mid, conv.id, "assistant", mid, created, citations=[citation]))
+        await mongo_uow.messages.save(
+            Message(mid, conv.id, "assistant", mid, created, citations=[citation])
+        )
     await mongo_uow.commit()
     first = await mongo_uow.messages.list_by_conversation(conv.id, "t1", "u1", limit=2)
     assert [m.id for m in first] == ["msg-a", "msg-b"]
     assert first[0].citations[0] == citation
     from app.core.pagination import encode_cursor
+
     cursor = encode_cursor(first[-1].created_at, first[-1].id)
-    rest = await mongo_uow.messages.list_by_conversation(conv.id, "t1", "u1", cursor=cursor)
+    rest = await mongo_uow.messages.list_by_conversation(
+        conv.id, "t1", "u1", cursor=cursor
+    )
     assert [m.id for m in rest] == ["msg-c"]
 
 
 @pytest.mark.asyncio
-async def test_fast_chat_persists_user_before_assistant_with_bson_cursor_pagination(mongo_uow, monkeypatch):
+async def test_fast_chat_persists_user_before_assistant_with_bson_cursor_pagination(
+    mongo_uow, monkeypatch
+):
     from app.ai.pipeline import PipelineResult
     from app.domain.value_objects.tenant_context import TenantContext
     from app.services import chat_service as chat_service_module
@@ -70,7 +89,9 @@ async def test_fast_chat_persists_user_before_assistant_with_bson_cursor_paginat
 
     class FastPipeline:
         async def run(self, **_kwargs):
-            return PipelineResult(result_state="answered", answer="instant", citations=[], metadata={})
+            return PipelineResult(
+                result_state="answered", answer="instant", citations=[], metadata={}
+            )
 
     monkeypatch.setattr(chat_service_module, "datetime", FixedDateTime)
     service = ChatService(uow=mongo_uow, pipeline=FastPipeline())
@@ -90,7 +111,10 @@ async def test_fast_chat_persists_user_before_assistant_with_bson_cursor_paginat
         cursor=encode_cursor(first_page[0].created_at, first_page[0].id),
     )
 
-    assert [message.role for message in first_page + second_page] == ["user", "assistant"]
+    assert [message.role for message in first_page + second_page] == [
+        "user",
+        "assistant",
+    ]
     assert first_page[0].created_at.microsecond % 1000 == 0
     assert second_page[0].created_at.microsecond % 1000 == 0
     assert first_page[0].created_at < second_page[0].created_at
@@ -98,16 +122,35 @@ async def test_fast_chat_persists_user_before_assistant_with_bson_cursor_paginat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("iteration", range(3))
-async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(mongo_uow, monkeypatch, iteration):
+async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(
+    mongo_uow, monkeypatch, iteration
+):
     from app.integrations.database.unit_of_work import UnitOfWork
     from app.services.conversation_service import ConversationService
 
     conv = conversation(identifier=f"conv-feedback-first-{iteration}")
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message(
-        f"msg-feedback-first-{iteration}", conv.id, "assistant", "answer", datetime.now(UTC),
-        citations=[ChatCitation("cit-race", "ev-race", "official", "doc-race", "Doc", 1, 1, "snapshot")],
-    ))
+    await mongo_uow.messages.save(
+        Message(
+            f"msg-feedback-first-{iteration}",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[
+                ChatCitation(
+                    "cit-race",
+                    "ev-race",
+                    "official",
+                    "doc-race",
+                    "Doc",
+                    1,
+                    1,
+                    "snapshot",
+                )
+            ],
+        )
+    )
     await mongo_uow.commit()
 
     feedback_uow = UnitOfWork(mongo_uow.client, mongo_uow.database)
@@ -138,14 +181,22 @@ async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(mongo_uo
             begin_count += 1
         await original_begin()
 
-    monkeypatch.setattr(feedback_uow.conversations, "fence_feedback_write", pause_after_fence)
+    monkeypatch.setattr(
+        feedback_uow.conversations, "fence_feedback_write", pause_after_fence
+    )
     monkeypatch.setattr(delete_uow.conversations, "delete", pause_before_parent_delete)
     monkeypatch.setattr(delete_uow, "begin", count_begin)
 
     async def submit_feedback():
-        await feedback_uow.feedbacks.save(Feedback(
-            f"fb-feedback-first-{iteration}", f"msg-feedback-first-{iteration}", "u1", "positive", tenant_id="t1"
-        ))
+        await feedback_uow.feedbacks.save(
+            Feedback(
+                f"fb-feedback-first-{iteration}",
+                f"msg-feedback-first-{iteration}",
+                "u1",
+                "positive",
+                tenant_id="t1",
+            )
+        )
         await feedback_uow.commit()
 
     delete_service = ConversationService(
@@ -155,7 +206,9 @@ async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(mongo_uo
     delete_task = None
     try:
         await asyncio.wait_for(feedback_fenced.wait(), timeout=5)
-        delete_task = asyncio.create_task(delete_service.delete_conversation("t1", "u1", conv.id))
+        delete_task = asyncio.create_task(
+            delete_service.delete_conversation("t1", "u1", conv.id)
+        )
         await asyncio.wait_for(delete_waiting.wait(), timeout=5)
         assert feedback_uow.session is not delete_uow.session
         finish_feedback.set()
@@ -183,16 +236,35 @@ async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(mongo_uo
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("iteration", range(3))
-async def test_hard_delete_wins_race_and_feedback_is_rejected(mongo_uow, monkeypatch, iteration):
+async def test_hard_delete_wins_race_and_feedback_is_rejected(
+    mongo_uow, monkeypatch, iteration
+):
     from app.integrations.database.unit_of_work import UnitOfWork
     from app.services.conversation_service import ConversationService
 
     conv = conversation(identifier=f"conv-delete-first-{iteration}")
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message(
-        f"msg-delete-first-{iteration}", conv.id, "assistant", "answer", datetime.now(UTC),
-        citations=[ChatCitation("cit-delete-race", "ev-delete-race", "official", "doc-race", "Doc", 1, 1, "snapshot")],
-    ))
+    await mongo_uow.messages.save(
+        Message(
+            f"msg-delete-first-{iteration}",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[
+                ChatCitation(
+                    "cit-delete-race",
+                    "ev-delete-race",
+                    "official",
+                    "doc-race",
+                    "Doc",
+                    1,
+                    1,
+                    "snapshot",
+                )
+            ],
+        )
+    )
     await mongo_uow.commit()
 
     feedback_uow = UnitOfWork(mongo_uow.client, mongo_uow.database)
@@ -222,19 +294,29 @@ async def test_hard_delete_wins_race_and_feedback_is_rejected(mongo_uow, monkeyp
         await original_feedback_begin()
 
     monkeypatch.setattr(delete_uow.conversations, "delete", pause_after_parent_delete)
-    monkeypatch.setattr(feedback_uow.conversations, "fence_feedback_write", signal_feedback_fence)
+    monkeypatch.setattr(
+        feedback_uow.conversations, "fence_feedback_write", signal_feedback_fence
+    )
     monkeypatch.setattr(feedback_uow, "begin", count_feedback_begin)
     delete_service = ConversationService(
         delete_uow.conversations, delete_uow.messages, delete_uow.feedbacks, delete_uow
     )
 
     async def submit_feedback():
-        await feedback_uow.feedbacks.save(Feedback(
-            f"fb-delete-first-{iteration}", f"msg-delete-first-{iteration}", "u1", "positive", tenant_id="t1"
-        ))
+        await feedback_uow.feedbacks.save(
+            Feedback(
+                f"fb-delete-first-{iteration}",
+                f"msg-delete-first-{iteration}",
+                "u1",
+                "positive",
+                tenant_id="t1",
+            )
+        )
         await feedback_uow.commit()
 
-    delete_task = asyncio.create_task(delete_service.delete_conversation("t1", "u1", conv.id))
+    delete_task = asyncio.create_task(
+        delete_service.delete_conversation("t1", "u1", conv.id)
+    )
     feedback_task = None
     try:
         await asyncio.wait_for(parent_deleted.wait(), timeout=5)
@@ -264,22 +346,51 @@ async def test_hard_delete_wins_race_and_feedback_is_rejected(mongo_uow, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_hard_delete_failure_rolls_back_all_cascade_writes(mongo_uow, monkeypatch):
+async def test_hard_delete_failure_rolls_back_all_cascade_writes(
+    mongo_uow, monkeypatch
+):
     from app.services.conversation_service import ConversationService
 
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message(
-        "msg-delete-rollback", conv.id, "assistant", "answer", datetime.now(UTC),
-        citations=[ChatCitation("cit-delete-rollback", "ev-rb", "official", "doc-rb", "Doc", 1, 1, "snapshot")],
-    ))
-    await mongo_uow.feedbacks.save(Feedback("fb-delete-rollback", "msg-delete-rollback", "u1", "positive", tenant_id="t1"))
+    await mongo_uow.messages.save(
+        Message(
+            "msg-delete-rollback",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[
+                ChatCitation(
+                    "cit-delete-rollback",
+                    "ev-rb",
+                    "official",
+                    "doc-rb",
+                    "Doc",
+                    1,
+                    1,
+                    "snapshot",
+                )
+            ],
+        )
+    )
+    await mongo_uow.feedbacks.save(
+        Feedback(
+            "fb-delete-rollback",
+            "msg-delete-rollback",
+            "u1",
+            "positive",
+            tenant_id="t1",
+        )
+    )
     await mongo_uow.commit()
 
     async def fail_message_delete(*_args, **_kwargs):
         raise RuntimeError("forced cascade failure")
 
-    monkeypatch.setattr(mongo_uow.messages, "delete_by_conversation", fail_message_delete)
+    monkeypatch.setattr(
+        mongo_uow.messages, "delete_by_conversation", fail_message_delete
+    )
     service = ConversationService(
         mongo_uow.conversations, mongo_uow.messages, mongo_uow.feedbacks, mongo_uow
     )
@@ -287,24 +398,62 @@ async def test_hard_delete_failure_rolls_back_all_cascade_writes(mongo_uow, monk
         await service.delete_conversation("t1", "u1", conv.id)
 
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is not None
-    assert await mongo_uow.database["messages"].count_documents({"conversationId": conv.id}) == 1
-    assert await mongo_uow.database["feedback"].count_documents({"conversationId": conv.id}) == 1
-    assert await mongo_uow.database["citation_snapshots"].count_documents({"conversationId": conv.id}) == 1
+    assert (
+        await mongo_uow.database["messages"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
+    assert (
+        await mongo_uow.database["feedback"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
+    assert (
+        await mongo_uow.database["citation_snapshots"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
 
 
 @pytest.mark.asyncio
-async def test_hard_delete_commit_failure_aborts_without_partial_writes(mongo_uow, monkeypatch):
+async def test_hard_delete_commit_failure_aborts_without_partial_writes(
+    mongo_uow, monkeypatch
+):
     from pymongo.errors import OperationFailure
 
     from app.services.conversation_service import ConversationService
 
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message(
-        "msg-commit-failure", conv.id, "assistant", "answer", datetime.now(UTC),
-        citations=[ChatCitation("cit-commit-failure", "ev-rb", "official", "doc-rb", "Doc", 1, 1, "snapshot")],
-    ))
-    await mongo_uow.feedbacks.save(Feedback("fb-commit-failure", "msg-commit-failure", "u1", "positive", tenant_id="t1"))
+    await mongo_uow.messages.save(
+        Message(
+            "msg-commit-failure",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[
+                ChatCitation(
+                    "cit-commit-failure",
+                    "ev-rb",
+                    "official",
+                    "doc-rb",
+                    "Doc",
+                    1,
+                    1,
+                    "snapshot",
+                )
+            ],
+        )
+    )
+    await mongo_uow.feedbacks.save(
+        Feedback(
+            "fb-commit-failure", "msg-commit-failure", "u1", "positive", tenant_id="t1"
+        )
+    )
     await mongo_uow.commit()
 
     await mongo_uow.begin()
@@ -321,9 +470,24 @@ async def test_hard_delete_commit_failure_aborts_without_partial_writes(mongo_uo
         await service.delete_conversation("t1", "u1", conv.id)
 
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is not None
-    assert await mongo_uow.database["messages"].count_documents({"conversationId": conv.id}) == 1
-    assert await mongo_uow.database["feedback"].count_documents({"conversationId": conv.id}) == 1
-    assert await mongo_uow.database["citation_snapshots"].count_documents({"conversationId": conv.id}) == 1
+    assert (
+        await mongo_uow.database["messages"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
+    assert (
+        await mongo_uow.database["feedback"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
+    assert (
+        await mongo_uow.database["citation_snapshots"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 1
+    )
 
 
 @pytest.mark.asyncio
@@ -349,7 +513,12 @@ async def test_conversation_repository_requires_tenant_and_owner(mongo_uow):
     with pytest.raises(TypeError):
         await mongo_uow.conversations.delete(conv.id, user_id="u1", hard_delete=True)
 
-    assert await mongo_uow.conversations.delete(conv.id, "t1", "wrong-owner", hard_delete=True) is False
+    assert (
+        await mongo_uow.conversations.delete(
+            conv.id, "t1", "wrong-owner", hard_delete=True
+        )
+        is False
+    )
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is not None
 
 
@@ -359,8 +528,15 @@ async def test_conversation_owner_sensitive_access_rejects_cross_tenant(mongo_uo
     await mongo_uow.conversations.save(conv)
     await mongo_uow.commit()
 
-    assert await mongo_uow.conversations.get_by_id(conv.id, "other-tenant", "u1") is None
-    assert await mongo_uow.conversations.delete(conv.id, "other-tenant", "u1", hard_delete=True) is False
+    assert (
+        await mongo_uow.conversations.get_by_id(conv.id, "other-tenant", "u1") is None
+    )
+    assert (
+        await mongo_uow.conversations.delete(
+            conv.id, "other-tenant", "u1", hard_delete=True
+        )
+        is False
+    )
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is not None
 
 
@@ -368,21 +544,35 @@ async def test_conversation_owner_sensitive_access_rejects_cross_tenant(mongo_uo
 async def test_feedback_upsert_is_idempotent_and_keeps_id(mongo_uow):
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message("msg-feedback", conv.id, "assistant", "answer", datetime.now(UTC)))
+    await mongo_uow.messages.save(
+        Message("msg-feedback", conv.id, "assistant", "answer", datetime.now(UTC))
+    )
     fb = Feedback("fb-original", "msg-feedback", "u1", "positive", tenant_id="t1")
     await mongo_uow.feedbacks.save(fb)
     await mongo_uow.commit()
     first_id = fb.id
-    await mongo_uow.feedbacks.save(Feedback("fb-new", "msg-feedback", "u1", "negative", tenant_id="t1"))
+    await mongo_uow.feedbacks.save(
+        Feedback("fb-new", "msg-feedback", "u1", "negative", tenant_id="t1")
+    )
     await mongo_uow.commit()
-    current = await mongo_uow.feedbacks.get_by_message_and_user("msg-feedback", "u1", "t1")
+    current = await mongo_uow.feedbacks.get_by_message_and_user(
+        "msg-feedback", "u1", "t1"
+    )
     assert current.id == first_id
     assert current.rating == "negative"
     assert (await mongo_uow.database["conversations"].find_one({"_id": conv.id}))[
         "feedbackFence"
     ] == 2
-    assert await mongo_uow.feedbacks.get_by_message_and_user("msg-feedback", "other", "t1") is None
-    assert await mongo_uow.feedbacks.get_by_message_and_user("msg-feedback", "u1", "other-tenant") is None
+    assert (
+        await mongo_uow.feedbacks.get_by_message_and_user("msg-feedback", "other", "t1")
+        is None
+    )
+    assert (
+        await mongo_uow.feedbacks.get_by_message_and_user(
+            "msg-feedback", "u1", "other-tenant"
+        )
+        is None
+    )
 
 
 @pytest.mark.asyncio
@@ -391,14 +581,17 @@ async def test_feedback_concurrent_upsert_is_atomic_and_keeps_single_id(mongo_uo
 
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message(
-        "msg-feedback-race", conv.id, "assistant", "answer", datetime.now(UTC)))
+    await mongo_uow.messages.save(
+        Message("msg-feedback-race", conv.id, "assistant", "answer", datetime.now(UTC))
+    )
     await mongo_uow.commit()
 
     async def submit(identifier, rating):
         uow = UnitOfWork(mongo_uow.client, mongo_uow.database)
         try:
-            feedback = Feedback(identifier, "msg-feedback-race", "u1", rating, tenant_id="t1")
+            feedback = Feedback(
+                identifier, "msg-feedback-race", "u1", rating, tenant_id="t1"
+            )
             await uow.feedbacks.save(feedback)
             await uow.commit()
             return feedback.id
@@ -406,10 +599,15 @@ async def test_feedback_concurrent_upsert_is_atomic_and_keeps_single_id(mongo_uo
             await uow.close()
 
     first_id, second_id = await asyncio.gather(
-        submit("fb-race-a", "positive"), submit("fb-race-b", "negative"))
+        submit("fb-race-a", "positive"), submit("fb-race-b", "negative")
+    )
     assert first_id == second_id
-    assert await mongo_uow.database["feedback"].count_documents({
-        "tenantId": "t1", "messageId": "msg-feedback-race", "userId": "u1"}) == 1
+    assert (
+        await mongo_uow.database["feedback"].count_documents(
+            {"tenantId": "t1", "messageId": "msg-feedback-race", "userId": "u1"}
+        )
+        == 1
+    )
 
 
 @pytest.mark.asyncio
@@ -429,22 +627,62 @@ async def test_index_migration_is_idempotent(mongo_uow):
 async def test_transaction_rollback_removes_conversation_and_children(mongo_uow):
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    await mongo_uow.messages.save(Message("msg-rollback", conv.id, "assistant", "answer", datetime.now(UTC),
-        citations=[ChatCitation("cit-rollback", "ev-rb", "official", "doc-rb", "Doc", 1, 1, "snapshot")]))
+    await mongo_uow.messages.save(
+        Message(
+            "msg-rollback",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[
+                ChatCitation(
+                    "cit-rollback",
+                    "ev-rb",
+                    "official",
+                    "doc-rb",
+                    "Doc",
+                    1,
+                    1,
+                    "snapshot",
+                )
+            ],
+            request_id="request-rollback",
+            retrieval_provenance=RetrievalProvenance(
+                "A", "retriever", "index", "embed"
+            ),
+        )
+    )
     await mongo_uow.rollback()
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is None
     assert await mongo_uow.messages.get_by_id("msg-rollback", "t1", "u1") is None
-    assert await mongo_uow.database["citation_snapshots"].count_documents({"messageId": "msg-rollback"}) == 0
+    assert (
+        await mongo_uow.database["citation_snapshots"].count_documents(
+            {"messageId": "msg-rollback"}
+        )
+        == 0
+    )
 
 
 @pytest.mark.asyncio
 async def test_scoped_delete_removes_feedback_messages_and_snapshots(mongo_uow):
     conv = conversation()
     await mongo_uow.conversations.save(conv)
-    citation = ChatCitation("cit-delete", "ev-delete", "official", "doc-delete", "Doc", 1, 2, "snapshot")
-    await mongo_uow.messages.save(Message(
-        "msg-delete", conv.id, "assistant", "answer", datetime.now(UTC), citations=[citation]))
-    await mongo_uow.feedbacks.save(Feedback("fb-delete", "msg-delete", "u1", "positive", tenant_id="t1"))
+    citation = ChatCitation(
+        "cit-delete", "ev-delete", "official", "doc-delete", "Doc", 1, 2, "snapshot"
+    )
+    await mongo_uow.messages.save(
+        Message(
+            "msg-delete",
+            conv.id,
+            "assistant",
+            "answer",
+            datetime.now(UTC),
+            citations=[citation],
+        )
+    )
+    await mongo_uow.feedbacks.save(
+        Feedback("fb-delete", "msg-delete", "u1", "positive", tenant_id="t1")
+    )
     await mongo_uow.commit()
     await mongo_uow.begin()
     assert await mongo_uow.feedbacks.delete_by_conversation(conv.id, "t1", "u1") == 1
@@ -452,15 +690,34 @@ async def test_scoped_delete_removes_feedback_messages_and_snapshots(mongo_uow):
     assert await mongo_uow.conversations.delete(conv.id, "t1", "u1", hard_delete=True)
     await mongo_uow.commit()
     assert await mongo_uow.conversations.get_by_id(conv.id, "t1", "u1") is None
-    assert await mongo_uow.database["messages"].count_documents({"conversationId": conv.id}) == 0
-    assert await mongo_uow.database["feedback"].count_documents({"conversationId": conv.id}) == 0
-    assert await mongo_uow.database["citation_snapshots"].count_documents({"messageId": "msg-delete"}) == 0
+    assert (
+        await mongo_uow.database["messages"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 0
+    )
+    assert (
+        await mongo_uow.database["feedback"].count_documents(
+            {"conversationId": conv.id}
+        )
+        == 0
+    )
+    assert (
+        await mongo_uow.database["citation_snapshots"].count_documents(
+            {"messageId": "msg-delete"}
+        )
+        == 0
+    )
 
 
 @pytest.mark.asyncio
 async def test_database_outage_fails_without_fallback():
     from pymongo import AsyncMongoClient
-    client = AsyncMongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=250", serverSelectionTimeoutMS=250)
+
+    client = AsyncMongoClient(
+        "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=250",
+        serverSelectionTimeoutMS=250,
+    )
     try:
         with pytest.raises(ServerSelectionTimeoutError):
             await client.admin.command("ping")

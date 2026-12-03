@@ -1,5 +1,6 @@
 """Unit tests for ChatService, AIPipeline, and AnswerValidator."""
-from datetime import UTC
+
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -8,10 +9,69 @@ from app.ai.answer_validator import AnswerValidator
 from app.ai.llm.schemas import LLMResponse
 from app.ai.pipeline import AIPipeline, PipelineResult
 from app.ai.refusal_policy import RefusalPolicy
+from app.ai.retrieval.result import RetrievalBatch
 from app.domain.value_objects.citation import ChatCitation
 from app.domain.value_objects.evidence import Evidence
 from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import (
+    DelegationIssueContext,
+    OpaqueActorDelegation,
+)
+from app.integrations.auth_actor_delegation.errors import ActorDelegationException
 from app.services.chat_service import ChatService
+from app.services.errors import ProviderInvalidResponseError
+
+
+class _SyntheticAuth:
+    async def issue(self, _context):
+        return OpaqueActorDelegation("synthetic-reference"), datetime.now(
+            UTC
+        ) + timedelta(seconds=60)
+
+    async def revoke(self, _reference):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_pipeline_boundaries(monkeypatch):
+    """Inject contract-valid local fixtures into direct pipeline unit tests only."""
+    original_run = AIPipeline.run
+
+    async def run(self, user_query, tenant_context, delegation_context=None):
+        if tenant_context is None:
+            return await original_run(
+                self, user_query, tenant_context, delegation_context
+            )
+        if self.auth_delegation_client is None:
+            self.auth_delegation_client = _SyntheticAuth()
+        delegation_context = delegation_context or DelegationIssueContext(
+            tenant_id=tenant_context.tenant_id,
+            course_id=tenant_context.course_id,
+            actor_user_id=tenant_context.user_id,
+            request_id="test-request",
+            session_cookie="tokenAdmin=synthetic",
+            csrf_token="synthetic-csrf",
+        )
+        original_retrieve = self.retrieval_client.retrieve
+        self.retrieval_client._synthetic_original_retrieve = original_retrieve
+
+        async def retrieve(request, reference):
+            result = await original_retrieve(request, reference)
+            if isinstance(result, list):
+                return RetrievalBatch(
+                    request.request_id,
+                    "A",
+                    "synthetic-retriever",
+                    "synthetic-index",
+                    "synthetic-embedding",
+                    tuple(result),
+                )
+            return result
+
+        monkeypatch.setattr(self.retrieval_client, "retrieve", retrieve)
+        return await original_run(self, user_query, tenant_context, delegation_context)
+
+    monkeypatch.setattr(AIPipeline, "run", run)
 
 
 def test_chat_service_placeholder():
@@ -20,6 +80,7 @@ def test_chat_service_placeholder():
 
 
 # --- AnswerValidator Unit Tests ---
+
 
 def test_answer_validator_grounded_answer():
     validator = AnswerValidator()
@@ -68,9 +129,9 @@ def test_answer_validator_hallucination_disjoint_context():
 
 # --- AIPipeline Unit Tests ---
 
+
 @pytest.mark.asyncio
-async def test_ai_pipeline_insufficient_evidence_scenario():
-    """When evidence is insufficient, return insufficient_evidence and refusal without calling LLM."""
+async def test_ai_pipeline_does_not_threshold_unscaled_retrieval_scores():
     mock_retrieval_client = AsyncMock()
     # Evidence score is 0.40, below default threshold 0.65
     low_confidence_ev = Evidence(
@@ -90,18 +151,14 @@ async def test_ai_pipeline_insufficient_evidence_scenario():
         min_confidence=0.65,
     )
 
-    tenant_context = TenantContext(tenant_id="tenant-1", user_id="user-1", course_id="course-1")
-    result = await pipeline.run(user_query="How to submit homework?", tenant_context=tenant_context)
-
-    assert isinstance(result, PipelineResult)
-    assert result.result_state == "insufficient_evidence"
-    assert result.status == "insufficient_evidence"
-    assert result.citations == []
-    assert result.answer == RefusalPolicy.get_refusal("insufficient_evidence")
-    assert result.metadata["llm_called"] is False
-
-    # CRITICAL: Verify LLM was NOT invoked
-    mock_llm_provider.generate.assert_not_called()
+    tenant_context = TenantContext(
+        tenant_id="tenant-1", user_id="user-1", course_id="course-1"
+    )
+    with pytest.raises(ProviderInvalidResponseError):
+        await pipeline.run(
+            user_query="How to submit homework?", tenant_context=tenant_context
+        )
+    mock_llm_provider.generate.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -137,7 +194,9 @@ async def test_ai_pipeline_answered_scenario():
     )
 
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
-    result = await pipeline.run(user_query="Khi nào nộp bài cuối kỳ?", tenant_context=tenant_context)
+    result = await pipeline.run(
+        user_query="Khi nào nộp bài cuối kỳ?", tenant_context=tenant_context
+    )
 
     assert result.result_state == "answered"
     assert result.status == "answered"
@@ -157,8 +216,73 @@ async def test_ai_pipeline_answered_scenario():
 
 
 @pytest.mark.asyncio
-async def test_ai_pipeline_validation_failed_fallback_refusal():
-    """When LLM hallucinates out-of-bounds citations, pipeline returns refusal."""
+async def test_ai_pipeline_recognizes_semantic_refusal_without_citations():
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [
+        Evidence(
+            evidence_id="ev-refusal",
+            document_id="doc-1",
+            document_name="Course guide",
+            text="A relevant but insufficient excerpt.",
+            rank=1,
+        )
+    ]
+    provider = AsyncMock()
+    provider.generate.return_value = LLMResponse(
+        content="Không đủ thông tin [1].", model="synthetic-model"
+    )
+    pipeline = AIPipeline(retrieval_client=retrieval, llm_provider=provider)
+
+    result = await pipeline.run(
+        user_query="Question?",
+        tenant_context=TenantContext(tenant_id="t1", user_id="u1", course_id="c1"),
+    )
+
+    assert result.result_state == "insufficient_evidence"
+    assert result.answer == RefusalPolicy.get_refusal("insufficient_evidence")
+    assert result.citations == []
+    assert result.metadata["reason"] == "semantic_refusal"
+    assert result.metadata["llm_called"] is True
+    provider.generate.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_ai_pipeline_grounding_uses_only_cited_evidence():
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [
+        Evidence(
+            evidence_id="ev-a",
+            document_id="doc-a",
+            document_name="Uncited source",
+            text="Unrelated material about laboratory safety.",
+            rank=1,
+        ),
+        Evidence(
+            evidence_id="ev-b",
+            document_id="doc-b",
+            document_name="Uncited source",
+            text="Course deadline is December 20.",
+            rank=2,
+        ),
+    ]
+    provider = AsyncMock()
+    provider.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic-model"
+    )
+    pipeline = AIPipeline(retrieval_client=retrieval, llm_provider=provider)
+
+    with pytest.raises(ProviderInvalidResponseError):
+        await pipeline.run(
+            user_query="When is the deadline?",
+            tenant_context=TenantContext(tenant_id="t1", user_id="u1", course_id="c1"),
+        )
+
+    provider.generate.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_ai_pipeline_invalid_citation_is_typed_failure():
+    """An out-of-bounds model citation is a typed failure, never an empty success."""
     mock_retrieval_client = AsyncMock()
     ev1 = Evidence(
         evidence_id="ev-1",
@@ -182,11 +306,8 @@ async def test_ai_pipeline_validation_failed_fallback_refusal():
     )
 
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
-    result = await pipeline.run(user_query="Câu hỏi", tenant_context=tenant_context)
-
-    assert result.result_state == "insufficient_evidence"
-    assert result.citations == []
-    assert result.answer == RefusalPolicy.get_refusal("validation_failed")
+    with pytest.raises(ProviderInvalidResponseError):
+        await pipeline.run(user_query="Câu hỏi", tenant_context=tenant_context)
 
 
 @pytest.mark.asyncio
@@ -205,7 +326,9 @@ async def test_chat_service_answer_question_delegation():
     res = await chat_service.answer_question(context, "Thử nghiệm")
 
     assert res.result_state == "answered"
-    mock_pipeline.run.assert_called_once_with(user_query="Thử nghiệm", tenant_context=context)
+    mock_pipeline.run.assert_called_once_with(
+        user_query="Thử nghiệm", tenant_context=context
+    )
 
 
 @pytest.mark.asyncio
@@ -223,13 +346,13 @@ async def test_ai_pipeline_empty_query():
 
     assert result.result_state == "insufficient_evidence"
     assert result.citations == []
-    mock_retrieval_client.retrieve.assert_not_called()
+    mock_retrieval_client._synthetic_original_retrieve.assert_not_called()
     mock_llm_provider.generate.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_ai_pipeline_with_range_and_roman_citations():
-    """Verify AIPipeline properly extracts and builds citations when LLM generates range or Roman notation."""
+async def test_ai_pipeline_with_range_and_rejects_roman_citations():
+    """Accept numeric ranges and reject non-canonical Roman citations."""
     mock_retrieval_client = AsyncMock()
     ev1 = Evidence(
         evidence_id="ev-101",
@@ -259,7 +382,9 @@ async def test_ai_pipeline_with_range_and_roman_citations():
         llm_provider=mock_llm_provider,
     )
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
-    result = await pipeline.run(user_query="Khi nào thi?", tenant_context=tenant_context)
+    result = await pipeline.run(
+        user_query="Khi nào thi?", tenant_context=tenant_context
+    )
 
     assert result.result_state == "answered"
     assert len(result.citations) == 2
@@ -271,17 +396,28 @@ async def test_ai_pipeline_with_range_and_roman_citations():
         content="Quy chế thi được ban hành chính thức [i].",
         model="gpt-4o",
     )
-    result_roman = await pipeline.run(user_query="Quy chế thi?", tenant_context=tenant_context)
-    assert result_roman.result_state == "answered"
-    assert len(result_roman.citations) == 1
-    assert result_roman.citations[0].evidence_id == "ev-101"
+    with pytest.raises(ProviderInvalidResponseError):
+        await pipeline.run(user_query="Quy chế thi?", tenant_context=tenant_context)
 
 
 def test_answer_validator_expanded_refusal_indicators():
     validator = AnswerValidator()
-    assert validator.validate("Rất tiếc, tài liệu không đề cập đến thông tin này.", context="") is True
-    assert validator.validate("Hiện tại chưa có thông tin về vấn đề này.", context="") is True
-    assert validator.validate("Tôi không biết thông tin này do tài liệu không có.", context="") is True
+    assert (
+        validator.validate(
+            "Rất tiếc, tài liệu không đề cập đến thông tin này.", context=""
+        )
+        is True
+    )
+    assert (
+        validator.validate("Hiện tại chưa có thông tin về vấn đề này.", context="")
+        is True
+    )
+    assert (
+        validator.validate(
+            "Tôi không biết thông tin này do tài liệu không có.", context=""
+        )
+        is True
+    )
 
 
 def test_answer_validator_range_citation_grounding():
@@ -329,11 +465,13 @@ async def test_ai_pipeline_metadata_conforms_to_openapi():
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
 
     # 1. Answered scenario metadata
-    res = await pipeline.run(user_query="Quy định tốt nghiệp?", tenant_context=tenant_context)
+    res = await pipeline.run(
+        user_query="Quy định tốt nghiệp?", tenant_context=tenant_context
+    )
     assert res.result_state == "answered"
     meta = res.metadata
     assert meta["variant"] == "A"
-    assert meta["retriever_version"] == "v1.0"
+    assert meta["retriever_version"] == "synthetic-retriever"
     assert meta["reranker_version"] is None
     assert meta["llm_model"] == "gpt-4o"
     assert meta["prompt_version"] == "v1"
@@ -341,12 +479,14 @@ async def test_ai_pipeline_metadata_conforms_to_openapi():
     assert meta["latency_ms"] >= 0
 
     # 2. Insufficient evidence scenario metadata
-    mock_retrieval_client.retrieve.return_value = []
-    res_insufficient = await pipeline.run(user_query="Câu hỏi không có đáp án?", tenant_context=tenant_context)
+    mock_retrieval_client._synthetic_original_retrieve.return_value = []
+    res_insufficient = await pipeline.run(
+        user_query="Câu hỏi không có đáp án?", tenant_context=tenant_context
+    )
     assert res_insufficient.result_state == "insufficient_evidence"
     meta_ins = res_insufficient.metadata
     assert meta_ins["variant"] == "A"
-    assert meta_ins["retriever_version"] == "v1.0"
+    assert meta_ins["retriever_version"] == "synthetic-retriever"
     assert meta_ins["reranker_version"] is None
     assert meta_ins["llm_model"] is None
     assert meta_ins["prompt_version"] is None
@@ -374,7 +514,9 @@ async def test_ai_pipeline_with_asian_brackets():
     pipeline = AIPipeline(retrieval_client=mock_retrieval_client, llm_provider=mock_llm)
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
 
-    res = await pipeline.run(user_query="Thông tin từ khoa?", tenant_context=tenant_context)
+    res = await pipeline.run(
+        user_query="Thông tin từ khoa?", tenant_context=tenant_context
+    )
     assert res.result_state == "answered"
     assert len(res.citations) == 1
     assert res.citations[0].evidence_id == "ev-asian-1"
@@ -462,9 +604,13 @@ async def test_ai_pipeline_with_parenthesized_citations():
         model="gpt-4o",
     )
 
-    async with AIPipeline(retrieval_client=mock_retrieval_client, llm_provider=mock_llm) as pipeline:
+    async with AIPipeline(
+        retrieval_client=mock_retrieval_client, llm_provider=mock_llm
+    ) as pipeline:
         tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
-        res = await pipeline.run(user_query="Thông tin môn học?", tenant_context=tenant_context)
+        res = await pipeline.run(
+            user_query="Thông tin môn học?", tenant_context=tenant_context
+        )
         assert res.result_state == "answered"
         assert len(res.citations) == 2
         assert res.citations[0].evidence_id == "ev-p1"
@@ -473,13 +619,13 @@ async def test_ai_pipeline_with_parenthesized_citations():
 
 @pytest.mark.asyncio
 async def test_ai_pipeline_handles_none_tenant_context():
-    """Verify AIPipeline handles tenant_context=None without throwing AttributeError."""
+    """An unverified identity cannot become a Retrieval assertion."""
     mock_retrieval_client = AsyncMock()
     mock_retrieval_client.retrieve.return_value = []
     pipeline = AIPipeline(retrieval_client=mock_retrieval_client)
 
-    res = await pipeline.run(user_query="Câu hỏi bất kỳ", tenant_context=None)
-    assert res.result_state == "insufficient_evidence"
+    with pytest.raises(ActorDelegationException):
+        await pipeline.run(user_query="Câu hỏi bất kỳ", tenant_context=None)
 
 
 @pytest.mark.asyncio
@@ -494,7 +640,9 @@ async def test_chat_service_async_context_manager():
     )
     mock_pipeline.close = AsyncMock()
 
-    async with ChatService(pipeline=mock_pipeline, uow=AsyncMock(), owns_pipeline=True) as service:
+    async with ChatService(
+        pipeline=mock_pipeline, uow=AsyncMock(), owns_pipeline=True
+    ) as service:
         ctx = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
         res = await service.answer_question(ctx, "Test query")
         assert res.result_state == "answered"
@@ -608,7 +756,9 @@ async def test_chat_service_uses_existing_conversation_when_supplied():
     )
 
     ctx = TenantContext(tenant_id="tenant-edu", user_id="student-1", course_id="cs101")
-    res = await service.answer_question(ctx, "Tiếp tục bài trước", conversation_id="conv-existing-999")
+    res = await service.answer_question(
+        ctx, "Tiếp tục bài trước", conversation_id="conv-existing-999"
+    )
 
     expected_owner_check = {
         "conversation_id": "conv-existing-999",
@@ -708,8 +858,14 @@ async def test_chat_service_conflict_scenarios():
 
     # 1. Course mismatch: conv course-A, request course-B
     conv_a = Conversation(
-        id="c-a", tenant_id="t1", user_id="u1", course_id="course-A",
-        source_scope="course_only", title="A", created_at=now, updated_at=now,
+        id="c-a",
+        tenant_id="t1",
+        user_id="u1",
+        course_id="course-A",
+        source_scope="course_only",
+        title="A",
+        created_at=now,
+        updated_at=now,
     )
     mock_conv_repo.get_by_id.return_value = conv_a
     ctx_b = TenantContext(tenant_id="t1", user_id="u1", course_id="course-B")
@@ -718,31 +874,47 @@ async def test_chat_service_conflict_scenarios():
 
     # 2. Personal conversation used in course chat: conv course_id is None, request course-A
     conv_personal = Conversation(
-        id="c-p", tenant_id="t1", user_id="u1", course_id=None,
-        source_scope="personal_only", title="Personal", created_at=now, updated_at=now,
+        id="c-p",
+        tenant_id="t1",
+        user_id="u1",
+        course_id=None,
+        source_scope="personal_only",
+        title="Personal",
+        created_at=now,
+        updated_at=now,
     )
     mock_conv_repo.get_by_id.return_value = conv_personal
     ctx_course = TenantContext(tenant_id="t1", user_id="u1", course_id="course-A")
     with pytest.raises(ConflictException):
-        await service.answer_question(ctx_course, "Question", conversation_id="c-p", source_scope="course_only")
+        await service.answer_question(
+            ctx_course, "Question", conversation_id="c-p", source_scope="course_only"
+        )
 
     # 3. Course conversation used in personal chat: conv course-A, request course_id is None
     mock_conv_repo.get_by_id.return_value = conv_a
     ctx_personal = TenantContext(tenant_id="t1", user_id="u1", course_id=None)
     with pytest.raises(ConflictException):
-        await service.answer_question(ctx_personal, "Question", conversation_id="c-a", source_scope="personal_only")
+        await service.answer_question(
+            ctx_personal,
+            "Question",
+            conversation_id="c-a",
+            source_scope="personal_only",
+        )
 
     # 4. Source scope mismatch: conv course_only, request combined
     mock_conv_repo.get_by_id.return_value = conv_a
     ctx_same_course = TenantContext(tenant_id="t1", user_id="u1", course_id="course-A")
     with pytest.raises(ConflictException):
-        await service.answer_question(ctx_same_course, "Question", conversation_id="c-a", source_scope="combined")
+        await service.answer_question(
+            ctx_same_course, "Question", conversation_id="c-a", source_scope="combined"
+        )
 
 
 @pytest.mark.asyncio
 async def test_chat_service_conversation_not_found_raises_404():
     """Verify NotFoundException when supplied conversation_id does not exist."""
     from app.core.exceptions import NotFoundException
+
     mock_conv_repo = AsyncMock()
     mock_conv_repo.get_by_id.return_value = None
 
@@ -885,7 +1057,9 @@ async def test_conversation_service_unit_crud_and_isolation():
     assert list_res["data"]["items"][0]["conversation_id"] == "conv-u-1"
 
     # 2. Get
-    get_res = await service.get_conversation(tenant_id="t-u", user_id="user-u", conversation_id="conv-u-1")
+    get_res = await service.get_conversation(
+        tenant_id="t-u", user_id="user-u", conversation_id="conv-u-1"
+    )
     assert get_res["successful"] is True
     assert len(get_res["data"]["messages"]) == 1
     m_data = get_res["data"]["messages"][0]
@@ -893,11 +1067,17 @@ async def test_conversation_service_unit_crud_and_isolation():
     assert m_data["citations"][0]["snippet"] == "Công thức giải tích"
 
     # 3. Delete
-    del_res = await service.delete_conversation(tenant_id="t-u", user_id="user-u", conversation_id="conv-u-1")
+    del_res = await service.delete_conversation(
+        tenant_id="t-u", user_id="user-u", conversation_id="conv-u-1"
+    )
     assert del_res["successful"] is True
     assert del_res["data"]["deleted"] is True
-    mock_fb_repo.delete_by_conversation.assert_awaited_once_with("conv-u-1", "t-u", "user-u")
-    mock_msg_repo.delete_by_conversation.assert_awaited_once_with("conv-u-1", "t-u", "user-u")
+    mock_fb_repo.delete_by_conversation.assert_awaited_once_with(
+        "conv-u-1", "t-u", "user-u"
+    )
+    mock_msg_repo.delete_by_conversation.assert_awaited_once_with(
+        "conv-u-1", "t-u", "user-u"
+    )
     mock_conv_repo.delete.assert_awaited_once_with(
         conversation_id="conv-u-1",
         tenant_id="t-u",
@@ -922,10 +1102,14 @@ async def test_conversation_service_not_found_isolation():
     )
 
     with pytest.raises(NotFoundException):
-        await service.get_conversation(tenant_id="t1", user_id="u1", conversation_id="missing")
+        await service.get_conversation(
+            tenant_id="t1", user_id="u1", conversation_id="missing"
+        )
 
     with pytest.raises(NotFoundException):
-        await service.delete_conversation(tenant_id="t1", user_id="u1", conversation_id="missing")
+        await service.delete_conversation(
+            tenant_id="t1", user_id="u1", conversation_id="missing"
+        )
 
 
 @pytest.mark.asyncio
@@ -952,30 +1136,54 @@ async def test_feedback_service_unit_submit_and_update():
     # 1. Message not found raises 404
     mock_msg_repo.get_by_id.return_value = None
     with pytest.raises(NotFoundException):
-        await service.submit_feedback(message_id="msg-404", user_id="u1", rating="positive")
+        await service.submit_feedback(
+            message_id="msg-404", user_id="u1", rating="positive"
+        )
 
     # 2. Message is user role raises 400
-    user_msg = Message(id="msg-user", conversation_id="c1", role="user", content="Question", created_at=now)
+    user_msg = Message(
+        id="msg-user",
+        conversation_id="c1",
+        role="user",
+        content="Question",
+        created_at=now,
+    )
     mock_msg_repo.get_by_id.return_value = user_msg
     with pytest.raises(ValidationException):
-        await service.submit_feedback(message_id="msg-user", user_id="u1", rating="positive")
+        await service.submit_feedback(
+            message_id="msg-user", user_id="u1", rating="positive"
+        )
 
     # 3. Invalid rating string raises 400
-    asst_msg = Message(id="msg-asst", conversation_id="c1", role="assistant", content="Answer", created_at=now)
+    asst_msg = Message(
+        id="msg-asst",
+        conversation_id="c1",
+        role="assistant",
+        content="Answer",
+        created_at=now,
+    )
     mock_msg_repo.get_by_id.return_value = asst_msg
     with pytest.raises(ValidationException):
-        await service.submit_feedback(message_id="msg-asst", user_id="u1", rating="so-so")
+        await service.submit_feedback(
+            message_id="msg-asst", user_id="u1", rating="so-so"
+        )
 
     # 4. Comment exceeds 2000 chars raises 400
     with pytest.raises(ValidationException):
-        await service.submit_feedback(message_id="msg-asst", user_id="u1", rating="positive", comment="x" * 2001)
+        await service.submit_feedback(
+            message_id="msg-asst", user_id="u1", rating="positive", comment="x" * 2001
+        )
 
     # 5. Boolean rating properly mapped
     mock_fb_repo.get_by_message_and_user.return_value = None
-    res_bool_true = await service.submit_feedback(message_id="msg-asst", user_id="u1", rating=True)
+    res_bool_true = await service.submit_feedback(
+        message_id="msg-asst", user_id="u1", rating=True
+    )
     assert res_bool_true["data"]["rating"] == "positive"
 
-    res_bool_false = await service.submit_feedback(message_id="msg-asst", user_id="u1", rating=False)
+    res_bool_false = await service.submit_feedback(
+        message_id="msg-asst", user_id="u1", rating=False
+    )
     assert res_bool_false["data"]["rating"] == "negative"
 
     # 6. Update existing feedback preserves feedback_id
@@ -989,10 +1197,9 @@ async def test_feedback_service_unit_submit_and_update():
         updated_at=now,
     )
     mock_fb_repo.get_by_message_and_user.return_value = existing_fb
-    update_res = await service.submit_feedback(message_id="msg-asst", user_id="u1", rating="negative", comment="New comment")
+    update_res = await service.submit_feedback(
+        message_id="msg-asst", user_id="u1", rating="negative", comment="New comment"
+    )
     assert update_res["data"]["feedback_id"] == "fb-existing-id"
     assert update_res["data"]["rating"] == "negative"
     mock_uow.commit.assert_awaited()
-
-
-

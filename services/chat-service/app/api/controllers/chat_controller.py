@@ -4,15 +4,18 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 
+from app.ai.pipeline import AIPipeline
 from app.core.exceptions import ForbiddenException
 from app.dependencies import (
     get_course_chat_context,
+    get_delegation_issue_context,
     get_mutating_verified_tenant_context,
     get_uow,
 )
 from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.database.unit_of_work import UnitOfWork
 from app.schemas.chat.request import CourseChatRequest, PersonalChatRequest
 from app.schemas.chat.response import ChatResponse, CitationSchema
@@ -63,10 +66,23 @@ def _extract_citation_schema(
 
 
 async def get_chat_service(
+    request: Request,
+    delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
     uow: UnitOfWork = _UOW_DEPENDENCY,
 ) -> AsyncIterator[ChatService]:
+    pipeline = AIPipeline(
+        retrieval_client=getattr(request.app.state, "retrieval_client", None),
+        llm_provider=getattr(request.app.state, "llm_provider", None),
+        auth_delegation_client=getattr(
+            request.app.state, "auth_actor_delegation_client", None
+        ),
+    )
     chat_service = ChatService(
-        uow=uow, conversation_repo=uow.conversations, message_repo=uow.messages
+        uow=uow,
+        conversation_repo=uow.conversations,
+        message_repo=uow.messages,
+        pipeline=pipeline,
+        delegation_context=delegation_context,
     )
     try:
         yield chat_service
@@ -83,6 +99,7 @@ async def ask_course_chat(
     payload: CourseChatRequest,
     x_request_id: str | None = Header(None),
     context: TenantContext = _COURSE_CONTEXT_DEPENDENCY,
+    delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
     chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
 ):
     """Ask a question using authorized course and personal documents."""
@@ -94,21 +111,22 @@ async def ask_course_chat(
         request_id=req_id,
     )
 
-    scope = payload.source_scope or (
-        "combined" if payload.include_personal_docs else "course_only"
-    )
+    if payload.include_personal_docs is True or payload.source_scope not in (
+        None,
+        "course_only",
+    ):
+        from app.core.exceptions import ValidationException
+
+        raise ValidationException("Unsupported source scope.")
+    scope = "course_only"
 
     # Pass question, and if conversation_id is present or service accepts it
-    try:
-        result = await chat_service.answer_question(
-            context=context,
-            question=payload.question,
-            conversation_id=payload.conversation_id,
-            source_scope=scope,
-        )
-    except TypeError:
-        # Backward compatibility for mocks or services accepting only (context, question)
-        result = await chat_service.answer_question(context, payload.question)
+    result = await chat_service.answer_question(
+        context=context,
+        question=payload.question,
+        conversation_id=payload.conversation_id,
+        source_scope=scope,
+    )
 
     citations = [
         _extract_citation_schema(c, default_source="official") for c in result.citations

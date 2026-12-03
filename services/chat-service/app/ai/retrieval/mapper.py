@@ -1,57 +1,73 @@
-"""Maps retrieval API responses to domain Evidence value objects."""
+"""Strictly validate canonical Retrieval envelopes and preserve candidate order."""
+
+import math
 from typing import Any
 
-from app.ai.retrieval.schemas import RetrievedChunkSchema
+from app.ai.retrieval.result import RetrievalBatch
+from app.ai.retrieval.schemas import RetrievalEnvelope
 from app.domain.value_objects.evidence import Evidence
+from app.integrations.retrieval_service.exceptions import (
+    RetrievalInvalidResponseException,
+)
 
 
 class RetrievalMapper:
-    """Transforms raw search candidates or envelopes into domain Evidence objects."""
-
     @staticmethod
-    def to_domain(
-        payload: list[Any] | dict[str, Any],
-    ) -> list[Evidence]:
-        """Convert candidates list or success envelope into domain Evidence objects."""
-        raw_candidates: list[Any] = []
-
-        if isinstance(payload, dict):
-            # Handle Document Service SearchResponse: {successful: True, data: {candidates: [...]}}
-            data = payload.get("data", payload)
-            if isinstance(data, dict):
-                raw_candidates = data.get("candidates") or []
-            elif isinstance(data, list):
-                raw_candidates = data
-            else:
-                raw_candidates = payload.get("candidates") or payload.get("chunks") or []
-        elif isinstance(payload, list):
-            raw_candidates = payload
-        else:
-            return []
-
-        raw_candidates = [c for c in (raw_candidates or []) if c is not None]
-
-        results: list[Evidence] = []
-        for item in raw_candidates:
-            if isinstance(item, Evidence):
-                results.append(item)
-            elif isinstance(item, RetrievedChunkSchema):
-                results.append(
+    def to_batch(
+        payload: Any,
+        *,
+        expected_request_id: str,
+        expected_final_k: int | None = None,
+    ) -> RetrievalBatch:
+        try:
+            envelope = RetrievalEnvelope.model_validate(payload)
+            data = envelope.data
+            if data.request_id != expected_request_id:
+                raise ValueError("correlation mismatch")
+            if expected_final_k is not None and len(data.candidates) > expected_final_k:
+                raise ValueError("candidate count exceeds requested final_k")
+            ids: set[str] = set()
+            candidates: list[Evidence] = []
+            for item in data.candidates:
+                if item.evidence_id in ids or item.page_to < item.page_from:
+                    raise ValueError("candidate identity/order invalid")
+                if not math.isfinite(item.retrieval_score):
+                    raise ValueError("candidate score invalid")
+                ids.add(item.evidence_id)
+                candidates.append(
                     Evidence(
-                        evidence_id=item.chunk_id,
+                        evidence_id=item.evidence_id,
                         chunk_id=item.chunk_id,
                         document_id=item.document_id,
-                        document_name=item.source_title,
-                        document_version=1,
-                        page_from=item.page_number or 1,
-                        page_to=item.page_number or 1,
-                        text=item.content,
-                        retrieval_score=item.score,
+                        document_version=item.document_version,
+                        document_name=item.document_name,
+                        page_from=item.page_from,
+                        page_to=item.page_to,
+                        text=item.text,
+                        retrieval_score=item.retrieval_score,
+                        rank=item.rank,
                     )
                 )
-            elif isinstance(item, dict):
-                results.append(Evidence.from_dict(item))
-            elif hasattr(item, "__dict__"):
-                results.append(Evidence.from_dict(vars(item)))
+            return RetrievalBatch(
+                request_id=data.request_id,
+                pipeline_variant=data.pipeline_variant,
+                retriever_version=data.retriever_version,
+                index_version=data.index_version,
+                embedding_model_version=data.embedding_model_version,
+                candidates=tuple(candidates),
+            )
+        except Exception as exc:
+            if isinstance(exc, RetrievalInvalidResponseException):
+                raise
+            raise RetrievalInvalidResponseException(
+                "Retrieval returned an invalid response."
+            ) from None
 
-        return results
+    @staticmethod
+    def to_domain(payload: Any) -> list[Evidence]:
+        """Compatibility name that still requires canonical response semantics."""
+        return list(
+            RetrievalMapper.to_batch(
+                payload, expected_request_id=payload["data"]["request_id"]
+            ).candidates
+        )

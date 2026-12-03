@@ -1,5 +1,21 @@
 """Evidence chunk value object retrieved from RAG knowledge store."""
+
+from decimal import Decimal, InvalidOperation
 from typing import Any
+
+
+def parse_positive_integer(value: Any, fallback: int) -> int:
+    """Return exact positive integral values without truncating decimals."""
+    if type(value) is int:
+        return value if value >= 1 else fallback
+    try:
+        parsed = Decimal(str(value))
+        if parsed.is_finite() and parsed == parsed.to_integral_value():
+            result = int(parsed)
+            return result if result >= 1 else fallback
+    except (InvalidOperation, ValueError, TypeError, OverflowError):
+        pass
+    return fallback
 
 
 class Evidence:
@@ -30,6 +46,7 @@ class Evidence:
         content: str | None = None,
         score: float | None = None,
         page_number: int | None = None,
+        rank: int | None = None,
         **kwargs: Any,
     ):
         raw_eid = (
@@ -60,10 +77,7 @@ class Evidence:
         self._document_name = str(raw_dname)
 
         raw_ver = documentVersion if documentVersion is not None else document_version
-        try:
-            self._document_version = max(1, int(float(raw_ver))) if raw_ver is not None else 1
-        except (ValueError, TypeError):
-            self._document_version = 1
+        self._document_version = parse_positive_integer(raw_ver, 1)
 
         raw_pfrom = (
             pageFrom
@@ -74,10 +88,7 @@ class Evidence:
             if page_number is not None
             else 1
         )
-        try:
-            self._page_from = max(1, int(float(raw_pfrom)))
-        except (ValueError, TypeError):
-            self._page_from = 1
+        self._page_from = parse_positive_integer(raw_pfrom, 1)
 
         raw_pto = (
             pageTo
@@ -86,10 +97,7 @@ class Evidence:
             if page_to is not None
             else self._page_from
         )
-        try:
-            self._page_to = max(self._page_from, int(float(raw_pto)))
-        except (ValueError, TypeError):
-            self._page_to = self._page_from
+        self._page_to = parse_positive_integer(raw_pto, self._page_from)
 
         raw_text = text if text is not None else content if content is not None else ""
         self._text = str(raw_text)
@@ -108,10 +116,21 @@ class Evidence:
         except (ValueError, TypeError):
             self._retrieval_score = 0.0
 
-        raw_cid = chunkId if chunkId is not None else chunk_id if chunk_id is not None else self._evidence_id
+        raw_cid = (
+            chunkId
+            if chunkId is not None
+            else chunk_id
+            if chunk_id is not None
+            else self._evidence_id
+        )
         self._chunk_id = str(raw_cid)
+        self._rank = rank
 
-        raw_stype = source_type if source_type is not None else kwargs.get("sourceType", "official")
+        raw_stype = (
+            source_type
+            if source_type is not None
+            else kwargs.get("sourceType", "official")
+        )
         self._source_type = str(raw_stype or "official")
 
     # Snake_case attributes
@@ -150,6 +169,10 @@ class Evidence:
     @property
     def chunk_id(self) -> str:
         return self._chunk_id
+
+    @property
+    def rank(self) -> int | None:
+        return self._rank
 
     @property
     def source_type(self) -> str:
@@ -220,6 +243,7 @@ class Evidence:
             "pageTo": self.page_to,
             "text": self.text,
             "retrievalScore": self.retrieval_score,
+            "rank": self.rank,
             "sourceType": self.source_type,
         }
 
@@ -246,4 +270,12 @@ class Evidence:
         )
 
     def __hash__(self) -> int:
-        return hash((self.evidence_id, self.document_id, self.document_version, self.page_from, self.page_to))
+        return hash(
+            (
+                self.evidence_id,
+                self.document_id,
+                self.document_version,
+                self.page_from,
+                self.page_to,
+            )
+        )

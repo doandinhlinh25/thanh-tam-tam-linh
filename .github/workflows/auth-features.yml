@@ -1,0 +1,69 @@
+name: Auth features on main
+
+on:
+  push:
+    branches: [feat/duy-tam-auth-only-main-20261129]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-features-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  auth-features:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MONGOMS_VERSION: 7.0.24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Capture exact head
+        run: |
+          mkdir -p .test-data/ci-auth
+          git rev-parse HEAD | tee .test-data/ci-auth/head.txt
+      - name: Enforce Auth-only scope
+        run: |
+          git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            case "$file" in
+              services/auth-service/*|contracts/openapi/auth-account.v1.yaml|docs/*|test/auth-features.integration.ts|test/platform.integration.ts|package.json|package-lock.json|.github/workflows/auth-features.yml) ;;
+              *) echo "Outside Auth scope: $file"; exit 1 ;;
+            esac
+          done
+      - run: npm ci
+      - name: Build and full Node/Auth/Tenant regression
+        run: npm test 2>&1 | tee .test-data/ci-auth/tests.log
+      - name: Typecheck
+        run: npm run typecheck 2>&1 | tee .test-data/ci-auth/typecheck.log
+      - name: Summarize
+        if: always()
+        env:
+          CI_JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo '# Auth-only main CI'
+            echo "Exact checkout: $(git rev-parse HEAD)"
+            echo "Status before report: $CI_JOB_STATUS"
+            echo 'Full npm test includes build, shared/root regression, main Tenant integration and Auth unit/security/features tests.'
+            echo 'Production rollout and human reviewer approval are separate gates.'
+          } | tee .test-data/ci-auth/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auth-main-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .test-data/ci-auth/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

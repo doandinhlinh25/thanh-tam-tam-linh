@@ -28,9 +28,10 @@ paths:
       description: |
         The caller must be authenticated and enrolled or otherwise authorized for
         the course. The Chat Service must validate course access before retrieval.
-        In combined mode, retrieval may additionally include only personal documents
-        owned by the authenticated user. Never accept tenant_id or user_id from the
-        request body as authorization evidence.
+        Only course_only is supported for new asks. Omitted or null source_scope
+        defaults to course_only; combined and personal_only return 400
+        VALIDATION_ERROR. Never accept tenant_id or user_id from the request body
+        as authorization evidence.
       security:
         - sessionCookie: []
           csrfToken: []
@@ -523,9 +524,14 @@ components:
           description: Omit to start a new conversation.
         source_scope:
           type: string
-          enum: [course_only, combined]
+          nullable: true
+          enum: [course_only]
           default: course_only
-          description: Combined scope adds only the caller's own personal documents to authorized course evidence.
+          description: Only course_only is supported. Omitted or null defaults to course_only; every other value returns 400 VALIDATION_ERROR.
+        include_personal_docs:
+          type: boolean
+          default: false
+          description: When true, returns 400 VALIDATION_ERROR. Personal-document chat remains unavailable.
     PersonalChatRequest:
       type: object
       additionalProperties: false

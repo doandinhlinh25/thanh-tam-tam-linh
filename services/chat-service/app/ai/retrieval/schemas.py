@@ -1,53 +1,90 @@
-"""Data schemas for retrieval requests and evidence payloads."""
-import uuid
-from typing import Any
+"""Strict snake_case DTOs for the pinned Retrieval OpenAPI."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-class SearchRequest(BaseModel):
-    """Structured request conforming to Document Service OpenAPI search contract."""
-    model_config = ConfigDict(populate_by_name=True)
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
 
-    tenant_id: str = Field(alias="tenantId")
-    course_id: str = Field(default="", alias="courseId")
-    actor_user_id: str = Field(default="", alias="actorUserId")
-    query: str
-    candidate_k: int = Field(default=8, alias="candidateK")
-    request_id: str | None = Field(default=None, alias="requestId")
-    expected_index_version: str | None = Field(default=None, alias="expectedIndexVersion")
 
-    def to_payload(self) -> dict[str, Any]:
-        """Convert to strict camelCase payload expected by Document Service."""
-        payload: dict[str, Any] = {
-            "tenantId": self.tenant_id,
-            "courseId": self.course_id,
-            "actorUserId": self.actor_user_id,
-            "query": self.query,
-            "candidateK": self.candidate_k,
-            "requestId": self.request_id or f"req-{uuid.uuid4().hex[:12]}",
+class SearchRequest(StrictModel):
+    request_id: str = Field(min_length=1)
+    scope: Literal["course_only"]
+    tenant_id: str = Field(min_length=1)
+    course_id: str = Field(min_length=1)
+    actor_user_id: str = Field(min_length=1)
+    action: Literal["chat:ask"]
+    query: str = Field(min_length=1, max_length=4000)
+    candidate_k: int = Field(default=20, ge=1, le=100)
+    final_k: int = Field(default=8, ge=1, le=100)
+    pipeline_variant: Literal["A"]
+
+    @field_validator("candidate_k", "final_k", mode="before")
+    @classmethod
+    def reject_bool(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("must be an integer")  # noqa: TRY004 - Pydantic validation error.
+        return value
+
+    @field_validator("query")
+    @classmethod
+    def reject_blank_query(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def validate_final_k(self):
+        if self.final_k > self.candidate_k:
+            raise ValueError("final_k cannot exceed candidate_k")
+        return self
+
+    def to_payload(self) -> dict[str, object]:
+        if self.final_k > self.candidate_k:
+            raise ValueError("final_k cannot exceed candidate_k")
+        # The server fixes the policy regardless of caller-supplied top_k values.
+        return {
+            **self.model_dump(),
+            "candidate_k": 20,
+            "final_k": 8,
+            "pipeline_variant": "A",
+            "scope": "course_only",
+            "action": "chat:ask",
         }
-        if self.expected_index_version is not None:
-            payload["expectedIndexVersion"] = self.expected_index_version
-        return payload
 
 
-class RetrievalRequest(BaseModel):
-    query: str
-    tenant_id: str
-    course_id: str | None = None
-    user_id: str | None = None
-    top_k: int = 8
+class Candidate(StrictModel):
+    evidence_id: str = Field(min_length=1)
+    chunk_id: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    document_version: int = Field(ge=1)
+    document_name: str = Field(min_length=1)
+    page_from: int = Field(ge=1)
+    page_to: int = Field(ge=1)
+    text: str = Field(min_length=1)
+    retrieval_score: float
+    rank: int = Field(ge=1)
+
+    @field_validator("document_version", "page_from", "page_to", "rank", mode="before")
+    @classmethod
+    def reject_bool(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("must be an integer")  # noqa: TRY004 - Pydantic validation error.
+        return value
 
 
-class RetrievedChunkSchema(BaseModel):
-    chunk_id: str
-    document_id: str
-    source_title: str
-    content: str
-    score: float
-    page_number: int | None = None
+class BatchData(StrictModel):
+    request_id: str = Field(min_length=1)
+    pipeline_variant: Literal["A"]
+    retriever_version: str = Field(min_length=1)
+    index_version: str = Field(min_length=1)
+    embedding_model_version: str = Field(min_length=1)
+    candidates: list[Candidate]
 
 
-class RetrievalResponse(BaseModel):
-    chunks: list[RetrievedChunkSchema]
+class RetrievalEnvelope(StrictModel):
+    successful: Literal[True]
+    data: BatchData
+    error: None

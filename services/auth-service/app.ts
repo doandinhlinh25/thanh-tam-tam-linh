@@ -8,6 +8,9 @@ import cookieParser from "cookie-parser";
 import adminRoutes from "./routes/admin/index.route";
 import accountRoutes from "./routes/admin/account.route";
 import internalRoutes from "./routes/internal.route";
+import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
+import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
+import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
 import { errorResponse } from "./helpers/error.helper";
 
 if (process.env.NODE_ENV !== "test") dotenv.config();
@@ -43,11 +46,17 @@ app.get("/health/ready", async (_req, res) => {
 });
 app.use("/admin", adminRoutes);
 app.use("/api/v1/auth", accountRoutes);
+app.use(ACTOR_DELEGATION.prefix, actorDelegationRoutes);
 app.use("/internal", internalRoutes);
 app.use((_req, res) =>
   res.status(404).json({ code: "error", message: "Không tìm thấy đường dẫn!" })
 );
-app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  errorResponse(res, error);
+app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (
+    req.path.toLowerCase() === ACTOR_DELEGATION.prefix ||
+    req.path.toLowerCase().startsWith(ACTOR_DELEGATION.prefix + "/")
+  ) {
+    delegationErrorResponse(error, req, res, next);
+  } else errorResponse(res, error);
 });
 export default app;

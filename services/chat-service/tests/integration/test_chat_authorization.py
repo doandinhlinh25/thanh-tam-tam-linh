@@ -9,7 +9,11 @@ from app.ai.pipeline import PipelineResult
 from app.api.controllers.chat_controller import get_chat_service
 from app.api.controllers.conversation_controller import get_conversation_service
 from app.api.controllers.feedback_controller import get_feedback_service
-from app.dependencies import get_tenant_authorization_client
+from app.dependencies import (
+    get_delegation_issue_context,
+    get_tenant_authorization_client,
+)
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.tenant_authorization.errors import course_access_denied
 from app.integrations.tenant_authorization.schemas import (
     ContextSuccess,
@@ -89,6 +93,16 @@ class RawCookieHeaderCapture:
 def tenant_fake():
     fake = FakeTenantAuthorizationClient()
     app.dependency_overrides[get_tenant_authorization_client] = lambda: fake
+    app.dependency_overrides[get_delegation_issue_context] = lambda course_id: (
+        DelegationIssueContext(
+            tenant_id=TENANT,
+            course_id=course_id,
+            actor_user_id=USER,
+            request_id="synthetic-request",
+            session_cookie="tokenAdmin=synthetic",
+            csrf_token="synthetic-csrf",
+        )
+    )
     app.dependency_overrides.pop(get_chat_service, None)
     app.dependency_overrides.pop(get_conversation_service, None)
     app.dependency_overrides.pop(get_feedback_service, None)
@@ -106,6 +120,25 @@ def mutation_headers(user_cookie: str = "session") -> dict[str, str]:
         "Origin": ORIGIN,
         "X-CSRF-Token": "csrf-proof",
     }
+
+
+@pytest.mark.asyncio
+async def test_course_chat_fails_closed_without_trusted_identity(tenant_fake):
+    service = AsyncMock()
+    app.dependency_overrides[get_chat_service] = lambda: service
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            f"/api/v1/courses/{COURSE}/chat",
+            json={"question": "question"},
+            headers={"X-Tenant-Id": TENANT, "X-User-Id": "forged-user"},
+        )
+
+    assert response.status_code == 401
+    assert tenant_fake.context_calls == []
+    assert tenant_fake.course_calls == []
+    service.answer_question.assert_not_awaited()
 
 
 @pytest.mark.asyncio

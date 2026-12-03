@@ -1,0 +1,91 @@
+name: Document MongoDB R1
+
+on:
+  push:
+    branches: [feat/linh-r1-conversion-20261114]
+  pull_request:
+    branches: [Linh]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: document-r1-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  document-r1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      MONGOMS_VERSION: 7.0.24
+      P03_REDIS_PORT: 16379
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/document-service/pom.xml
+      - name: Prepare evidence and Docker
+        run: |
+          mkdir -p .test-data/ci-document-r1
+          docker version
+          docker compose version
+          docker run --detach --name document-r1-ci-redis --publish 127.0.0.1:16379:6379 redis:7.4-alpine
+          for attempt in $(seq 1 30); do
+            if docker exec document-r1-ci-redis redis-cli ping | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - run: npm ci
+      - name: Node regression and build
+        run: npm test 2>&1 | tee .test-data/ci-document-r1/node-tests.log
+      - name: Typecheck
+        run: npm run typecheck 2>&1 | tee .test-data/ci-document-r1/typecheck.log
+      - name: Mongo isolation and all Java tests including live Redis
+        run: node infrastructure/sandbox/verify-mongo.mjs 2>&1 | tee .test-data/ci-document-r1/mongo-java.log
+      - name: Initialize isolated sandbox
+        run: |
+          npm run sandbox:init
+          node --input-type=module -e 'import {readEnv} from "./scripts/sandbox-env.mjs"; for (const [key,value] of Object.entries(readEnv("infrastructure/sandbox/.env"))) if (/PASSWORD|TOKEN|SECRET|KEY/.test(key)) console.log("::add-mask::"+value);'
+          npm run sandbox:check
+      - name: Build and start Docker stack
+        run: npm run sandbox:up 2>&1 | tee .test-data/ci-document-r1/sandbox-up.log
+      - name: Verify runtime database permissions
+        run: node scripts/sandbox.mjs permissions 2>&1 | tee .test-data/ci-document-r1/permissions.log
+      - name: Live stack smoke
+        run: npm run sandbox:smoke 2>&1 | tee .test-data/ci-document-r1/smoke.log
+      - name: Create real two-tenant fixtures
+        run: npm run sandbox:fixtures 2>&1 | tee .test-data/ci-document-r1/fixtures.log
+      - name: Run every U1-U7 case
+        run: npm run sandbox:upload-e2e 2>&1 | tee .test-data/ci-document-r1/upload-e2e.log
+      - name: Record exact head and sanitize evidence
+        if: always()
+        env:
+          CI_JOB_STATUS: ${{ job.status }}
+        run: |
+          node scripts/ci/document-r1-evidence.mjs
+          cat .test-data/ci-document-r1/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: document-r1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .test-data/ci-document-r1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Stop only CI-owned containers
+        if: always()
+        run: |
+          if test -f infrastructure/sandbox/.env; then npm run sandbox:down; fi
+          docker rm --force document-r1-ci-redis || true

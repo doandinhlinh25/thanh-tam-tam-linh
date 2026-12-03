@@ -37,6 +37,8 @@ class Settings(BaseSettings):
 
     RETRIEVAL_SERVICE_URL: str = "http://localhost:8001"
     RETRIEVAL_TIMEOUT_SECONDS: float = 10.0
+    AUTH_SERVICE_URL: str = ""
+    CHAT_TO_RETRIEVAL_SERVICE_TOKEN: SecretStr = SecretStr("")
 
     TENANT_SERVICE_URL: str = ""
     CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
