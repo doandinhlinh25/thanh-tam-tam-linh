@@ -1,5 +1,14 @@
 # Document Service
 
+Actor Delegation support: `IDelegatedCourseAuthorizationGateway` checks Tenant's current `chat:ask`
+authorization using a Document service credential and `X-Actor-Delegation`, never a browser Cookie.
+Enable its bean only with `ACTOR_DELEGATION_ENABLED=true`, configure `DOCUMENT_ACTOR_AUTH_URL` to
+Tenant's `/internal/authorization/actor-delegation`, and reuse the private DOCUMENT_SERVICE_TOKEN.
+Call before search and again before releasing candidates; still enforce actual document ACL/READY/version/deletion.
+Main currently has no vector-search controller/store; this adapter does not add or claim to protect one.
+See [contract/runbook](../../docs/architecture/actor-delegation-v1.md) and
+[JSON examples](../../contracts/examples/actor-delegation.v1.json).
+
 Spring Boot 3.5 / Java 21 implementation of `POST /api/v1/courses/{courseId}/documents` in `contracts/openapi/document.v1.yaml`.
 
 Java packages under `com.linh.document`:

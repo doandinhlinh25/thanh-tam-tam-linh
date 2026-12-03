@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: Auth Actor Delegation and Tenant current course authorization
+  version: 1.0.0
+  description: >-
+    Auth-owned opaque references, not signed JWTs. Auth proves identity/scope; Tenant alone decides
+    current chat:ask permission through CourseService.canAccessCourse. Retrieval and Document do not
+    need a browser cookie. Internal TLS/network isolation and distinct service credentials are required.
+    No positive authorization caching. V1 requires an explicit tenant and course; personal-only/no-course
+    delegation, vector search implementation and production deployment are outside this contract.
+paths:
+  /internal/actor-delegations:
+    post:
+      operationId: issueActorDelegation
+      summary: Auth issues identity proof to trusted Chat
+      description: >-
+        Auth endpoint. Verify Chat service credential, original tokenAdmin JWT/current identity and
+        session-bound X-CSRF-Token. Browser identity/roles/TTL/audiences cannot be submitted in the body.
+        Only a SHA256 hash of the random256-bit reference is stored, with a minimal trusted JWT claim
+        binding, never a raw JWT/cookie. Default60s; operator range5–120s, capped by original JWT expiry.
+        A private Auth key-configuration binding invalidates old references when JWT_SECRET rotates.
+        This is NOT a course authorization result. Check Tenant before using it. Issuance does not need
+        browser Origin because it is an internal Chat call; Chat's public boundary remains responsible
+        for Origin/CSRF/gateway enforcement and must not expose the reference to browser logs/URLs.
+      security:
+        - chatService: []
+          browserSession: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: '#/components/requestBodies/Scope'
+      responses:
+        '201':
+          description: Identity proof and exact scope, no permission snapshot or browser cookie.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/BoundScope'
+                          - type: object
+                            required: [actorDelegation, actorId, audiences, expiresAt]
+                            properties:
+                              actorDelegation:
+                                $ref: '#/components/schemas/Reference'
+                              actorId:
+                                $ref: '#/components/schemas/ObjectId'
+                              audiences:
+                                type: array
+                                minItems: 2
+                                maxItems: 2
+                                uniqueItems: true
+                                items:
+                                  type: string
+                                  enum: [retrieval, document]
+                              expiresAt:
+                                type: string
+                                format: date-time
+        default:
+          $ref: '#/components/responses/Failure'
+  /internal/actor-delegations/introspect:
+    post:
+      operationId: introspectActorDelegation
+      summary: Auth revalidates the actor binding for Tenant only
+      description: >-
+        Auth endpoint. No Cookie/Origin/CSRF needed. Caller must be Tenant, not Retrieval/Document/Chat.
+        Reject unknown/expired/revoked proof, scope/audience mismatch and invalid live identity.
+        AuthService.getIdentity rechecks active account/authVersion/email/Super Admin config. No JWT
+        key is shared. On main, logout only clears the browser cookie, so immediate logout revocation
+        is not promised: Chat must revoke explicitly; short expiry bounds residual lifetime. If PR17
+        session enforcement is integrated separately, this same identity method also enforces sessions.
+      security:
+        - tenantAuthService: []
+          actorReference: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tenantId, courseId, action, audience]
+              properties:
+                tenantId:
+                  $ref: '#/components/schemas/ObjectId'
+                courseId:
+                  $ref: '#/components/schemas/ObjectId'
+                action:
+                  type: string
+                  enum: ['chat:ask']
+                audience:
+                  type: string
+                  enum: [retrieval, document]
+      responses:
+        '200':
+          description: Verified actor binding, not course permission; no email/JWT/jti/CSRF hash.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ActorContext'
+        default:
+          $ref: '#/components/responses/Failure'
+  /internal/actor-delegations/revoke:
+    post:
+      operationId: revokeActorDelegation
+      summary: Chat revokes proof on completion or cancellation
+      description: >-
+        Auth endpoint. Idempotent, unknown proof does not expose existence. Reference may be reused
+        only for its bound audiences/scope until revoked/expired; it is intentionally not single-use
+        because pre-search and pre-release checks both need it. No Cookie needed for revoke.
+      security:
+        - chatService: []
+          actorReference: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Revocation acknowledged; does not revoke the user's original browser session.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [revoked]
+                        properties:
+                          revoked:
+                            type: boolean
+                            enum: [true]
+        default:
+          $ref: '#/components/responses/Failure'
+  /internal/authorization/actor-delegation:
+    post:
+      operationId: authorizeDelegatedCourse
+      summary: Tenant checks current actor, tenant, course and chat:ask without a browser cookie
+      description: >-
+        Tenant endpoint. Choose audience from verified service credential, never a request field.
+        Call Auth introspection using Tenant's own credential, with no Cookie forwarding, then invoke
+        CourseService.canAccessCourse(tenantId,courseId,verifiedActorId,'chat:ask'). Existing active
+        tenant/membership/course/assignment/enrollment rules and no platform-admin bypass apply.
+        Never cache successful responses. Call before vector search and again before returning any
+        candidates, discard candidates on denial/dependency failure. A successful check is current
+        at its check time, not a distributed transaction or perpetual capability. Document still filters
+        READY/deleted/version/document/personal-owner ACLs using the returned actorId/scope. Body/header
+        actor IDs and browser cookies cannot replace the Auth proof; supplied Cookies are ignored.
+      security:
+        - retrievalService: []
+          actorReference: []
+        - documentService: []
+          actorReference: []
+      requestBody:
+        $ref: '#/components/requestBodies/Scope'
+      responses:
+        '200':
+          description: Current permission granted; no unauthorized partial results on other outcomes.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/ActorContext'
+                          - type: object
+                            required: [allowed, checkedAt]
+                            properties:
+                              allowed:
+                                type: boolean
+                                enum: [true]
+                              checkedAt:
+                                type: string
+                                format: date-time
+        default:
+          $ref: '#/components/responses/Failure'
+components:
+  securitySchemes:
+    chatService:
+      type: http
+      scheme: bearer
+      description: CHAT_SERVICE_TOKEN; only Chat may issue/revoke at Auth.
+    tenantAuthService:
+      type: http
+      scheme: bearer
+      description: AUTH_TENANT_TOKEN; only Tenant may introspect at Auth.
+    retrievalService:
+      type: http
+      scheme: bearer
+      description: RETRIEVAL_SERVICE_TOKEN shared only by Retrieval and Tenant; audience retrieval.
+    documentService:
+      type: http
+      scheme: bearer
+      description: DOCUMENT_SERVICE_TOKEN shared by Document and Tenant; audience document.
+    browserSession:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+      description: Only the initial Chat-to-Auth minting hop forwards this cookie.
+    actorReference:
+      type: apiKey
+      in: header
+      name: X-Actor-Delegation
+      description: Opaque ad1 reference; never substitute it for Authorization or expose in URLs/logs.
+  requestBodies:
+    Scope:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Scope'
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-fA-F0-9]{24}$'
+      description: Canonicalized to lowercase at the HTTP boundary.
+    Reference:
+      type: string
+      pattern: '^ad1_[A-Za-z0-9_-]{43}$'
+    Scope:
+      type: object
+      additionalProperties: false
+      required: [tenantId, courseId, action]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/ObjectId'
+        courseId:
+          $ref: '#/components/schemas/ObjectId'
+        action:
+          type: string
+          enum: ['chat:ask']
+    ActorContext:
+      type: object
+      required: [actorId, tenantId, courseId, action, audience, expiresAt]
+      properties:
+        actorId:
+          $ref: '#/components/schemas/ObjectId'
+        tenantId:
+          $ref: '#/components/schemas/ObjectId'
+        courseId:
+          $ref: '#/components/schemas/ObjectId'
+        action:
+          type: string
+          enum: ['chat:ask']
+        audience:
+          type: string
+          enum: [retrieval, document]
+        expiresAt:
+          type: string
+          format: date-time
+    BoundScope:
+      type: object
+      required: [tenantId, courseId, action]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/ObjectId'
+        courseId:
+          $ref: '#/components/schemas/ObjectId'
+        action:
+          type: string
+          enum: ['chat:ask']
+  responses:
+    Failure:
+      description: >-
+        Shared envelope with no stack/secret/raw upstream body.400 VALIDATION_FAILED;401
+        SERVICE_CREDENTIAL_INVALID (caller credential) or SESSION_INVALID (issuance browser binding);
+        403 CSRF_INVALID, ACTOR_DELEGATION_INVALID (unknown/expired/revoked), ACTOR_SESSION_INVALID,
+        ACTOR_DELEGATION_SCOPE_MISMATCH, COURSE_ACCESS_DENIED;404 RESOURCE_NOT_FOUND;405 METHOD_NOT_ALLOWED;
+        413 PAYLOAD_TOO_LARGE;503 ACTOR_DELEGATION_UNAVAILABLE, AUTH_SERVICE_CREDENTIAL_INVALID,
+        AUTH_DEPENDENCY_UNAVAILABLE, AUTH_RESPONSE_INVALID;500 INTERNAL_ERROR. Auth-to-Tenant service401
+        maps to503 and never means browser logout. The Document adapter likewise maps Tenant401 to503
+        TENANT_SERVICE_CREDENTIAL_INVALID, transport/unavailability to503 TENANT_DEPENDENCY_UNAVAILABLE,
+        malformed/scope-inconsistent success to503 TENANT_RESPONSE_INVALID, and preserves known403 codes.
+      content:
+        application/json:
+          schema:
+            $ref: './common.yaml#/components/schemas/ApiFailureResponse'
