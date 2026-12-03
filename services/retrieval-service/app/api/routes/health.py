@@ -1,0 +1,33 @@
+from fastapi import APIRouter, Depends, Request
+
+from app.core.actor_context import ActorContextVerifier, UnavailableActorContextVerifier
+from app.core.config import Settings, get_settings
+from app.core.errors import (
+    ActorVerificationUnavailableError,
+    RetrievalUnavailableError,
+    ServiceAuthenticationUnavailableError,
+)
+
+router = APIRouter(tags=["health"])
+
+
+def _actor_verifier(request: Request) -> ActorContextVerifier:
+    return request.app.state.actor_context_verifier
+
+
+@router.get("/health/live", operation_id="liveness")
+async def liveness() -> dict[str, str]:
+    return {"status": "live"}
+
+
+@router.get("/health/ready", operation_id="readiness")
+async def readiness(
+    settings: Settings = Depends(get_settings),
+    verifier: ActorContextVerifier = Depends(_actor_verifier),
+) -> dict[str, str]:
+    if not settings.service_auth_configured:
+        raise ServiceAuthenticationUnavailableError()
+    if not verifier.is_available or isinstance(verifier, UnavailableActorContextVerifier):
+        raise ActorVerificationUnavailableError()
+    # This task has no Document client or retrieval implementation yet.
+    raise RetrievalUnavailableError()

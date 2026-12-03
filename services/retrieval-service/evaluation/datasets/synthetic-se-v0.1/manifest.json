@@ -1,0 +1,47 @@
+{
+  "binary_relevance_threshold": 2,
+  "corpus_version": "synthetic-corpus-v1",
+  "counts": {
+    "authorization_cases": 29,
+    "corpus": 45,
+    "documents": 13,
+    "qrels": 78,
+    "queries": 20
+  },
+  "dataset_fingerprint": "d9f62a7e07f4ede10bd08d7418f3cef2d1f806d3aac88bf01e8bf66f4782a1c8",
+  "dataset_id": "synthetic-se",
+  "dataset_version": "0.1.0",
+  "execution_mode": "synthetic",
+  "files": {
+    "authorization_cases.jsonl": "be0ba8a31eee1cde28a5276109759221eadb76856c25d63ae12cb9adf1e1ecc4",
+    "corpus.jsonl": "ce09af8ec0b51586585d5e9d0f503b9346165ac55725d40de66b0bd42ed0e609",
+    "documents.jsonl": "d30010c921883cf9c8f3db24e804d91c661e1fd41550b04063954aca3ef69d17",
+    "qrels.jsonl": "5fe4cbb303169964bf96e5359948adb713e34025f4427bb8b3d801749674ba9b",
+    "queries.jsonl": "3f189b37e8f7ff31aa75212967e8cf09b21f3088690ec2d7bc92d8b7b7be7ae6",
+    "splits.json": "2ed864887d5369c8f5c0c612f9b5bf6e66cb71f98f2acc04db167dcb48e7f644"
+  },
+  "human_review_status": "pending",
+  "judgment_completeness": "partial",
+  "judgment_source": "synthetic_author",
+  "languages": [
+    "vi",
+    "en",
+    "mixed"
+  ],
+  "query_distribution": {
+    "comparison": 3,
+    "definition_factual": 5,
+    "mixed_language": 1,
+    "multi_evidence": 3,
+    "scenario_application": 2,
+    "semantic_paraphrase": 4,
+    "unanswerable": 2
+  },
+  "relevance_scale": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "schema_version": "eval-dataset-v1"
+}

@@ -1,0 +1,94 @@
+name: retrieval-infra-test
+
+services:
+  retrieval:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: retrieval-service:infra-test
+    init: true
+    restart: "no"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      CHAT_TO_RETRIEVAL_SERVICE_TOKEN: ${CHAT_TO_RETRIEVAL_SERVICE_TOKEN:?Set a synthetic local test credential}
+      RETRIEVAL_HTTP_HOST: 0.0.0.0
+      RETRIEVAL_HTTP_PORT: "8002"
+      RETRIEVAL_HTTP_MAX_CONCURRENCY: ${RETRIEVAL_HTTP_MAX_CONCURRENCY:-32}
+      RETRIEVAL_HTTP_BACKLOG: ${RETRIEVAL_HTTP_BACKLOG:-128}
+      RETRIEVAL_HTTP_KEEPALIVE_SECONDS: ${RETRIEVAL_HTTP_KEEPALIVE_SECONDS:-5}
+      RETRIEVAL_HTTP_GRACEFUL_SHUTDOWN_SECONDS: ${RETRIEVAL_HTTP_GRACEFUL_SHUTDOWN_SECONDS:-15}
+      RETRIEVAL_TELEMETRY_FORCE_FLUSH_TIMEOUT_SECONDS: ${RETRIEVAL_TELEMETRY_FORCE_FLUSH_TIMEOUT_SECONDS:-2.5}
+      RETRIEVAL_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS: ${RETRIEVAL_TELEMETRY_SHUTDOWN_TIMEOUT_SECONDS:-3.5}
+      RETRIEVAL_SHUTDOWN_SAFETY_MARGIN_SECONDS: ${RETRIEVAL_SHUTDOWN_SAFETY_MARGIN_SECONDS:-5}
+      RETRIEVAL_CONTAINER_STOP_GRACE_SECONDS: ${RETRIEVAL_CONTAINER_STOP_GRACE_SECONDS:-30}
+      RETRIEVAL_HTTP_H11_MAX_INCOMPLETE_EVENT_SIZE: ${RETRIEVAL_HTTP_H11_MAX_INCOMPLETE_EVENT_SIZE:-16384}
+      RETRIEVAL_MAX_REQUEST_BODY_BYTES: ${RETRIEVAL_MAX_REQUEST_BODY_BYTES:-65536}
+    expose:
+      - "8002"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16777216
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: ${RETRIEVAL_TEST_CPUS:-1.0}
+    mem_limit: ${RETRIEVAL_TEST_MEMORY:-512m}
+    pids_limit: ${RETRIEVAL_TEST_PIDS:-128}
+    stop_grace_period: "${RETRIEVAL_CONTAINER_STOP_GRACE_SECONDS:-30}s"
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/live', timeout=2).read()"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    networks:
+      - retrieval_private
+
+  test-client:
+    image: python:3.13.7-slim-bookworm
+    profiles:
+      - test
+    depends_on:
+      retrieval:
+        condition: service_healthy
+    environment:
+      CHAT_TO_RETRIEVAL_SERVICE_TOKEN: ${CHAT_TO_RETRIEVAL_SERVICE_TOKEN:?Set a synthetic local test credential}
+    entrypoint:
+      - python
+      - -c
+      - |
+        import json, os, urllib.error, urllib.request
+        base = "http://retrieval:8002"
+        def get(path):
+            try:
+                return urllib.request.urlopen(base + path, timeout=3)
+            except urllib.error.HTTPError as error:
+                return error
+        live = get("/health/live")
+        assert live.status == 200
+        ready = get("/health/ready")
+        assert ready.status == 503
+        token = os.environ["CHAT_TO_RETRIEVAL_SERVICE_TOKEN"]
+        body = json.dumps({"request_id":"infra-smoke","scope":"course_only","tenant_id":"tenant-test","course_id":"course-test","actor_user_id":"user-test","action":"chat:ask","query":"synthetic","pipeline_variant":"A"}).encode()
+        request = urllib.request.Request(base + "/internal/v1/retrieval/search", data=body, headers={"Authorization":"Bearer " + token, "Content-Type":"application/json"}, method="POST")
+        try:
+            urllib.request.urlopen(request, timeout=3)
+            raise AssertionError("search must remain fail-closed")
+        except urllib.error.HTTPError as error:
+            payload = json.loads(error.read())
+            assert error.code == 503
+            assert payload["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
+        print("liveness=200 readiness=503 search=503_ACTOR_VERIFICATION_UNAVAILABLE")
+    networks:
+      - retrieval_private
+
+networks:
+  retrieval_private:
+    internal: true
