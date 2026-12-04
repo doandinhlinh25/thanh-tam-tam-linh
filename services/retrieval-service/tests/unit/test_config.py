@@ -76,6 +76,19 @@ def test_service_credentials_accept_token68_values(token):
 
 
 @pytest.mark.parametrize(
+    "outbound_field",
+    ["retrieval_to_tenant_token", "retrieval_to_document_token"],
+)
+def test_edge_credentials_must_differ_from_chat_service_token(outbound_field):
+    with pytest.raises(ValidationError, match="must be distinct"):
+        Settings(
+            app_env="test",
+            chat_to_retrieval_service_token="s" * 40,
+            **{outbound_field: "s" * 40},
+        )
+
+
+@pytest.mark.parametrize(
     "token",
     [
         "A" * 31 + "!",

@@ -6,7 +6,7 @@ from typing import Any, Self
 from app.ai.retrieval.mapper import RetrievalMapper
 from app.ai.retrieval.result import RetrievalBatch
 from app.ai.retrieval.schemas import SearchRequest
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.exceptions import ValidationException
 from app.integrations.auth_actor_delegation.context import OpaqueActorDelegation
 from app.integrations.retrieval_service.http_client import RetrievalServiceHttpClient
@@ -19,9 +19,12 @@ class RetrievalClient:
         http_client: Any | None = None,
         timeout: float | None = None,
         service_token: str | None = None,
+        settings: Settings | None = None,
     ):
-        settings = get_settings()
-        configured_url = base_url or getattr(settings, "RETRIEVAL_SERVICE_URL", "")
+        resolved_settings = settings or get_settings()
+        configured_url = base_url or getattr(
+            resolved_settings, "RETRIEVAL_SERVICE_URL", ""
+        )
         self.service_http_client = (
             http_client
             if isinstance(http_client, RetrievalServiceHttpClient)
@@ -30,6 +33,7 @@ class RetrievalClient:
                 timeout=timeout,
                 client=http_client,
                 service_token=service_token,
+                settings=resolved_settings,
             )
         )
 

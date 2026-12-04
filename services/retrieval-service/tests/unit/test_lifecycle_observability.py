@@ -374,6 +374,137 @@ async def test_application_cleanup_exception_is_propagated_and_redacted(monkeypa
     assert "SENSITIVE_TEST_SENTINEL" not in output.getvalue()
 
 
+@pytest.mark.parametrize("client_created", [False, True])
+@pytest.mark.asyncio
+async def test_startup_failure_cleans_up_only_resources_that_were_created(
+    monkeypatch, client_created
+):
+    from app.core.config import Settings
+
+    calls = []
+
+    class FakeClient:
+        async def aclose(self):
+            calls.append("tenant client")
+
+    class FakeRuntime:
+        enabled = False
+
+        async def shutdown(self):
+            calls.append("tracing runtime")
+            return _completed_outcome()
+
+    monkeypatch.setattr(
+        application_module,
+        "get_settings",
+        lambda: Settings(
+            app_env="test",
+            tenant_base_url="http://tenant.internal",
+            retrieval_to_tenant_token="T" * 40,
+        ),
+    )
+    monkeypatch.setattr(
+        application_module, "create_tracing_runtime", lambda _settings: FakeRuntime()
+    )
+    if client_created:
+        monkeypatch.setattr(
+            application_module,
+            "create_tenant_httpx_client",
+            lambda _config: FakeClient(),
+        )
+
+        def fail_gateway(_config, *, client):
+            assert isinstance(client, FakeClient)
+            raise RuntimeError("gateway setup failed")
+
+        monkeypatch.setattr(application_module, "TenantAuthorizationHttpClient", fail_gateway)
+    else:
+
+        def fail_client(_config):
+            raise RuntimeError("tenant client setup failed")
+
+        monkeypatch.setattr(application_module, "create_tenant_httpx_client", fail_client)
+
+    app = application_module.create_app()
+    with pytest.raises(RuntimeError, match="setup failed"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("startup should fail before entering the lifespan")
+
+    expected = ["tenant client", "tracing runtime"] if client_created else ["tracing runtime"]
+    assert calls == expected
+
+
+@pytest.mark.asyncio
+async def test_lifespan_error_remains_primary_when_cleanup_also_fails(monkeypatch):
+    class FakeRuntime:
+        enabled = False
+
+        async def shutdown(self):
+            raise RuntimeError("cleanup failed")
+
+    monkeypatch.setattr(
+        application_module,
+        "create_tracing_runtime",
+        lambda _settings: FakeRuntime(),
+    )
+    app = application_module.create_app()
+
+    with pytest.raises(ValueError, match="lifespan failed") as captured:
+        async with app.router.lifespan_context(app):
+            raise ValueError("lifespan failed")
+
+    assert any(
+        "tracing runtime cleanup also failed: RuntimeError" in note
+        for note in captured.value.__notes__
+    )
+
+
+@pytest.mark.asyncio
+async def test_bounded_cleanup_attempts_later_resources_after_failure():
+    from app.main import _attempt_cleanup
+
+    calls = []
+
+    async def first_close():
+        calls.append("first")
+        raise RuntimeError("first close failed")
+
+    async def second_close():
+        calls.append("second")
+
+    errors, cancellation, outcome = await _attempt_cleanup(
+        [("first", first_close), ("second", second_close)], 1.0
+    )
+
+    assert calls == ["first", "second"]
+    assert len(errors) == 1 and errors[0][0] == "first"
+    assert isinstance(errors[0][1], RuntimeError)
+    assert cancellation is None
+    assert outcome is None
+
+
+@pytest.mark.asyncio
+async def test_bounded_cleanup_preserves_cancellation_and_attempts_remaining_resources():
+    from app.main import _attempt_cleanup
+
+    calls = []
+
+    async def cancelled_close():
+        calls.append("cancelled")
+        raise asyncio.CancelledError
+
+    async def later_close():
+        calls.append("later")
+
+    errors, cancellation, _outcome = await _attempt_cleanup(
+        [("cancelled", cancelled_close), ("later", later_close)], 1.0
+    )
+
+    assert calls == ["cancelled", "later"]
+    assert isinstance(cancellation, asyncio.CancelledError)
+    assert errors[0][0] == "cancelled"
+
+
 def test_lifecycle_log_formatter_drops_sensitive_and_unbounded_fields():
     record = logging.LogRecord("test", logging.ERROR, "", 1, "lifecycle", (), None)
     record.retrieval_event = "application_shutdown_failed"

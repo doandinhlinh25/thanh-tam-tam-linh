@@ -10,7 +10,7 @@ def test_retrieval_contract_is_pinned_canonical_blob():
     raw = path.read_bytes()
     assert (
         hashlib.sha256(raw).hexdigest()
-        == "6a59f546c569ae72fa7eda3afb0e85461bb6a8bc91a4003e8f5603d38ba33cd9"
+        == "9aadee5c8d6630f693f8951875a4d7bb8d9d3c56d43971f7b9d8bd4927cacaf8"
     )
     contract = yaml.safe_load(raw)
     schema = contract["components"]["schemas"]["RetrievalSearchRequest"]

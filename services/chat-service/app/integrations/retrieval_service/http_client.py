@@ -7,8 +7,9 @@ from typing import Any, Self
 from urllib.parse import urlsplit
 
 import httpx
+from pydantic import SecretStr
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings, is_token68
 from app.integrations.auth_actor_delegation.context import OpaqueActorDelegation
 from app.integrations.retrieval_service.exceptions import (
     RetrievalAccessDeniedException,
@@ -39,9 +40,10 @@ class RetrievalServiceHttpClient:
         timeout: float | None = None,
         client: httpx.AsyncClient | None = None,
         service_token: str | None = None,
+        settings: Settings | None = None,
     ):
-        settings = get_settings()
-        configured = base_url or getattr(settings, "RETRIEVAL_SERVICE_URL", "")
+        resolved_settings = settings or get_settings()
+        configured = base_url or getattr(resolved_settings, "RETRIEVAL_SERVICE_URL", "")
         parsed = urlsplit(str(configured))
         if (
             parsed.scheme not in {"http", "https"}
@@ -54,12 +56,23 @@ class RetrievalServiceHttpClient:
             raise ValueError("RETRIEVAL_SERVICE_URL must be an absolute service URL")
         self.base_url = str(configured).rstrip("/")
         self.timeout = float(
-            timeout or getattr(settings, "RETRIEVAL_TIMEOUT_SECONDS", 15.0)
+            timeout or getattr(resolved_settings, "RETRIEVAL_TIMEOUT_SECONDS", 15.0)
         )
-        self._token = (
+        configured_token = (
             service_token
             if service_token is not None
-            else getattr(settings, "CHAT_TO_RETRIEVAL_SERVICE_TOKEN", "")
+            else getattr(resolved_settings, "CHAT_TO_RETRIEVAL_SERVICE_TOKEN", "")
+        )
+        if isinstance(configured_token, SecretStr):
+            configured_token = configured_token.get_secret_value()
+        # Only a syntactically valid, adequately sized token reaches the wire.
+        # In particular, never format Pydantic's masked SecretStr representation.
+        self._token = (
+            configured_token
+            if isinstance(configured_token, str)
+            and len(configured_token) >= 32
+            and is_token68(configured_token)
+            else ""
         )
         self._client = client
 

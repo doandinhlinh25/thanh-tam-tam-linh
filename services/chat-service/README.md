@@ -17,6 +17,9 @@ Chat & RAG Service với cơ chế thẩm định bằng chứng (evidence gate)
 - `tests/`: Unit tests, integration tests, contract tests và evaluation tests.
 - `scripts/`: Scripts chạy evaluation và seed dữ liệu mẫu.
 - `scripts/mongodb_migrate.py`: Tạo collections và indexes idempotently.
+- `scripts/postgres_backfill.py`: Backfill dữ liệu chat PostgreSQL cũ (từ JSONL export) sang `tt_chat_db`; mặc định dry-run, có `--apply`/`--compare`.
+
+Vận hành (least-privilege principal `tt_chat_app`, usage/quota, backup/restore, rollback): xem [docs/runbooks/chat-service.md](../../docs/runbooks/chat-service.md).
 
 ## Cài đặt & Chạy ứng dụng
 
