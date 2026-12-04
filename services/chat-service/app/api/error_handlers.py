@@ -31,8 +31,15 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppBaseException)
     async def app_exception_handler(request: Request, exc: AppBaseException):
         field_errors = exc.details if isinstance(exc.details, dict) else {}
+        retry_after = getattr(exc, "retry_after_seconds", None)
+        headers = (
+            {"Retry-After": str(int(retry_after))}
+            if isinstance(retry_after, int) and retry_after >= 0
+            else None
+        )
         return JSONResponse(
             status_code=exc.status_code,
+            headers=headers,
             content={
                 "successful": False,
                 "data": None,
