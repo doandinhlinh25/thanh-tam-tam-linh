@@ -1,12 +1,19 @@
 """Application configuration loaded from environment variables."""
 
 import math
+import re
 from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_TOKEN68_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
+
+
+def is_token68(value: object) -> bool:
+    return isinstance(value, str) and _TOKEN68_PATTERN.fullmatch(value) is not None
 
 
 class Settings(BaseSettings):
@@ -70,7 +77,7 @@ class Settings(BaseSettings):
             super().__setattr__(name, value)
 
     def validate_chat_authorization(self) -> None:
-        """Validate Tenant URL, service credential, timeout, and exact browser Origins.
+        """Validate owned Auth, Tenant, and Retrieval settings plus browser Origins.
 
         :raises ValueError: If required authorization configuration is absent or unsafe.
         """
@@ -95,9 +102,58 @@ class Settings(BaseSettings):
             )
 
         token = self.CHAT_SERVICE_TOKEN.get_secret_value()
-        if len(token) < 32 or "\r" in token or "\n" in token:
+        if len(token) < 32 or not is_token68(token):
             raise ValueError(
-                "CHAT_SERVICE_TOKEN must contain at least 32 safe characters"
+                "CHAT_SERVICE_TOKEN must be a Bearer token of at least 32 characters"
+            )
+
+        auth_url = self.AUTH_SERVICE_URL.strip()
+        auth_parsed = urlsplit(auth_url)
+        try:
+            _ = auth_parsed.port
+        except ValueError:
+            raise ValueError("AUTH_SERVICE_URL must have a valid port") from None
+        if (
+            not auth_url
+            or auth_parsed.scheme not in {"http", "https"}
+            or not auth_parsed.hostname
+            or auth_parsed.username
+            or auth_parsed.password
+            or auth_parsed.path not in {"", "/"}
+            or auth_parsed.query
+            or auth_parsed.fragment
+        ):
+            raise ValueError(
+                "AUTH_SERVICE_URL must be an absolute HTTP(S) service origin"
+            )
+
+        retrieval_url = self.RETRIEVAL_SERVICE_URL.strip()
+        retrieval_parsed = urlsplit(retrieval_url)
+        try:
+            _ = retrieval_parsed.port
+        except ValueError:
+            raise ValueError("RETRIEVAL_SERVICE_URL must have a valid port") from None
+        if (
+            not retrieval_url
+            or retrieval_parsed.scheme not in {"http", "https"}
+            or not retrieval_parsed.hostname
+            or retrieval_parsed.username
+            or retrieval_parsed.password
+            or retrieval_parsed.path not in {"", "/"}
+            or retrieval_parsed.query
+            or retrieval_parsed.fragment
+        ):
+            raise ValueError(
+                "RETRIEVAL_SERVICE_URL must be an absolute HTTP(S) service origin"
+            )
+        retrieval_token = self.CHAT_TO_RETRIEVAL_SERVICE_TOKEN.get_secret_value()
+        if len(retrieval_token) < 32 or not is_token68(retrieval_token):
+            raise ValueError(
+                "CHAT_TO_RETRIEVAL_SERVICE_TOKEN must be a Bearer token of at least 32 characters"
+            )
+        if retrieval_token == token:
+            raise ValueError(
+                "CHAT_TO_RETRIEVAL_SERVICE_TOKEN must be distinct from CHAT_SERVICE_TOKEN"
             )
 
         if (

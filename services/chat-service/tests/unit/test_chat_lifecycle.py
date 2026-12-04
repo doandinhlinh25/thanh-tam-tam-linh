@@ -83,6 +83,8 @@ async def test_chat_service_dependency_closes_after_success_or_failure(
 
 def valid_auth_settings() -> Settings:
     return Settings(
+        AUTH_SERVICE_URL="https://auth.internal",
+        CHAT_TO_RETRIEVAL_SERVICE_TOKEN="r" * 40,
         TENANT_SERVICE_URL="https://tenant.internal",
         CHAT_SERVICE_TOKEN="t" * 40,
         TENANT_AUTHORIZATION_TIMEOUT_SECONDS=2.5,
@@ -110,8 +112,18 @@ async def test_lifespan_owns_and_closes_tenant_http_and_mongo_once(monkeypatch):
     async with app.router.lifespan_context(app):
         assert app.state.tenant_authorization_client is not None
         assert app.state.tenant_authorization_client._http_client is tenant_http
+        assert app.state.auth_actor_delegation_client is not None
+        assert (
+            app.state.auth_actor_delegation_client.base_url == "https://auth.internal"
+        )
+        assert app.state.retrieval_client is not None
+        assert app.state.retrieval_client.service_http_client._token == "r" * 40
+        assert app.state.llm_provider is not None
 
     assert app.state.tenant_authorization_client is None
+    assert app.state.auth_actor_delegation_client is None
+    assert app.state.retrieval_client is None
+    assert app.state.llm_provider is None
     mongo_start.assert_awaited_once()
     tenant_http.aclose.assert_awaited_once()
     mongo_close.assert_awaited_once()

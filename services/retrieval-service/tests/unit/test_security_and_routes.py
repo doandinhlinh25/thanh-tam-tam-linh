@@ -2,7 +2,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api.routes.retrieval import _map_verification_error
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.delegated_actor_context import (
     ActorContextVerificationError,
     VerificationFailure,
@@ -14,6 +14,7 @@ from app.core.errors import (
     UpstreamInvalidResponseError,
     UpstreamTimeoutError,
 )
+from app.core.tenant_actor_verifier import TenantActorContextVerifier
 from app.main import create_app
 
 TEST_SERVICE_TOKEN = "local-test-chat-to-retrieval-token-0001"
@@ -78,6 +79,35 @@ async def test_readiness_stays_blocked_until_retrieval_backend_exists():
         base_url="http://retrieval.test",
     ) as client:
         response = await client.get("/health/ready")
+    assert response.status_code == 503
+    assert response.json()["error"]["errorCode"] == "DEPENDENCY_UNAVAILABLE"
+
+
+async def test_default_activation_stays_blocked_when_only_urls_and_tokens_exist(monkeypatch):
+    import app.api.routes.health as health_module
+    import app.main as application_module
+
+    settings = Settings(
+        chat_to_retrieval_service_token="c" * 40,
+        tenant_base_url="http://tenant.internal",
+        retrieval_to_tenant_token="t" * 40,
+        document_base_url="http://document.internal",
+        retrieval_to_document_token="d" * 40,
+    )
+    monkeypatch.setattr(application_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(health_module, "get_settings", lambda: settings)
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: settings
+
+    async with app.router.lifespan_context(app):
+        assert app.state.runtime_configured is False
+        assert app.state.retrieval_service is None
+        assert isinstance(app.state.actor_context_verifier, TenantActorContextVerifier)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://retrieval.test"
+        ) as client:
+            response = await client.get("/health/ready")
+
     assert response.status_code == 503
     assert response.json()["error"]["errorCode"] == "DEPENDENCY_UNAVAILABLE"
 

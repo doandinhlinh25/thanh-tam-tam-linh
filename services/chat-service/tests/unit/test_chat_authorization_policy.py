@@ -11,6 +11,8 @@ from app.integrations.tenant_authorization.errors import ChatAuthorizationError
 
 def valid_settings(**changes: object) -> Settings:
     values: dict[str, object] = {
+        "AUTH_SERVICE_URL": "http://auth:8080",
+        "CHAT_TO_RETRIEVAL_SERVICE_TOKEN": "r" * 40,
         "TENANT_SERVICE_URL": "http://tenant:8080",
         "CHAT_SERVICE_TOKEN": "t" * 40,
         "TENANT_AUTHORIZATION_TIMEOUT_SECONDS": 5.0,
@@ -32,6 +34,14 @@ def test_valid_authorization_settings_are_accepted() -> None:
         {"TENANT_SERVICE_URL": "http://tenant:8080/internal"},
         {"TENANT_SERVICE_URL": "https://tenant.example:invalid"},
         {"TENANT_SERVICE_URL": "https://user:password@tenant.example"},
+        {"AUTH_SERVICE_URL": ""},
+        {"AUTH_SERVICE_URL": "http://user:password@auth.example"},
+        {"AUTH_SERVICE_URL": "https://auth.example/internal"},
+        {"RETRIEVAL_SERVICE_URL": "file:///tmp/retrieval"},
+        {"CHAT_TO_RETRIEVAL_SERVICE_TOKEN": ""},
+        {"CHAT_TO_RETRIEVAL_SERVICE_TOKEN": "**********"},
+        {"CHAT_TO_RETRIEVAL_SERVICE_TOKEN": "x" * 40 + "\n"},
+        {"CHAT_TO_RETRIEVAL_SERVICE_TOKEN": "t" * 40},
         {"CHAT_SERVICE_TOKEN": "short"},
         {"TENANT_AUTHORIZATION_TIMEOUT_SECONDS": 0},
         {"TENANT_AUTHORIZATION_TIMEOUT_SECONDS": -1},

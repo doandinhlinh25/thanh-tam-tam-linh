@@ -200,6 +200,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_retrieval_limits(self) -> "Settings":
+        credentials = (
+            self.chat_to_retrieval_service_token,
+            self.retrieval_to_tenant_token,
+            self.retrieval_to_document_token,
+        )
+        configured = [
+            credential.get_secret_value() for credential in credentials if credential is not None
+        ]
+        if len(configured) != len(set(configured)):
+            raise ValueError("service credentials for different edges must be distinct")
         if self.retrieval_default_candidate_k > self.retrieval_max_k:
             raise ValueError("default candidate K exceeds configured maximum")
         if self.retrieval_default_final_k > self.retrieval_default_candidate_k:

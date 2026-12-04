@@ -9,6 +9,7 @@ import pytest
 
 from app.ai.retrieval.client import RetrievalClient
 from app.ai.retrieval.schemas import SearchRequest
+from app.core.config import Settings
 from app.core.exceptions import ValidationException
 from app.integrations.auth_actor_delegation.context import OpaqueActorDelegation
 from app.integrations.retrieval_service.exceptions import (
@@ -23,6 +24,7 @@ from app.integrations.retrieval_service.exceptions import (
 from app.integrations.retrieval_service.http_client import RetrievalServiceHttpClient
 
 REF = OpaqueActorDelegation("ad1_" + "a" * 43)
+RETRIEVAL_SERVICE_TOKEN = "r" * 40
 
 
 class _LoopbackRetrievalServer:
@@ -118,6 +120,67 @@ def live_request(request_id: str = "req-live") -> SearchRequest:
 
 
 @pytest.mark.asyncio
+async def test_default_settings_secret_reaches_retrieval_wire_as_exact_bearer(
+    monkeypatch,
+):
+    import app.integrations.retrieval_service.http_client as transport_module
+
+    expected = "r" * 40
+    monkeypatch.setattr(
+        transport_module,
+        "get_settings",
+        lambda: Settings(CHAT_TO_RETRIEVAL_SERVICE_TOKEN=expected),
+    )
+    observed = {}
+
+    async def handler(request):
+        observed["authorization"] = request.headers.get("authorization")
+        return httpx.Response(200, json=envelope())
+
+    http = httpx.AsyncClient(
+        base_url="http://retrieval", transport=httpx.MockTransport(handler)
+    )
+    transport = RetrievalServiceHttpClient(base_url="http://retrieval", client=http)
+    try:
+        await transport.post_search({"request_id": "req-default-secret"}, REF)
+    finally:
+        await transport.close()
+
+    assert observed["authorization"] == f"Bearer {expected}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", ["", "**********", "x" * 40 + "\n"])
+async def test_invalid_default_settings_secret_never_reaches_retrieval_wire(
+    monkeypatch, configured
+):
+    import app.integrations.retrieval_service.http_client as transport_module
+
+    monkeypatch.setattr(
+        transport_module,
+        "get_settings",
+        lambda: Settings(CHAT_TO_RETRIEVAL_SERVICE_TOKEN=configured),
+    )
+    calls = []
+
+    async def handler(_request):
+        calls.append("request")
+        return httpx.Response(200, json=envelope())
+
+    http = httpx.AsyncClient(
+        base_url="http://retrieval", transport=httpx.MockTransport(handler)
+    )
+    transport = RetrievalServiceHttpClient(base_url="http://retrieval", client=http)
+    try:
+        with pytest.raises(RetrievalServiceUnavailableException):
+            await transport.post_search({"request_id": "req-invalid-secret"}, REF)
+    finally:
+        await transport.close()
+
+    assert calls == []
+
+
+@pytest.mark.asyncio
 async def test_canonical_request_credentials_and_provenance():
     captured = {}
 
@@ -129,7 +192,9 @@ async def test_canonical_request_credentials_and_provenance():
     transport = httpx.MockTransport(handler)
     http = httpx.AsyncClient(base_url="http://retrieval", transport=transport)
     client = RetrievalClient(
-        base_url="http://retrieval", http_client=http, service_token="retrieval-secret"
+        base_url="http://retrieval",
+        http_client=http,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     request = SearchRequest(
         request_id="req-1",
@@ -156,7 +221,7 @@ async def test_canonical_request_credentials_and_provenance():
         "final_k": 8,
         "pipeline_variant": "A",
     }
-    assert captured["headers"]["authorization"] == "Bearer retrieval-secret"
+    assert captured["headers"]["authorization"] == f"Bearer {RETRIEVAL_SERVICE_TOKEN}"
     assert captured["headers"]["x-actor-delegation"] == REF.value
     assert "cookie" not in captured["headers"] and "csrf" not in captured["headers"]
     assert result.candidates[0].chunk_id == "ch1"
@@ -177,7 +242,9 @@ async def test_invalid_candidate_fails_whole_batch_and_does_not_leak_body():
     transport = httpx.MockTransport(handler)
     http = httpx.AsyncClient(base_url="http://retrieval", transport=transport)
     client = RetrievalClient(
-        base_url="http://retrieval", http_client=http, service_token="s"
+        base_url="http://retrieval",
+        http_client=http,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     request = SearchRequest(
         request_id="req-1",
@@ -218,7 +285,7 @@ async def test_retrieval_statuses_map_to_sanitized_typed_errors(
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
     with pytest.raises(error_type) as raised:
         await transport.post_search({"request_id": "r1"}, REF)
@@ -231,7 +298,8 @@ async def test_retrieval_statuses_map_to_sanitized_typed_errors(
 async def test_loopback_tcp_search_maps_contract_candidate_and_closes_transport():
     with _LoopbackRetrievalServer() as server:
         client = RetrievalClient(
-            base_url=f"http://127.0.0.1:{server.port}", service_token="service-token"
+            base_url=f"http://127.0.0.1:{server.port}",
+            service_token=RETRIEVAL_SERVICE_TOKEN,
         )
         try:
             batch = await client.retrieve(live_request(), REF)
@@ -253,7 +321,9 @@ async def test_loopback_tcp_connection_refusal_is_dependency_unavailable():
     port = sock.getsockname()[1]
     sock.close()
     client = RetrievalClient(
-        base_url=f"http://127.0.0.1:{port}", timeout=0.5, service_token="service-token"
+        base_url=f"http://127.0.0.1:{port}",
+        timeout=0.5,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     try:
         with pytest.raises(
@@ -272,7 +342,7 @@ async def test_loopback_tcp_deadline_cancels_waiting_response():
         client = RetrievalClient(
             base_url=f"http://127.0.0.1:{server.port}",
             timeout=0.15,
-            service_token="service-token",
+            service_token=RETRIEVAL_SERVICE_TOKEN,
         )
         try:
             with pytest.raises(RetrievalTimeoutException) as raised:
@@ -287,7 +357,8 @@ async def test_loopback_tcp_deadline_cancels_waiting_response():
 async def test_loopback_tcp_concurrent_requests_reuse_owned_client():
     with _LoopbackRetrievalServer() as server:
         client = RetrievalClient(
-            base_url=f"http://127.0.0.1:{server.port}", service_token="service-token"
+            base_url=f"http://127.0.0.1:{server.port}",
+            service_token=RETRIEVAL_SERVICE_TOKEN,
         )
         transport = await client.service_http_client.get_client()
         batches = await asyncio.gather(
@@ -316,7 +387,7 @@ async def test_retrieval_503_is_not_retried():
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
 
     with pytest.raises(RetrievalServiceUnavailableException):
@@ -335,7 +406,9 @@ async def test_retrieval_rejects_invalid_configuration_body_and_transport():
         "http://retrieval?q=x",
     ):
         with pytest.raises(ValueError):
-            RetrievalServiceHttpClient(base_url=url, service_token="secret")
+            RetrievalServiceHttpClient(
+                base_url=url, service_token=RETRIEVAL_SERVICE_TOKEN
+            )
 
     missing_credentials = RetrievalServiceHttpClient(
         base_url="http://retrieval", service_token=""
@@ -351,7 +424,7 @@ async def test_retrieval_rejects_invalid_configuration_body_and_transport():
         base_url="http://retrieval", transport=httpx.MockTransport(malformed)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
     with pytest.raises(RetrievalInvalidResponseException):
         await transport.post_search({"request_id": "r1"}, REF)
@@ -364,7 +437,7 @@ async def test_retrieval_rejects_invalid_configuration_body_and_transport():
         base_url="http://retrieval", transport=httpx.MockTransport(unavailable)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
     with pytest.raises(RetrievalServiceUnavailableException) as raised:
         await transport.post_search({"request_id": "r1"}, REF)
@@ -375,7 +448,7 @@ async def test_retrieval_rejects_invalid_configuration_body_and_transport():
 @pytest.mark.asyncio
 async def test_generated_retrieval_transport_uses_bounded_no_redirect_no_env_settings():
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", timeout=15, service_token="secret"
+        base_url="http://retrieval", timeout=15, service_token=RETRIEVAL_SERVICE_TOKEN
     )
     client = await transport.get_client()
 
@@ -403,7 +476,7 @@ async def test_retrieval_rejects_duplicate_json_keys():
         ),
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
 
     with pytest.raises(RetrievalInvalidResponseException):
@@ -439,7 +512,7 @@ async def test_retrieval_stream_overflow_stops_at_body_limit():
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
 
     with pytest.raises(RetrievalInvalidResponseException):
@@ -473,7 +546,10 @@ async def test_retrieval_stream_deadline_maps_to_timeout_without_retry():
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", timeout=0.02, client=http, service_token="secret"
+        base_url="http://retrieval",
+        timeout=0.02,
+        client=http,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
 
     with pytest.raises(RetrievalTimeoutException):
@@ -506,7 +582,7 @@ async def test_retrieval_connect_and_pool_failures_map_without_retry(
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", client=http, service_token="secret"
+        base_url="http://retrieval", client=http, service_token=RETRIEVAL_SERVICE_TOKEN
     )
 
     with pytest.raises(error_type) as raised:
@@ -540,7 +616,10 @@ async def test_retrieval_cancellation_propagates_and_does_not_retry():
         base_url="http://retrieval", transport=httpx.MockTransport(handler)
     )
     transport = RetrievalServiceHttpClient(
-        base_url="http://retrieval", timeout=30, client=http, service_token="secret"
+        base_url="http://retrieval",
+        timeout=30,
+        client=http,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     task = asyncio.create_task(transport.post_search({"request_id": "r1"}, REF))
     await asyncio.wait_for(stream_started.wait(), timeout=2)
@@ -554,7 +633,9 @@ async def test_retrieval_cancellation_propagates_and_does_not_retry():
 
 
 def test_retrieval_request_mapper_rejects_invalid_inputs():
-    client = RetrievalClient(base_url="http://retrieval", service_token="secret")
+    client = RetrievalClient(
+        base_url="http://retrieval", service_token=RETRIEVAL_SERVICE_TOKEN
+    )
     with pytest.raises(ValidationException, match="Retrieval request is invalid"):
         client._build_search_payload({"request_id": "missing required fields"})
     with pytest.raises(ValidationException, match="Retrieval request is invalid"):

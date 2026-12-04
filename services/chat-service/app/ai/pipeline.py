@@ -71,6 +71,7 @@ class AIPipeline:
         min_confidence: float | None = None,
         auth_delegation_client: Any | None = None,
     ):
+        self._owns_retrieval_client = retrieval_client is None
         self.retrieval_client = retrieval_client or RetrievalClient()
         self.auth_delegation_client = auth_delegation_client
         self.evidence_gate = evidence_gate or EvidenceGate(
@@ -234,7 +235,7 @@ class AIPipeline:
         )
 
     async def close(self) -> None:
-        if hasattr(self.retrieval_client, "close"):
+        if self._owns_retrieval_client and hasattr(self.retrieval_client, "close"):
             await self.retrieval_client.close()
 
     async def aclose(self) -> None:

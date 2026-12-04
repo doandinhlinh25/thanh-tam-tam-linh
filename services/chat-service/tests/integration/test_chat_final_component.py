@@ -9,6 +9,7 @@ import pytest
 from app.ai.llm.schemas import LLMResponse
 from app.ai.retrieval.client import RetrievalClient
 from app.api.controllers.chat_controller import get_chat_service
+from app.core.config import Settings
 from app.dependencies import (
     get_course_chat_context,
     get_delegation_issue_context,
@@ -18,12 +19,13 @@ from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.client import AuthActorDelegationClient
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.retrieval_service.http_client import RetrievalServiceHttpClient
-from app.main import app
+from app.main import app, create_app
 
 TENANT = "b" * 24
 ACTOR = "a" * 24
 COURSE = "c" * 24
 REFERENCE = "ad1_" + "x" * 43
+RETRIEVAL_SERVICE_TOKEN = "r" * 40
 
 
 class SyntheticLLM:
@@ -107,7 +109,7 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
         seen["retrieval"] += 1
         events.append("retrieval")
         assert request.headers["x-actor-delegation"] == REFERENCE
-        assert request.headers["authorization"] == "Bearer retrieval-only"
+        assert request.headers["authorization"] == f"Bearer {RETRIEVAL_SERVICE_TOKEN}"
         assert "cookie" not in request.headers and "x-csrf-token" not in request.headers
         body = json.loads(request.content)
         assert body["scope"] == "course_only" and body["action"] == "chat:ask"
@@ -167,7 +169,9 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
         "http://auth.test", "chat-service-only", auth_http
     )
     retrieval_client = RetrievalServiceHttpClient(
-        "http://retrieval.test", client=retrieval_http, service_token="retrieval-only"
+        "http://retrieval.test",
+        client=retrieval_http,
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     previous_state = {
         name: getattr(app.state, name, None)
@@ -177,7 +181,7 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
     retrieval_app_client = RetrievalClient(
         base_url="http://retrieval.test",
         http_client=retrieval_client,
-        service_token="retrieval-only",
+        service_token=RETRIEVAL_SERVICE_TOKEN,
     )
     app.state.retrieval_client = retrieval_app_client
     llm = SyntheticLLM(events)
@@ -232,17 +236,17 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
             assert "synthetic-session" not in response.text
             assert "synthetic-csrf" not in response.text
             assert "chat-service-only" not in response.text
-            assert "retrieval-only" not in response.text
+            assert RETRIEVAL_SERVICE_TOKEN not in response.text
             assert REFERENCE not in repr(llm.last_request)
             assert "synthetic-session" not in repr(llm.last_request)
             assert "synthetic-csrf" not in repr(llm.last_request)
             assert "chat-service-only" not in repr(llm.last_request)
-            assert "retrieval-only" not in repr(llm.last_request)
+            assert RETRIEVAL_SERVICE_TOKEN not in repr(llm.last_request)
             assert REFERENCE not in caplog.text
             assert "synthetic-session" not in caplog.text
             assert "synthetic-csrf" not in caplog.text
             assert "chat-service-only" not in caplog.text
-            assert "retrieval-only" not in caplog.text
+            assert RETRIEVAL_SERVICE_TOKEN not in caplog.text
             message = await mongo_uow.messages.get_by_id(
                 body["message_id"], TENANT, ACTOR
             )
@@ -270,7 +274,7 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
                         "synthetic-session",
                         "synthetic-csrf",
                         "chat-service-only",
-                        "retrieval-only",
+                        RETRIEVAL_SERVICE_TOKEN,
                     ):
                         assert sentinel not in serialized
         elif revoke_status == 200 and retrieval_scenario == "empty":
@@ -311,3 +315,140 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
             setattr(app.state, name, value)
         await auth_client.close()
         await retrieval_app_client.close()
+
+
+@pytest.mark.asyncio
+async def test_default_lifespan_wires_auth_and_retrieval_for_public_route(
+    mongo_uow, monkeypatch
+):
+    """Exercise app-owned Auth/Retrieval clients with a synthetic Tenant boundary."""
+    from app import main
+
+    events = []
+    token = "c" * 40
+    retrieval_token = "r" * 40
+    settings = Settings(
+        AUTH_SERVICE_URL="http://auth.test",
+        CHAT_SERVICE_TOKEN=token,
+        CHAT_TO_RETRIEVAL_SERVICE_TOKEN=retrieval_token,
+        RETRIEVAL_SERVICE_URL="http://retrieval.test",
+        TENANT_SERVICE_URL="http://tenant.test",
+        TENANT_AUTHORIZATION_TIMEOUT_SECONDS=2.0,
+        CORS_ORIGINS=["http://localhost:3000"],
+    )
+
+    async def auth_handler(request):
+        events.append("issue" if not request.url.path.endswith("/revoke") else "revoke")
+        assert request.headers["authorization"] == f"Bearer {token}"
+        if request.url.path.endswith("/revoke"):
+            assert request.headers["x-actor-delegation"] == REFERENCE
+            assert "cookie" not in request.headers
+            return httpx.Response(
+                200, json={"successful": True, "data": {"revoked": True}, "error": None}
+            )
+        assert request.headers["cookie"] == "tokenAdmin=synthetic-session"
+        assert request.headers["x-csrf-token"] == "synthetic-csrf"
+        return httpx.Response(
+            201,
+            json={
+                "successful": True,
+                "error": None,
+                "data": {
+                    "tenantId": TENANT,
+                    "courseId": COURSE,
+                    "action": "chat:ask",
+                    "actorDelegation": REFERENCE,
+                    "actorId": ACTOR,
+                    "audiences": ["retrieval", "document"],
+                    "expiresAt": (
+                        datetime.now(UTC) + timedelta(seconds=60)
+                    ).isoformat(),
+                },
+            },
+        )
+
+    async def retrieval_handler(request):
+        events.append("retrieval")
+        assert request.headers["authorization"] == f"Bearer {retrieval_token}"
+        assert request.headers["x-actor-delegation"] == REFERENCE
+        assert "cookie" not in request.headers and "x-csrf-token" not in request.headers
+        payload = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "successful": True,
+                "error": None,
+                "data": {
+                    "request_id": payload["request_id"],
+                    "pipeline_variant": "A",
+                    "retriever_version": "synthetic",
+                    "index_version": "synthetic",
+                    "embedding_model_version": "synthetic",
+                    "candidates": [],
+                },
+            },
+        )
+
+    original_async_client = httpx.AsyncClient
+
+    def app_http_client(*args, **kwargs):
+        base_url = str(kwargs.get("base_url", "")).rstrip("/")
+        handler = {
+            "http://auth.test": auth_handler,
+            "http://retrieval.test": retrieval_handler,
+        }.get(base_url)
+        if handler is not None:
+            kwargs["transport"] = httpx.MockTransport(handler)
+        return original_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(main, "initialize_database", lambda: _completed())
+    monkeypatch.setattr(main, "close_database", lambda: _completed())
+    monkeypatch.setattr(main.httpx, "AsyncClient", app_http_client)
+    configured_app = create_app(settings)
+    configured_app.dependency_overrides[get_course_chat_context] = lambda course_id: (
+        TenantContext(TENANT, ACTOR, course_id, "synthetic-request")
+    )
+    configured_app.dependency_overrides[get_delegation_issue_context] = (
+        lambda course_id: DelegationIssueContext(
+            TENANT,
+            course_id,
+            ACTOR,
+            "synthetic-request",
+            "tokenAdmin=synthetic-session",
+            "synthetic-csrf",
+        )
+    )
+    configured_app.dependency_overrides[get_uow] = lambda: mongo_uow
+    async with configured_app.router.lifespan_context(configured_app):
+        assert isinstance(
+            configured_app.state.auth_actor_delegation_client, AuthActorDelegationClient
+        )
+        assert isinstance(configured_app.state.retrieval_client, RetrievalClient)
+        assert (
+            configured_app.state.retrieval_client.service_http_client._token
+            == retrieval_token
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=configured_app),
+            base_url="http://chat.test",
+        ) as client:
+            response = await client.post(
+                f"/api/v1/courses/{COURSE}/chat",
+                json={"question": "When is the deadline?"},
+                headers={
+                    "X-Tenant-Id": TENANT,
+                    "Cookie": "tokenAdmin=synthetic-session",
+                    "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": "synthetic-csrf",
+                },
+            )
+
+    assert events == ["issue", "retrieval", "revoke"]
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "insufficient_evidence"
+    assert configured_app.state.auth_actor_delegation_client is None
+    assert configured_app.state.retrieval_client is None
+
+
+async def _completed():
+    return None
