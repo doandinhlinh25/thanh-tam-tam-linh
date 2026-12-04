@@ -1,6 +1,8 @@
 import asyncio
 import gzip
 import json
+import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -8,8 +10,13 @@ from pydantic import ValidationError
 
 from app.clients.document_client import DocumentHttpClient
 from app.clients.document_schemas import DocumentSearchInput
-from app.core.actor_context import ActorContextClaims, VerifiedActorContext
+from app.core.actor_context import ActorContextClaims
+from app.core.actor_delegation import OpaqueActorDelegation
 from app.core.config import Settings
+from app.core.delegated_actor_context import (
+    DelegatedVerifiedActorContext,
+    DelegationTransportContext,
+)
 from app.core.errors import (
     AccessDeniedError,
     RetrievalUnavailableError,
@@ -42,7 +49,7 @@ def make_input(**overrides: object) -> DocumentSearchInput:
     return DocumentSearchInput.model_validate(values)
 
 
-def actor_context(**overrides: str) -> VerifiedActorContext:
+def actor_context(**overrides: str) -> DelegatedVerifiedActorContext:
     values = {
         "tenant_id": "tenant-001",
         "course_id": "course-001",
@@ -50,7 +57,28 @@ def actor_context(**overrides: str) -> VerifiedActorContext:
         "action": "chat:ask",
     }
     values.update(overrides)
-    return VerifiedActorContext(**values)
+    now = datetime.now(UTC)
+    return DelegatedVerifiedActorContext(
+        request_id=REQUEST_ID,
+        scope="course_only",
+        audience="retrieval",
+        checked_at=now,
+        expires_at=now + timedelta(minutes=1),
+        **values,
+    )
+
+
+def delegation_transport() -> DelegationTransportContext:
+    return DelegationTransportContext(OpaqueActorDelegation("ad1_" + "A" * 43))
+
+
+async def invoke_search(client, request=None, actor=None):
+    return await client.search(
+        request or make_input(),
+        actor or actor_context(),
+        delegation_transport(),
+        deadline=time.monotonic() + 5,
+    )
 
 
 def candidate(**overrides: object) -> dict[str, object]:
@@ -127,11 +155,11 @@ async def run_search(
     *,
     settings: Settings | None = None,
     request: DocumentSearchInput | None = None,
-    actor: VerifiedActorContext | None = None,
+    actor: DelegatedVerifiedActorContext | None = None,
 ) -> object:
     transport = httpx.MockTransport(lambda _request: response)
     async with DocumentHttpClient(settings or make_settings(), transport=transport) as client:
-        return await client.search(request or make_input(), actor or actor_context())
+        return await invoke_search(client, request, actor)
 
 
 def test_outbound_request_uses_only_verified_context_and_provisional_wire_fields():
@@ -145,7 +173,7 @@ def test_outbound_request_uses_only_verified_context_and_provisional_wire_fields
         async with DocumentHttpClient(
             make_settings(), transport=httpx.MockTransport(handler)
         ) as client:
-            result = await client.search(make_input(), actor_context())
+            result = await invoke_search(client, make_input(), actor_context())
         assert result.request_id == REQUEST_ID
 
     asyncio.run(scenario())
@@ -181,8 +209,8 @@ async def test_expected_index_version_is_omitted_when_none_and_sent_when_set():
     async with DocumentHttpClient(
         make_settings(), transport=httpx.MockTransport(handler)
     ) as client:
-        await client.search(make_input(), actor_context())
-        await client.search(make_input(expected_index_version="index-v1"), actor_context())
+        await invoke_search(client, make_input(), actor_context())
+        await invoke_search(client, make_input(expected_index_version="index-v1"), actor_context())
 
     assert "expectedIndexVersion" not in payloads[0]
     assert payloads[1]["expectedIndexVersion"] == "index-v1"
@@ -210,7 +238,7 @@ async def test_invalid_or_unverified_actor_context_fails_before_network(invalid_
         make_settings(), transport=httpx.MockTransport(handler)
     ) as client:
         with pytest.raises(AccessDeniedError):
-            await client.search(make_input(), invalid_actor)
+            await invoke_search(client, make_input(), invalid_actor)
 
     assert calls == 0
 
@@ -420,7 +448,7 @@ async def test_transport_and_phase_timeout_mapping(transport_error, exception_ty
         make_settings(), transport=httpx.MockTransport(handler)
     ) as client:
         with pytest.raises(exception_type):
-            await client.search(make_input(), actor_context())
+            await invoke_search(client, make_input(), actor_context())
 
 
 class ChunkStream(httpx.AsyncByteStream):
@@ -457,7 +485,7 @@ async def test_response_body_must_stay_within_limit_without_content_length():
         ),
     ) as client:
         with pytest.raises(UpstreamInvalidResponseError):
-            await client.search(make_input(), actor_context())
+            await invoke_search(client, make_input(), actor_context())
 
     assert stream.closed
 
@@ -477,7 +505,7 @@ async def test_response_exactly_at_size_limit_is_accepted():
             )
         ),
     ) as client:
-        result = await client.search(make_input(), actor_context())
+        result = await invoke_search(client, make_input(), actor_context())
 
     assert len(result.candidates) == 1
     assert stream.closed
@@ -498,7 +526,7 @@ async def test_declared_oversized_response_is_rejected_without_consuming_body():
         ),
     ) as client:
         with pytest.raises(UpstreamInvalidResponseError):
-            await client.search(make_input(), actor_context())
+            await invoke_search(client, make_input(), actor_context())
     assert not stream.started.is_set()
     assert stream.closed
 
@@ -538,7 +566,7 @@ async def test_overall_deadline_maps_to_timeout_and_closes_stream():
         ),
     ) as client:
         with pytest.raises(UpstreamTimeoutError):
-            await client.search(make_input(), actor_context())
+            await invoke_search(client, make_input(), actor_context())
     assert stream.closed
 
 
@@ -554,7 +582,7 @@ async def test_caller_cancellation_propagates_and_closes_response_stream():
             )
         ),
     ) as client:
-        task = asyncio.create_task(client.search(make_input(), actor_context()))
+        task = asyncio.create_task(invoke_search(client, make_input(), actor_context()))
         await stream.started.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -574,8 +602,8 @@ async def test_no_retry_or_redirect_and_owned_client_reuse():
     client = DocumentHttpClient(make_settings(), transport=httpx.MockTransport(handler))
     owned_http_client = client._client
     with pytest.raises(UpstreamInvalidResponseError):
-        await client.search(make_input(), actor_context())
-    result = await client.search(make_input(), actor_context())
+        await invoke_search(client, make_input(), actor_context())
+    result = await invoke_search(client, make_input(), actor_context())
     assert result.request_id == REQUEST_ID
     assert len(calls) == 2
     assert calls[0].url.host == "document.internal"
@@ -669,7 +697,7 @@ async def test_injected_client_encoding_default_is_overridden_at_request_boundar
     )
     adapter = DocumentHttpClient(make_settings(), client=injected)
     try:
-        result = await adapter.search(make_input(), actor_context())
+        result = await invoke_search(adapter, make_input(), actor_context())
         assert result.request_id == REQUEST_ID
         assert captured[0].headers.get_list("accept-encoding") == ["identity"]
     finally:

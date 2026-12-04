@@ -6,8 +6,9 @@ info:
     Provisional Chat-facing contract owned by the Retrieval Service for Dense
     Retrieval Variant A. This API is internal-only and is not for public clients.
     It does not assert that a Retrieval or Document vector-search runtime exists.
-    Actor delegation is unresolved. Service bearer authentication authenticates
-    the calling service only; JSON actor fields are not authorization proof.
+    Actor Delegation is transported by a required opaque header. Service bearer
+    authentication authenticates the calling service only; JSON actor fields
+    are not authorization proof.
 servers:
   - url: /internal/v1
     description: Internal service network only; do not publish through the public gateway.
@@ -24,11 +25,11 @@ paths:
         not authenticate or authorize the actor described in the request.
 
         tenant_id, course_id and actor_user_id are context assertions, not proof
-        of authorization. Runtime MUST fail closed unless an actor context
-        verification/delegation mechanism agreed by Chat, Retrieval, Document,
-        and Tenant/Auth owners is in place and Document verifies current
-        authorization. The delegation mechanism and wire format are unresolved;
-        this contract does not define them.
+        of authorization. Exactly one X-Actor-Delegation header is required and
+        is verified through Tenant. Missing, malformed, duplicate, expired, or
+        denied actor proof returns 403 ACCESS_DENIED. Invalid Tenant authority
+        responses return 502; unavailable Tenant returns 503; authority deadlines
+        return 504. Retrieval does not issue or revoke actor delegation.
 
         Document Service is the owner of query embedding, vector search, document
         lifecycle, current ACL checks and ACL pre-filtering. It must return only
@@ -40,7 +41,7 @@ paths:
         authorization failures and malformed upstream responses are non-2xx.
         They must not be represented as an empty success or insufficient_evidence.
       x-contract-status: provisional
-      x-actor-delegation-status: unresolved
+      x-actor-delegation-status: required-header
       x-document-provider-contract-status: provisional
       parameters:
         - in: header
@@ -49,6 +50,13 @@ paths:
           schema:
             type: string
           description: Optional W3C Trace Context value for distributed tracing; do not place secrets or user data in it.
+        - in: header
+          name: X-Actor-Delegation
+          required: true
+          schema:
+            type: string
+            pattern: '^ad1_[A-Za-z0-9_-]{43}$'
+          description: Opaque, short-lived Chat-issued actor proof. Never log, persist, or forward to unapproved services.
       requestBody:
         description: Maximum body size is 65536 bytes by default; oversized bodies are rejected before JSON parsing and authentication.
         required: true
@@ -383,7 +391,7 @@ components:
                   errorMessage: Service authentication failed.
                   fieldErrors: {}
     Forbidden:
-      description: Current actor/course authorization was denied by the authorization owner.
+      description: Actor proof is missing, malformed, ambiguous, expired, invalid, or current actor/course authorization was denied.
       content:
         application/json:
           schema:
@@ -432,7 +440,7 @@ components:
                   errorMessage: The retrieval request could not be completed.
                   fieldErrors: {}
     BadUpstreamResponse:
-      description: Document returned an invalid or malformed response or candidate.
+      description: Tenant authority or Document provider returned an invalid or malformed response or candidate.
       content:
         application/json:
           schema:

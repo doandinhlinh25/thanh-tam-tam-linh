@@ -1,17 +1,60 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.api.routes.retrieval import _map_verification_error
 from app.core.config import get_settings
-from app.core.errors import AccessDeniedError, ActorVerificationUnavailableError
+from app.core.delegated_actor_context import (
+    ActorContextVerificationError,
+    VerificationFailure,
+)
+from app.core.errors import (
+    AccessDeniedError,
+    ActorVerificationUnavailableError,
+    RetrievalUnavailableError,
+    UpstreamInvalidResponseError,
+    UpstreamTimeoutError,
+)
 from app.main import create_app
 
 TEST_SERVICE_TOKEN = "local-test-chat-to-retrieval-token-0001"
+TEST_PROOF = "ad1_" + "A" * 43
+
+
+@pytest.mark.parametrize(
+    "failure,expected_type",
+    [
+        (VerificationFailure.MISSING_PROOF, AccessDeniedError),
+        (VerificationFailure.AUTHORITY_INVALID_RESPONSE, UpstreamInvalidResponseError),
+        (VerificationFailure.AUTHORITY_UNAVAILABLE, RetrievalUnavailableError),
+        (VerificationFailure.AUTHORITY_TIMEOUT, UpstreamTimeoutError),
+        (VerificationFailure.INVALID_DEADLINE, UpstreamTimeoutError),
+    ],
+)
+def test_tenant_verification_failure_mapping_is_typed_and_fail_closed(failure, expected_type):
+    mapped = _map_verification_error(ActorContextVerificationError(failure))
+    assert type(mapped) is expected_type
+
+
+def test_unknown_verification_failure_maps_to_unavailable():
+    class UnknownFailure:
+        kind = "unknown"
+
+    assert type(_map_verification_error(UnknownFailure())) is ActorVerificationUnavailableError
 
 
 async def test_liveness_is_independent_of_auth_and_actor_state(client):
     response = await client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "live"}
+
+
+async def test_internal_metrics_scrape_is_exposed_without_counting_itself(client):
+    first = await client.get("/internal/metrics")
+    second = await client.get("/internal/metrics")
+    assert first.status_code == second.status_code == 200
+    assert "text/plain" in first.headers["content-type"]
+    assert "retrieval_http_requests_total" in first.text
+    assert 'route="/internal/metrics"' not in second.text
 
 
 async def test_readiness_fails_closed_without_actor_verifier(client):
@@ -93,7 +136,7 @@ class CountingActorVerifier:
     def is_available(self):
         return True
 
-    async def verify(self, _claims):
+    async def verify(self, _requested, _transport, *, deadline):
         self.calls += 1
         raise ActorVerificationUnavailableError()
 
@@ -213,30 +256,57 @@ async def test_valid_service_bearer_still_fails_closed_for_actor_verification(
     response = await client.post(
         "/internal/v1/retrieval/search",
         json=valid_request,
-        headers=service_headers,
+        headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
     )
     assert response.status_code == 503
     assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
     assert response.json()["data"] is None
+
+
+@pytest.mark.parametrize(
+    "proof_headers",
+    [
+        [],
+        [("X-Actor-Delegation", "malformed-proof")],
+        [("X-Actor-Delegation", TEST_PROOF), ("x-actor-delegation", TEST_PROOF)],
+    ],
+)
+async def test_missing_malformed_or_duplicate_actor_proof_is_denied_before_verifier(
+    valid_request, proof_headers
+):
+    verifier = CountingActorVerifier()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=verifier)),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers=[("Authorization", f"Bearer {TEST_SERVICE_TOKEN}"), *proof_headers],
+        )
+    assert response.status_code == 403
+    assert response.json()["error"]["errorCode"] == "ACCESS_DENIED"
+    assert verifier.calls == 0
+    assert TEST_PROOF not in response.text
 
 
 async def test_forged_actor_fields_never_authorize_or_return_evidence(
     client, valid_request, service_headers
 ):
     valid_request.update(
-        tenant_id="attacker-selected-tenant",
-        course_id="attacker-selected-course",
-        actor_user_id="attacker-selected-user",
+        tenant_id="507f1f77bcf86cd799439021",
+        course_id="507f1f77bcf86cd799439022",
+        actor_user_id="507f1f77bcf86cd799439023",
     )
     response = await client.post(
         "/internal/v1/retrieval/search",
         json=valid_request,
-        headers=service_headers,
+        headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
     )
     assert response.status_code == 503
     assert response.json()["error"]["errorCode"] == "ACTOR_VERIFICATION_UNAVAILABLE"
     assert response.json()["data"] is None
-    assert "attacker-selected" not in response.text
+    assert "507f1f77bcf86cd79943902" not in response.text
 
 
 async def test_parseable_invalid_request_maps_to_422(client, valid_request, service_headers):
@@ -287,7 +357,7 @@ async def test_error_responses_do_not_echo_credentials_or_query(client, valid_re
     response = await client.post(
         "/internal/v1/retrieval/search",
         json=valid_request,
-        headers={"Authorization": f"Bearer {secret}"},
+        headers={"Authorization": f"Bearer {secret}", "X-Actor-Delegation": TEST_PROOF},
     )
     assert response.status_code == 503
     assert secret not in response.text
@@ -309,7 +379,7 @@ class DenyingActorVerifier:
     def is_available(self):
         return True
 
-    async def verify(self, claims):
+    async def verify(self, requested, transport, *, deadline):
         raise AccessDeniedError()
 
 
@@ -319,10 +389,74 @@ async def test_verified_actor_denial_maps_to_403(valid_request, service_headers)
         base_url="http://retrieval.test",
     ) as client:
         response = await client.post(
-            "/internal/v1/retrieval/search", json=valid_request, headers=service_headers
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
         )
     assert response.status_code == 403
     assert response.json()["error"]["errorCode"] == "ACCESS_DENIED"
+
+
+async def test_invalid_verifier_result_is_a_sanitized_upstream_error(
+    valid_request, service_headers
+):
+    class InvalidVerifier:
+        is_available = True
+
+        async def verify(self, _requested, _transport, *, deadline):
+            return object()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(actor_context_verifier=InvalidVerifier())),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
+        )
+    assert response.status_code == 502
+    assert response.json()["error"]["errorCode"] == "UPSTREAM_INVALID_RESPONSE"
+
+
+async def test_unexpected_verifier_error_is_sanitized(valid_request, service_headers):
+    class CrashingVerifier:
+        is_available = True
+
+        async def verify(self, _requested, _transport, *, deadline):
+            raise RuntimeError("synthetic private detail")
+
+    async with AsyncClient(
+        transport=ASGITransport(
+            app=create_app(actor_context_verifier=CrashingVerifier()),
+            raise_app_exceptions=False,
+        ),
+        base_url="http://retrieval.test",
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
+        )
+    assert response.status_code == 500
+    assert "synthetic private detail" not in response.text
+
+
+async def test_inconsistent_request_budget_fails_before_verifier(valid_request, service_headers):
+    verifier = CountingActorVerifier()
+    app = create_app(actor_context_verifier=verifier)
+    app.state.settings.retrieval_total_timeout_seconds = 0.5
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://retrieval.test"
+    ) as client:
+        response = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers={**service_headers, "X-Actor-Delegation": TEST_PROOF},
+        )
+    assert response.status_code == 504
+    assert response.json()["error"]["errorCode"] == "UPSTREAM_TIMEOUT"
+    assert verifier.calls == 0
 
 
 async def test_unexpected_exception_returns_sanitized_common_500_envelope():
@@ -363,7 +497,7 @@ async def test_valid_padded_token68_reaches_actor_verifier(monkeypatch, valid_re
         response = await client.post(
             "/internal/v1/retrieval/search",
             json=valid_request,
-            headers={"Authorization": f"Bearer {token}"},
+            headers={"Authorization": f"Bearer {token}", "X-Actor-Delegation": TEST_PROOF},
         )
     get_settings.cache_clear()
     assert response.status_code == 503
