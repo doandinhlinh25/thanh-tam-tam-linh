@@ -40,9 +40,9 @@ def valid_request():
     return {
         "request_id": "req-test-1",
         "scope": "course_only",
-        "tenant_id": "tenant-test",
-        "course_id": "course-test",
-        "actor_user_id": "user-test",
+        "tenant_id": "507f1f77bcf86cd799439011",
+        "course_id": "507f1f77bcf86cd799439012",
+        "actor_user_id": "507f1f77bcf86cd799439013",
         "action": "chat:ask",
         "query": "Where is the course outline?",
         "pipeline_variant": "A",

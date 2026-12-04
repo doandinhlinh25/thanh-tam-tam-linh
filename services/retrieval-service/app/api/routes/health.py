@@ -22,6 +22,7 @@ async def liveness() -> dict[str, str]:
 
 @router.get("/health/ready", operation_id="readiness")
 async def readiness(
+    request: Request,
     settings: Settings = Depends(get_settings),
     verifier: ActorContextVerifier = Depends(_actor_verifier),
 ) -> dict[str, str]:
@@ -29,5 +30,6 @@ async def readiness(
         raise ServiceAuthenticationUnavailableError()
     if not verifier.is_available or isinstance(verifier, UnavailableActorContextVerifier):
         raise ActorVerificationUnavailableError()
-    # This task has no Document client or retrieval implementation yet.
-    raise RetrievalUnavailableError()
+    if not request.app.state.runtime_configured or request.app.state.retrieval_service is None:
+        raise RetrievalUnavailableError()
+    return {"status": "ready"}

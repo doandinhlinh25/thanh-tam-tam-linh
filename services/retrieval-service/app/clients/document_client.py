@@ -1,12 +1,16 @@
 import asyncio
 import time
+from datetime import UTC, datetime
 
 import httpx
 from pydantic import ValidationError
 
 from app.clients.document_httpx_factory import create_document_httpx_client
-from app.core.actor_context import VerifiedActorContext
 from app.core.config import Settings, get_settings
+from app.core.delegated_actor_context import (
+    DelegatedVerifiedActorContext,
+    DelegationTransportContext,
+)
 from app.core.errors import (
     AccessDeniedError,
     RetrievalUnavailableError,
@@ -67,13 +71,16 @@ class DocumentHttpClient:
     async def search(
         self,
         request: DocumentSearchInput,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
+        transport: DelegationTransportContext,
+        *,
+        deadline: float,
     ) -> DocumentSearchResult:
         started = time.perf_counter()
         outcome = "success"
         error_code: str | None = None
         try:
-            return await self._search(request, actor_context)
+            return await self._search(request, actor_context, transport, deadline)
         except ServiceError as exc:
             error_code = exc.error_code
             if exc.status_code == 504:
@@ -102,7 +109,9 @@ class DocumentHttpClient:
     async def _search(
         self,
         request: DocumentSearchInput,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
+        transport: DelegationTransportContext,
+        deadline: float,
     ) -> DocumentSearchResult:
         provider_request = self._build_request(request, actor_context)
         payload = provider_request.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -111,10 +120,19 @@ class DocumentHttpClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
             "Accept-Encoding": "identity",
+            "X-Actor-Delegation": transport.reference.reveal_for_header(),
         }
 
         try:
-            async with asyncio.timeout(self._settings.document_total_timeout_seconds):
+            remaining = deadline - time.monotonic()
+            budget = min(
+                remaining,
+                self._settings.document_total_timeout_seconds,
+                self._settings.retrieval_document_phase_timeout_seconds,
+            )
+            if budget <= 0:
+                raise UpstreamTimeoutError()
+            async with asyncio.timeout(budget):
                 async with self._client.stream(
                     "POST",
                     _DOCUMENT_SEARCH_PATH,
@@ -152,9 +170,9 @@ class DocumentHttpClient:
     def _build_request(
         self,
         request: DocumentSearchInput,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
     ) -> DocumentSearchRequest:
-        if not isinstance(actor_context, VerifiedActorContext):
+        if not isinstance(actor_context, DelegatedVerifiedActorContext):
             raise AccessDeniedError()
         actor_values = (
             actor_context.tenant_id,
@@ -162,8 +180,17 @@ class DocumentHttpClient:
             actor_context.actor_user_id,
             actor_context.action,
         )
-        if actor_context.action != "chat:ask" or any(
-            not isinstance(value, str) or not value.strip() for value in actor_values
+        expires_at = actor_context.expires_at
+        if (
+            actor_context.request_id != request.request_id
+            or actor_context.action != "chat:ask"
+            or actor_context.audience != "retrieval"
+            or actor_context.scope != "course_only"
+            or not isinstance(expires_at, datetime)
+            or expires_at.tzinfo is None
+            or expires_at.utcoffset() is None
+            or expires_at <= datetime.now(UTC)
+            or any(not isinstance(value, str) or not value.strip() for value in actor_values)
         ):
             raise AccessDeniedError()
 
@@ -221,7 +248,7 @@ class DocumentHttpClient:
         content_type: str | None,
         response_body: bytes,
         request: DocumentSearchInput,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
     ) -> DocumentSearchResult:
         if status_code in {200, 403} and not self._is_json_content_type(content_type):
             raise UpstreamInvalidResponseError()

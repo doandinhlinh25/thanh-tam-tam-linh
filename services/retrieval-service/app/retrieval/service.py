@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from app.api.schemas.retrieval import (
     RetrievalSearchData,
     RetrievalSearchRequest,
@@ -5,8 +7,11 @@ from app.api.schemas.retrieval import (
 )
 from app.clients.document_provider import DocumentProvider
 from app.clients.document_schemas import DocumentSearchInput
-from app.core.actor_context import VerifiedActorContext
 from app.core.config import get_settings
+from app.core.delegated_actor_context import (
+    DelegatedVerifiedActorContext,
+    DelegationTransportContext,
+)
 from app.core.errors import AccessDeniedError, ServiceError
 from app.observability.metrics import RetrievalMetrics
 from app.retrieval.candidate_validator import validate_provider_result
@@ -26,7 +31,10 @@ class RetrievalService:
     async def search(
         self,
         request: RetrievalSearchRequest,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
+        transport: DelegationTransportContext,
+        *,
+        deadline: float,
     ) -> RetrievalSearchSuccessEnvelope:
         self._validate_request(request)
         self._validate_actor_binding(request, actor_context)
@@ -40,7 +48,9 @@ class RetrievalService:
         except (TypeError, ValueError):
             raise self._invalid_request() from None
 
-        provider_result = await self._provider.search(provider_input, actor_context)
+        provider_result = await self._provider.search(
+            provider_input, actor_context, transport, deadline=deadline
+        )
         validated_result = validate_provider_result(
             provider_result,
             request_id=request.request_id,
@@ -106,9 +116,9 @@ class RetrievalService:
     def _validate_actor_binding(
         cls,
         request: RetrievalSearchRequest,
-        actor_context: VerifiedActorContext,
+        actor_context: DelegatedVerifiedActorContext,
     ) -> None:
-        if not isinstance(actor_context, VerifiedActorContext):
+        if not isinstance(actor_context, DelegatedVerifiedActorContext):
             raise AccessDeniedError()
         actor_values = (
             actor_context.tenant_id,
@@ -118,11 +128,23 @@ class RetrievalService:
         )
         if any(not isinstance(value, str) or not value.strip() for value in actor_values):
             raise AccessDeniedError()
+        now = datetime.now(UTC)
+        for timestamp in (actor_context.checked_at, actor_context.expires_at):
+            if (
+                not isinstance(timestamp, datetime)
+                or timestamp.tzinfo is None
+                or timestamp.utcoffset() is None
+            ):
+                raise AccessDeniedError()
         if (
-            request.tenant_id != actor_context.tenant_id
+            request.request_id != actor_context.request_id
+            or request.tenant_id != actor_context.tenant_id
             or request.course_id != actor_context.course_id
             or request.actor_user_id != actor_context.actor_user_id
             or request.action != actor_context.action
             or actor_context.action != "chat:ask"
+            or actor_context.scope != "course_only"
+            or actor_context.audience != "retrieval"
+            or actor_context.expires_at <= now
         ):
             raise AccessDeniedError()
