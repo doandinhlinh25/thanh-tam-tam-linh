@@ -6,7 +6,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from app.ai.pipeline import AIPipeline, PipelineResult
-from app.core.exceptions import ConflictException, NotFoundException
+from app.core.exceptions import (
+    ConflictException,
+    NotFoundException,
+    QuotaExceededException,
+)
 from app.domain.entities.conversation import Conversation
 from app.domain.entities.message import Message
 from app.domain.repositories.conversation_repository import IConversationRepository
@@ -14,6 +18,10 @@ from app.domain.repositories.message_repository import IMessageRepository
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.database.unit_of_work import UnitOfWork
+from app.repositories.mongodb.usage_repository import (
+    seconds_until_reset,
+    utc_day_start,
+)
 
 
 @dataclass
@@ -87,7 +95,17 @@ class ChatService:
         owns_pipeline: bool | None = None,
         delegation_context: DelegationIssueContext | None = None,
         auth_delegation_client: Any | None = None,
+        usage_repo: Any | None = None,
+        tenant_daily_request_limit: int = 0,
     ):
+        self.usage_repo = usage_repo
+        self.tenant_daily_request_limit = (
+            tenant_daily_request_limit
+            if isinstance(tenant_daily_request_limit, int)
+            and not isinstance(tenant_daily_request_limit, bool)
+            and tenant_daily_request_limit > 0
+            else 0
+        )
         self._owns_pipeline = (
             pipeline is None if owns_pipeline is None else owns_pipeline
         )
@@ -164,6 +182,7 @@ class ChatService:
                     )
 
             # 2. Persist incoming user question
+            await self._enforce_tenant_quota(context)
             user_msg_id = f"msg-{uuid.uuid4().hex[:12]}"
             # MongoDB stores BSON Date at millisecond precision. Capture the
             # persisted precision before the pipeline so fast responses and
@@ -238,6 +257,19 @@ class ChatService:
             )
             await msg_repo.save(user_msg)
             await msg_repo.save(asst_msg)
+            if self.usage_repo is not None:
+                # Same transaction as the answer: usage exists iff the answer does.
+                await self.usage_repo.record(
+                    tenant_id=context.tenant_id,
+                    owner_user_id=context.user_id,
+                    course_id=getattr(context, "course_id", None),
+                    conversation_id=active_conv_id,
+                    message_id=asst_msg_id,
+                    request_id=getattr(context, "request_id", None),
+                    status=status,
+                    metadata=pipeline_res.metadata,
+                    created_at=assistant_created_at,
+                )
             await active_uow.commit()
 
             # 5. Build OpenAPI response envelope
@@ -314,6 +346,18 @@ class ChatService:
             if active_uow:
                 await active_uow.rollback()
             raise
+
+    async def _enforce_tenant_quota(self, context: TenantContext) -> None:
+        """Reject before retrieval/LLM when the tenant's daily quota is spent."""
+        if self.usage_repo is None or self.tenant_daily_request_limit <= 0:
+            return
+        used = await self.usage_repo.count_since(
+            context.tenant_id, utc_day_start()
+        )
+        if used >= self.tenant_daily_request_limit:
+            exc = QuotaExceededException("Tenant chat quota exceeded.")
+            exc.retry_after_seconds = seconds_until_reset()
+            raise exc
 
     async def close(self) -> None:
         """Close underlying pipeline resources."""

@@ -77,12 +77,17 @@ async def get_chat_service(
             request.app.state, "auth_actor_delegation_client", None
         ),
     )
+    settings = getattr(request.app.state, "settings", None)
     chat_service = ChatService(
         uow=uow,
         conversation_repo=uow.conversations,
         message_repo=uow.messages,
         pipeline=pipeline,
         delegation_context=delegation_context,
+        usage_repo=getattr(uow, "usage", None),
+        tenant_daily_request_limit=getattr(
+            settings, "CHAT_TENANT_DAILY_REQUEST_LIMIT", 0
+        ),
     )
     try:
         yield chat_service

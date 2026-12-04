@@ -6,6 +6,7 @@ from pymongo import AsyncMongoClient
 from app.repositories.mongodb.conversation_repository import MongoConversationRepository
 from app.repositories.mongodb.feedback_repository import MongoFeedbackRepository
 from app.repositories.mongodb.message_repository import MongoMessageRepository
+from app.repositories.mongodb.usage_repository import MongoUsageRepository
 
 
 class UnitOfWork:
@@ -17,6 +18,7 @@ class UnitOfWork:
         self.conversations = MongoConversationRepository(self)
         self.messages = MongoMessageRepository(self)
         self.feedbacks = MongoFeedbackRepository(self)
+        self.usage = MongoUsageRepository(self)
 
     async def begin(self) -> None:
         if self._transaction_active:

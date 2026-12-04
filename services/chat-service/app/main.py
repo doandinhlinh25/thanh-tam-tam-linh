@@ -158,8 +158,9 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=[
             "Content-Type",
+            # X-Tenant-Id is only a tenant selector; identity comes from the
+            # Tenant authorization response, never from client headers.
             "X-Tenant-Id",
-            "X-User-Id",
             "X-CSRF-Token",
             "X-Request-ID",
         ],

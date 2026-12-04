@@ -484,3 +484,69 @@ async def test_duplicate_cookie_fields_fail_before_authority_and_business_routes
     conversation_service.get_conversation.assert_not_awaited()
     conversation_service.delete_conversation.assert_not_awaited()
     feedback_service.submit_feedback.assert_not_awaited()
+
+
+# --- chat-p04-closure T1: client headers never carry identity authority ---
+
+
+@pytest.mark.asyncio
+async def test_cors_preflight_does_not_allow_client_user_identity_header(tenant_fake):
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        allowed = await client.options(
+            f"/api/v1/courses/{COURSE}/chat",
+            headers={
+                "Origin": ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-tenant-id,x-csrf-token",
+            },
+        )
+        forged = await client.options(
+            f"/api/v1/courses/{COURSE}/chat",
+            headers={
+                "Origin": ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "x-user-id",
+            },
+        )
+
+    assert allowed.status_code == 200
+    assert forged.status_code == 400
+    assert "x-user-id" not in allowed.headers.get(
+        "access-control-allow-headers", ""
+    ).lower()
+
+
+@pytest.mark.asyncio
+async def test_read_routes_bind_verified_user_not_forged_headers(tenant_fake):
+    service = AsyncMock()
+    service.list_conversations.return_value = {
+        "successful": True,
+        "data": {"items": [], "next_cursor": None},
+        "error": None,
+    }
+    app.dependency_overrides[get_conversation_service] = lambda: service
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/v1/conversations",
+            headers={
+                **read_headers("verified-session"),
+                "X-User-Id": "d" * 24,
+                "X-Owner-User-Id": "d" * 24,
+            },
+        )
+
+    assert response.status_code == 200
+    kwargs = service.list_conversations.await_args.kwargs
+    assert kwargs["user_id"] == USER
+    assert "d" * 24 not in repr(kwargs)
+    assert tenant_fake.context_calls == [
+        {
+            "tenant_id": TENANT,
+            "session_cookie": "tokenAdmin=verified-session",
+            "csrf_token": None,
+        }
+    ]

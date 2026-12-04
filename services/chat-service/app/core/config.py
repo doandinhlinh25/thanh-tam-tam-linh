@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _TOKEN68_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://localhost:27017/?replicaSet=rs0"
     MONGODB_DATABASE: str = "tt_chat_db"
 
+    # Per-tenant chat requests per UTC day; 0 disables enforcement.
+    # Usage is always recorded in tt_chat_db.model_usage.
+    CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
     LLM_PROVIDER: str = "openai"
     OPENAI_API_KEY: str = "sk-placeholder"
     OPENAI_MODEL: str = "gpt-4o"

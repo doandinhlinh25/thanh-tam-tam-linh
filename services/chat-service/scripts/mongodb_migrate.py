@@ -21,9 +21,17 @@ INDEXES = {
         ([('tenantId', ASCENDING), ('messageId', ASCENDING), ('userId', ASCENDING)], "feedback_message_user", True),
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('conversationId', ASCENDING)], "feedback_conversation_owner"),
     ],
-    "model_usage": [([('tenantId', ASCENDING), ('requestId', ASCENDING)], "usage_request", True)],
+    "model_usage": [
+        ([('tenantId', ASCENDING), ('messageId', ASCENDING)], "usage_message", True),
+        ([('tenantId', ASCENDING), ('createdAt', ASCENDING)], "usage_tenant_window"),
+    ],
     "outbox_events": [([('eventId', ASCENDING)], "outbox_event", True)],
 }
+
+# Indexes from earlier bootstraps that conflict with current semantics.
+# usage_request was unique on a client-influenced request ID and was never
+# written by application code, so dropping it cannot lose data.
+LEGACY_INDEXES = {"model_usage": ["usage_request"]}
 
 
 async def ensure_indexes(db) -> None:
@@ -35,6 +43,10 @@ async def ensure_indexes(db) -> None:
                 # A concurrent bootstrap may have created it.
                 pass
         collection = db[name]
+        existing = await collection.index_information()
+        for legacy in LEGACY_INDEXES.get(name, []):
+            if legacy in existing:
+                await collection.drop_index(legacy)
         for spec in indexes:
             keys, index_name, *unique = spec
             await collection.create_index(keys, name=index_name, unique=bool(unique and unique[0]))
