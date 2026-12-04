@@ -1,136 +1,167 @@
-"""HTTP client wrapping calls to external Retrieval Service."""
-from typing import Optional, Any
+"""Bounded, credential-separated transport for canonical Retrieval."""
+
+import asyncio
+import json
+from types import TracebackType
+from typing import Any, Self
+from urllib.parse import urlsplit
+
 import httpx
+
 from app.core.config import get_settings
-from app.core.exceptions import AppBaseException
+from app.integrations.auth_actor_delegation.context import OpaqueActorDelegation
 from app.integrations.retrieval_service.exceptions import (
+    RetrievalAccessDeniedException,
+    RetrievalClientException,
+    RetrievalInvalidResponseException,
+    RetrievalRateLimitException,
+    RetrievalServiceException,
     RetrievalServiceUnavailableException,
     RetrievalTimeoutException,
-    RetrievalClientException,
-    RetrievalServiceException,
-    RetrievalForbiddenException,
-    RetrievalRateLimitException,
-    RetrievalInvalidResponseException,
-    RETRIEVAL_ERROR_MESSAGE,
-    RETRIEVAL_UNAVAILABLE_MESSAGE,
-    RETRIEVAL_TIMEOUT_MESSAGE,
-    RETRIEVAL_CLIENT_ERROR_MESSAGE,
-    RETRIEVAL_FORBIDDEN_MESSAGE,
-    RETRIEVAL_RATE_LIMIT_MESSAGE,
-    RETRIEVAL_INVALID_RESPONSE_MESSAGE,
 )
 
 
-HTTP_OK = 200
-HTTP_FORBIDDEN = 403
-HTTP_RATE_LIMITED = 429
-HTTP_UNAVAILABLE = 503
-HTTP_TIMEOUT_STATUSES = (408, 504)
-HTTP_CLIENT_ERROR_START = 400
-HTTP_SERVER_ERROR_START = 500
-RETRIEVAL_UNAVAILABLE_CODES = frozenset(("SERVICE_UNAVAILABLE", "INDEX_NOT_READY"))
-RETRIEVAL_TIMEOUT_CODES = frozenset(("TIMEOUT", "GATEWAY_TIMEOUT"))
-RETRIEVAL_FORBIDDEN_CODES = frozenset(("FORBIDDEN", "ACCESS_DENIED"))
-RETRIEVAL_RATE_LIMIT_CODES = frozenset(("RATE_LIMITED", "TOO_MANY_REQUESTS"))
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
 
 
 class RetrievalServiceHttpClient:
-    """Low-level HTTP client interfacing with Document Service internal retrieval endpoints."""
+    MAX_BODY = 2 * 1024 * 1024
 
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        timeout: Optional[float] = None,
-        client: Optional[httpx.AsyncClient] = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        client: httpx.AsyncClient | None = None,
+        service_token: str | None = None,
     ):
         settings = get_settings()
-        configured_url = base_url or getattr(settings, "RETRIEVAL_SERVICE_URL", "http://localhost:8001")
-        self.base_url = str(configured_url).rstrip("/")
-        configured_timeout = timeout or getattr(settings, "RETRIEVAL_TIMEOUT_SECONDS", 10.0)
-        self.timeout = float(configured_timeout)
+        configured = base_url or getattr(settings, "RETRIEVAL_SERVICE_URL", "")
+        parsed = urlsplit(str(configured))
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("RETRIEVAL_SERVICE_URL must be an absolute service URL")
+        self.base_url = str(configured).rstrip("/")
+        self.timeout = float(
+            timeout or getattr(settings, "RETRIEVAL_TIMEOUT_SECONDS", 15.0)
+        )
+        self._token = (
+            service_token
+            if service_token is not None
+            else getattr(settings, "CHAT_TO_RETRIEVAL_SERVICE_TOKEN", "")
+        )
         self._client = client
 
     async def get_client(self) -> httpx.AsyncClient:
-        """Return an active httpx.AsyncClient instance with persistent connection pooling."""
         if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout)
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=httpx.Timeout(self.timeout, connect=2.0, write=2.0, pool=1.0),
+                limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+                follow_redirects=False,
+                trust_env=False,
+            )
         return self._client
 
-    async def post_search(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Send a retrieval search and reject unsafe or malformed upstream results.
-
-        :param payload: Existing search request for the internal retrieval route.
-        :returns: A successful envelope with a candidate list.
-        :raises AppBaseException: A sanitized technical or authorization failure.
-        """
-        if self.base_url.endswith("/internal/v1"):
-            path = "/retrieval/search"
-        else:
-            path = "/internal/v1/retrieval/search"
-
+    async def post_search(
+        self, payload: dict[str, Any], reference: OpaqueActorDelegation
+    ) -> dict[str, Any]:
+        if not self._token or not reference.value:
+            raise RetrievalServiceUnavailableException(
+                "Retrieval dependency is unavailable."
+            )
         client = await self.get_client()
-
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "X-Actor-Delegation": reference.value,
+            "Content-Type": "application/json",
+        }
         try:
-            response = await client.post(path, json=payload)
-            if response.status_code == HTTP_OK:
-                try:
-                    data = response.json()
-                except ValueError as exc:
-                    raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE) from exc
-
-                if not isinstance(data, dict):
-                    raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE)
-                if data.get("successful") is False:
-                    error = data.get("error")
-                    code = error.get("errorCode") if isinstance(error, dict) else None
-                    if code in RETRIEVAL_UNAVAILABLE_CODES:
-                        raise RetrievalServiceUnavailableException(RETRIEVAL_UNAVAILABLE_MESSAGE)
-                    if code in RETRIEVAL_TIMEOUT_CODES:
-                        raise RetrievalTimeoutException(RETRIEVAL_TIMEOUT_MESSAGE)
-                    if code in RETRIEVAL_FORBIDDEN_CODES:
-                        raise RetrievalForbiddenException(RETRIEVAL_FORBIDDEN_MESSAGE)
-                    if code in RETRIEVAL_RATE_LIMIT_CODES:
-                        raise RetrievalRateLimitException(RETRIEVAL_RATE_LIMIT_MESSAGE)
-                    raise RetrievalServiceException(RETRIEVAL_ERROR_MESSAGE)
-                result = data.get("data")
-                if (
-                    data.get("successful") is not True
-                    or not isinstance(result, dict)
-                    or not isinstance(result.get("candidates"), list)
-                ):
-                    raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE)
-                return data
-            if response.status_code == HTTP_FORBIDDEN:
-                raise RetrievalForbiddenException(RETRIEVAL_FORBIDDEN_MESSAGE)
-            if response.status_code == HTTP_RATE_LIMITED:
-                raise RetrievalRateLimitException(RETRIEVAL_RATE_LIMIT_MESSAGE)
-            if response.status_code == HTTP_UNAVAILABLE:
-                raise RetrievalServiceUnavailableException(RETRIEVAL_UNAVAILABLE_MESSAGE)
-            if response.status_code in HTTP_TIMEOUT_STATUSES:
-                raise RetrievalTimeoutException(RETRIEVAL_TIMEOUT_MESSAGE)
-            if HTTP_CLIENT_ERROR_START <= response.status_code < HTTP_SERVER_ERROR_START:
-                raise RetrievalClientException(RETRIEVAL_CLIENT_ERROR_MESSAGE)
-            raise RetrievalServiceException(RETRIEVAL_ERROR_MESSAGE)
-        except httpx.TimeoutException as exc:
-            raise RetrievalTimeoutException(RETRIEVAL_TIMEOUT_MESSAGE) from exc
-        except (httpx.ConnectError, httpx.NetworkError) as exc:
-            raise RetrievalServiceUnavailableException(RETRIEVAL_UNAVAILABLE_MESSAGE) from exc
-        except AppBaseException:
+            async with asyncio.timeout(self.timeout):
+                async with client.stream(
+                    "POST",
+                    "/internal/v1/retrieval/search",
+                    headers=headers,
+                    json=payload,
+                ) as response:
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > self.MAX_BODY:
+                            raise RetrievalInvalidResponseException(
+                                "Retrieval returned an invalid response."
+                            )
+                    if response.status_code == 200:
+                        try:
+                            return json.loads(
+                                body, object_pairs_hook=_reject_duplicate_json_keys
+                            )
+                        except (ValueError, TypeError):
+                            raise RetrievalInvalidResponseException(
+                                "Retrieval returned an invalid response."
+                            ) from None
+                    if response.status_code == 403:
+                        raise RetrievalAccessDeniedException(
+                            "Course access was denied."
+                        )
+                    if response.status_code == 429:
+                        raise RetrievalRateLimitException(
+                            "Retrieval rate limit exceeded."
+                        )
+                    if response.status_code in (408, 504):
+                        raise RetrievalTimeoutException("Retrieval request timed out.")
+                    if response.status_code in (401, 429, 503):
+                        raise RetrievalServiceUnavailableException(
+                            "Retrieval dependency is unavailable."
+                        )
+                    if 400 <= response.status_code < 500:
+                        raise RetrievalClientException("Retrieval request rejected.")
+                    if response.status_code >= 500:
+                        raise RetrievalServiceException("Retrieval service error.")
+                    raise RetrievalInvalidResponseException(
+                        "Retrieval returned an invalid response."
+                    )
+        except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            raise RetrievalServiceException(RETRIEVAL_ERROR_MESSAGE) from exc
+        except (
+            RetrievalInvalidResponseException,
+            RetrievalServiceException,
+            RetrievalServiceUnavailableException,
+            RetrievalTimeoutException,
+        ):
+            raise
+        except (TimeoutError, httpx.TimeoutException):
+            raise RetrievalTimeoutException("Retrieval request timed out.") from None
+        except httpx.HTTPError:
+            raise RetrievalServiceUnavailableException(
+                "Retrieval dependency is unavailable."
+            ) from None
 
     async def close(self) -> None:
-        """Close managed httpx client if active."""
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
 
     async def aclose(self) -> None:
-        """Alias for close()."""
         await self.close()
 
-    async def __aenter__(self) -> "RetrievalServiceHttpClient":
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         await self.close()

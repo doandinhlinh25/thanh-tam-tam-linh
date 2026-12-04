@@ -6,7 +6,8 @@ info:
     Draft public contract for the Chat Service. All successful responses use the
     shared ApiSuccessResponse envelope and all technical failures use
     ApiFailureResponse. The status "error" is a UI state, not a successful chat
-    result. Cookie and CSRF names are provisional until confirmed by the platform lead.
+    result. Browser sessions use the tokenAdmin cookie. Mutations require an allowlisted
+    Origin and a CSRF token verified by Tenant; read-only GET routes do not require CSRF.
 servers:
   - url: /api/v1
 tags:
@@ -27,21 +28,23 @@ paths:
       description: |
         The caller must be authenticated and enrolled or otherwise authorized for
         the course. The Chat Service must validate course access before retrieval.
-        In combined mode, retrieval may additionally include only personal documents
-        owned by the authenticated user. Never accept tenant_id or user_id from the
-        request body as authorization evidence.
+        Only course_only is supported for new asks. Omitted or null source_scope
+        defaults to course_only; combined and personal_only return 400
+        VALIDATION_ERROR. Never accept tenant_id or user_id from the request body
+        as authorization evidence.
       security:
         - sessionCookie: []
           csrfToken: []
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
+        - $ref: '#/components/parameters/BrowserOrigin'
         - name: courseId
           in: path
           required: true
           description: Course identifier; authorization is checked server-side.
           schema:
             type: string
-            minLength: 1
-            maxLength: 128
+            pattern: '^[a-fA-F0-9]{24}$'
         - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
@@ -83,14 +86,15 @@ paths:
       operationId: askPersonalDocuments
       summary: Ask a question using the caller's personal documents
       description: |
-        Retrieval is restricted to personal documents owned by the authenticated
-        user in the active tenant. If no sufficient evidence is found, return
-        insufficient_evidence with an empty citations array. A missing or empty
-        personal corpus is not a technical error.
+        Personal-document chat is currently unsupported. The service validates the
+        session, tenant, Origin and CSRF boundary, then returns 403 FORBIDDEN. It
+        does not call Chat, Retrieval, Document, LLM or MongoDB business operations.
       security:
         - sessionCookie: []
           csrfToken: []
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
+        - $ref: '#/components/parameters/BrowserOrigin'
         - $ref: '#/components/parameters/RequestId'
       requestBody:
         required: true
@@ -100,7 +104,7 @@ paths:
               $ref: '#/components/schemas/PersonalChatRequest'
       responses:
         '200':
-          description: Answered with verified citations, or safely refused for insufficient evidence.
+          description: Reserved for a future supported capability; current requests fail closed with 403 FORBIDDEN.
           content:
             application/json:
               schema:
@@ -135,6 +139,7 @@ paths:
         The service filters by the authenticated user and trusted tenant context.
         A caller cannot list another user's conversations by changing query parameters.
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
         - name: course_id
           in: query
           required: false
@@ -169,8 +174,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -184,6 +199,7 @@ paths:
         Return 404 for both a missing conversation and one the caller is not allowed
         to see, so the endpoint does not disclose resource existence.
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
         - name: conversationId
           in: path
           required: true
@@ -213,10 +229,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -232,6 +258,8 @@ paths:
         - sessionCookie: []
           csrfToken: []
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
+        - $ref: '#/components/parameters/BrowserOrigin'
         - name: conversationId
           in: path
           required: true
@@ -247,10 +275,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConversationDeletionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -267,6 +305,8 @@ paths:
         - sessionCookie: []
           csrfToken: []
       parameters:
+        - $ref: '#/components/parameters/TenantSelector'
+        - $ref: '#/components/parameters/BrowserOrigin'
         - name: messageId
           in: path
           required: true
@@ -292,28 +332,90 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /feedback:
+    post:
+      tags: [Feedback]
+      operationId: submitFeedbackLegacy
+      summary: Create or update feedback using the legacy message_id field
+      description: Feedback uses the same verified session, tenant, Origin, CSRF and owner checks as the current feedback route.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/TenantSelector'
+        - $ref: '#/components/parameters/BrowserOrigin'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegacyFeedbackRequest'
+      responses:
+        '200':
+          description: Feedback was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
 
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: saas_session
-      description: |
-        PROVISIONAL NAME ONLY. Confirm the actual session cookie name and attributes
-        with the platform/auth lead before implementation.
+      name: tokenAdmin
     csrfToken:
       type: apiKey
       in: header
       name: X-CSRF-Token
-      description: |
-        PROVISIONAL HEADER NAME ONLY. Confirm the CSRF strategy and header name with
-        the platform/auth lead before implementation.
+      description: Required on mutations and validated by Tenant authorization.
   parameters:
+    TenantSelector:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      description: Untrusted active-tenant selector; Tenant verifies membership and supplies canonical identity.
+      schema:
+        type: string
+        pattern: '^[a-fA-F0-9]{24}$'
+    BrowserOrigin:
+      name: Origin
+      in: header
+      required: true
+      description: Must exactly match one configured browser Origin on mutations.
+      schema:
+        type: string
+        format: uri
     RequestId:
       name: X-Request-Id
       in: header
@@ -422,9 +524,14 @@ components:
           description: Omit to start a new conversation.
         source_scope:
           type: string
-          enum: [course_only, combined]
+          nullable: true
+          enum: [course_only]
           default: course_only
-          description: Combined scope adds only the caller's own personal documents to authorized course evidence.
+          description: Only course_only is supported. Omitted or null defaults to course_only; every other value returns 400 VALIDATION_ERROR.
+        include_personal_docs:
+          type: boolean
+          default: false
+          description: When true, returns 400 VALIDATION_ERROR. Personal-document chat remains unavailable.
     PersonalChatRequest:
       type: object
       additionalProperties: false
@@ -683,6 +790,25 @@ components:
         comment:
           type: string
           maxLength: 2000
+    LegacyFeedbackRequest:
+      type: object
+      additionalProperties: false
+      required: [rating]
+      properties:
+        message_id:
+          type: string
+          nullable: true
+        rating:
+          oneOf:
+            - type: integer
+            - type: string
+              enum: [positive, negative]
+        comment:
+          type: string
+          maxLength: 2000
+        reason:
+          type: string
+          maxLength: 255
     FeedbackResult:
       type: object
       required: [feedback_id, message_id, rating, created_at]

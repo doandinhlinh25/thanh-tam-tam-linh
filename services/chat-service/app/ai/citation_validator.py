@@ -1,19 +1,18 @@
 """Validates inline citations against provided source chunks."""
+
 import re
 import uuid
-from typing import List, Any
+from typing import ClassVar
+
+from app.domain.exceptions import CitationVerificationFailedException
 from app.domain.value_objects.citation import ChatCitation
 from app.domain.value_objects.evidence import parse_positive_integer
-from app.domain.exceptions import CitationVerificationFailedException
-
-
-CITATION_INVALID_PAGE_RANGE_MESSAGE = "Citation page range is invalid"
 
 
 class CitationValidator:
     """Extracts inline citations, verifies candidate mapping, and builds ChatCitation objects."""
 
-    BRACKET_PATTERNS = [
+    BRACKET_PATTERNS: ClassVar[list[re.Pattern[str]]] = [
         re.compile(r"\[([^\]]+)\](?!\()"),
         re.compile(r"［([^］]+)］"),
         re.compile(r"【([^】]+)】"),
@@ -25,28 +24,53 @@ class CitationValidator:
     NUMERIC_PAREN_PATTERN = re.compile(
         r"\(([0-9ivxIVX]+(?:[-–—,;to\s]+[0-9ivxIVX]+)*)\)"
     )
-    CITATION_PATTERNS = BRACKET_PATTERNS + [PREFIX_PAREN_PATTERN, NUMERIC_PAREN_PATTERN]
+    CITATION_PATTERNS: ClassVar[list[re.Pattern[str]]] = BRACKET_PATTERNS + [
+        PREFIX_PAREN_PATTERN,
+        NUMERIC_PAREN_PATTERN,
+    ]
     CITATION_PATTERN = BRACKET_PATTERNS[0]
-    ROMAN_NUMERALS = {
-        "i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5,
-        "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10,
-        "xi": 11, "xii": 12, "xiii": 13, "xiv": 14, "xv": 15,
-        "xvi": 16, "xvii": 17, "xviii": 18, "xix": 19, "xx": 20,
+    ROMAN_NUMERALS: ClassVar[dict[str, int]] = {
+        "i": 1,
+        "ii": 2,
+        "iii": 3,
+        "iv": 4,
+        "v": 5,
+        "vi": 6,
+        "vii": 7,
+        "viii": 8,
+        "ix": 9,
+        "x": 10,
+        "xi": 11,
+        "xii": 12,
+        "xiii": 13,
+        "xiv": 14,
+        "xv": 15,
+        "xvi": 16,
+        "xvii": 17,
+        "xviii": 18,
+        "xix": 19,
+        "xx": 20,
     }
 
     @staticmethod
     def _is_numbered_list_item(token: str, before: str, after: str) -> bool:
         """Distinguish numbered list enumeration markers from parenthesized citations."""
-        if any(sep in token for sep in [",", ";", "-", "–", "—"]) or "to" in token.lower():
+        if (
+            any(sep in token for sep in [",", ";", "-", "–", "—"])
+            or "to" in token.lower()
+        ):
             return False
-        # If followed by whitespace + uppercase letter e.g. "(1) Nộp...", "(2) Chờ..."
-        if re.match(r"^\s+[A-ZÀ-Ỹ]", after):
-            # And preceded by start of string/line, colon, semicolon, dash, or list comma
-            if re.search(r"(?:^|\n)\s*$", before) or re.search(r"[:;\-–—]\s*$", before) or re.search(r",\s*$", before):
-                return True
-        return False
+        # If followed by whitespace + uppercase letter and preceded by a list boundary.
+        return bool(
+            re.match(r"^\s+[A-ZÀ-Ỹ]", after)
+            and (
+                re.search(r"(?:^|\n)\s*$", before)
+                or re.search(r"[:;\-–—]\s*$", before)
+                or re.search(r",\s*$", before)
+            )
+        )
 
-    def _parse_token(self, token: str) -> List[int]:
+    def _parse_token(self, token: str) -> list[int]:
         """Parse an individual citation token into one or more integer indices."""
         token = token.strip()
         if not token:
@@ -66,8 +90,16 @@ class CitationValidator:
         range_parts = re.split(r"\s*(?:[-–—]|\bto\b)\s*", token)
         if len(range_parts) == 2:
             s_raw, e_raw = range_parts[0].strip(), range_parts[1].strip()
-            s_val = int(s_raw) if s_raw.isdigit() else self.ROMAN_NUMERALS.get(s_raw.lower())
-            e_val = int(e_raw) if e_raw.isdigit() else self.ROMAN_NUMERALS.get(e_raw.lower())
+            s_val = (
+                int(s_raw)
+                if s_raw.isdigit()
+                else self.ROMAN_NUMERALS.get(s_raw.lower())
+            )
+            e_val = (
+                int(e_raw)
+                if e_raw.isdigit()
+                else self.ROMAN_NUMERALS.get(e_raw.lower())
+            )
             if s_val is not None and e_val is not None:
                 if s_val <= e_val and (e_val - s_val <= 50):
                     return list(range(s_val, e_val + 1))
@@ -82,11 +114,11 @@ class CitationValidator:
 
         return []
 
-    def extract_citation_indices(self, answer: str) -> List[int]:
+    def extract_citation_indices(self, answer: str) -> list[int]:
         """Extract unique 1-based citation indices from answer preserving order of appearance."""
         if not answer:
             return []
-        indices: List[int] = []
+        indices: list[int] = []
 
         def _add_from_token(raw_token: str) -> None:
             subtokens = re.split(r"[,;]", raw_token)
@@ -124,17 +156,20 @@ class CitationValidator:
         total_candidates = len(evidence_list)
         if total_candidates == 0:
             return False
-        return all(1 <= idx <= total_candidates and evidence_list[idx - 1] is not None for idx in indices)
+        return all(
+            1 <= idx <= total_candidates and evidence_list[idx - 1] is not None
+            for idx in indices
+        )
 
     def validate(self, answer: str, evidence_list: list) -> bool:
         """Alias for validate_citations."""
         return self.validate_citations(answer, evidence_list)
 
-    def build_citations(self, answer: str, evidence_list: list) -> List[ChatCitation]:
+    def build_citations(self, answer: str, evidence_list: list) -> list[ChatCitation]:
         """Build ChatCitation objects for each cited candidate in the evidence snapshot."""
         indices = self.extract_citation_indices(answer)
         total_candidates = len(evidence_list)
-        citations: List[ChatCitation] = []
+        citations: list[ChatCitation] = []
 
         for idx in indices:
             if not (1 <= idx <= total_candidates):
@@ -144,30 +179,78 @@ class CitationValidator:
             ev = evidence_list[idx - 1]
             citation_id = f"cit-{uuid.uuid4().hex[:8]}"
             if isinstance(ev, dict):
-                evidence_id = str(ev.get("evidenceId") or ev.get("evidence_id") or str(idx))
-                raw_stype = str(ev.get("source_type") or ev.get("sourceType") or "official").lower()
+                evidence_id = str(
+                    ev.get("evidenceId") or ev.get("evidence_id") or str(idx)
+                )
+                raw_stype = str(
+                    ev.get("source_type") or ev.get("sourceType") or "official"
+                ).lower()
                 source_type = "personal" if raw_stype == "personal" else "official"
                 document_id = str(ev.get("documentId") or ev.get("document_id") or "")
-                document_name = str(ev.get("documentName") or ev.get("document_name") or ev.get("source_title") or "")
-                raw_pfrom = ev.get("pageFrom") or ev.get("page_from") or ev.get("page_number") or 1
+                document_name = str(
+                    ev.get("documentName")
+                    or ev.get("document_name")
+                    or ev.get("source_title")
+                    or ""
+                )
+                raw_pfrom = (
+                    ev.get("pageFrom")
+                    or ev.get("page_from")
+                    or ev.get("page_number")
+                    or 1
+                )
                 page_from = parse_positive_integer(raw_pfrom, 1)
                 raw_pto = ev.get("pageTo") or ev.get("page_to") or page_from
                 page_to = parse_positive_integer(raw_pto, page_from)
                 text = str(ev.get("text") or ev.get("content") or "")
+                chunk_id = str(ev.get("chunkId") or ev.get("chunk_id") or evidence_id)
+                document_version = ev.get("documentVersion", ev.get("document_version"))
+                rank = ev.get("rank")
+                retrieval_score = ev.get(
+                    "retrievalScore", ev.get("retrieval_score", ev.get("score"))
+                )
             else:
-                evidence_id = str(getattr(ev, "evidence_id", getattr(ev, "evidenceId", str(idx))))
-                raw_stype = str(getattr(ev, "source_type", getattr(ev, "sourceType", "official"))).lower()
+                evidence_id = str(
+                    getattr(ev, "evidence_id", getattr(ev, "evidenceId", str(idx)))
+                )
+                raw_stype = str(
+                    getattr(ev, "source_type", getattr(ev, "sourceType", "official"))
+                ).lower()
                 source_type = "personal" if raw_stype == "personal" else "official"
-                document_id = str(getattr(ev, "document_id", getattr(ev, "documentId", "")))
-                document_name = str(getattr(ev, "document_name", getattr(ev, "documentName", getattr(ev, "source_title", ""))))
-                raw_pfrom = getattr(ev, "page_from", getattr(ev, "pageFrom", getattr(ev, "page_number", 1)))
+                document_id = str(
+                    getattr(ev, "document_id", getattr(ev, "documentId", ""))
+                )
+                document_name = str(
+                    getattr(
+                        ev,
+                        "document_name",
+                        getattr(ev, "documentName", getattr(ev, "source_title", "")),
+                    )
+                )
+                raw_pfrom = getattr(
+                    ev,
+                    "page_from",
+                    getattr(ev, "pageFrom", getattr(ev, "page_number", 1)),
+                )
                 page_from = parse_positive_integer(raw_pfrom, 1)
                 raw_pto = getattr(ev, "page_to", getattr(ev, "pageTo", page_from))
                 page_to = parse_positive_integer(raw_pto, page_from)
                 text = str(getattr(ev, "text", getattr(ev, "content", "")))
+                chunk_id = str(
+                    getattr(ev, "chunk_id", getattr(ev, "chunkId", evidence_id))
+                )
+                document_version = getattr(
+                    ev, "document_version", getattr(ev, "documentVersion", None)
+                )
+                rank = getattr(ev, "rank", None)
+                retrieval_score = getattr(
+                    ev, "retrieval_score", getattr(ev, "retrievalScore", None)
+                )
 
             if page_to < page_from:
-                raise CitationVerificationFailedException(CITATION_INVALID_PAGE_RANGE_MESSAGE)
+                raise CitationVerificationFailedException(
+                    "Citation page range ends before it starts"
+                )
 
             # Conform strictly to minLength: 1 for snippet in contracts/openapi/chat.yaml
             if text and text.strip():
@@ -187,6 +270,10 @@ class CitationValidator:
                     page_from=page_from,
                     page_to=page_to,
                     snippet=snippet,
+                    chunk_id=chunk_id,
+                    document_version=document_version,
+                    rank=rank,
+                    retrieval_score=retrieval_score,
                 )
             )
 

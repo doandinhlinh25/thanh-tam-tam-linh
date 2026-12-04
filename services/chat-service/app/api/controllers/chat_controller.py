@@ -1,37 +1,172 @@
-"""Chat controller handling the existing course QA endpoint."""
-from fastapi import APIRouter, Depends
-from app.core.exceptions import UnauthorizedException
-from app.schemas.chat.request import CourseChatRequest
-from app.schemas.chat.response import ChatResponse
+"""Chat controller handling RAG QA endpoints."""
+
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, Request
+
+from app.ai.pipeline import AIPipeline
+from app.core.exceptions import ForbiddenException
+from app.dependencies import (
+    get_course_chat_context,
+    get_delegation_issue_context,
+    get_mutating_verified_tenant_context,
+    get_uow,
+)
+from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
+from app.integrations.database.unit_of_work import UnitOfWork
+from app.schemas.chat.request import CourseChatRequest, PersonalChatRequest
+from app.schemas.chat.response import ChatResponse, CitationSchema
 from app.services.chat_service import ChatService
 
-
-CHAT_AUTH_UNAVAILABLE_MESSAGE = "Course chat authentication is unavailable"
-
 router = APIRouter()
+_UOW_DEPENDENCY = Depends(get_uow)
+_COURSE_CONTEXT_DEPENDENCY = Depends(get_course_chat_context)
+_MUTATING_CONTEXT_DEPENDENCY = Depends(get_mutating_verified_tenant_context)
 
-_chat_service = ChatService()
+
+def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
+    for k in keys:
+        if isinstance(obj, dict):
+            if k in obj and obj[k] is not None:
+                return obj[k]
+        elif hasattr(obj, k):
+            v = getattr(obj, k)
+            if v is not None:
+                return v
+    return default
 
 
-def get_chat_service() -> ChatService:
-    """Return the chat service used by the course endpoint.
+def _extract_citation_schema(
+    c: Any, default_source: str = "official"
+) -> CitationSchema:
+    ev_id = _get_attr_or_key(c, "evidence_id", "chunk_id", "evidenceId", default="")
+    doc_id = _get_attr_or_key(c, "document_id", "documentId", default="")
+    doc_name = _get_attr_or_key(c, "document_name", "title", "documentName", default="")
+    p_from = _get_attr_or_key(c, "page_from", "page_number", "pageFrom", default=1)
+    p_to = _get_attr_or_key(c, "page_to", "page_number", "pageTo", default=p_from)
+    snippet = _get_attr_or_key(c, "snippet", default="")
+    cit_id = _get_attr_or_key(c, "citation_id", "citationId", default=None)
+    src_type = _get_attr_or_key(c, "source_type", "sourceType", default=default_source)
+    return CitationSchema(
+        document_id=doc_id,
+        chunk_id=ev_id,
+        title=doc_name,
+        page_number=p_from,
+        snippet=snippet,
+        citation_id=cit_id,
+        evidence_id=ev_id,
+        source_type=src_type,
+        document_name=doc_name,
+        page_from=p_from,
+        page_to=p_to,
+    )
 
-    :returns: The configured Chat service instance.
-    """
-    return _chat_service
+
+async def get_chat_service(
+    request: Request,
+    delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
+    uow: UnitOfWork = _UOW_DEPENDENCY,
+) -> AsyncIterator[ChatService]:
+    pipeline = AIPipeline(
+        retrieval_client=getattr(request.app.state, "retrieval_client", None),
+        llm_provider=getattr(request.app.state, "llm_provider", None),
+        auth_delegation_client=getattr(
+            request.app.state, "auth_actor_delegation_client", None
+        ),
+    )
+    chat_service = ChatService(
+        uow=uow,
+        conversation_repo=uow.conversations,
+        message_repo=uow.messages,
+        pipeline=pipeline,
+        delegation_context=delegation_context,
+    )
+    try:
+        yield chat_service
+    finally:
+        await chat_service.close()
+
+
+_CHAT_SERVICE_DEPENDENCY = Depends(get_chat_service)
 
 
 @router.post("/courses/{course_id}/chat", response_model=ChatResponse)
 async def ask_course_chat(
     course_id: str,
     payload: CourseChatRequest,
-    chat_service: ChatService = Depends(get_chat_service),
-) -> ChatResponse:
-    """Reject course chat until a trusted identity and course authorization exist.
+    x_request_id: str | None = Header(None),
+    context: TenantContext = _COURSE_CONTEXT_DEPENDENCY,
+    delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
+    chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
+):
+    """Ask a question using authorized course and personal documents."""
+    req_id = x_request_id or context.request_id or f"req-{uuid.uuid4().hex[:12]}"
+    context = TenantContext(
+        tenant_id=context.tenant_id,
+        user_id=context.user_id,
+        course_id=course_id,
+        request_id=req_id,
+    )
 
-    :param course_id: Course named in the existing route; it grants no access.
-    :param payload: Validated question body; it grants no access.
-    :param chat_service: Existing service dependency, never invoked here.
-    :raises UnauthorizedException: Always, while trusted authentication is absent.
-    """
-    raise UnauthorizedException(CHAT_AUTH_UNAVAILABLE_MESSAGE)
+    if payload.include_personal_docs is True or payload.source_scope not in (
+        None,
+        "course_only",
+    ):
+        from app.core.exceptions import ValidationException
+
+        raise ValidationException("Unsupported source scope.")
+    scope = "course_only"
+
+    # Pass question, and if conversation_id is present or service accepts it
+    result = await chat_service.answer_question(
+        context=context,
+        question=payload.question,
+        conversation_id=payload.conversation_id,
+        source_scope=scope,
+    )
+
+    citations = [
+        _extract_citation_schema(c, default_source="official") for c in result.citations
+    ]
+
+    is_refused = (
+        getattr(result, "status", "") == "insufficient_evidence"
+        or getattr(result, "result_state", "") == "insufficient_evidence"
+        or getattr(result, "refused", False)
+    )
+
+    conv_id = (
+        getattr(result, "conversation_id", None)
+        or payload.conversation_id
+        or f"conv-{uuid.uuid4().hex[:12]}"
+    )
+    msg_id = getattr(result, "message_id", None) or f"msg-{uuid.uuid4().hex[:12]}"
+
+    return ChatResponse(
+        conversation_id=conv_id,
+        message_id=msg_id,
+        answer=result.answer,
+        refused=is_refused,
+        refusal_reason="insufficient_evidence" if is_refused else None,
+        citations=citations,
+        status="insufficient_evidence" if is_refused else "answered",
+        source_scope=scope,
+        pipeline=getattr(result, "metadata", None),
+        request_id=req_id,
+        successful=True,
+        data=getattr(result, "data", None),
+    )
+
+
+@router.post("/personal-documents/chat", response_model=ChatResponse)
+async def ask_personal_chat(
+    payload: PersonalChatRequest,
+    x_request_id: str | None = Header(None),
+    _context: TenantContext = _MUTATING_CONTEXT_DEPENDENCY,
+):
+    """Fail closed after verifying the browser boundary for unsupported personal chat."""
+    del payload, x_request_id, _context
+    raise ForbiddenException("Personal-document chat is not available.")

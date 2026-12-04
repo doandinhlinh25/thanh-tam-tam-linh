@@ -1,22 +1,18 @@
 """Evidence chunk value object retrieved from RAG knowledge store."""
-from typing import Optional, Any
+
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 
 def parse_positive_integer(value: Any, fallback: int) -> int:
-    """Keep a positive integer exact and use the legacy fallback for malformed values.
-
-    :param value: Candidate number supplied to a Chat value object.
-    :param fallback: Existing default used only when the input is invalid.
-    :returns: An exact positive Python integer.
-    """
+    """Return exact positive integral values without truncating decimals."""
     if type(value) is int:
         return value if value >= 1 else fallback
     try:
-        decimal_value = Decimal(str(value))
-        if decimal_value.is_finite() and decimal_value == decimal_value.to_integral_value():
-            parsed_value = int(decimal_value)
-            return parsed_value if parsed_value >= 1 else fallback
+        parsed = Decimal(str(value))
+        if parsed.is_finite() and parsed == parsed.to_integral_value():
+            result = int(parsed)
+            return result if result >= 1 else fallback
     except (InvalidOperation, ValueError, TypeError, OverflowError):
         pass
     return fallback
@@ -27,29 +23,30 @@ class Evidence:
 
     def __init__(
         self,
-        evidence_id: Optional[str] = None,
+        evidence_id: str | None = None,
         document_id: str = "",
-        document_name: Optional[str] = None,
-        document_version: Optional[int] = None,
-        page_from: Optional[int] = None,
-        page_to: Optional[int] = None,
-        text: Optional[str] = None,
-        retrieval_score: Optional[float] = None,
-        chunk_id: Optional[str] = None,
-        source_type: Optional[str] = None,
+        document_name: str | None = None,
+        document_version: int | None = None,
+        page_from: int | None = None,
+        page_to: int | None = None,
+        text: str | None = None,
+        retrieval_score: float | None = None,
+        chunk_id: str | None = None,
+        source_type: str | None = None,
         # Alternate/camelCase kwargs for flexibility
-        evidenceId: Optional[str] = None,
-        documentId: Optional[str] = None,
-        documentName: Optional[str] = None,
-        documentVersion: Optional[int] = None,
-        pageFrom: Optional[int] = None,
-        pageTo: Optional[int] = None,
-        retrievalScore: Optional[float] = None,
-        chunkId: Optional[str] = None,
-        source_title: Optional[str] = None,
-        content: Optional[str] = None,
-        score: Optional[float] = None,
-        page_number: Optional[int] = None,
+        evidenceId: str | None = None,
+        documentId: str | None = None,
+        documentName: str | None = None,
+        documentVersion: int | None = None,
+        pageFrom: int | None = None,
+        pageTo: int | None = None,
+        retrievalScore: float | None = None,
+        chunkId: str | None = None,
+        source_title: str | None = None,
+        content: str | None = None,
+        score: float | None = None,
+        page_number: int | None = None,
+        rank: int | None = None,
         **kwargs: Any,
     ):
         raw_eid = (
@@ -119,10 +116,21 @@ class Evidence:
         except (ValueError, TypeError):
             self._retrieval_score = 0.0
 
-        raw_cid = chunkId if chunkId is not None else chunk_id if chunk_id is not None else self._evidence_id
+        raw_cid = (
+            chunkId
+            if chunkId is not None
+            else chunk_id
+            if chunk_id is not None
+            else self._evidence_id
+        )
         self._chunk_id = str(raw_cid)
+        self._rank = rank
 
-        raw_stype = source_type if source_type is not None else kwargs.get("sourceType", "official")
+        raw_stype = (
+            source_type
+            if source_type is not None
+            else kwargs.get("sourceType", "official")
+        )
         self._source_type = str(raw_stype or "official")
 
     # Snake_case attributes
@@ -161,6 +169,10 @@ class Evidence:
     @property
     def chunk_id(self) -> str:
         return self._chunk_id
+
+    @property
+    def rank(self) -> int | None:
+        return self._rank
 
     @property
     def source_type(self) -> str:
@@ -213,7 +225,7 @@ class Evidence:
         return self._document_name
 
     @property
-    def page_number(self) -> Optional[int]:
+    def page_number(self) -> int | None:
         return self._page_from
 
     @classmethod
@@ -231,6 +243,7 @@ class Evidence:
             "pageTo": self.page_to,
             "text": self.text,
             "retrievalScore": self.retrieval_score,
+            "rank": self.rank,
             "sourceType": self.source_type,
         }
 
@@ -242,7 +255,7 @@ class Evidence:
             f"retrieval_score={self.retrieval_score})"
         )
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Evidence):
             return False
         return (
@@ -257,4 +270,12 @@ class Evidence:
         )
 
     def __hash__(self) -> int:
-        return hash((self.evidence_id, self.document_id, self.document_version, self.page_from, self.page_to))
+        return hash(
+            (
+                self.evidence_id,
+                self.document_id,
+                self.document_version,
+                self.page_from,
+                self.page_to,
+            )
+        )

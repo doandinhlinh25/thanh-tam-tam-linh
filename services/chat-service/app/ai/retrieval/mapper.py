@@ -1,117 +1,73 @@
-"""Maps retrieval API responses to domain Evidence value objects."""
+"""Strictly validate canonical Retrieval envelopes and preserve candidate order."""
+
 import math
-from typing import List, Any
+from typing import Any
+
+from app.ai.retrieval.result import RetrievalBatch
+from app.ai.retrieval.schemas import RetrievalEnvelope
 from app.domain.value_objects.evidence import Evidence
 from app.integrations.retrieval_service.exceptions import (
-    RETRIEVAL_INVALID_RESPONSE_MESSAGE,
     RetrievalInvalidResponseException,
 )
 
 
-DOCUMENT_EVIDENCE_ID_FIELD = "evidenceId"
-RETRIEVAL_EVIDENCE_ID_FIELD = "evidence_id"
-CANDIDATE_TEXT_FIELD = "text"
-DOCUMENT_STRING_FIELDS = (
-    DOCUMENT_EVIDENCE_ID_FIELD, "chunkId", "documentId", "documentName", CANDIDATE_TEXT_FIELD
-)
-DOCUMENT_INTEGER_FIELDS = ("documentVersion", "pageFrom", "pageTo")
-DOCUMENT_PAGE_FROM_FIELD = "pageFrom"
-DOCUMENT_PAGE_TO_FIELD = "pageTo"
-DOCUMENT_SCORE_FIELD = "retrievalScore"
-RETRIEVAL_STRING_FIELDS = (
-    RETRIEVAL_EVIDENCE_ID_FIELD, "chunk_id", "document_id", "document_name", CANDIDATE_TEXT_FIELD
-)
-RETRIEVAL_INTEGER_FIELDS = ("document_version", "page_from", "page_to")
-RETRIEVAL_PAGE_FROM_FIELD = "page_from"
-RETRIEVAL_PAGE_TO_FIELD = "page_to"
-RETRIEVAL_SCORE_FIELD = "retrieval_score"
-RETRIEVAL_SOURCE_TYPE_FIELD = "source_type"
-RETRIEVAL_SOURCE_TYPES = frozenset(("official", "personal"))
-MIN_POSITIVE_INTEGER = 1
-
-
 class RetrievalMapper:
-    """Transforms raw search candidates or envelopes into domain Evidence objects."""
-
     @staticmethod
-    def _is_valid_candidate(candidate: Any) -> bool:
-        """Check all required fields in the selected existing candidate contract.
-
-        :param candidate: One untrusted candidate from a retrieval response.
-        :returns: True only when required types and contract bounds are valid.
-        """
-        if not isinstance(candidate, dict):
-            return False
-        if DOCUMENT_EVIDENCE_ID_FIELD in candidate:
-            string_fields = DOCUMENT_STRING_FIELDS
-            integer_fields = DOCUMENT_INTEGER_FIELDS
-            score_field = DOCUMENT_SCORE_FIELD
-            page_from_field = DOCUMENT_PAGE_FROM_FIELD
-            page_to_field = DOCUMENT_PAGE_TO_FIELD
-        elif RETRIEVAL_EVIDENCE_ID_FIELD in candidate:
-            string_fields = RETRIEVAL_STRING_FIELDS
-            integer_fields = RETRIEVAL_INTEGER_FIELDS
-            score_field = RETRIEVAL_SCORE_FIELD
-            page_from_field = RETRIEVAL_PAGE_FROM_FIELD
-            page_to_field = RETRIEVAL_PAGE_TO_FIELD
-            if candidate.get(RETRIEVAL_SOURCE_TYPE_FIELD) not in RETRIEVAL_SOURCE_TYPES:
-                return False
-            if not candidate.get(CANDIDATE_TEXT_FIELD):
-                return False
-        else:
-            return False
-
-        if not all(isinstance(candidate.get(field), str) for field in string_fields):
-            return False
-        if not all(
-            type(candidate.get(field)) is int and candidate[field] >= MIN_POSITIVE_INTEGER
-            for field in integer_fields
-        ):
-            return False
-        # ChatCitation's draft contract requires an ordered page range.
-        if candidate[page_to_field] < candidate[page_from_field]:
-            return False
-        score = candidate.get(score_field)
-        if type(score) not in (int, float):
-            return False
+    def to_batch(
+        payload: Any,
+        *,
+        expected_request_id: str,
+        expected_final_k: int | None = None,
+    ) -> RetrievalBatch:
         try:
-            return math.isfinite(score)
-        except OverflowError:
-            return False
+            envelope = RetrievalEnvelope.model_validate(payload)
+            data = envelope.data
+            if data.request_id != expected_request_id:
+                raise ValueError("correlation mismatch")
+            if expected_final_k is not None and len(data.candidates) > expected_final_k:
+                raise ValueError("candidate count exceeds requested final_k")
+            ids: set[str] = set()
+            candidates: list[Evidence] = []
+            for item in data.candidates:
+                if item.evidence_id in ids or item.page_to < item.page_from:
+                    raise ValueError("candidate identity/order invalid")
+                if not math.isfinite(item.retrieval_score):
+                    raise ValueError("candidate score invalid")
+                ids.add(item.evidence_id)
+                candidates.append(
+                    Evidence(
+                        evidence_id=item.evidence_id,
+                        chunk_id=item.chunk_id,
+                        document_id=item.document_id,
+                        document_version=item.document_version,
+                        document_name=item.document_name,
+                        page_from=item.page_from,
+                        page_to=item.page_to,
+                        text=item.text,
+                        retrieval_score=item.retrieval_score,
+                        rank=item.rank,
+                    )
+                )
+            return RetrievalBatch(
+                request_id=data.request_id,
+                pipeline_variant=data.pipeline_variant,
+                retriever_version=data.retriever_version,
+                index_version=data.index_version,
+                embedding_model_version=data.embedding_model_version,
+                candidates=tuple(candidates),
+            )
+        except Exception as exc:
+            if isinstance(exc, RetrievalInvalidResponseException):
+                raise
+            raise RetrievalInvalidResponseException(
+                "Retrieval returned an invalid response."
+            ) from None
 
     @staticmethod
-    def _to_evidence(candidate: dict[str, Any]) -> Evidence:
-        """Build Evidence only from the fields validated for one contract shape.
-
-        :param candidate: Candidate already checked by ``_is_valid_candidate``.
-        :returns: Evidence using required upstream values without fallback fields.
-        """
-        fields = (
-            DOCUMENT_STRING_FIELDS + DOCUMENT_INTEGER_FIELDS + (DOCUMENT_SCORE_FIELD,)
-            if DOCUMENT_EVIDENCE_ID_FIELD in candidate
-            else RETRIEVAL_STRING_FIELDS
-            + RETRIEVAL_INTEGER_FIELDS
-            + (RETRIEVAL_SCORE_FIELD, RETRIEVAL_SOURCE_TYPE_FIELD)
+    def to_domain(payload: Any) -> list[Evidence]:
+        """Compatibility name that still requires canonical response semantics."""
+        return list(
+            RetrievalMapper.to_batch(
+                payload, expected_request_id=payload["data"]["request_id"]
+            ).candidates
         )
-        return Evidence.from_dict({field: candidate[field] for field in fields})
-
-    @staticmethod
-    def to_domain(
-        payload: dict[str, Any],
-    ) -> List[Evidence]:
-        """Map a valid retrieval envelope and reject malformed evidence responses.
-
-        :param payload: Successful retrieval envelope with a candidate list.
-        :returns: Evidence candidates, including an empty list when validly empty.
-        :raises RetrievalInvalidResponseException: The envelope or a candidate is malformed.
-        """
-        if not isinstance(payload, dict) or payload.get("successful") is not True:
-            raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE)
-        data = payload.get("data")
-        if not isinstance(data, dict) or not isinstance(data.get("candidates"), list):
-            raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE)
-        raw_candidates = data["candidates"]
-        if not all(RetrievalMapper._is_valid_candidate(candidate) for candidate in raw_candidates):
-            raise RetrievalInvalidResponseException(RETRIEVAL_INVALID_RESPONSE_MESSAGE)
-
-        return [RetrievalMapper._to_evidence(candidate) for candidate in raw_candidates]

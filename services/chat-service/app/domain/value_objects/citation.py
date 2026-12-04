@@ -1,6 +1,7 @@
 """Citation value objects linking answer statements to source chunks."""
+
 from dataclasses import dataclass
-from typing import Optional, Any
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -9,12 +10,13 @@ class Citation:
     chunk_id: str
     title: str
     snippet: str
-    page_number: Optional[int] = None
+    page_number: int | None = None
 
 
 @dataclass(frozen=True)
 class ChatCitation:
     """Domain ChatCitation linking inline answers to verified evidence candidates."""
+
     citation_id: str
     evidence_id: str
     source_type: str
@@ -23,6 +25,14 @@ class ChatCitation:
     page_from: int
     page_to: int
     snippet: str
+    chunk_id: str | None = None
+    document_version: int | None = None
+    rank: int | None = None
+    retrieval_score: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.chunk_id is None:
+            object.__setattr__(self, "chunk_id", self.evidence_id)
 
     @property
     def citationId(self) -> str:
@@ -62,4 +72,8 @@ class ChatCitation:
             "page_from": self.page_from,
             "page_to": self.page_to,
             "snippet": self.snippet,
+            "chunk_id": self.chunk_id or self.evidence_id,
+            "document_version": self.document_version,
+            "rank": self.rank,
+            "retrieval_score": self.retrieval_score,
         }
