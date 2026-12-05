@@ -76,6 +76,25 @@ class IngestionPublicationClaimsTest {
         assertTrue(claims.claim(id, "tenant-a", id, 1, "publish", 60000).isEmpty());
     }
 
+    @Test void recoveryRenewalCannotRestoreExpiredOrSupersededOwner() {
+        String id = UUID.randomUUID().toString();
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", id)
+                .append("tenantId", "tenant-a").append("documentId", id).append("documentVersion", 1)
+                .append("state", "RECONCILIATION_REQUIRED"));
+        assertTrue(claims.claimRecovery(id, "tenant-a", id, 1, "old", 60000).isPresent());
+        assertFalse(claims.renewRecovery(id, "tenant-b", id, 1, "old", 60000));
+        assertTrue(claims.renewRecovery(id, "tenant-a", id, 1, "old", 60000));
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("recoveryLeaseUntil", java.util.Date.from(java.time.Instant.EPOCH))));
+        assertFalse(claims.renewRecovery(id, "tenant-a", id, 1, "old", 60000));
+        assertTrue(claims.claimRecovery(id, "tenant-a", id, 1, "new", 60000).isPresent());
+        assertFalse(claims.renewRecovery(id, "tenant-a", id, 1, "old", 60000));
+        assertTrue(claims.renewRecovery(id, "tenant-a", id, 1, "new", 60000));
+        Document saved = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", id)).first();
+        assertEquals("new", saved.getString("recoveryClaimToken"));
+        assertEquals("RECONCILIATION_REQUIRED", saved.getString("state"));
+    }
+
     @Test void expiredClaimIsIsolatedForReconciliationRatherThanRepublished() {
         String id = UUID.randomUUID().toString();
         mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", id)

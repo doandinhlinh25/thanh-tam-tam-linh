@@ -35,12 +35,7 @@ public class IngestionIntentPublisher {
      */
     public boolean publish(Documents document, long leaseMillis) {
         String jobId = IngestionJobIds.forDocument(document);
-        var registration = attempts.findVerified(document.tenantId(), document.documentId(),
-                document.documentVersion(), jobId).orElseThrow(
-                        () -> new IllegalStateException("Extraction registration not verified"));
-        if (!"D03_REGISTERED".equals(registration.getString("registration"))) {
-            throw new IllegalStateException("Extraction registration provenance not verified");
-        }
+        requireRegistration(document, jobId);
         String token = UUID.randomUUID().toString();
         if (claims.claim(jobId, document.tenantId(), document.documentId(), document.documentVersion(),
                 token, leaseMillis).isEmpty()) return false;
@@ -54,5 +49,28 @@ public class IngestionIntentPublisher {
             throw new IllegalStateException("Publication state requires reconciliation");
         }
         return true;
+    }
+
+    /**
+     * Giành claim để đối soát publication chưa xác định; không thực hiện replay.
+     * @param document document đã lưu
+     * @param recoveryToken token ổn định của caller cho claim đối soát
+     * @param leaseMillis thời hạn claim
+     * @return true nếu đã giành được claim
+     */
+    public boolean claimForReconciliation(Documents document, String recoveryToken, long leaseMillis) {
+        String jobId = IngestionJobIds.forDocument(document);
+        requireRegistration(document, jobId);
+        return claims.claimRecovery(jobId, document.tenantId(), document.documentId(),
+                document.documentVersion(), recoveryToken, leaseMillis).isPresent();
+    }
+
+    private void requireRegistration(Documents document, String jobId) {
+        var registration = attempts.findVerified(document.tenantId(), document.documentId(),
+                document.documentVersion(), jobId).orElseThrow(
+                        () -> new IllegalStateException("Extraction registration not verified"));
+        if (!"D03_REGISTERED".equals(registration.getString("registration"))) {
+            throw new IllegalStateException("Extraction registration provenance not verified");
+        }
     }
 }

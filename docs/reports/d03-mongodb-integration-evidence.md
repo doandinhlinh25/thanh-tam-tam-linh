@@ -44,98 +44,98 @@ Specific requirements must be mapped to assertions before acceptance. PARTIAL en
 
 | Gate | Requirement | Test / assertion / environment | Snapshot | Status | Missing evidence |
 |---|---|---|---|---|---|
-| T01 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T02 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T03 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T04 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T05 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T06 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T07 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T08 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T09 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T10 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T11 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T12 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T13 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T14 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T15 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T16 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T17 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T18 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T19 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T20 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T21 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T22 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T23 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T24 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T25 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T26 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T27 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T28 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T29 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T30 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| T31 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL01 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL02 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL03 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL04 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL05 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL06 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL07 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL08 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL09 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL10 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL11 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL12 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL13 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL14 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL15 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL16 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| ACL17 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H01 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H02 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H03 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H04 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H05 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H06 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| H07 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A01 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A02 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A03 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A04 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A05 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A06 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A07 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A08 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A09 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A10 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A11 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A12 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A13 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A14 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A15 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A16 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| A17 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P01 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P02 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P03 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P04 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P05 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P06 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P07 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P08 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P09 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P10 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P11 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P12 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P13 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P14 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P15 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P16 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P17 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P18 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P19 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| P20 | Requires mapping to approved gate definition | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T01 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T02 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T03 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T04 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T05 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T06 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T07 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T08 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T09 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T10 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T11 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T12 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T13 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T14 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T15 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T16 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T17 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T18 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T19 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T20 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T21 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T22 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T23 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T24 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T25 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T26 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T27 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T28 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T29 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T30 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| T31 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL01 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL02 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL03 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL04 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL05 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL06 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL07 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL08 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL09 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL10 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL11 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL12 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL13 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL14 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL15 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL16 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| ACL17 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H01 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H02 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H03 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H04 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H05 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H06 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| H07 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A01 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A02 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A03 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A04 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A05 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A06 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A07 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A08 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A09 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A10 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A11 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A12 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A13 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A14 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A15 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A16 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| A17 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P01 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P02 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P03 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P04 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P05 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P06 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P07 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P08 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P09 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P10 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P11 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P12 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P13 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P14 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P15 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P16 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P17 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P18 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P19 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
+| P20 | DEFINITION_MISSING — approved gate definition not available | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
 | M01 | Replica set and transaction configuration | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
 | M02 | Collection and index initialization idempotent | ExtractedPagesRepositoryTest initialization twice; d03fault single-node | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
 | M03 | Unique pages audit attempts identities | ExtractedPagesRepositoryTest and ExtractionAttemptsRepositoryTest partial identities | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
@@ -158,3 +158,31 @@ Specific requirements must be mapped to assertions before acceptance. PARTIAL en
 Backup `d03-mongo-backup-bcf49c5-v322-20261205` contains a verified complete Git bundle, a HEAD archive and a SHA-256 manifest. MongoDB fixture `d03-v322-mongo` is an isolated one-node replica set; it is not failover evidence. Redis fixture `d03-v322-redis` uses a separate AOF container. The recovery claim only grants a MongoDB reconciliation lease and does not publish, replay, confirm Redis persistence or activate a worker. M05 remains PARTIAL. Race C coverage starts after lease expiry and does not establish the precise expiry-boundary race. The full D03 implementation, gate mapping and 31-file disposition remain incomplete.
 
 Regression on code subsequently committed as 09e5e07: `services/document-service/mvnw.cmd test`, with `DOCUMENT_PAGES_TEST_MONGODB_URI` and `DOCUMENT_TEST_MONGODB_URI` pointed at isolated loopback MongoDB, `DOCUMENT_MONGO_FAULT_TEST=true`, and `P03_REDIS_PORT=16391`: **90 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS. Log: `C:/Users/User/MyProjects/d03-mongo-backup-bcf49c5-v322-20261205/regression-v322.log`. Test additions are mapped to M09 and M15 above; this result is not D03 final acceptance.
+
+## Recovery handoff v3.23
+
+This is a consolidated recovery directive provided by the Leader on 2026-12-05, not a verbatim copy or independent verification of the historical MASTER PROMPT v3.0. Scope remains D03 only; D04–D10 are locked. Document remains PROCESSING after extraction. MongoDB is authoritative for document and lifecycle, tenant, jobs, attempts, extracted pages, audit and publication intents. Do not restore PostgreSQL runtime, dual-write, or put Redis/S3 side effects in a retried MongoDB transaction. Use unique tenant/document/version/page identities, majority durability, atomic writes, stable operation identities and consistent multi-collection snapshots plus conditional fencing. An absent record does not establish rollback.
+
+Registration, job and ingestion intent must be durable before Redis publication. Never register an unproven legacy message. Limit application extraction to five attempts: first attempt and four retries at default 5/15/30/60 seconds. Transaction retry, publication retry, renewal and reconciliation do not consume additional attempts. Record stable reservation identity, owner, lease, attempt count, monotonic fencing and durable history. A durable reservation consumes its attempt even if the worker crashes. Stale ownership cannot be revived.
+
+Distinguish TransientTransactionError (bounded retry of the whole transaction with the same operation identity and renewed business checks) from UnknownTransactionCommitResult (retry commit in the same session if possible, otherwise reconcile; do not blindly retry transaction, allocate an additional attempt, rerun committed extraction or ACK). Historical commit does not establish present lifecycle eligibility. Use lifecycle and tenant verification before S3/extraction. Verified stale version is STALE_DOCUMENT_VERSION; verified deleted is DOCUMENT_DELETED; missing is not automatically deleted; DELETING is not DELETED. Unknown/future states require bounded recovery. Verified tenant mismatch requires minimal durable security audit and quarantine, no S3 access or cross-tenant mutation, and ACK only after obligations are met. Do not introduce tombstones or log sensitive content.
+
+### DEC-24 — At-least-once ingestion publication (Leader recovery directive)
+
+Ingestion publication uses at-least-once delivery with stable logical identity and stable publication identity. Controlled replay may produce duplicate Redis messages only after consumer idempotency has sufficient evidence. Duplicates must not create a new job, reset attempt count or fencing counter, restore stale ownership or cause out-of-policy extraction side effects. Publication claim has a lease and ownership guard; expiry does not prove the earlier publication failed and a MongoDB claim does not absolutely fence an external Redis side effect. After publisher response loss or crash retain durable intent, reconcile, acquire a recovery claim, use bounded publication-specific backoff and replay only when consumer idempotency is established, preserving publication identity. Publication recovery does not consume extraction attempts. Never re-register legacy messages. Verified terminal job business evidence may resolve the ingestion obligation without falsely asserting Redis publication was confirmed. Do not claim exactly-once. This decision does not automatically permit duplicate security quarantine or DLQ; those require their own durable intent and deduplication policy.
+
+### DEC-25 — Redis WAITAOF durability (Leader recovery directive)
+
+Redis 8.4.6 is a sandbox candidate, not approval for shared deployment. Validate XADD followed by WAITAOF 1 0 <timeout-ms> on the same physical connection and same Redis instance; inspect the actual result and require at least one local AOF fsync. Timeout or lost response is not confirmation; reconnect does not establish durability of a write on the earlier connection. Do not mark an intent CONFIRMED without sufficient evidence or assume a distributed MongoDB/Redis atomic commit. Do not broaden ACL to all commands or keys, upgrade Redis merely for new idempotency features, or deploy the candidate to shared/production without authorization. Before final acceptance verify compatibility, image provenance and relevant security advisories.
+
+Protect the Redis Evidence Master and prior volumes. Producer, worker, security operator and infrastructure administrator retain distinct scoped privileges; worker must not read DLQ/quarantine when policy prohibits it. Terminal decision and related publication intent must be atomic in MongoDB. ACK requires the applicable durable decision, audit and terminal publication; uncertain or failed DLQ/quarantine publication prevents ACK. Do not let legacy pending or errors block the whole queue. Worker must verify durable registration and acquire fenced reservation before S3/PDFBox extraction and transactional MongoDB page commit; reconcile at runtime and guard lifecycle. No ACK or replay until the respective safety conditions are met.
+
+Continue G01 publication confirmation, recovery claim/renewal/expiry, reconciliation, controlled replay, WAITAOF, restart, upload integration and cutover; G02 races, actual WriteConflict retry, network-level response loss, retry scheduling, unavailability, restart and exhaustion; G03 worker plus audit/security/DLQ/fairness. Use separate MongoDB sessions and real state assertions; a single-node replica set does not prove primary failover. Preserve all 108 gates and 31 dispositions, mark unknown gate definitions DEFINITION_MISSING rather than inventing them, and retain M05 PARTIAL absent full evidence. The only completion status allowed after all implementation and mandatory evidence succeeds is D03_MAIN_MONGODB_INTEGRATION_TEST_PASS_AWAITING_INDEPENDENT_REVIEW; otherwise D03_MAIN_MONGODB_INTEGRATION_IN_PROGRESS. No push, remote merge, history rewrite, production access, weakened security, broader public contract, or self-acceptance.
+
+### v3.23 preliminary evidence
+
+`IngestionIntentPublisher.claimForReconciliation` validates D03 registration before acquiring a recovery claim and does not publish or replay; `IngestionIntentPublisherTest.reconciliationRequiresVerifiedRegistrationAndNeverPublishes` checks both missing registration and successful claim. This is partial M15 evidence: no Redis publication confirmation or reconciliation outcome is established by acquiring a claim. On isolated `d03-v322-redis` (Redis 8.4.6, AOF enabled), one `redis-cli` process sent `XADD d03:v323:waitaof * payload sandbox` then `WAITAOF 1 0 3000` on the same connection; output was stream ID followed by local count 1 and replica count 0, and XRANGE showed the entry. This validates the sandbox command behavior only, not application connection affinity, failure handling, restart durability, ACLs or production approval.
+
+`IngestionPublicationClaimsTest.recoveryRenewalCannotRestoreExpiredOrSupersededOwner` checks renewal of a current recovery claim, tenant mismatch, expiration and takeover on MongoDB; the old token cannot renew after expiry or takeover. This adds partial M15 evidence and does not establish a publication outcome.
+
+The v3.23 claim writes use explicit MongoDB majority write concern. Final Document Service regression for this change: `mvnw.cmd test` with the isolated loopback MongoDB/Redis fixtures and MongoDB failpoint enabled, **92 tests, 0 failures, 0 errors, 0 skipped**, BUILD SUCCESS; log `C:/Users/User/MyProjects/d03-mongo-backup-77cdbc0-v323-20261205/regression-v323-majority.log`. Snapshot: 77cdbc0 plus the v3.23 diff containing this entry; the one-node fixture does not prove multi-node durability or failover. No application WAITAOF confirmation, replay, upload cutover, worker or ACK integration has been established.

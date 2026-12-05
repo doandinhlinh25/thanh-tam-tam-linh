@@ -25,6 +25,17 @@ class IngestionIntentPublisherTest {
         verifyNoInteractions(queue, claims);
     }
 
+    @Test void reconciliationRequiresVerifiedRegistrationAndNeverPublishes() {
+        assertThrows(IllegalStateException.class, () -> publisher.claimForReconciliation(document, "recovery", 1000));
+        verifyNoInteractions(claims, queue);
+        when(attempts.findVerified("tenant", "doc", 1, "ingest-doc-v-1"))
+                .thenReturn(Optional.of(new Document("registration", "D03_REGISTERED")));
+        when(claims.claimRecovery("ingest-doc-v-1", "tenant", "doc", 1, "recovery", 1000))
+                .thenReturn(Optional.of(new Document()));
+        assertTrue(publisher.claimForReconciliation(document, "recovery", 1000));
+        verifyNoInteractions(queue);
+    }
+
     @Test void failedPublishIsMarkedUncertain() {
         when(attempts.findVerified("tenant", "doc", 1, "ingest-doc-v-1"))
                 .thenReturn(Optional.of(new Document("registration", "D03_REGISTERED")));
