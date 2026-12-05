@@ -76,6 +76,35 @@ public class IngestionPublicationClaims {
         return result.wasAcknowledged() && result.getModifiedCount() == 1;
     }
 
+    /**
+     * Cấp quyền đối soát intent có kết quả publish chưa chắc chắn, không thực hiện replay.
+     * @param jobId logical job
+     * @param tenantId tenant sở hữu
+     * @param documentId document sở hữu
+     * @param version phiên bản document
+     * @param token token đối soát của caller
+     * @param leaseMillis thời hạn claim đối soát
+     * @return intent đã claim hoặc rỗng nếu claim khác còn hiệu lực
+     */
+    public Optional<Document> claimRecovery(String jobId, String tenantId, String documentId,
+            int version, String token, long leaseMillis) {
+        if (!valid(jobId, tenantId, documentId, version, token, leaseMillis)) {
+            throw new IllegalArgumentException("Invalid recovery claim");
+        }
+        Document filter = new Document("_id", jobId).append("tenantId", tenantId)
+                .append("documentId", documentId).append("documentVersion", version)
+                .append("state", "RECONCILIATION_REQUIRED")
+                .append("$or", List.of(new Document("recoveryLeaseUntil", new Document("$exists", false)),
+                        new Document("$expr", new Document("$lte", List.of("$recoveryLeaseUntil", "$$NOW")))));
+        Document fields = new Document("recoveryClaimToken", token)
+                .append("recoveryLeaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                        .append("unit", "millisecond").append("amount", leaseMillis)))
+                .append("updatedAt", "$$NOW");
+        return Optional.ofNullable(mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .findOneAndUpdate(filter, List.of(new Document("$set", fields)),
+                        new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)));
+    }
+
     private boolean valid(String job, String tenant, String document, int version, String token, long lease) {
         return job != null && !job.isBlank() && tenant != null && !tenant.isBlank()
                 && document != null && !document.isBlank() && version > 0

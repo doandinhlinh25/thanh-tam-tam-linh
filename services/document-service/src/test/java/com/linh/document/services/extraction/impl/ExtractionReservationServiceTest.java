@@ -138,6 +138,58 @@ class ExtractionReservationServiceTest {
                 .find(new Document("_id", id)).first().getString("state"));
     }
 
+    @Test void extractionCommitWinsOverlappingStaleTakeover() throws Exception {
+        String id = registeredFixture();
+        String token = "winner-" + id;
+        service.reserve("t", id, 1, id, "a", token, 5000, 0, 5).orElseThrow();
+        CountDownLatch snapshotReady = new CountDownLatch(1);
+        CountDownLatch commitDone = new CountDownLatch(1);
+        TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var takeover = pool.submit(() -> {
+                try {
+                    outer.executeWithoutResult(status -> {
+                        Document snapshot = mongo.findById(id, Document.class, "extraction_message_attempts");
+                        assertEquals("PROCESSING", snapshot.getString("state"));
+                        snapshotReady.countDown();
+                        try {
+                            if (!commitDone.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("commit timeout");
+                            long remaining = snapshot.getDate("leaseUntil").getTime() - System.currentTimeMillis() + 250;
+                            if (remaining > 0) Thread.sleep(remaining);
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt(); throw new IllegalStateException(error);
+                        }
+                        service.reserve("t", id, 1, id, "b", "loser-" + id, 60000, 0, 5);
+                    });
+                    return false;
+                } catch (RuntimeException error) {
+                    Throwable current = error;
+                    while (current != null) {
+                        if (current instanceof com.mongodb.MongoException mongoError
+                                && mongoError.hasErrorLabel("TransientTransactionError")) return true;
+                        current = current.getCause();
+                    }
+                    throw error;
+                }
+            });
+            try {
+                assertTrue(snapshotReady.await(20, TimeUnit.SECONDS));
+                commits.commit("t", id, 1, id, token, "a", 1, List.of(new ExtractedPage(1, "winner")));
+            } finally { commitDone.countDown(); }
+            assertTrue(takeover.get(30, TimeUnit.SECONDS));
+        }
+        Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        Document job = mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first();
+        Document page = mongo.getCollection("extracted_pages").find(new Document("documentId", id)).first();
+        assertEquals("EXTRACTED", attempt.getString("state"));
+        assertEquals(1, attempt.getInteger("attemptCount"));
+        assertEquals(1L, attempt.getLong("fencingToken"));
+        assertEquals(token, job.getString("attemptToken"));
+        assertNotNull(page);
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertTrue(service.reserve("t", id, 1, id, "b", "loser-" + id, 60000, 0, 5).isEmpty());
+    }
+
     @Test void takeoverBeforeOldCommitRejectsOldOwner() {
         String id = registeredFixture();
         service.reserve("t", id, 1, id, "a", "a-" + id, 60000, 5000, 5).orElseThrow();
@@ -245,6 +297,40 @@ class ExtractionReservationServiceTest {
         assertEquals(1, saved.getInteger("attemptCount"));
         assertEquals(1L, saved.getLong("fencingToken"));
         assertEquals(1, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", id)));
+    }
+
+    @Test void expiredRenewalCompetesWithTakeoverWithoutRevivingOldOwner() throws Exception {
+        String id = registeredFixture();
+        String oldToken = "old-" + id;
+        service.reserve("t", id, 1, id, "a", oldToken, 60000, 0, 5).orElseThrow();
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0))
+                        .append("nextEligibleAt", new java.util.Date(0))));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var renewal = pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("start timeout");
+                return service.renew("t", id, 1, id, "a", oldToken, 60000, 0);
+            });
+            var takeover = pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("start timeout");
+                return service.reserve("t", id, 1, id, "b", "new-" + id, 60000, 0, 5);
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            assertFalse(renewal.get(20, TimeUnit.SECONDS));
+            assertEquals(2L, takeover.get(20, TimeUnit.SECONDS).orElseThrow().getLong("fencingToken"));
+        }
+        Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        Document job = mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first();
+        assertEquals("b", attempt.getString("ownerId"));
+        assertEquals(2, attempt.getInteger("attemptCount"));
+        assertEquals(2L, attempt.getLong("fencingToken"));
+        assertEquals("new-" + id, job.getString("attemptToken"));
+        assertFalse(service.renew("t", id, 1, id, "a", oldToken, 60000, 0));
     }
 
     @Test void staleSnapshotTransactionCannotCommitAfterTakeover() throws Exception {
