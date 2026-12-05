@@ -184,6 +184,8 @@ class ExtractionReservationServiceTest {
             Document mutation = "VERSION".equals(transition) ? new Document("documentVersion", 2)
                     : new Document("status", transition);
             mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", mutation));
+            assertThrows(IllegalStateException.class, () -> service.reserve("t", id, 1, id,
+                    "worker", token, 60000, 5000, 5));
             assertThrows(IllegalStateException.class, () -> commits.commit("t", id, 1, id, token,
                     "worker", 1, List.of(new ExtractedPage(1, "stale"))));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
@@ -293,6 +295,58 @@ class ExtractionReservationServiceTest {
         assertEquals("PROCESSING", attempt.getString("state"));
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
         assertEquals("b-" + id, mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first().getString("attemptToken"));
+    }
+
+    @Test void lifecycleMutationConflictsWithOverlappingExtractionTransaction() throws Exception {
+        for (String transition : List.of("VERSION", "DELETING", "DELETED")) {
+            String id = registeredFixture();
+            String token = "lifecycle-" + id;
+            service.reserve("t", id, 1, id, "worker", token, 60000, 5000, 5).orElseThrow();
+            CountDownLatch snapshotReady = new CountDownLatch(1);
+            CountDownLatch mutationDone = new CountDownLatch(1);
+            TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var staleCommit = pool.submit(() -> {
+                    try {
+                        outer.executeWithoutResult(status -> {
+                            Document document = mongo.findById(id, Document.class, "documents");
+                            assertEquals(1, document.getInteger("documentVersion"));
+                            assertEquals("PROCESSING", document.getString("status"));
+                            snapshotReady.countDown();
+                            try {
+                                if (!mutationDone.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("mutation timeout");
+                            } catch (InterruptedException error) {
+                                Thread.currentThread().interrupt(); throw new IllegalStateException(error);
+                            }
+                            commits.commit("t", id, 1, id, token, "worker", 1,
+                                    List.of(new ExtractedPage(1, "stale")));
+                        });
+                        return false;
+                    } catch (RuntimeException conflict) {
+                        Throwable current = conflict;
+                        while (current != null) {
+                            if (current instanceof com.mongodb.MongoException mongoError
+                                    && mongoError.hasErrorLabel("TransientTransactionError")) return true;
+                            current = current.getCause();
+                        }
+                        throw conflict;
+                    }
+                });
+                try {
+                    assertTrue(snapshotReady.await(20, TimeUnit.SECONDS));
+                    Document mutation = "VERSION".equals(transition) ? new Document("documentVersion", 2)
+                            : new Document("status", transition);
+                    assertEquals(1, mongo.getCollection("documents").updateOne(new Document("_id", id),
+                            new Document("$set", mutation)).getModifiedCount());
+                } finally { mutationDone.countDown(); }
+                assertTrue(staleCommit.get(30, TimeUnit.SECONDS));
+            }
+            Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+            assertEquals("PROCESSING", attempt.getString("state"));
+            assertEquals(1, attempt.getInteger("attemptCount"));
+            assertEquals(token, mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first().getString("attemptToken"));
+            assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        }
     }
 
     @Test void transientServerFailureRetriesWithoutSpendingAnExtraAttempt() {

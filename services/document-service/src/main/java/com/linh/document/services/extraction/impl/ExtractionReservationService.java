@@ -121,7 +121,19 @@ public class ExtractionReservationService {
                     .append("ownerId", owner).append("state", "PROCESSING")
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             Document existing = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(sameReservation).first();
-            if (existing != null) return existing;
+            if (existing != null) {
+                Query currentDocument = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                        .and("documentVersion").is(version).and("status").is("PROCESSING"));
+                Query currentJob = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version)
+                        .and("status").is("PROCESSING").and("attemptToken").is(reservationId)
+                        .and("ownerId").is(owner).and("fencingToken").is(existing.get("fencingToken")));
+                if (!mongo.exists(currentDocument, DocumentsRepository.DOCUMENTS)
+                        || !mongo.exists(currentJob, DocumentsRepository.JOBS)) {
+                    throw new IllegalStateException("Reservation lifecycle requires reconciliation");
+                }
+                return existing;
+            }
             Document previous = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                     .find(new Document(identity).append("reservationHistory.reservationId", reservationId)).first();
             if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");
