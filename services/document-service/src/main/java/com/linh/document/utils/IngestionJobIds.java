@@ -17,7 +17,20 @@ public final class IngestionJobIds {
      * @return mã tác vụ xử lý dữ liệu
      */
     public static String forDocument(Documents document) {
-        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, document.documentId(),
-                DocumentContract.VERSION_PREFIX, Integer.toString(document.documentVersion()));
+        return forIdentity(document.documentId(), document.documentVersion());
+    }
+
+    /**
+     * Tạo logical job từ document và phiên bản đã xác minh.
+     * @param documentId định danh document
+     * @param version phiên bản document
+     * @return logical job ổn định
+     */
+    public static String forIdentity(String documentId, int version) {
+        if (documentId == null || documentId.isBlank() || version <= 0) {
+            throw new IllegalArgumentException("Invalid document identity");
+        }
+        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, documentId,
+                DocumentContract.VERSION_PREFIX, Integer.toString(version));
     }
 }
