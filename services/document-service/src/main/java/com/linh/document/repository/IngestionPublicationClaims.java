@@ -1,5 +1,6 @@
 package com.linh.document.repository;
 
+import com.mongodb.ReadConcern;
 import com.mongodb.WriteConcern;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
@@ -130,6 +131,50 @@ public class IngestionPublicationClaims {
         var result = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
                 List.of(new Document("$set", fields)));
         return result.wasAcknowledged() && result.getMatchedCount() == 1;
+    }
+
+    /**
+     * Ghi nhận publication đã có bằng chứng durability, chỉ khi claim chưa hết hạn.
+     * @param jobId logical job và publication identity
+     * @param tenantId tenant sở hữu
+     * @param documentId document sở hữu
+     * @param version phiên bản document
+     * @param token token claim publication
+     * @return true nếu claim hiện hành được xác nhận
+     */
+    public boolean confirm(String jobId, String tenantId, String documentId, int version, String token) {
+        if (!valid(jobId, tenantId, documentId, version, token, 1)) {
+            throw new IllegalArgumentException("Invalid publication confirmation");
+        }
+        Document filter = new Document("_id", jobId).append("jobId", jobId).append("tenantId", tenantId)
+                .append("documentId", documentId).append("documentVersion", version)
+                .append("state", "CLAIMED").append("claimToken", token)
+                .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+        Document update = new Document("$set", new Document("state", "CONFIRMED"))
+                .append("$currentDate", new Document("confirmedAt", true).append("updatedAt", true));
+        var result = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .withWriteConcern(WriteConcern.MAJORITY).updateOne(filter, update);
+        return result.wasAcknowledged() && result.getModifiedCount() == 1;
+    }
+
+    /**
+     * Kiểm tra confirmation bền vững cho đúng publication claim, không suy ra rollback khi không thấy.
+     * @param jobId logical job và publication identity
+     * @param tenantId tenant sở hữu
+     * @param documentId document sở hữu
+     * @param version phiên bản document
+     * @param token token claim publication
+     * @return true nếu đã quan sát confirmation bằng majority read
+     */
+    public boolean isConfirmed(String jobId, String tenantId, String documentId, int version, String token) {
+        if (!valid(jobId, tenantId, documentId, version, token, 1)) {
+            throw new IllegalArgumentException("Invalid publication confirmation");
+        }
+        Document filter = new Document("_id", jobId).append("jobId", jobId).append("tenantId", tenantId)
+                .append("documentId", documentId).append("documentVersion", version)
+                .append("state", "CONFIRMED").append("claimToken", token);
+        return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .withReadConcern(ReadConcern.MAJORITY).find(filter).first() != null;
     }
 
     private boolean valid(String job, String tenant, String document, int version, String token, long lease) {

@@ -95,6 +95,34 @@ class IngestionPublicationClaimsTest {
         assertEquals("RECONCILIATION_REQUIRED", saved.getString("state"));
     }
 
+    @Test void confirmationRequiresMatchingLiveClaimAndPublicationIdentity() {
+        String id = UUID.randomUUID().toString();
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", id)
+                .append("jobId", id).append("tenantId", "tenant-a").append("documentId", id)
+                .append("documentVersion", 1).append("state", "PENDING"));
+        assertTrue(claims.claim(id, "tenant-a", id, 1, "old", 60000).isPresent());
+        assertFalse(claims.confirm(id, "tenant-b", id, 1, "old"));
+        assertFalse(claims.confirm(id, "tenant-a", id, 1, "wrong"));
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", java.util.Date.from(java.time.Instant.EPOCH))));
+        assertFalse(claims.confirm(id, "tenant-a", id, 1, "old"));
+        assertTrue(claims.markExpiredUncertain(id));
+        assertTrue(claims.claimRecovery(id, "tenant-a", id, 1, "new", 60000).isPresent());
+        assertFalse(claims.confirm(id, "tenant-a", id, 1, "old"));
+        Document saved = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", id)).first();
+        assertEquals("RECONCILIATION_REQUIRED", saved.getString("state"));
+        assertEquals("new", saved.getString("recoveryClaimToken"));
+        String live = UUID.randomUUID().toString();
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", live)
+                .append("jobId", live).append("tenantId", "tenant-a").append("documentId", live)
+                .append("documentVersion", 1).append("state", "PENDING"));
+        assertTrue(claims.claim(live, "tenant-a", live, 1, "live", 60000).isPresent());
+        assertTrue(claims.confirm(live, "tenant-a", live, 1, "live"));
+        assertFalse(claims.confirm(live, "tenant-a", live, 1, "live"));
+        assertEquals("CONFIRMED", mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .find(new Document("_id", live)).first().getString("state"));
+    }
+
     @Test void expiredClaimIsIsolatedForReconciliationRatherThanRepublished() {
         String id = UUID.randomUUID().toString();
         mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", id)

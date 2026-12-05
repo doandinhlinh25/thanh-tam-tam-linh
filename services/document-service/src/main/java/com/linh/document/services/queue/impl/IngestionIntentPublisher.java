@@ -3,7 +3,6 @@ package com.linh.document.services.queue.impl;
 import com.linh.document.entity.Documents;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.repository.IngestionPublicationClaims;
-import com.linh.document.services.queue.IIngestionQueue;
 import com.linh.document.utils.IngestionJobIds;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -13,7 +12,9 @@ import org.springframework.stereotype.Service;
 public class IngestionIntentPublisher {
     private final ExtractionAttemptsRepository attempts;
     private final IngestionPublicationClaims claims;
-    private final IIngestionQueue queue;
+    private final RedisIngestionQueueImpl queue;
+    @org.springframework.beans.factory.annotation.Value("${document.publication.aof-timeout-ms:3000}")
+    private long aofTimeoutMillis = 3000;
 
     /**
      * @param attempts kho registration
@@ -21,7 +22,7 @@ public class IngestionIntentPublisher {
      * @param queue Redis producer
      */
     public IngestionIntentPublisher(ExtractionAttemptsRepository attempts,
-            IngestionPublicationClaims claims, IIngestionQueue queue) {
+            IngestionPublicationClaims claims, RedisIngestionQueueImpl queue) {
         this.attempts = attempts;
         this.claims = claims;
         this.queue = queue;
@@ -31,7 +32,7 @@ public class IngestionIntentPublisher {
      * Publish một intent đã xác minh; caller phải xử lý trạng thái chưa xác định.
      * @param document document đã lưu
      * @param leaseMillis thời hạn claim theo đồng hồ database
-     * @return true nếu đã gửi; false nếu intent đang được xử lý
+     * @return true nếu publication được xác nhận bền vững; false nếu chưa đủ bằng chứng
      */
     public boolean publish(Documents document, long leaseMillis) {
         String jobId = IngestionJobIds.forDocument(document);
@@ -40,15 +41,28 @@ public class IngestionIntentPublisher {
         if (claims.claim(jobId, document.tenantId(), document.documentId(), document.documentVersion(),
                 token, leaseMillis).isEmpty()) return false;
         try {
-            queue.enqueue(document);
+            if (!queue.enqueueDurably(document, aofTimeoutMillis)) {
+                claims.markUncertain(jobId, token);
+                return false;
+            }
+            try {
+                if (!claims.confirm(jobId, document.tenantId(), document.documentId(), document.documentVersion(), token)) {
+                    throw new IllegalStateException("Publication confirmation requires reconciliation");
+                }
+                return true;
+            } catch (RuntimeException error) {
+                try {
+                    if (claims.isConfirmed(jobId, document.tenantId(), document.documentId(), document.documentVersion(), token)) {
+                        return true;
+                    }
+                } catch (RuntimeException lookupError) { error.addSuppressed(lookupError); }
+                throw error;
+            }
         } catch (RuntimeException error) {
-            claims.markUncertain(jobId, token);
+            try { claims.markUncertain(jobId, token); }
+            catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
             throw error;
         }
-        if (!claims.markUncertain(jobId, token)) {
-            throw new IllegalStateException("Publication state requires reconciliation");
-        }
-        return true;
     }
 
     /**
