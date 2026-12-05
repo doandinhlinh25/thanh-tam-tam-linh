@@ -245,6 +245,56 @@ class ExtractionReservationServiceTest {
         assertEquals(1, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", id)));
     }
 
+    @Test void staleSnapshotTransactionCannotCommitAfterTakeover() throws Exception {
+        String id = registeredFixture();
+        String tokenA = "a-" + id;
+        service.reserve("t", id, 1, id, "a", tokenA, 60000, 5000, 5).orElseThrow();
+        CountDownLatch snapshotReady = new CountDownLatch(1);
+        CountDownLatch takeoverDone = new CountDownLatch(1);
+        TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var staleCommit = pool.submit(() -> {
+                try {
+                    outer.executeWithoutResult(status -> {
+                        var ledger = mongo.findById(id, Document.class, "extraction_message_attempts");
+                        assertEquals("a", ledger.getString("ownerId"));
+                        snapshotReady.countDown();
+                        try {
+                            if (!takeoverDone.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("takeover timeout");
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt(); throw new IllegalStateException(error);
+                        }
+                        commits.commit("t", id, 1, id, tokenA, "a", 1, List.of(new ExtractedPage(1, "stale")));
+                    });
+                    return false;
+                } catch (RuntimeException expectedConflict) {
+                    Throwable current = expectedConflict;
+                    while (current != null) {
+                        if (current instanceof com.mongodb.MongoException mongoError
+                                && mongoError.hasErrorLabel("TransientTransactionError")) return true;
+                        current = current.getCause();
+                    }
+                    throw expectedConflict;
+                }
+            });
+            try {
+                assertTrue(snapshotReady.await(20, TimeUnit.SECONDS));
+                mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                        new Document("$set", new Document("leaseUntil", new java.util.Date(0))
+                                .append("nextEligibleAt", new java.util.Date(0))));
+                Document ownerB = service.reserve("t", id, 1, id, "b", "b-" + id, 60000, 5000, 5).orElseThrow();
+                assertEquals(2L, ownerB.getLong("fencingToken"));
+            } finally { takeoverDone.countDown(); }
+            assertTrue(staleCommit.get(30, TimeUnit.SECONDS));
+        }
+        Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("b", attempt.getString("ownerId"));
+        assertEquals(2, attempt.getInteger("attemptCount"));
+        assertEquals("PROCESSING", attempt.getString("state"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals("b-" + id, mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first().getString("attemptToken"));
+    }
+
     @Test void transientServerFailureRetriesWithoutSpendingAnExtraAttempt() {
         Assumptions.assumeTrue("true".equals(System.getenv("DOCUMENT_MONGO_FAULT_TEST")),
                 "Test-only MongoDB failpoint fixture required");

@@ -40,7 +40,7 @@ Baseline: 365ca45a34c609962f05836fb3ecd0b0118258b4. Evidence below is provisiona
 
 ## Mandatory gate inventory
 
-Specific requirements must be mapped to assertions before acceptance. All entries below remain UNVERIFIED; targeted tests are not a substitute for integration evidence.
+Specific requirements must be mapped to assertions before acceptance. PARTIAL entries cite limited evidence; targeted tests do not establish complete gates.
 
 | Gate | Requirement | Test / assertion / environment | Snapshot | Status | Missing evidence |
 |---|---|---|---|---|---|
@@ -144,7 +144,7 @@ Specific requirements must be mapped to assertions before acceptance. All entrie
 | M06 | Transient transaction retry | ExtractionReservationServiceTest MongoDB failCommand once | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
 | M07 | Unknown commit reconciliation | ExtractionCommitServiceTest simulated application response loss only | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
 | M08 | MongoDB restart durability | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
-| M09 | Worker fencing and concurrent processing | ExtractionReservationServiceTest sequential takeover; no overlap | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
+| M09 | Worker fencing and concurrent processing | ExtractionReservationServiceTest.staleSnapshotTransactionCannotCommitAfterTakeover: overlapping snapshot, takeover B, transient conflict, no stale pages; d03fault one-node replica set | 365ca45 + working tree | PARTIAL | Full gate evidence and final commit |
 | M10 | Document ID mapping | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
 | M11 | BSON size and resource limits | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
 | M12 | No SQL runtime dependency | Not yet mapped | 365ca45 + working tree | UNVERIFIED | Full gate evidence and final commit |
