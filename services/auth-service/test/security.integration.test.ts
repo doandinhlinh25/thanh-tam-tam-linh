@@ -66,6 +66,7 @@ before(async () => {
   delete process.env.SUPER_ADMIN_ID;
   delete process.env.SUPER_ADMIN_EMAIL;
   delete process.env.SUPER_ADMIN_PASSWORD;
+  delete process.env.AUTH_TRUSTED_PROXY_CIDRS;
 
   mongo = await MongoMemoryReplSet.create({
     binary: { version: "7.0.24" },
@@ -116,6 +117,34 @@ after(async () => {
 
 const registrationBody = (email = "public-registration@example.com") => ({
   fullName: "Public Registration", email, password: ACCOUNT_PASSWORD, confirmPassword: ACCOUNT_PASSWORD
+});
+
+test("proxy trust: direct callers cannot spoof IP; exact trusted peer uses rightmost untrusted address", async () => {
+  const { default: app } = await import("../app");
+  const { hashToken } = await import("../helpers/token.helper");
+  const { getTrustedProxy } = await import("../configs/trusted-proxy.config");
+  const original = app.get("trust proxy");
+  try {
+    app.set("trust proxy", false);
+    const direct = await request(LOGIN_PATH, "POST", { email: ACCOUNT_EMAIL, password: ACCOUNT_PASSWORD }, {
+      Origin: ORIGIN, "X-Forwarded-For": "198.51.100.66", "X-Real-IP": "198.51.100.67"
+    });
+    assert.equal(direct.status, 200);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("198.51.100.66")) }), 0);
+    await mongoose.connection.db!.collection("rate_limits").deleteMany({});
+    app.set("trust proxy", getTrustedProxy("127.0.0.1/32"));
+    const forwarded = await request(LOGIN_PATH, "POST", { email: ACCOUNT_EMAIL, password: ACCOUNT_PASSWORD }, {
+      Origin: ORIGIN, "X-Forwarded-For": "198.51.100.66, 203.0.113.41", "X-User-Id": "spoofed"
+    });
+    assert.equal(forwarded.status, 200);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("203.0.113.41")) }), 1);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("198.51.100.66")) }), 0);
+    const identity = await request(ME_PATH, "GET", undefined, { Cookie: forwarded.cookie!, "X-User-Id": "spoofed" });
+    assert.equal(identity.status, 200);
+    assert.equal((identity.body?.account as Record<string, unknown>).id, accountId);
+  } finally {
+    app.set("trust proxy", original);
+  }
 });
 
 test("registration gate defaults closed; only true enables it and Origin remains mandatory", async () => {

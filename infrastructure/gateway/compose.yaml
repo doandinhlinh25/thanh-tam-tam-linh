@@ -10,15 +10,29 @@ services:
       KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
       KONG_ADMIN_LISTEN: 0.0.0.0:8001
       KONG_PLUGINS: bundled,opa-authorizer
+      KONG_ROUTER_FLAVOR: traditional_compat
+      KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
+      KONG_SSL_CERT: /etc/kong/tls/cert.pem
+      KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
+      KONG_TRUSTED_IPS: ""
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_ADMIN_ACCESS_LOG: "off"
     volumes:
       - ./kong/kong.yml:/etc/kong/kong.yml:ro
+      - ${KONG_TLS_DIR:?Set KONG_TLS_DIR outside Git}:/etc/kong/tls:ro
     ports:
       - "${KONG_PROXY_PORT}:8000"
+      - "127.0.0.1:${KONG_HTTPS_PORT}:8443"
       - "127.0.0.1:${KONG_ADMIN_PORT}:8001"
     depends_on:
       - opa
     networks:
-      - saas-gateway
+      saas-gateway:
+        ipv4_address: ${KONG_INTERNAL_IP:?Set the exact trusted Kong IP}
 
   opa:
     image: ${OPA_IMAGE}
@@ -30,8 +44,12 @@ services:
     volumes:
       - ./opa/policies:/policies:ro
     networks:
-      - saas-gateway
+      saas-gateway:
+        ipv4_address: ${OPA_INTERNAL_IP:?Set a separate OPA peer IP}
 
 networks:
   saas-gateway:
     name: saas-gateway
+    ipam:
+      config:
+        - subnet: ${GATEWAY_NETWORK_SUBNET:?Set a non-conflicting gateway subnet}

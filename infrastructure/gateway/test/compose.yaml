@@ -1,0 +1,168 @@
+# Isolated fixture. Production routes are mounted unchanged; only deployment differs.
+services:
+  mongo:
+    image: mongo:7.0.24
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        printf '%s' "$$MONGO_REPLICA_KEY" > /tmp/replica-key
+        chmod 400 /tmp/replica-key
+        chown mongodb:mongodb /tmp/replica-key
+        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet gateway-rs --bind_ip_all --keyFile /tmp/replica-key --wiredTigerCacheSizeGB 0.25
+    volumes: [mongo-data:/data/db]
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''quit(db.adminCommand({ping:1}).ok ? 0 : 1)''']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mongo-init:
+    image: mongo:7.0.24
+    depends_on:
+      mongo: {condition: service_healthy}
+    environment:
+      MONGO_USERNAME: ${MONGO_USERNAME}
+      MONGO_PASSWORD: ${MONGO_PASSWORD}
+      AUTH_MONGO_USERNAME: ${AUTH_MONGO_USERNAME}
+      AUTH_MONGO_PASSWORD: ${AUTH_MONGO_PASSWORD}
+    entrypoint: [mongosh, --quiet, --nodb, --file, /bootstrap/mongo-init.js]
+    volumes: [./mongo-init.js:/bootstrap/mongo-init.js:ro]
+    networks: [database]
+    restart: "no"
+
+  auth-service:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    build:
+      context: ../../..
+      dockerfile: infrastructure/sandbox/Node.Dockerfile
+    command: [npm, run, start, --workspace, '@saas/auth-service']
+    depends_on:
+      mongo-init: {condition: service_completed_successfully}
+    environment: &auth-env
+      NODE_ENV: production
+      PORT: 8080
+      MONGODB_URI: mongodb://${AUTH_MONGO_USERNAME}:${AUTH_MONGO_PASSWORD}@mongo:27017/auth_gateway?authSource=auth_gateway&replicaSet=gateway-rs
+      JWT_SECRET: ${JWT_SECRET}
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN}
+      ALLOWED_ORIGINS: https://kong:8443
+      APP_URL: https://kong:8443
+      AUTH_MFA_ENCRYPTION_KEY: ${AUTH_MFA_ENCRYPTION_KEY}
+      AUTH_MFA_KEY_ID: gateway-test-key
+      AUTH_MFA_ISSUER: Gateway Test
+      AUTH_REGISTRATION_ENABLED: ${AUTH_REGISTRATION_ENABLED:-false}
+      AUTH_TRUSTED_PROXY_CIDRS: ${GATEWAY_TEST_KONG_IP}/32
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_AUTH_IP}
+      database: {}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  kong:
+    image: gateway-auth-kong:${GATEWAY_TEST_ID}
+    build:
+      context: ../kong
+      args:
+        KONG_BASE_IMAGE: kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_PLUGINS: bundled,opa-authorizer
+      KONG_ROUTER_FLAVOR: traditional_compat
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
+      KONG_SSL_CERT: /etc/kong/tls/cert.pem
+      KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
+      KONG_TRUSTED_IPS: ""
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_ADMIN_ACCESS_LOG: "off"
+    volumes:
+      - ../kong/kong.yml:/etc/kong/kong.yml:ro
+      - ${GATEWAY_TEST_DATA}/cert.pem:/etc/kong/tls/cert.pem:ro
+      - ${GATEWAY_TEST_DATA}/key.pem:/etc/kong/tls/key.pem:ro
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_KONG_IP}
+    healthcheck:
+      test: [CMD, kong, health]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      auth-service: {condition: service_healthy}
+      opa: {condition: service_started}
+
+  opa:
+    image: openpolicyagent/opa:1.3.0@sha256:e02dc1957f7a4195f0724762269dfe3309f13344629e0c926316a7cf72233af5
+    command: [run, --server, --addr=0.0.0.0:8181, /policies]
+    volumes: [../opa/policies:/policies:ro]
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_OPA_IP}
+
+  fault:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    environment:
+      GATEWAY_TEST_NODE: "1"
+    command: [node, /app/test/gateway-auth.e2e.mjs, fault-server]
+    volumes: ['../../../test:/app/test:ro']
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_FAULT_IP}
+    profiles: [test]
+
+  runner:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    command: [node, /app/test/gateway-auth.e2e.mjs, functional]
+    environment:
+      <<: *auth-env
+      GATEWAY_TEST_CLIENT_IP: ${GATEWAY_TEST_CLIENT_IP}
+      GATEWAY_TEST_CLIENT2_IP: ${GATEWAY_TEST_CLIENT2_IP}
+      GATEWAY_TEST_PASSWORD: ${GATEWAY_TEST_PASSWORD}
+      GATEWAY_TEST_NODE: "1"
+    volumes: &runner-volumes
+      - ../../../test:/app/test:ro
+      - ../kong/kong.yml:/run/production-kong.yml:ro
+      - ${GATEWAY_TEST_DATA}/cert.pem:/run/ca.pem:ro
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_CLIENT_IP}
+      database: {}
+    profiles: [test]
+
+  client2:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    command: [node, /app/test/gateway-auth.e2e.mjs, client2]
+    environment:
+      GATEWAY_TEST_PASSWORD: ${GATEWAY_TEST_PASSWORD}
+      GATEWAY_TEST_NODE: "1"
+    volumes: *runner-volumes
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_CLIENT2_IP}
+    profiles: [test]
+
+networks:
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${GATEWAY_TEST_SUBNET}
+  database:
+    internal: true
+volumes:
+  mongo-data:

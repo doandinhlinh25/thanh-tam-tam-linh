@@ -73,6 +73,23 @@ Xem [contract/runbook](../../docs/architecture/actor-delegation-v1.md) và
 [dependency handoff](../../docs/handoffs/2026-11-30-actor-session-dependency.md). Chưa merge/deploy production.
 # Public registration
 
+## Gateway forwarding
+
+The gateway exposes only canonical register/login/login-2fa/logout/me/csrf paths
+over HTTPS. Auth retains JWT/session/MFA, Origin, CSRF and CORS enforcement.
+Set `AUTH_TRUSTED_PROXY_CIDRS` to exact Kong peer IPs (/32 or /128 only); empty
+defaults to no trust. Broad subnets, hop counts and trust-all are rejected at app
+initialization. Never trust user-supplied identity or forwarded headers from a
+direct client. Configure the upstream network so only known peers reach Auth.
+
+Cookie Secure/HttpOnly/SameSite=Strict remains unchanged. TLS terminates at Kong;
+upstream HTTP stays on the private service network. A future browser deployment
+must honor same-site/scheme constraints; frontend remains unchanged/demo here.
+Gateway/network settings and Docker E2E instructions are in
+`infrastructure/gateway/README.md`. Gateway integration code is present, but its
+real Kong runtime/CI still needs verification in an environment with Docker.
+
+
 `POST /api/v1/auth/register` (legacy alias `/admin/account/register`) creates an
 ordinary active account. It never grants a tenant membership, course permission,
 platform admin role or a login session. Email ownership is **not verified**;
