@@ -2,6 +2,7 @@ package com.linh.document.services.business.impl;
 
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.exception.DocumentException;
+import com.linh.document.exception.RegistrationOutcomeUnknownException;
 import com.linh.document.entity.Documents;
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.business.IUploadService;
@@ -84,6 +85,9 @@ public class UploadServiceImpl implements IUploadService {
         try {
             created = repository.createIfAbsent(document);
         } catch (RuntimeException error) {
+            if (error instanceof RegistrationOutcomeUnknownException) {
+                throw error;
+            }
             try {
                 objectStore.remove(storageKey);
             } catch (RuntimeException cleanupError) {

@@ -1,0 +1,136 @@
+package com.linh.document.services.extraction.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.linh.document.repository.ExtractedPagesRepository;
+import com.linh.document.services.extraction.ExtractedPage;
+import java.net.URI;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+import org.bson.Document;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Integration tests trên replica set riêng, sử dụng dữ liệu tổng hợp. */
+class ExtractionCommitServiceTest {
+    private static SimpleMongoClientDatabaseFactory factory;
+    private static MongoTemplate mongo;
+    private static ExtractionCommitService service;
+
+    @BeforeAll
+    static void setup() {
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        Assumptions.assumeTrue(uri != null, "Dedicated loopback MongoDB fixture required");
+        assertEquals("127.0.0.1", URI.create(uri).getHost());
+        assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
+        factory = new SimpleMongoClientDatabaseFactory(uri);
+        mongo = new MongoTemplate(factory);
+        ExtractedPagesRepository pages = new ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        service = new ExtractionCommitService(mongo,
+                new TransactionTemplate(new MongoTransactionManager(factory)), pages);
+    }
+
+    @AfterAll
+    static void close() throws Exception {
+        if (factory != null) factory.destroy();
+    }
+
+    private String fixture(String state, String token, Instant lease) {
+        String id = UUID.randomUUID().toString();
+        token = token + id;
+        mongo.getCollection("documents").insertOne(new Document("_id", id).append("tenantId", "tenant-a")
+                .append("documentVersion", 1).append("status", state));
+        mongo.getCollection("ingestion_jobs").insertOne(new Document("_id", id).append("tenantId", "tenant-a")
+                .append("documentId", id).append("documentVersion", 1).append("status", "PROCESSING")
+                .append("attemptToken", token).append("ownerId", "worker-a").append("fencingToken", 1L));
+        mongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", id)
+                .append("tenantId", "tenant-a").append("documentId", id).append("documentVersion", 1)
+                .append("state", "PROCESSING").append("attemptToken", token).append("reservationId", token)
+                .append("ownerId", "worker-a").append("fencingToken", 1L).append("leaseUntil", Date.from(lease)));
+        return id;
+    }
+
+    @Test
+    void successfulCommitStoresPagesAndKeepsProcessing() {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        service.commit("tenant-a", id, 1, id, "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "Việt")));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+        assertEquals("EXTRACTED", mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first().getString("state"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertThrows(IllegalStateException.class, () -> service.commit("tenant-a", id, 1, id, "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "Việt"))));
+    }
+
+    @Test
+    void staleTokenExpiredLeaseOrDeletedDocumentCannotCommit() {
+        String stale = fixture("PROCESSING", "new-token", Instant.now().plusSeconds(60));
+        String expired = fixture("PROCESSING", "token-a", Instant.now().minusSeconds(1));
+        String deleted = fixture("DELETED", "token-a", Instant.now().plusSeconds(60));
+        assertThrows(IllegalStateException.class, () -> service.commit("tenant-a", stale, 1, stale, "old-token", "worker-a", 1, List.of(new ExtractedPage(1, "x"))));
+        assertThrows(IllegalStateException.class, () -> service.commit("tenant-a", expired, 1, expired, "token-a" + expired, "worker-a", 1, List.of(new ExtractedPage(1, "x"))));
+        assertThrows(IllegalStateException.class, () -> service.commit("tenant-a", deleted, 1, deleted, "token-a" + deleted, "worker-a", 1, List.of(new ExtractedPage(1, "x"))));
+        assertEquals("PROCESSING", mongo.getCollection("extraction_message_attempts").find(new Document("_id", deleted)).first().getString("state"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", deleted)));
+    }
+
+    @Test
+    void simulatedLostResponseAfterCommitRecoversOperationIdentity() throws Exception {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        var template = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            private boolean first = true;
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                T result = super.execute(callback);
+                if (first) {
+                    first = false;
+                    com.mongodb.MongoException lost = new com.mongodb.MongoException("simulated response loss after commit");
+                    lost.addLabel("UnknownTransactionCommitResult");
+                    throw lost;
+                }
+                return result;
+            }
+        };
+        ExtractionCommitService recovering = new ExtractionCommitService(mongo, template, new ExtractedPagesRepository(mongo));
+        recovering.commit("tenant-a", id, 1, id, "token-a" + id, "worker-a", 1,
+                List.of(new ExtractedPage(1, "Việt"), new ExtractedPage(2, "")));
+        var independent = new SimpleMongoClientDatabaseFactory(System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI"));
+        try {
+            MongoTemplate reader = new MongoTemplate(independent);
+            Document attempt = reader.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+            assertEquals("token-a" + id, attempt.getString("extractionOperationId"));
+            assertEquals("EXTRACTED", attempt.getString("state"));
+            assertEquals(2, reader.getCollection("extracted_pages").countDocuments(
+                    new Document("documentId", id).append("extractionOperationId", "token-a" + id)));
+        } finally { independent.destroy(); }
+    }
+
+    @Test
+    void committedOperationIsNotReportedAsRollbackAfterLifecycleChanges() {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        var template = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                T result = super.execute(callback);
+                mongo.getCollection("documents").updateOne(new Document("_id", id),
+                        new Document("$set", new Document("status", "DELETED")));
+                com.mongodb.MongoException lost = new com.mongodb.MongoException("simulated loss after commit");
+                lost.addLabel("UnknownTransactionCommitResult");
+                throw lost;
+            }
+        };
+        ExtractionCommitService recovering = new ExtractionCommitService(mongo, template, new ExtractedPagesRepository(mongo));
+        IllegalStateException result = assertThrows(IllegalStateException.class, () -> recovering.commit(
+                "tenant-a", id, 1, id, "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "text"))));
+        assertEquals("Extraction committed but current result is not verified usable", result.getMessage());
+        assertEquals("EXTRACTED", mongo.getCollection("extraction_message_attempts")
+                .find(new Document("_id", id)).first().getString("state"));
+        assertEquals("DELETED", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+    }
+}
