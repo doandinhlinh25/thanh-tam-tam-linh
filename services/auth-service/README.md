@@ -71,3 +71,47 @@ và session expiry làm reference bị từ chối ở lần kiểm tra tiếp t
 Xem [contract/runbook](../../docs/architecture/actor-delegation-v1.md) và
 [OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml), phiên bản1.0.1 và
 [dependency handoff](../../docs/handoffs/2026-11-30-actor-session-dependency.md). Chưa merge/deploy production.
+# Public registration
+
+`POST /api/v1/auth/register` (legacy alias `/admin/account/register`) creates an
+ordinary active account. It never grants a tenant membership, course permission,
+platform admin role or a login session. Email ownership is **not verified**;
+`emailVerifiedAt` remains null. Sign in separately through the existing login API,
+including its HTTP 202 MFA flow where applicable. Frontend remains the demo;
+gateway route integration is a separate task.
+
+Registration defaults closed. Set `AUTH_REGISTRATION_ENABLED=true` outside Git
+only after the email-index preflight succeeds. Other values keep it closed.
+The request requires an allowed `Origin` and JSON fields `fullName`, `email`,
+`password`, `confirmPassword`; any additional field is rejected. Passwords must
+have at least 12 characters and at most 72 UTF-8 bytes (never trimmed).
+Limits are 5 requests per IP and normalized email per 900 seconds; a 429 includes
+`Retry-After`. Do not enable unrestricted `trust proxy`; proxy IP forwarding must
+be configured for the actual trusted gateway before public rollout.
+
+HTTP 201 returns an allowlisted public account without Set-Cookie/JWT/CSRF.
+HTTP 400 uses `REGISTRATION_INPUT_INVALID`; gate closure uses HTTP 403
+`REGISTRATION_DISABLED`. Existing Origin and rate-limit error envelopes are kept.
+Duplicate, reserved Super Admin, inactive, initial and deleted emails all return
+HTTP 409 `REGISTRATION_EMAIL_UNAVAILABLE`. This deliberately discloses email
+availability; use a separately approved email-verification flow if enumeration
+resistance or verified ownership is required by the product.
+
+Set `AUTH_MIGRATION_URI` securely in the local shell, then run:
+
+```powershell
+node services/auth-service/database/migrations/20261205-registration-email-readiness.mjs --dry-run
+node services/auth-service/database/migrations/20261205-registration-email-readiness.mjs --apply
+```
+
+Run these from the repository root during a controlled maintenance window, with
+registration closed and other account writers paused. Dry-run changes no data.
+Apply only creates a missing unique email index; it refuses non-canonical or
+colliding legacy emails and incompatible indexes. It never normalizes, merges,
+deletes or resurrects accounts. Missing index produces a failing dry-run until
+apply is approved and succeeds. Replica set is required as for existing Auth.
+
+Rollback by closing the gate; existing accounts and login sessions remain valid.
+Never drop the unique index or delete accounts to roll back registration.
+API examples: `contracts/examples/auth-registration.v1.json`; formal contract:
+`contracts/openapi/auth-account.v1.yaml`. Never commit `.env` or real secrets.
