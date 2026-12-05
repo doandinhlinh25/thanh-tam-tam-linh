@@ -1,4 +1,5 @@
 {
+  "contractVersion": "1.0.1",
   "note": "Illustrative synthetic IDs/reference only. Fill service credentials from secret management, never commit real values.",
   "issue": {
     "service": "auth",
@@ -110,6 +111,18 @@
     }
   },
   "errors": [
+    {
+      "status": 403,
+      "response": {
+        "successful": false,
+        "data": null,
+        "error": {
+          "errorCode": "ACTOR_SESSION_INVALID",
+          "errorMessage": "Auth từ chối Actor Delegation!",
+          "fieldErrors": {}
+        }
+      }
+    },
     {
       "status": 401,
       "response": {

@@ -12,6 +12,8 @@
     "test:actor-delegation": "tsx --test --test-concurrency=1 test/actor-delegation.integration.ts",
     "test:auth-features": "tsx --test --test-concurrency=1 services/auth-service/test/auth-features.test.ts services/auth-service/test/security.integration.test.ts test/auth-features.integration.ts",
     "test:platform": "tsx --test --test-concurrency=1 test/platform.integration.ts",
+    "gateway:auth:check": "node scripts/gateway-auth.mjs check",
+    "test:gateway-auth": "node scripts/gateway-auth.mjs test",
     "dev": "npm run dev --prefix apps/web",
     "sandbox:init": "node scripts/sandbox.mjs init",
     "sandbox:check": "node scripts/sandbox.mjs check",

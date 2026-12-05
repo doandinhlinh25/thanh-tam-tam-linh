@@ -1,6 +1,7 @@
 import { registerHealthRoutes } from "./routes/health.route";
 import { SERVICE_NAME } from "./configs/service.config";
 import dotenv from "dotenv";
+import { getTrustedProxy } from "./configs/trusted-proxy.config";
 import express, { Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
 import cors from "cors";
@@ -16,6 +17,7 @@ import { errorResponse } from "./helpers/error.helper";
 if (process.env.NODE_ENV !== "test") dotenv.config();
 
 const app = express();
+app.set("trust proxy", getTrustedProxy());
 app.disable("x-powered-by");
 app.use(
   cors({
