@@ -125,5 +125,39 @@
     "reasonCode": "WORKER_LEASE_EXPIRED",
     "message": "Tiến trình xử lý đã ngừng phản hồi; có thể yêu cầu xử lý lại",
     "retryable": true
+  },
+  "feedbackReview": {
+    "list": "GET /api/v1/tenants/<tenantId>/feedback?rating=negative&page=1&pageSize=20",
+    "detail": "GET /api/v1/tenants/<tenantId>/feedback/<feedbackId>",
+    "headers": {
+      "Cookie": "tokenAdmin=<session>",
+      "X-Tenant-Id": "<tenantId>"
+    },
+    "item": {
+      "id": "fb-example",
+      "courseId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+      "course": "Môn được phân công",
+      "student": "Học viên cccccccc",
+      "question": "Câu hỏi đã được chia sẻ",
+      "answer": "Câu trả lời được đánh giá",
+      "source": "Bài giảng.pdf (tr. 2–4)",
+      "sources": [
+        {
+          "documentId": "<documentId>",
+          "documentName": "Bài giảng.pdf",
+          "citationId": "C1",
+          "pageFrom": 2,
+          "pageTo": 4
+        }
+      ],
+      "rating": "negative",
+      "category": "missing_evidence",
+      "reason": "missing_evidence",
+      "comment": "Thiếu dẫn chứng",
+      "createdAt": "2026-12-06T12:00:00Z",
+      "updatedAt": "2026-12-06T12:00:00Z",
+      "sharedAt": "2026-12-06T12:00:00Z"
+    },
+    "note": "Only explicitly shared course Q/A; labels are historical citations, not download authorization. No private transcript or original source URL."
   }
 }

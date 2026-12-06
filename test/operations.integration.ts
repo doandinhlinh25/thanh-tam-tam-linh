@@ -80,16 +80,16 @@ before(async () => {
   authDb = await mongoose.createConnection(mongo.getUri("operations_auth")).asPromise();
   tenantDb = await mongoose.createConnection(mongo.getUri("operations_tenant")).asPromise();
   const bcrypt = createRequire(resolve("services/auth-service/package.json"))("bcryptjs");
-  for (const role of ["owner", "student", "lecturer", "outsider"]) {
+  for (const role of ["owner", "admin", "student", "lecturer", "outsider"]) {
     ids[role] = new mongoose.Types.ObjectId().toString();
     await authDb.collection("accounts-admin").insertOne({ _id: new mongoose.Types.ObjectId(ids[role]), fullName: role,
       email: role + "@operations.example.com", password: await bcrypt.hash(password, 10), platformRole: "user", status: "active", deleted: false, authVersion: 0 });
   }
   ids.tenant = new mongoose.Types.ObjectId().toString(); ids.course = new mongoose.Types.ObjectId().toString(); ids.hidden = new mongoose.Types.ObjectId().toString();
   await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false });
-  for (const role of ["owner", "student", "lecturer"]) await tenantDb.collection("tenant_memberships").insertOne({
+  for (const role of ["owner", "admin", "student", "lecturer"]) await tenantDb.collection("tenant_memberships").insertOne({
     tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids[role]),
-    role: role === "owner" ? "tenant_owner" : role, status: "active", deleted: false });
+    role: role === "owner" ? "tenant_owner" : role === "admin" ? "tenant_admin" : role, status: "active", deleted: false });
   for (const course of ["course", "hidden"]) await tenantDb.collection("courses").insertOne({ _id: new mongoose.Types.ObjectId(ids[course]),
     tenantId: new mongoose.Types.ObjectId(ids.tenant), name: course, code: course.toUpperCase(), status: "active", deleted: false });
   await tenantDb.collection("lecturer_assignments").insertOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), courseId: new mongoose.Types.ObjectId(ids.course), userId: new mongoose.Types.ObjectId(ids.lecturer) });
@@ -117,10 +117,18 @@ test("reporting policy rejects student reviews, untrusted actor IDs and service 
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, student, { Authorization: "Bearer " + chatKey })).status, 403);
   const allowed = await request(tenantUrl, "/internal/reporting/authorize", body, owner, { Authorization: "Bearer " + chatKey });
   assert.equal(allowed.status, 200); assert.equal(allowed.body.data.courses.length, 2);
+  const adminLogin = await request(authUrl, "/api/v1/auth/login", { email: "admin@operations.example.com", password });
+  assert.equal(adminLogin.status, 200);
+  const adminScope = await request(tenantUrl, "/internal/reporting/authorize", body,
+    { cookie: adminLogin.cookie }, { Authorization: "Bearer " + chatKey });
+  assert.equal(adminScope.status, 200); assert.equal(adminScope.body.data.role, "tenant_admin");
+  assert.equal(adminScope.body.data.courses.length, 2);
   const signed = await request(authUrl, "/api/v1/auth/login", { email: "lecturer@operations.example.com", password });
   const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
   const assigned = await request(tenantUrl, "/internal/reporting/authorize", body, lecturer, { Authorization: "Bearer " + chatKey });
   assert.equal(assigned.status, 200); assert.deepEqual(assigned.body.data.courses.map((item: any) => item.id), [ids.course]);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", { ...body, courseId: ids.hidden }, lecturer,
+    { Authorization: "Bearer " + chatKey })).status, 404);
   const documents = { tenantId: ids.tenant, action: "document:read" };
   const readable = await request(tenantUrl, "/internal/reporting/authorize", documents, lecturer, { Authorization: "Bearer " + docKey });
   assert.equal(readable.status, 200); assert.deepEqual(readable.body.data.courses.map((item: any) => item.id), [ids.course]);
@@ -132,6 +140,14 @@ test("reporting policy rejects student reviews, untrusted actor IDs and service 
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, owner, { ...documentHeaders, "X-CSRF-Token": "" })).status, 403);
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, owner, { ...documentHeaders, Origin: "https://untrusted.example" })).status, 403);
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, student, documentHeaders)).status, 404);
+  const assignmentSelector = { userId: new mongoose.Types.ObjectId(ids.lecturer), courseId: new mongoose.Types.ObjectId(ids.course) };
+  const assignment = await tenantDb.collection("lecturer_assignments").findOne(assignmentSelector);
+  assert.ok(assignment);
+  await tenantDb.collection("lecturer_assignments").deleteOne(assignmentSelector);
+  try {
+    assert.equal((await request(tenantUrl, "/internal/reporting/authorize", { ...body, courseId: ids.course }, lecturer,
+      { Authorization: "Bearer " + chatKey })).status, 404);
+  } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
 });
 
 test("dashboard composes scope-bound adapters, uses null on outage and does not expose evaluation mocks", async () => {

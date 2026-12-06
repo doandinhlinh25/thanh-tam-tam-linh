@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*']
+    branches: ['feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*']
   workflow_dispatch:
 permissions:
   contents: read

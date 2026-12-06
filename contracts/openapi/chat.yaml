@@ -87,20 +87,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                - successful
-                - data
-                - error
-                properties:
-                  successful:
-                    type: boolean
-                    enum:
-                    - true
-                  data:
-                    $ref: '#/components/schemas/FeedbackReviewPage'
-                  error:
-                    nullable: true
+                $ref: '#/components/schemas/FeedbackReviewEnvelope'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -182,20 +169,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                - successful
-                - data
-                - error
-                properties:
-                  successful:
-                    type: boolean
-                    enum:
-                    - true
-                  data:
-                    $ref: '#/components/schemas/FeedbackReviewSummary'
-                  error:
-                    nullable: true
+                $ref: '#/components/schemas/FeedbackReviewSummaryEnvelope'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -235,20 +209,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required:
-                - successful
-                - data
-                - error
-                properties:
-                  successful:
-                    type: boolean
-                    enum:
-                    - true
-                  data:
-                    type: object
-                  error:
-                    nullable: true
+                $ref: '#/components/schemas/FeedbackReviewDetailEnvelope'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1097,8 +1058,131 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/ConversationDeletionResult'
-    FeedbackReviewSummary:
+    FeedbackReviewSource:
+      additionalProperties: false
+      properties:
+        documentId:
+          maxLength: 128
+          type: string
+          nullable: true
+        documentName:
+          maxLength: 512
+          type: string
+          nullable: true
+        citationId:
+          maxLength: 128
+          type: string
+          nullable: true
+        pageFrom:
+          minimum: 1
+          type: integer
+          nullable: true
+        pageTo:
+          minimum: 1
+          type: integer
+          nullable: true
+      required:
+      - documentId
+      - documentName
+      - citationId
+      - pageFrom
+      - pageTo
       type: object
+    FeedbackReviewItem:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        course:
+          type: string
+        student:
+          maxLength: 128
+          type: string
+        question:
+          maxLength: 8000
+          type: string
+        answer:
+          maxLength: 16000
+          type: string
+        source:
+          type: string
+        sources:
+          items:
+            $ref: '#/components/schemas/FeedbackReviewSource'
+          maxItems: 20
+          type: array
+        rating:
+          enum:
+          - positive
+          - negative
+          type: string
+        category:
+          type: string
+        reason:
+          maxLength: 255
+          type: string
+          nullable: true
+        comment:
+          maxLength: 2000
+          type: string
+          nullable: true
+        createdAt:
+          format: date-time
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+          nullable: true
+        sharedAt:
+          format: date-time
+          type: string
+          nullable: true
+      required:
+      - id
+      - courseId
+      - course
+      - student
+      - question
+      - answer
+      - source
+      - sources
+      - rating
+      - category
+      - reason
+      - comment
+      - createdAt
+      - updatedAt
+      - sharedAt
+      type: object
+    FeedbackReviewSummary:
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+        positive:
+          type: integer
+        negative:
+          type: integer
+        positiveRate:
+          type: number
+          nullable: true
+        scopeFingerprint:
+          type: string
+        asOf:
+          format: date-time
+          type: string
       required:
       - page
       - pageSize
@@ -1111,48 +1195,103 @@ components:
       - positiveRate
       - scopeFingerprint
       - asOf
+      type: object
+    FeedbackReviewPage:
+      additionalProperties: false
       properties:
         page:
           type: integer
-          minimum: 1
         pageSize:
           type: integer
-          minimum: 1
-          maximum: 100
         total:
           type: integer
-          minimum: 0
         totalPages:
           type: integer
-          minimum: 0
         hasNextPage:
           type: boolean
         hasPreviousPage:
           type: boolean
         positive:
           type: integer
-          minimum: 0
         negative:
           type: integer
-          minimum: 0
         positiveRate:
           type: number
           nullable: true
-          minimum: 0
-          maximum: 1
         scopeFingerprint:
           type: string
         asOf:
-          type: string
           format: date-time
-    FeedbackReviewPage:
-      allOf:
-      - $ref: '#/components/schemas/FeedbackReviewSummary'
-      - type: object
-        required:
-        - items
-        properties:
+          type: string
+        items:
           items:
-            type: array
-            items:
-              type: object
+            $ref: '#/components/schemas/FeedbackReviewItem'
+          type: array
+      required:
+      - page
+      - pageSize
+      - total
+      - totalPages
+      - hasNextPage
+      - hasPreviousPage
+      - positive
+      - negative
+      - positiveRate
+      - scopeFingerprint
+      - asOf
+      - items
+      type: object
+    FeedbackReviewEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewPage'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object
+    FeedbackReviewSummaryEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewSummary'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object
+    FeedbackReviewDetailEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewItem'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object
