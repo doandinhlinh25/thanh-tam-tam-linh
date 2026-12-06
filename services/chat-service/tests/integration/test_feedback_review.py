@@ -109,3 +109,37 @@ async def test_feedback_personal_and_deleted_conversations_are_not_reviewable(mo
     assert (await FeedbackReviewService(uow.database).read(scope()))["total"] == 1
     await uow.database["conversations"].update_one({"_id": conversation}, {"$set": {"status": "deleted"}})
     assert (await FeedbackReviewService(uow.database).read(scope()))["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_review_filters_counts_and_pagination_are_scoped(mongo_uow):
+    service = FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow)
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    ids = []
+    for index, rating in enumerate(["positive", "negative", "positive"]):
+        _, answer = await seed(mongo_uow)
+        await service.submit_feedback(answer, OWNER, rating, tenant_id=TENANT, share_for_review=True)
+        stored = await mongo_uow.database["feedback"].find_one({"messageId": answer})
+        ids.append(stored["_id"])
+        await mongo_uow.database["feedback"].update_one({"_id": stored["_id"]}, {"$set": {
+            "createdAt": now + timedelta(days=index), "reviewSnapshot.question": "Question [1]",
+            "reviewSnapshot.student": "Học viên Alpha" if index < 2 else "Học viên Beta"}})
+    review = FeedbackReviewService(mongo_uow.database)
+    first = await review.read(scope(), q=" question [1] ", student=" ALPHA ", page_size=1)
+    assert first["total"] == 2 and first["totalPages"] == 2
+    assert first["positive"] == 1 and first["negative"] == 1
+    assert first["hasNextPage"] is True and first["hasPreviousPage"] is False
+    assert first["items"][0]["id"] == ids[1]
+    second = await review.read(scope(), student="Alpha", page=2, page_size=1)
+    assert second["items"][0]["id"] == ids[0]
+    assert second["hasNextPage"] is False and second["hasPreviousPage"] is True
+    beyond = await review.read(scope(), student="Alpha", page=3, page_size=1)
+    assert beyond["items"] == [] and beyond["total"] == 2
+    filtered = await review.read(scope(), rating="negative", start=now + timedelta(days=1), end=now + timedelta(days=2))
+    assert filtered["total"] == 1 and filtered["items"][0]["id"] == ids[1]
+    assert (await review.read(scope(), student=".*"))["total"] == 0
+    assert (await review.read(scope("f" * 24)))["totalPages"] == 0
+    with pytest.raises(ValidationException):
+        await review.read(scope(), start=now.replace(tzinfo=None), end=now)
+    with pytest.raises(ValidationException):
+        await review.read(scope(), rating="invalid")

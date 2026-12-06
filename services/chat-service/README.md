@@ -51,3 +51,7 @@ plus a live management proof. Configure TENANT_SERVICE_URL and CHAT_SERVICE_TOKE
 See [privacy, indexes and rollout](../../docs/architecture/backend-operations-v1.md)
 and [Chat OpenAPI](../../contracts/openapi/chat.yaml). Frontend opt-in integration
 has not been added in this backend-only change.
+
+Review search supports an additional `student` pseudonym filter and full
+pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
+require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).

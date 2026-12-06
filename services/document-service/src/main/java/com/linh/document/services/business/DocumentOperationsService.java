@@ -8,8 +8,8 @@ import java.util.*;
 import java.util.regex.Pattern;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.data.mongodb.core.query.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -81,7 +81,7 @@ public class DocumentOperationsService {
         if (q.length() > 100 || page < 1 || page > 10000 || size < 1 || size > 100 || (from != null && to != null && !from.isBefore(to)))
             throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Query không hợp lệ");
         Criteria criteria = Criteria.where("tenantId").is(tenantId).and("courseId").in(courses);
-        if (!q.isBlank()) criteria.and("fileName").regex(Pattern.quote(q), "i");
+        if (!q.isBlank()) criteria.and("fileName").regex(Pattern.quote(q.strip()), "i");
         if (status != null) {
             List<String> states = switch (status) {
                 case "pending" -> List.of("UPLOADED", "QUEUED", "RETRY_PENDING");
@@ -91,10 +91,19 @@ public class DocumentOperationsService {
             criteria.and("status").in(states);
         }
         if (from != null || to != null) { var dates = criteria.and("createdAt"); if (from != null) dates.gte(Date.from(from)); if (to != null) dates.lt(Date.from(to)); }
-        long total = mongo.count(Query.query(criteria), "documents");
-        var rows = mongo.find(Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "createdAt", "_id"))
-                .skip((long) (page - 1) * size).limit(size), Document.class, "documents");
-        return Map.of("items", rows.stream().map(DocumentOperationsService::publicDocument).toList(), "total", total, "page", page, "pageSize", size);
+        // One aggregate keeps the filtered count and page in the same read operation.
+        var facet = new Document("items", List.of(new Document("$skip", (long) (page - 1) * size), new Document("$limit", size)))
+                .append("counts", List.of(new Document("$count", "total")));
+        var aggregation = Aggregation.newAggregation(context -> new Document("$match", criteria.getCriteriaObject()),
+                context -> new Document("$sort", new Document("createdAt", -1).append("_id", -1)), context -> new Document("$facet", facet));
+        var result = mongo.aggregate(aggregation, "documents", Document.class).getUniqueMappedResult();
+        List<Document> rows = result == null ? List.of() : result.getList("items", Document.class);
+        List<Document> counts = result == null ? List.of() : result.getList("counts", Document.class);
+        long total = counts.isEmpty() ? 0 : ((Number) counts.get(0).get("total")).longValue();
+        long totalPages = total / size + (total % size == 0 ? 0 : 1);
+        return Map.of("items", rows.stream().map(DocumentOperationsService::publicDocument).toList(), "total", total,
+                "page", page, "pageSize", size, "totalPages", totalPages, "hasNextPage", page < totalPages,
+                "hasPreviousPage", total > 0 && page > 1);
     }
 
     public Map<String, Object> processing(Document row) {

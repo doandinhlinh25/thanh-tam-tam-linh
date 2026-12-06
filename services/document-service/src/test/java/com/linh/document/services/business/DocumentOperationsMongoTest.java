@@ -54,6 +54,52 @@ class DocumentOperationsMongoTest {
                 .append("storageKey", tenant + "/original.pdf").append("fileName", "original.pdf").append("byteSize", 123).append("createdAt", new Date());
         mongo.insert(row, "documents"); return row;
     }
+    @Test void searchCombinesCourseStatusLiteralTextAndStablePagination() {
+        for (String id : List.of("a", "b", "hidden", "pending")) {
+            mongo.insert(new Document("_id", tenant + id).append("tenantId", tenant)
+                    .append("uploaderUserId", "test-uploader").append("idempotencyKey", id)
+                    .append("storageKey", tenant + "/" + id + ".pdf")
+                    .append("courseId", "hidden".equals(id) ? "unassigned" : "course")
+                    .append("fileName", "Unit[1].pdf").append("createdAt", new Date(1000))
+                    .append("status", "pending".equals(id) ? "RETRY_PENDING" : "COMPLETED"), "documents");
+        }
+        var first = operations.list(tenant, List.of("course"), "  UNIT[1]  ", "completed", 1, 1, null, null);
+        assertEquals(2L, first.get("total")); assertEquals(2L, first.get("totalPages"));
+        assertEquals(true, first.get("hasNextPage")); assertEquals(false, first.get("hasPreviousPage"));
+        var items = (List<?>) first.get("items");
+        assertEquals(tenant + "b", ((Map<?, ?>) items.get(0)).get("id"));
+        var second = operations.list(tenant, List.of("course"), "Unit[1]", "completed", 2, 1, null, null);
+        assertEquals(tenant + "a", ((Map<?, ?>) ((List<?>) second.get("items")).get(0)).get("id"));
+        assertEquals(false, second.get("hasNextPage")); assertEquals(true, second.get("hasPreviousPage"));
+        var beyond = operations.list(tenant, List.of("course"), "Unit[1]", "completed", 3, 1, null, null);
+        assertEquals(List.of(), beyond.get("items")); assertEquals(2L, beyond.get("total"));
+        assertEquals(1L, operations.list(tenant, List.of("course"), "", "pending", 1, 20, null, null).get("total"));
+        assertEquals(0L, operations.list(tenant, List.of("course"), ".*", null, 1, 20, null, null).get("total"));
+        assertEquals(0L, operations.list(tenant + "other", List.of("course"), "", null, 1, 20, null, null).get("total"));
+        assertEquals(0L, operations.list(tenant, List.of(), "", null, 1, 20, null, null).get("totalPages"));
+        assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", null, 0, 20, null, null));
+        assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", null, 1, 101, null, null));
+        assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", "invalid", 1, 20, null, null));
+    }
+
+    @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {
+        failed();
+        var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Tenant-Id", tenant);
+        var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "{\"scopeFingerprint\":\"test-scope\",\"courses\":[{\"id\":\"course\"}]}");
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, null, false)).thenReturn(scope);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "");
+        var response = controller.tenantList(tenant, request, null, "original", "failed", 1, 10);
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(2)).authorize(request, tenant, null, false);
+        var mismatch = assertThrows(DocumentException.class,
+                () -> controller.tenantList(tenant + "other", request, null, "", null, 1, 20));
+        assertEquals("VALIDATION_FAILED", mismatch.code());
+        org.mockito.Mockito.verifyNoMoreInteractions(gateway);
+    }
     @Test void concurrentSameKeyHasOneDurableAttemptAndOutbox() throws Exception {
         var row = failed();
         try (var pool = Executors.newFixedThreadPool(4)) {

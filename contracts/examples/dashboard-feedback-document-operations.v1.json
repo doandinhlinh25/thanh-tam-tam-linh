@@ -66,5 +66,22 @@
       "error": null
     }
   },
-  "worker": "Real consumer is a dependency, not implemented here. Do not enable worker-v2 gate or claim ingestion E2E before handoff evidence."
+  "worker": "Real consumer is a dependency, not implemented here. Do not enable worker-v2 gate or claim ingestion E2E before handoff evidence.",
+  "searchExamples": {
+    "documents": "GET /api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/documents?courseId=bbbbbbbbbbbbbbbbbbbbbbbb&status=failed&q=chapter&page=1&pageSize=20",
+    "feedback": "GET /api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/feedback?q=question&student=Alpha&rating=negative&from=2026-12-01T00:00:00Z&to=2026-12-07T00:00:00Z&page=1&pageSize=20",
+    "pagination": {
+      "items": [],
+      "page": 1,
+      "pageSize": 20,
+      "total": 0,
+      "totalPages": 0,
+      "hasNextPage": false,
+      "hasPreviousPage": false
+    },
+    "headers": [
+      "Cookie: tokenAdmin=<browser session>",
+      "X-Tenant-Id: aaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+  }
 }

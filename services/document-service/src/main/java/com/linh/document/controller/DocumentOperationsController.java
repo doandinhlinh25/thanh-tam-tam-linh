@@ -41,6 +41,22 @@ public class DocumentOperationsController {
         return publicResponse(HttpStatus.OK, data);
     }
 
+    @GetMapping("/api/v1/tenants/{tenantId}/documents")
+    public ResponseEntity<?> tenantList(@PathVariable String tenantId, HttpServletRequest request,
+            @RequestParam(required = false) String courseId,
+            @RequestParam(defaultValue = "") String q, @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize) {
+        operations.requireEnabled();
+        if (!tenantId.equals(request.getHeader("x-tenant-id")))
+            throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Selected tenant không khớp đường dẫn");
+        var scope = authorization.authorize(request, tenantId, courseId, false);
+        List<String> courses = new ArrayList<>();
+        scope.path("courses").forEach(item -> courses.add(item.path("id").asText()));
+        var data = operations.list(tenantId, courses, q, status, page, pageSize, null, null);
+        unchanged(request, scope, tenantId, courseId);
+        return publicResponse(HttpStatus.OK, data);
+    }
+
     @GetMapping("/api/v1/courses/{courseId}/documents/{documentId}")
     public ResponseEntity<?> detail(@PathVariable String courseId, @PathVariable String documentId, HttpServletRequest request) {
         return read(courseId, documentId, request, false);

@@ -54,13 +54,17 @@ class FeedbackReviewService:
 
     async def read(self, scope: dict, *, q: str = "", rating: str | None = None,
                    start: datetime | None = None, end: datetime | None = None,
-                   page: int = 1, page_size: int = 20, feedback_id: str | None = None) -> dict[str, Any]:
-        if len(q) > 100 or not 1 <= page <= 10000 or not 1 <= page_size <= 100:
+                   page: int = 1, page_size: int = 20, feedback_id: str | None = None,
+                   student: str = "") -> dict[str, Any]:
+        if len(q) > 100 or len(student) > 100 or not 1 <= page <= 10000 or not 1 <= page_size <= 100:
             raise ValidationException("Invalid feedback pagination/search")
-        if start and end and start >= end:
-            raise ValidationException("from must be before to")
         if any(value and value.tzinfo is None for value in (start, end)):
             raise ValidationException("Explicit timezone required")
+        if start and end and start >= end:
+            raise ValidationException("from must be before to")
+        if rating is not None and rating not in {"positive", "negative"}:
+            raise ValidationException("Invalid feedback rating")
+        q, student = q.strip(), student.strip()
         course_map = {item["id"]: item for item in scope["courses"]}
         match: dict[str, Any] = {"tenantId": scope["tenantId"], "reviewVisible": True,
                                 "reviewCourseId": {"$in": list(course_map)}, "reviewSnapshot": {"$type": "object"},
@@ -69,6 +73,8 @@ class FeedbackReviewService:
             match["rating"] = rating
         if feedback_id:
             match["_id"] = feedback_id
+        if student:
+            match["reviewSnapshot.student"] = {"$regex": re.escape(student), "$options": "i"}
         if start or end:
             match["createdAt"] = {**({"$gte": start} if start else {}), **({"$lt": end} if end else {})}
         if q:
@@ -93,7 +99,9 @@ class FeedbackReviewService:
                 "course": course_map[item["reviewCourseId"]]["name"], "student": snapshot["student"],
                 "question": snapshot["question"], "answer": snapshot["answer"], "sources": snapshot["sources"],
                 "rating": item["rating"], "category": item.get("reason") or "unknown", "createdAt": item["createdAt"]})
+        total_pages = (total + page_size - 1) // page_size
         return {"items": items, "page": page, "pageSize": page_size, "total": total,
+            "totalPages": total_pages, "hasNextPage": page < total_pages, "hasPreviousPage": total > 0 and page > 1,
             "positive": counts.get("positive", 0), "negative": counts.get("negative", 0),
             "positiveRate": counts.get("positive", 0) / total if total else None,
             "scopeFingerprint": scope["scopeFingerprint"], "asOf": datetime.now(UTC).isoformat()}

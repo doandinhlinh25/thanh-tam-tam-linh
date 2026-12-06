@@ -18,6 +18,9 @@ test("operations gateway exposes only intended HTTPS read/reprocess routes; work
   assert.ok(matches(`/api/v1/tenants/${tenant}/feedback`, "GET"));
   assert.ok(matches(`/api/v1/tenants/${tenant}/feedback/fb-123`, "GET"));
   assert.ok(matches(`/api/v1/courses/${course}/documents`, "GET"));
+  assert.ok(matches(`/api/v1/tenants/${tenant}/documents`, "GET"));
+  assert.equal(matches(`/api/v1/tenants/${tenant}/documents`, "POST"), false);
+  assert.equal(matches(`/api/v1/tenants/${tenant}/documents/extra`, "GET"), false);
   assert.ok(matches(`/api/v1/courses/${course}/documents/document-123/processing`, "GET"));
   assert.ok(matches(`/api/v1/courses/${course}/documents/document-123/reprocess`, "POST"));
   for (const path of ["/internal/reporting/summary", "/internal/reporting/authorize", "/internal/management-actors/issue", "/internal/ingestion/jobs/job/claim", `/api/v1/tenants/${tenant}/dashboard/extra`])

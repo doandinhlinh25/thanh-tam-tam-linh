@@ -39,6 +39,11 @@ services:
     write_timeout: 10000
     retries: 0
     routes:
+      - name: tenant-document-search
+        paths: ['~^/api/v1/tenants/[a-f0-9]{24}/documents$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
       - name: document-read-operations
         paths: ['~^/api/v1/courses/[a-f0-9]{24}/documents(/[^/]+(/processing)?)?$']
         methods: [GET, HEAD, OPTIONS]

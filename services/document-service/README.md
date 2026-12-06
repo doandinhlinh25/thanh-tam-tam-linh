@@ -72,3 +72,8 @@ leases and committed generation artifacts. A real PDF/vector consumer is still
 an external dependency; keep retry closed until its E2E evidence is available.
 See [operations/migration/recovery guide](../../docs/architecture/backend-operations-v1.md)
 and [OpenAPI](../../contracts/openapi/document-operations.v1.yaml).
+
+Tenant-wide search is available at `GET /api/v1/tenants/{tenantId}/documents`
+with optional courseId/q/status/page/pageSize, matching X-Tenant-Id and current
+read permissions. Lists now include totalPages/hasNextPage/hasPreviousPage.
+See [search/filter/pagination semantics](../../docs/architecture/search-filter-pagination-v1.md).
