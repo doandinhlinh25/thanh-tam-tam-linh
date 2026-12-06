@@ -116,6 +116,98 @@ class DocumentOperationsMongoTest {
         assertEquals(1, current.getInteger("documentVersion"));
         assertFalse(DocumentOperationsService.publicDocument(current).containsKey("storageKey"));
     }
+    @Test void processingTracksStagesFailureAndRetryWithoutOldArtifactsOrSecrets() {
+        var row = failed();
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))),
+                new Update().set("finishedAt", new Date(1000)).set("pageCount", 10).set("chunkCount", 30).set("artifactExcerpt", "old excerpt"), "documents");
+        var accepted = operations.reprocess(row, "actor", "tracking");
+        var current = operations.document(tenant, "course", row.getString("_id"));
+        assertNull(current.get("finishedAt")); assertNull(current.get("pageCount")); assertNull(current.get("chunkCount"));
+        assertNull(current.get("artifactExcerpt"));
+        var pending = operations.processing(current);
+        assertNull(pending.get("progress")); assertEquals(5, pending.get("pollAfterSeconds"));
+        assertEquals("RETRY_PENDING", ((Map<?, ?>) pending.get("job")).get("status"));
+        assertEquals("PENDING", ((Map<?, ?>) pending.get("dispatch")).get("status"));
+        String job = (String) accepted.get("jobId"), attempt = (String) accepted.get("attemptId");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt)), new Update().set("status", "BLOCKED")
+                .set("dispatchFailures", 20).set("safeFailureCode", "DISPATCH_DELAYED").set("claimOwner", "private-owner"), "ingestion_outbox");
+        var blocked = (Map<?, ?>) operations.processing(current).get("dispatch");
+        assertEquals("BLOCKED", blocked.get("status")); assertNull(blocked.get("nextRetryAt"));
+        assertEquals("DISPATCH_DELAYED", ((Map<?, ?>) blocked.get("error")).get("reasonCode"));
+        assertFalse(blocked.containsKey("claimOwner"));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt)), new Update().set("status", "SENT"), "ingestion_outbox");
+        assertNull(((Map<?, ?>) operations.processing(current).get("dispatch")).get("error"));
+        var lease = lifecycle.claim(job, attempt);
+        String token = (String) lease.get("leaseToken");
+        lifecycle.event(job, attempt, token, "HEARTBEAT", null, null, null, false, null, null, "embedding");
+        var running = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        var view = (Map<?, ?>) running.get("attempt");
+        assertEquals("embedding", view.get("stage")); assertEquals(false, view.get("leaseExpired"));
+        assertNotNull(view.get("leaseExpiresAt")); assertFalse(view.containsKey("leaseHash")); assertFalse(view.containsKey("leaseToken"));
+        assertThrows(DocumentException.class, () -> lifecycle.event(job, attempt, token, "HEARTBEAT", null, null, null, false, null, null, "extracting"));
+        assertThrows(DocumentException.class, () -> lifecycle.event(job, attempt, token, "HEARTBEAT", null, null, null, false, null, null, "secret://unknown-stage"));
+        lifecycle.event(job, attempt, token, "FAILED", null, null, "UNSUPPORTED_FORMAT", false, null);
+        var failedView = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertEquals(0, failedView.get("pollAfterSeconds"));
+        var error = (Map<?, ?>) ((Map<?, ?>) failedView.get("attempt")).get("error");
+        assertEquals("UNSUPPORTED_FORMAT", error.get("reasonCode")); assertEquals(false, error.get("retryable"));
+        assertEquals(false, ((Map<?, ?>) failedView.get("reprocess")).get("stateEligible"));
+        assertEquals(attempt, operations.reprocess(row, "actor", "tracking").get("attemptId"));
+        assertEquals(true, lifecycle.event(job, attempt, token, "FAILED", null, null, "UNSUPPORTED_FORMAT", false, null).get("accepted"));
+    }
+
+    @Test void initialQueuedJobIsVisibleBeforeAnyWorkerClaim() {
+        var row = failed();
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))), new Update().set("status", "QUEUED").unset("failureCode"), "documents");
+        String job = "initial-" + row.getString("_id");
+        mongo.insert(new Document("_id", job).append("documentId", row.getString("_id")).append("tenantId", tenant)
+                .append("documentVersion", 1).append("status", "QUEUED").append("createdAt", new Date()), "ingestion_jobs");
+        var queued = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertNull(queued.get("attempt")); assertNull(queued.get("dispatch"));
+        assertEquals(job, ((Map<?, ?>) queued.get("job")).get("jobId"));
+        var claim = lifecycle.claim(job, null);
+        assertNotNull(claim.get("queuedAt"));
+    }
+
+    @Test void processingDoesNotReadAttemptOrOutboxFromAnotherDocument() {
+        var row = failed();
+        String alien = "alien-" + tenant;
+        for (String collection : List.of("ingestion_attempts", "ingestion_outbox"))
+            mongo.insert(new Document("_id", alien).append("tenantId", tenant).append("documentId", "another-document")
+                    .append("documentVersion", 1).append("status", "PROCESSING"), collection);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))), new Update().set("currentAttemptId", alien), "documents");
+        var view = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertNull(view.get("attempt")); assertNull(view.get("dispatch"));
+    }
+
+    @Test void disabledWorkerAndMissingSourceNeverCreateDurableRetry() {
+        var row = failed();
+        IDocumentObjectStore missing = new IDocumentObjectStore() {
+            public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return false; }
+        };
+        var gated = new DocumentOperationsService(mongo, transactions, missing, true, true, false);
+        assertEquals(false, ((Map<?, ?>) gated.processing(row).get("reprocess")).get("enabled"));
+        assertEquals("FEATURE_DISABLED", assertThrows(DocumentException.class, () -> gated.reprocess(row, "actor", "gate")).code());
+        var sourceCheck = new DocumentOperationsService(mongo, transactions, missing, true, true, true);
+        assertEquals("DOCUMENT_SOURCE_MISSING", assertThrows(DocumentException.class, () -> sourceCheck.reprocess(row, "actor", "missing")).code());
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+    }
+
+    @Test void retryRateLimitStillAllowsExactIdempotentReplay() {
+        var row = failed();
+        Object first = null;
+        for (int index = 0; index < 3; index++) {
+            var accepted = operations.reprocess(row, "actor", "rate-" + index);
+            if (index == 0) first = accepted.get("attemptId");
+            var lease = lifecycle.claim((String) accepted.get("jobId"), (String) accepted.get("attemptId"));
+            lifecycle.event((String) accepted.get("jobId"), (String) accepted.get("attemptId"), (String) lease.get("leaseToken"),
+                    "FAILED", null, null, "INGESTION_FAILED", false, null);
+        }
+        var limited = assertThrows(DocumentException.class, () -> operations.reprocess(row, "actor", "rate-next"));
+        assertEquals("RETRY_RATE_LIMITED", limited.code());
+        assertEquals(first, operations.reprocess(row, "actor", "rate-0").get("attemptId"));
+    }
     @Test void staleWorkerCannotOverwriteANewerAttempt() {
         var row = failed();
         var first = operations.reprocess(row, "actor", "first");
@@ -130,6 +222,10 @@ class DocumentOperationsMongoTest {
                 "COMPLETED", 2, 4, null, true, (String) second.get("attemptId"), "Committed artifact excerpt");
         assertEquals("COMPLETED", operations.document(tenant, "course", row.getString("_id")).getString("status"));
         assertEquals("Committed artifact excerpt", DocumentOperationsService.publicDocument(operations.document(tenant, "course", row.getString("_id"))).get("extractedText"));
+        var done = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertEquals(0, done.get("pollAfterSeconds"));
+        assertEquals(2, ((Map<?, ?>) done.get("attempt")).get("pageCount"));
+        assertEquals(4, ((Map<?, ?>) done.get("attempt")).get("chunkCount"));
     }
     @Test void completedWithoutArtifactsOrExpiredLeaseIsRejected() {
         var row = failed(); var attempt = operations.reprocess(row, "actor", "lease");
@@ -137,8 +233,13 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> lifecycle.event((String) attempt.get("jobId"), (String) attempt.get("attemptId"),
                 (String) lease.get("leaseToken"), "COMPLETED", 1, 1, null, false, (String) attempt.get("attemptId")));
         mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.get("attemptId"))), new Update().set("leaseUntil", new Date(0)), "ingestion_attempts");
+        var stalled = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertEquals(true, ((Map<?, ?>) stalled.get("attempt")).get("leaseExpired"));
         lifecycle.expireLeases();
         assertEquals("WORKER_LEASE_EXPIRED", operations.document(tenant, "course", row.getString("_id")).getString("failureCode"));
+        var expired = operations.processing(operations.document(tenant, "course", row.getString("_id")));
+        assertEquals("WORKER_LEASE_EXPIRED", ((Map<?, ?>) ((Map<?, ?>) expired.get("attempt")).get("error")).get("reasonCode"));
+        assertNotNull(((Map<?, ?>) expired.get("document")).get("finishedAt"));
         assertThrows(DocumentException.class, () -> lifecycle.event((String) attempt.get("jobId"), (String) attempt.get("attemptId"),
                 (String) lease.get("leaseToken"), "HEARTBEAT", null, null, null, false, null));
     }

@@ -348,6 +348,8 @@ paths:
                     - pollAfterSeconds
                     - attempt
                     - dispatch
+                    - job
+                    - reprocess
                     properties:
                       document:
                         $ref: '#/components/schemas/DocumentMetadata'
@@ -359,6 +361,7 @@ paths:
                       pollAfterSeconds:
                         type: integer
                         enum:
+                        - 0
                         - 5
                       attempt:
                         allOf:
@@ -372,6 +375,79 @@ paths:
                             type: string
                           failures:
                             type: integer
+                          nextRetryAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                          sentAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                          error:
+                            type: object
+                            nullable: true
+                            additionalProperties: false
+                            required:
+                            - reasonCode
+                            - message
+                            properties:
+                              reasonCode:
+                                type: string
+                                enum:
+                                - DISPATCH_DELAYED
+                              message:
+                                type: string
+                        additionalProperties: false
+                        required:
+                        - status
+                        - failures
+                        - nextRetryAt
+                        - sentAt
+                        - error
+                      job:
+                        type: object
+                        nullable: true
+                        additionalProperties: false
+                        required:
+                        - jobId
+                        - status
+                        - createdAt
+                        - updatedAt
+                        properties:
+                          jobId:
+                            type: string
+                          status:
+                            type: string
+                          createdAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                          updatedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                      reprocess:
+                        type: object
+                        additionalProperties: false
+                        required:
+                        - enabled
+                        - stateEligible
+                        - reasonCode
+                        description: Configuration/state information only; does not
+                          grant document:upload, prove source exists or waive CSRF/rate
+                          limits.
+                        properties:
+                          enabled:
+                            type: boolean
+                          stateEligible:
+                            type: boolean
+                          reasonCode:
+                            type: string
+                            nullable: true
+                            enum:
+                            - FEATURE_DISABLED
+                            - REPROCESS_NOT_ALLOWED
+                            - null
                   error:
                     type: object
                     nullable: true
@@ -394,6 +470,10 @@ paths:
           description: DEPENDENCY_UNAVAILABLE; never user logout
         '504':
           description: DEPENDENCY_TIMEOUT
+      description: Read current job/attempt, worker-reported stage and sanitized failure;
+        no simulated percentage. pollAfterSeconds=0 for completed/failed. reprocess
+        describes feature/state only, not user permission or source/rate preflight;
+        POST still validates those.
   /api/v1/courses/{courseId}/documents/{documentId}/reprocess:
     post:
       summary: FAILED+retryable only; durable outbox acceptance; original content
@@ -514,6 +594,12 @@ paths:
                     - generation
                     - artifactManifestKey
                     - leaseSeconds
+                    - queuedAt
+                    - leaseExpiresAt
+                    - leaseExpired
+                    - error
+                    - pageCount
+                    - chunkCount
                     properties:
                       attemptId: &id006
                         type: string
@@ -545,6 +631,39 @@ paths:
                         type: integer
                         enum:
                         - 60
+                      queuedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      leaseExpiresAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      leaseExpired:
+                        type: boolean
+                      error:
+                        type: object
+                        nullable: true
+                        additionalProperties: false
+                        required:
+                        - reasonCode
+                        - message
+                        - retryable
+                        properties:
+                          reasonCode:
+                            type: string
+                          message:
+                            type: string
+                          retryable:
+                            type: boolean
+                      pageCount:
+                        type: integer
+                        nullable: true
+                        minimum: 1
+                      chunkCount:
+                        type: integer
+                        nullable: true
+                        minimum: 0
         '400':
           description: VALIDATION_FAILED
         '401':
@@ -674,6 +793,18 @@ paths:
                   nullable: true
                   maxLength: 4000
                   description: Optional committed artifact excerpt on COMPLETED only.
+                stage:
+                  type: string
+                  nullable: true
+                  enum:
+                  - processing
+                  - extracting
+                  - chunking
+                  - embedding
+                  - indexing
+                  - null
+                  description: Optional on HEARTBEAT only; actual worker stage, monotonic
+                    within current lease. Omitted preserves existing stage.
 components:
   securitySchemes:
     sessionCookie:
@@ -749,6 +880,11 @@ components:
         error:
           type: object
           nullable: true
+          additionalProperties: false
+          required:
+          - reasonCode
+          - message
+          - retryable
           properties:
             reasonCode:
               type: string
@@ -777,6 +913,12 @@ components:
       - startedAt
       - finishedAt
       - heartbeatAt
+      - queuedAt
+      - leaseExpiresAt
+      - leaseExpired
+      - error
+      - pageCount
+      - chunkCount
       properties:
         attemptId: *id006
         jobId: *id007
@@ -787,3 +929,36 @@ components:
         startedAt: *id005
         finishedAt: *id005
         heartbeatAt: *id005
+        queuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        leaseExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        leaseExpired:
+          type: boolean
+        error:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+          - reasonCode
+          - message
+          - retryable
+          properties:
+            reasonCode:
+              type: string
+            message:
+              type: string
+            retryable:
+              type: boolean
+        pageCount:
+          type: integer
+          nullable: true
+          minimum: 1
+        chunkCount:
+          type: integer
+          nullable: true
+          minimum: 0
