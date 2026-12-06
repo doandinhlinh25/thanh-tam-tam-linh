@@ -138,3 +138,12 @@ Contract: `contracts/openapi/auth-account.v1.yaml`; mẫu HTTP:
 [Kong Routes](https://developer.konghq.com/gateway/entities/route/),
 [configuration](https://developer.konghq.com/gateway/configuration/) và
 [DB-less reload](https://developer.konghq.com/gateway/db-less-mode/).
+# Dashboard, feedback and document operations routes
+
+The declarative config includes exact HTTPS public read paths and POST reprocess,
+with retries disabled. Internal summary/authorization/worker endpoints remain
+private. Services enforce live session, Tenant ACL and mutation CSRF; existing
+OPA-protected business routes retain their guards. Optional Chat/Document network
+attachment: `infrastructure/operations/compose.yaml`. See
+[backend operations rollout and verification limits](../../docs/architecture/backend-operations-v1.md).
+These added routes have static checks; their Docker/Kong E2E is not yet verified.

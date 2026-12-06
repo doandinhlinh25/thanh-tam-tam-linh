@@ -33,7 +33,8 @@ async def test_replica_set_handshake(mongo_uow):
     hello = await mongo_uow.client.admin.command("hello")
     assert hello["setName"] == "rs0"
     assert hello["isWritablePrimary"] is True
-    assert "localhost:27018" in hello["hosts"]
+    import os
+    assert os.environ.get("MONGODB_TEST_EXPECTED_MEMBER", "localhost:27018") in hello["hosts"]
 
 
 @pytest.mark.asyncio

@@ -51,4 +51,17 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
     }
+
+    @Override
+    public boolean exists(String key) {
+        try {
+            client.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            return true;
+        } catch (software.amazon.awssdk.services.s3.model.S3Exception error) {
+            if (error.statusCode() == 404) return false;
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể kiểm tra tệp gốc");
+        } catch (RuntimeException error) {
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể kiểm tra tệp gốc");
+        }
+    }
 }

@@ -9,6 +9,9 @@ from app.main import app
 
 CONTRACT_PATH = Path(__file__).parents[4] / "contracts" / "openapi" / "chat.yaml"
 PUBLIC_ROUTES = {
+    ("/tenants/{}/feedback", "get"),
+    ("/tenants/{}/feedback-summary", "get"),
+    ("/tenants/{}/feedback/{}", "get"),
     ("/courses/{}/chat", "post"),
     ("/personal-documents/chat", "post"),
     ("/conversations", "get"),
@@ -138,7 +141,7 @@ def test_personal_chat_is_preserved_as_fail_closed_and_legacy_feedback_matches_r
     )
     schema = contract["components"]["schemas"]["LegacyFeedbackRequest"]
     assert schema["required"] == ["rating"]
-    assert set(schema["properties"]) == {"message_id", "rating", "comment", "reason"}
+    assert set(schema["properties"]) == {"message_id", "rating", "comment", "reason", "shareForReview"}
     runtime_schemas = app.openapi()["components"]["schemas"]
     assert "FeedbackCreateRequest" in runtime_schemas
     assert set(runtime_schemas["FeedbackCreateRequest"]["properties"]) >= {

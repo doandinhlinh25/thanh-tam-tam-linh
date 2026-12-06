@@ -20,6 +20,237 @@ tags:
 security:
   - sessionCookie: []
 paths:
+  /tenants/{tenantId}/feedback:
+    get:
+      summary: List explicitly shared course feedback
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: rating
+        in: query
+        schema:
+          type: string
+          enum:
+          - positive
+          - negative
+      - name: courseId
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                  error:
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+  /tenants/{tenantId}/feedback-summary:
+    get:
+      summary: Count explicitly shared course feedback
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: rating
+        in: query
+        schema:
+          type: string
+          enum:
+          - positive
+          - negative
+      - name: courseId
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                  error:
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+  /tenants/{tenantId}/feedback/{feedbackId}:
+    get:
+      summary: Read a consented feedback snapshot
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: feedbackId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                  error:
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
   /courses/{courseId}/chat:
     post:
       tags: [Chat]
@@ -784,6 +1015,10 @@ components:
       additionalProperties: false
       required: [rating]
       properties:
+        shareForReview:
+          type: boolean
+          nullable: true
+          description: Explicit opt-in for a minimal course Q/A review snapshot; absent preserves existing choice, false withdraws it.
         rating:
           type: string
           enum: [positive, negative]
@@ -795,6 +1030,10 @@ components:
       additionalProperties: false
       required: [rating]
       properties:
+        shareForReview:
+          type: boolean
+          nullable: true
+          description: Explicit opt-in for a minimal course Q/A review snapshot; absent preserves existing choice, false withdraws it.
         message_id:
           type: string
           nullable: true

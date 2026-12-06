@@ -7,6 +7,8 @@ import mongoose from "mongoose";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import adminRoutes from "./routes/admin/index.route";
+import managementActors from "./routes/internal/management-actor.route";
+import { validateManagementActorConfig } from "./configs/management-actor.config";
 import accountRoutes from "./routes/admin/account.route";
 import internalRoutes from "./routes/internal.route";
 import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
@@ -15,6 +17,7 @@ import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
 import { errorResponse } from "./helpers/error.helper";
 
 if (process.env.NODE_ENV !== "test") dotenv.config();
+validateManagementActorConfig();
 
 const app = express();
 app.set("trust proxy", getTrustedProxy());
@@ -50,6 +53,7 @@ app.use("/admin", adminRoutes);
 app.use("/api/v1/auth", accountRoutes);
 app.use(ACTOR_DELEGATION.prefix, actorDelegationRoutes);
 app.use("/internal", internalRoutes);
+app.use("/internal/management-actors", managementActors);
 app.use((_req, res) =>
   res.status(404).json({ code: "error", message: "Không tìm thấy đường dẫn!" })
 );

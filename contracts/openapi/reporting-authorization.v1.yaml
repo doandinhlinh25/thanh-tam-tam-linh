@@ -1,0 +1,128 @@
+openapi: 3.0.3
+info:
+  title: Tenant current reporting scope
+  version: 1.0.0
+paths:
+  /internal/reporting/authorize:
+    post:
+      summary: Current actor + tenant membership + course scope; service credential
+        alone never supplies actor
+      security:
+      - serviceCredential: []
+        sessionCookie: []
+      - serviceCredential: []
+        managementActor: []
+      parameters: []
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - actorId
+                    - tenantId
+                    - action
+                    - role
+                    - courses
+                    - scopeFingerprint
+                    properties:
+                      actorId:
+                        type: string
+                      tenantId:
+                        type: string
+                      action:
+                        type: string
+                      role:
+                        type: string
+                        enum:
+                        - tenant_owner
+                        - tenant_admin
+                        - lecturer
+                        - student
+                      courses:
+                        type: array
+                        maxItems: 5000
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - id
+                          - name
+                          - code
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            code:
+                              type: string
+                      scopeFingerprint:
+                        type: string
+                        pattern: ^[a-f0-9]{64}$
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              - action
+              properties:
+                tenantId: &id001
+                  type: string
+                  pattern: ^[a-f0-9]{24}$
+                courseId: *id001
+                action:
+                  type: string
+                  enum:
+                  - dashboard:read
+                  - feedback:read
+                  - document:read
+                  - document:upload
+components:
+  securitySchemes:
+    serviceCredential:
+      type: http
+      scheme: bearer
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+    managementActor:
+      type: apiKey
+      in: header
+      name: X-Actor-Delegation
+  schemas: {}

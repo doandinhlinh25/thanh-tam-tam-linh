@@ -2,6 +2,53 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: tenant-reporting-service
+    host: tenant-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-dashboard
+        paths: ['~^/api/v1/tenants/[a-f0-9]{24}/dashboard$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: chat-reporting-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: feedback-review
+        paths: ['~^/api/v1/tenants/[a-f0-9]{24}/(feedback|feedback-summary|feedback/[^/]+)$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: document-operations-service
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: document-read-operations
+        paths: ['~^/api/v1/courses/[a-f0-9]{24}/documents(/[^/]+(/processing)?)?$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: document-reprocess
+        paths: ['~^/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: auth-service
     host: auth-service
     port: 8080

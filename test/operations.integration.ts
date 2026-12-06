@@ -1,0 +1,184 @@
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { randomBytes } from "node:crypto";
+import { writeFile, mkdir } from "node:fs/promises";
+import mongoose from "mongoose";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
+
+const origin = "http://localhost:3000";
+const key = "operations-auth-tenant-fixture-key-32-characters";
+const docKey = "operations-document-fixture-key-32-characters";
+const chatKey = "operations-chat-fixture-key-32-characters";
+const docReporting = "operations-document-reporting-key-32-characters";
+const chatReporting = "operations-chat-reporting-key-32-characters";
+const password = "Operations-test-password-2026!";
+const children: ChildProcess[] = [];
+const logs: string[] = [];
+const ids: Record<string, string> = {};
+let mongo: MongoMemoryReplSet, authDb: mongoose.Connection, tenantDb: mongoose.Connection;
+let authUrl: string, tenantUrl: string;
+let owner: any, student: any;
+let documentAvailable = true;
+const bind = async (server: ReturnType<typeof createServer>) => {
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  return "http://127.0.0.1:" + (server.address() as any).port;
+};
+const request = async (base: string, path: string, body?: unknown, session?: any, headers: Record<string, string> = {}, method = body === undefined ? "GET" : "POST") => {
+  const response = await fetch(base + path, { method, headers: { Origin: origin, "Content-Type": "application/json",
+    ...(session?.cookie ? { Cookie: session.cookie } : {}), ...(session?.csrfToken ? { "X-CSRF-Token": session.csrfToken } : {}), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.json() as any,
+    cookie: response.headers.get("set-cookie")?.split(";")[0] };
+};
+
+const summary = (kind: "document" | "chat") => createServer(async (req, res) => {
+  if (kind === "document" && !documentAvailable) { res.writeHead(503).end(); return; }
+  const chunks = []; for await (const chunk of req) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  const scope = await request(tenantUrl, "/internal/reporting/authorize", { tenantId: body.tenantId,
+    action: kind === "document" ? "document:read" : "feedback:read" }, undefined,
+    { Authorization: "Bearer " + (kind === "document" ? docKey : chatKey), "x-actor-delegation": req.headers["x-actor-delegation"] as string });
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify({ code: "success", data: { scopeFingerprint: scope.body.data.scopeFingerprint,
+    total: scope.body.data.courses.length, asOf: new Date().toISOString(),
+    ...(kind === "document" ? { byStatus: { pending: 0, processing: 0, completed: scope.body.data.courses.length, failed: 0 }, recentDocuments: [] }
+      : { positive: scope.body.data.courses.length, negative: 0, positiveRate: 1 }) } }));
+});
+const docServer = summary("document"), chatServer = summary("chat");
+
+async function service(name: string, uri: string, overrides: Record<string, string>) {
+  const temporary = createServer(); const url = await bind(temporary);
+  await new Promise<void>((done) => temporary.close(() => done()));
+  const child = spawn(process.execPath, ["--import", "tsx", "index.ts"], {
+    cwd: resolve("services", name), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, NODE_ENV: "test", PORT: new URL(url).port, MONGODB_URI: uri,
+      ALLOWED_ORIGINS: origin, APP_URL: origin, AUTH_TENANT_TOKEN: key, DOCUMENT_SERVICE_TOKEN: docKey, CHAT_SERVICE_TOKEN: chatKey,
+      JWT_SECRET: "operations-jwt-fixture-secret-32-characters", AUTH_MFA_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+      AUTH_MFA_KEY_ID: "operations-test", AUTH_MFA_ISSUER: "Operations test", MANAGEMENT_ACTOR_ENABLED: "true",
+      CHAT_REPORTING_TOKEN: chatReporting, DOCUMENT_REPORTING_TOKEN: docReporting, DASHBOARD_ENABLED: "true",
+      SUPER_ADMIN_ID: "", SUPER_ADMIN_EMAIL: "", SUPER_ADMIN_PASSWORD: "", ...overrides }
+  });
+  children.push(child);
+  child.stdout?.on("data", (value) => logs.push(String(value)));
+  child.stderr?.on("data", (value) => logs.push(String(value)));
+  for (let count = 0; count < 150; count++) {
+    if (child.exitCode !== null) throw new Error(name + " failed to start");
+    try { if ((await fetch(url + "/health/ready")).ok) return url; } catch {}
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error(name + " readiness timed out");
+}
+
+before(async () => {
+  await mkdir(resolve(".test-data"), { recursive: true });
+  mongo = await MongoMemoryReplSet.create({ binary: { version: "7.0.24" }, replSet: { name: "rs0", count: 1, storageEngine: "wiredTiger" } });
+  authDb = await mongoose.createConnection(mongo.getUri("operations_auth")).asPromise();
+  tenantDb = await mongoose.createConnection(mongo.getUri("operations_tenant")).asPromise();
+  const bcrypt = createRequire(resolve("services/auth-service/package.json"))("bcryptjs");
+  for (const role of ["owner", "student", "lecturer", "outsider"]) {
+    ids[role] = new mongoose.Types.ObjectId().toString();
+    await authDb.collection("accounts-admin").insertOne({ _id: new mongoose.Types.ObjectId(ids[role]), fullName: role,
+      email: role + "@operations.example.com", password: await bcrypt.hash(password, 10), platformRole: "user", status: "active", deleted: false, authVersion: 0 });
+  }
+  ids.tenant = new mongoose.Types.ObjectId().toString(); ids.course = new mongoose.Types.ObjectId().toString(); ids.hidden = new mongoose.Types.ObjectId().toString();
+  await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false });
+  for (const role of ["owner", "student", "lecturer"]) await tenantDb.collection("tenant_memberships").insertOne({
+    tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids[role]),
+    role: role === "owner" ? "tenant_owner" : role, status: "active", deleted: false });
+  for (const course of ["course", "hidden"]) await tenantDb.collection("courses").insertOne({ _id: new mongoose.Types.ObjectId(ids[course]),
+    tenantId: new mongoose.Types.ObjectId(ids.tenant), name: course, code: course.toUpperCase(), status: "active", deleted: false });
+  await tenantDb.collection("lecturer_assignments").insertOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), courseId: new mongoose.Types.ObjectId(ids.course), userId: new mongoose.Types.ObjectId(ids.lecturer) });
+  authUrl = await service("auth-service", mongo.getUri("operations_auth"), {});
+  const documentUrl = await bind(docServer), chatUrl = await bind(chatServer);
+  tenantUrl = await service("tenant-service", mongo.getUri("operations_tenant"), { AUTH_SERVICE_URL: authUrl, DOCUMENT_SERVICE_URL: documentUrl, CHAT_SERVICE_URL: chatUrl });
+  for (const role of ["owner", "student"]) {
+    const signed = await request(authUrl, "/api/v1/auth/login", { email: role + "@operations.example.com", password });
+    assert.equal(signed.status, 200);
+    const session = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+    if (role === "owner") owner = session; else student = session;
+  }
+}, { timeout: 90000 });
+
+after(async () => {
+  await Promise.all(children.map(async (child) => { if (child.exitCode !== null) return; const exited = once(child, "exit"); child.kill(); await exited; }));
+  for (const server of [docServer, chatServer]) if (server.listening) await new Promise<void>((done) => server.close(() => done()));
+  await authDb?.close(); await tenantDb?.close(); await mongo?.stop();
+});
+
+test("reporting policy rejects student reviews, untrusted actor IDs and service spoofing", async () => {
+  const body = { tenantId: ids.tenant, action: "feedback:read" };
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, owner, { Authorization: "Bearer wrong" })).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", { ...body, actorId: ids.owner }, owner, { Authorization: "Bearer " + chatKey })).status, 400);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, student, { Authorization: "Bearer " + chatKey })).status, 403);
+  const allowed = await request(tenantUrl, "/internal/reporting/authorize", body, owner, { Authorization: "Bearer " + chatKey });
+  assert.equal(allowed.status, 200); assert.equal(allowed.body.data.courses.length, 2);
+  const signed = await request(authUrl, "/api/v1/auth/login", { email: "lecturer@operations.example.com", password });
+  const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+  const assigned = await request(tenantUrl, "/internal/reporting/authorize", body, lecturer, { Authorization: "Bearer " + chatKey });
+  assert.equal(assigned.status, 200); assert.deepEqual(assigned.body.data.courses.map((item: any) => item.id), [ids.course]);
+});
+
+test("dashboard composes scope-bound adapters, uses null on outage and does not expose evaluation mocks", async () => {
+  const full = await request(tenantUrl, "/api/v1/tenants/" + ids.tenant + "/dashboard", undefined, owner);
+  assert.equal(full.status, 200); assert.equal(full.body.data.courses, 2); assert.equal(full.body.data.partial, false);
+  assert.equal(full.body.data.evaluation.values, null);
+  documentAvailable = false;
+  try {
+    const partial = await request(tenantUrl, "/api/v1/tenants/" + ids.tenant + "/dashboard", undefined, owner);
+    assert.equal(partial.status, 200); assert.equal(partial.body.data.partial, true); assert.equal(partial.body.data.documents.values, null);
+    assert.equal(partial.body.data.feedback.available, true);
+  } finally { documentAvailable = true; }
+});
+
+test("management reference checks live session and membership, never accepts ad1 chat delegation by shape alone", async () => {
+  const signed = await request(authUrl, "/api/v1/auth/login", { email: "owner@operations.example.com", password });
+  const session = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+  const issued = await request(authUrl, "/internal/management-actors/issue", { tenantId: ids.tenant }, session, { Authorization: "Bearer " + key });
+  assert.equal(issued.status, 200);
+  const headers = { Authorization: "Bearer " + chatKey, "x-actor-delegation": issued.body.data.actorDelegation };
+  const body = { tenantId: ids.tenant, action: "feedback:read" };
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 200);
+  const membership = { tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner) };
+  await tenantDb.collection("tenant_memberships").updateOne(membership, { $set: { status: "inactive" } });
+  try {
+    assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 403);
+  } finally {
+    await tenantDb.collection("tenant_memberships").updateOne(membership, { $set: { status: "active" } });
+  }
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 200);
+  const wrong = await request(authUrl, "/internal/management-actors/introspect", { tenantId: ids.tenant, actorDelegation: "ad1_" + "a".repeat(43) }, undefined, { Authorization: "Bearer " + key });
+  assert.equal(wrong.status, 401);
+  await request(authUrl, "/api/v1/auth/logout", {}, session);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 401);
+});
+
+test("native Mongo migrations, Python review privacy and Java transaction/lease tests", { timeout: 600000 }, async () => {
+  const root = resolve(".");
+  const python = process.env.OPERATIONS_PYTHON || "python";
+  const env = { ...process.env, MONGODB_TEST_URI: mongo.getUri(), MONGODB_TEST_EXPECTED_MEMBER: new URL(mongo.getUri()).host,
+    DOCUMENT_TEST_MONGODB_URI: mongo.getUri("document_sandbox") };
+  const migration = await import("../scripts/operations-migrate.mjs");
+  const db = await mongoose.createConnection(mongo.getUri("document_sandbox")).asPromise();
+  try {
+    assert.equal((await migration.migrateOperations(db.db!, "document", false)).ready, false);
+    assert.equal((await migration.migrateOperations(db.db!, "document", true)).ready, true);
+    assert.equal((await migration.migrateOperations(db.db!, "document", false)).missing.length, 0);
+  } finally { await db.close(); }
+  const run = async (command: string, args: string[], cwd: string, name: string) => {
+    const child = spawn(command, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout?.on("data", (data) => { output += data; }); child.stderr?.on("data", (data) => { output += data; });
+    const [code] = await once(child, "exit");
+    await writeFile(resolve(".test-data/operations-" + name + ".log"), output);
+    assert.equal(code, 0, "Cross-language " + name + " check failed; inspect local log");
+  };
+  await run(python, ["-m", "pytest", "tests/unit", "tests/contract", "tests/integration", "-q"], resolve(root, "services/chat-service"), "python-native");
+  await run(process.platform === "win32" ? "cmd.exe" : "mvn", process.platform === "win32"
+    ? ["/d", "/s", "/c", "mvn.cmd -B -ntp -f services/document-service/pom.xml test"]
+    : ["-B", "-ntp", "-f", "services/document-service/pom.xml", "test"], root, "java-native");
+});

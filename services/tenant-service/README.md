@@ -30,3 +30,13 @@ Mỗi lần kiểm tra đọc lại quyền hiện tại; không cache kết qu�
 Bật ACTOR_DELEGATION_ENABLED và cung cấp RETRIEVAL_SERVICE_TOKEN riêng; bốn service credentials phải khác nhau.
 Xem [ma trận credential/errors và hướng dẫn tích hợp](../../docs/architecture/actor-delegation-v1.md),
 [OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml) và [JSON mẫu](../../contracts/examples/actor-delegation.v1.json).
+
+## Scoped dashboard and reporting
+
+`DASHBOARD_ENABLED` defaults closed. Dashboard composes Document/Chat APIs using
+short-lived management proofs and current Tenant/CourseService permissions;
+partial responses contain unavailable/null sections. Internal reporting checks
+never trust browser actor IDs. Configure the Auth/Chat/Document URLs and separate
+credentials documented in the [operations guide](../../docs/architecture/backend-operations-v1.md).
+Contracts: [dashboard](../../contracts/openapi/dashboard.v1.yaml) and
+[reporting authorization](../../contracts/openapi/reporting-authorization.v1.yaml).

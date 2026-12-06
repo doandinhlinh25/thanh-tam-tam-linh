@@ -1,0 +1,650 @@
+openapi: 3.0.3
+info:
+  title: Document metadata, retry and trusted worker lifecycle
+  version: 1.0.0
+paths:
+  /api/v1/courses/{courseId}/documents:
+    get:
+      summary: Paged metadata with q/status/page/pageSize; rawStatus and uiStatus,
+        no storage keys
+      security:
+      - sessionCookie: []
+      parameters:
+      - &id002
+        name: courseId
+        in: path
+        required: true
+        schema: &id001
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - &id003
+        name: X-Tenant-Id
+        in: header
+        required: true
+        schema: *id001
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - items
+                    - total
+                    - page
+                    - pageSize
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/DocumentMetadata'
+                      total:
+                        type: integer
+                        minimum: 0
+                      page:
+                        type: integer
+                        minimum: 1
+                      pageSize:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+  /api/v1/courses/{courseId}/documents/{documentId}:
+    get:
+      summary: Current document/attempt state; progress/artifacts unknown are null,
+        never simulated
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/DocumentMetadata'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+  /api/v1/courses/{courseId}/documents/{documentId}/processing:
+    get:
+      summary: Current document/attempt state; progress/artifacts unknown are null,
+        never simulated
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id003
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - document
+                    - progress
+                    - pollAfterSeconds
+                    - attempt
+                    - dispatch
+                    properties:
+                      document:
+                        $ref: '#/components/schemas/DocumentMetadata'
+                      progress:
+                        type: number
+                        nullable: true
+                        enum:
+                        - null
+                      pollAfterSeconds:
+                        type: integer
+                        enum:
+                        - 5
+                      attempt:
+                        allOf:
+                        - $ref: '#/components/schemas/ProcessingAttempt'
+                        nullable: true
+                      dispatch:
+                        type: object
+                        nullable: true
+                        properties:
+                          status:
+                            type: string
+                          failures:
+                            type: integer
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+  /api/v1/courses/{courseId}/documents/{documentId}/reprocess:
+    post:
+      summary: FAILED+retryable only; durable outbox acceptance; original content
+        version unchanged; same actor/key replays same attempt
+      security:
+      - sessionCookie: []
+        csrf: []
+      parameters:
+      - *id002
+      - *id003
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      responses:
+        '202':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/ProcessingAttempt'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+  /internal/ingestion/jobs/{jobId}/claim:
+    post:
+      summary: Trusted worker claims current attempt; returns private source/manifest
+        key, generation and one-time lease token
+      security:
+      - worker: []
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - attemptId
+                    - jobId
+                    - status
+                    - stage
+                    - documentVersion
+                    - createdAt
+                    - startedAt
+                    - finishedAt
+                    - heartbeatAt
+                    - leaseToken
+                    - storageKey
+                    - generation
+                    - artifactManifestKey
+                    - leaseSeconds
+                    properties:
+                      attemptId: &id005
+                        type: string
+                      jobId: &id006
+                        type: string
+                      status: &id007
+                        type: string
+                      stage: &id008
+                        type: string
+                        nullable: true
+                      documentVersion: &id009
+                        type: integer
+                      createdAt: &id004
+                        type: string
+                        format: date-time
+                        nullable: true
+                      startedAt: *id004
+                      finishedAt: *id004
+                      heartbeatAt: *id004
+                      leaseToken:
+                        type: string
+                      storageKey:
+                        type: string
+                      generation:
+                        type: string
+                      artifactManifestKey:
+                        type: string
+                      leaseSeconds:
+                        type: integer
+                        enum:
+                        - 60
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                attemptId:
+                  type: string
+  /internal/ingestion/jobs/{jobId}/attempts/{attemptId}/events:
+    post:
+      summary: Current lease+attempt only. Completion requires matching generation,
+        committed manifest and counts; stale callback denied.
+      security:
+      - worker: []
+        lease: []
+      parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: attemptId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - accepted
+                    - attemptId
+                    - status
+                    properties:
+                      accepted:
+                        type: boolean
+                        enum:
+                        - true
+                      attemptId:
+                        type: string
+                      status:
+                        type: string
+                      event:
+                        type: string
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - type
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - HEARTBEAT
+                  - COMPLETED
+                  - FAILED
+                pageCount:
+                  type: integer
+                  minimum: 1
+                chunkCount:
+                  type: integer
+                  minimum: 0
+                failureCode:
+                  type: string
+                artifactsCommitted:
+                  type: boolean
+                generation:
+                  type: string
+                excerpt:
+                  type: string
+                  nullable: true
+                  maxLength: 4000
+                  description: Optional committed artifact excerpt on COMPLETED only.
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+    worker:
+      type: http
+      scheme: bearer
+    lease:
+      type: apiKey
+      in: header
+      name: X-Worker-Lease
+  schemas:
+    DocumentMetadata:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tenantId
+      - courseId
+      - fileName
+      - byteSize
+      - documentVersion
+      - pageCount
+      - chunkCount
+      - rawStatus
+      - uiStatus
+      - createdAt
+      - updatedAt
+      - finishedAt
+      - error
+      - extractedText
+      - excerptAvailable
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        fileName:
+          type: string
+        byteSize:
+          type: integer
+          minimum: 0
+        documentVersion:
+          type: integer
+          minimum: 1
+        pageCount:
+          type: integer
+          nullable: true
+        chunkCount:
+          type: integer
+          nullable: true
+        rawStatus:
+          type: string
+          nullable: true
+        uiStatus:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+        createdAt: *id004
+        updatedAt: *id004
+        finishedAt: *id004
+        error:
+          type: object
+          nullable: true
+          properties:
+            reasonCode:
+              type: string
+            message:
+              type: string
+            retryable:
+              type: boolean
+        extractedText:
+          type: string
+          nullable: true
+          maxLength: 4000
+          description: Bounded excerpt committed by trusted worker for the active
+            generation; otherwise null.
+        excerptAvailable:
+          type: boolean
+    ProcessingAttempt:
+      type: object
+      additionalProperties: false
+      required:
+      - attemptId
+      - jobId
+      - status
+      - stage
+      - documentVersion
+      - createdAt
+      - startedAt
+      - finishedAt
+      - heartbeatAt
+      properties:
+        attemptId: *id005
+        jobId: *id006
+        status: *id007
+        stage: *id008
+        documentVersion: *id009
+        createdAt: *id004
+        startedAt: *id004
+        finishedAt: *id004
+        heartbeatAt: *id004

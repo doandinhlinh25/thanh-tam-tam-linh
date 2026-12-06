@@ -29,6 +29,7 @@ class FeedbackService:
         comment: str | None = None,
         tenant_id: str | None = None,
         reason: str | None = None,
+        share_for_review: bool | None = None,
     ) -> dict[str, Any]:
         """Record or update user feedback for an assistant message."""
         # Keep feedback validation and upsert in one short transaction.
@@ -71,6 +72,7 @@ class FeedbackService:
                 reason=reason if reason is not None else existing.reason,
                 created_at=existing.created_at or now,
                 updated_at=now,
+                share_for_review=share_for_review,
             )
         else:
             fb_id = f"fb-{uuid.uuid4().hex[:12]}"
@@ -84,6 +86,7 @@ class FeedbackService:
                 reason=reason,
                 created_at=now,
                 updated_at=now,
+                share_for_review=share_for_review,
             )
 
         try:

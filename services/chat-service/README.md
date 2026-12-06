@@ -38,3 +38,16 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 Chat Service uses its own MongoDB database (`tt_chat_db`). Local development requires a MongoDB replica set because conversation/message/citation and delete operations use multi-document transactions. Configure `MONGODB_URI` and `MONGODB_DATABASE` through environment variables; production credentials must come from deployment secrets. For repository integration tests on Windows with Docker Desktop, run `docker compose -f tests/integration/mongo-replica-set.compose.yaml up -d --wait`, then initialize the member with `docker compose -f tests/integration/mongo-replica-set.compose.yaml exec mongo mongosh --port 27018 --quiet --file /tmp/mongo-init.js`. Set `MONGODB_TEST_URI=mongodb://localhost:27018/?replicaSet=rs0` for pytest; the fixture verifies that the host connection sees a writable `rs0` primary.
+
+## Consent-aware feedback review
+
+`FEEDBACK_REVIEW_ENABLED` defaults false. Existing submission optionally accepts
+`shareForReview`: true explicitly shares a minimal official-course Q/A snapshot,
+false withdraws it, omitted preserves the prior choice. Legacy/personal/mixed
+feedback is private. Tenant owner/admin and assigned lecturers can read scoped
+list/detail/summary only; authors are pseudonymous. Public review requires the
+session and matching X-Tenant-Id; internal summary requires CHAT_REPORTING_TOKEN
+plus a live management proof. Configure TENANT_SERVICE_URL and CHAT_SERVICE_TOKEN.
+See [privacy, indexes and rollout](../../docs/architecture/backend-operations-v1.md)
+and [Chat OpenAPI](../../contracts/openapi/chat.yaml). Frontend opt-in integration
+has not been added in this backend-only change.
