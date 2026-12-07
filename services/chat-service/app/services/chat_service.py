@@ -1,5 +1,6 @@
 """Chat service orchestrating RAG query workflow and persistence."""
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from app.domain.repositories.message_repository import IMessageRepository
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.database.unit_of_work import UnitOfWork
+from app.observability import metrics
 from app.repositories.mongodb.usage_repository import (
     seconds_until_reset,
     utc_day_start,
@@ -125,6 +127,39 @@ class ChatService:
         self.message_repo = message_repo
 
     async def answer_question(
+        self,
+        context: TenantContext,
+        question: str,
+        conversation_id: str | None = None,
+        source_scope: str | None = None,
+    ) -> ChatServiceResult:
+        """Answer a question and record its outcome in Prometheus metrics.
+
+        Outcomes are counted only after the answer is committed, so a failure
+        while persisting is a technical error, not an answer.
+        """
+        started = time.perf_counter()
+        try:
+            result = await self._answer_question(
+                context, question, conversation_id, source_scope
+            )
+        except Exception as exc:
+            status, code = metrics.classify_failure(exc)
+            metrics.record_request(status)
+            if code is not None:
+                metrics.record_technical_error(code)
+            raise
+        else:
+            metrics.record_request(result.status)
+            if result.status == "insufficient_evidence":
+                reason = (result.metadata or {}).get("reason", "insufficient_evidence")
+                metrics.record_refusal(reason)
+            metrics.record_tokens(result.metadata)
+            return result
+        finally:
+            metrics.observe_step("total", time.perf_counter() - started)
+
+    async def _answer_question(
         self,
         context: TenantContext,
         question: str,

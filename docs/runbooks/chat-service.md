@@ -46,10 +46,30 @@ uv run --extra dev python -m pytest tests/integration/test_mongodb_principal_iso
    `uv run python -m scripts.mongodb_migrate`
    The script also drops the legacy `model_usage.usage_request` index. Application code never wrote to that index.
 2. Start the service and check:
-   - `GET /health/live` returns `200 {"status":"alive"}` once the process is up.
-   - `GET /health/ready` returns `200` only when the LLM configuration is present. A `503` means the LLM configuration is missing.
+   - `GET /health/live` returns `200 {"status":"alive"}` once the process is up. It never touches the database, so a database outage does not restart the process.
+   - `GET /health/ready` returns `200 {"status":"ready"}` only when the LLM configuration is present **and** MongoDB answers a `ping` within `READINESS_MONGO_TIMEOUT_SECONDS` (default 2 s). Otherwise it returns `503 {"status":"not_ready","checks":{"config":"ok|fail","mongodb":"ok|fail|skipped"}}`; the body never contains the URI or error details. The result is cached for `READINESS_CACHE_SECONDS` (default 5 s). Readiness does not call Tenant, Auth or Retrieval.
+   - Emergency switch: `READINESS_CHECK_MONGODB=false` restores config-only readiness (for example during a planned replica-set election), then set it back.
    - Startup fails fast if the Tenant, Auth or Retrieval configuration is invalid (`Settings.validate_chat_authorization`).
 3. Smoke test: send one authorized course chat request through the gateway. Confirm that a `model_usage` document exists for that tenant.
+
+### Metrics
+
+`GET /metrics` serves Prometheus text format. It is **internal**: it is not in the OpenAPI document and not under `/api/v1`. **Never add a public gateway route for it**; scrape it from inside the cluster network. Values are per process: with several uvicorn workers, each worker reports its own numbers unless Prometheus multiprocess mode is configured (not done).
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `chat_requests_total` | `status` = `answered`, `insufficient_evidence`, `client_error`, `quota_exceeded`, `technical_error` | Outcome of each chat question. Answers are counted only after they are committed. |
+| `chat_latency_seconds` | `step` = `retrieval` (includes actor delegation), `llm`, `total` | Histogram, buckets up to 60 s. |
+| `chat_refusals_total` | `reason` = `empty_query`, `insufficient_evidence`, `semantic_refusal` | Safe refusals. |
+| `chat_technical_errors_total` | `code` = Chat's own error codes (`RETRIEVAL_*`, `LLM_*`, `AUTH_*`), `UNHANDLED`, `OTHER` | Failures that are not client errors. |
+| `chat_llm_tokens_total` | `kind` = `prompt`, `completion` | Tokens reported by the provider. |
+
+Labels never contain tenant, course, user, conversation or request identifiers; per-tenant and per-course figures come from `tt_chat_db.model_usage`. Unknown label values are collapsed to `other`/`OTHER`.
+
+Starting points for alerts (tune on real traffic):
+- `sum(rate(chat_requests_total{status="technical_error"}[5m])) / sum(rate(chat_requests_total[5m])) > 0.05`
+- `histogram_quantile(0.95, sum by (le) (rate(chat_latency_seconds_bucket{step="total"}[5m]))) > 20`
+- any increase of `chat_technical_errors_total{code="LLM_PROVIDER_RATE_LIMITED"}` or `{code="RETRIEVAL_SERVICE_UNAVAILABLE"}`
 
 ## 4. Usage and quota operations
 
