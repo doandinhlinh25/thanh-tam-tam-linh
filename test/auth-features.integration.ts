@@ -144,6 +144,7 @@ const startService = async (
       ALLOWED_ORIGINS: origin,
       AUTH_SERVICE_URL: authUrl,
       AUTH_TENANT_TOKEN: serviceKey,
+      AUTH_REGISTRATION_ENABLED: "true",
       DOCUMENT_SERVICE_TOKEN: documentKey,
       CHAT_SERVICE_TOKEN: chatKey,
       ...(service === "auth-service"
@@ -298,6 +299,58 @@ const challenge = async (email: string, credential = password, rememberPassword 
   assert.equal(response.body.csrfToken, undefined);
   return response.body.data.challengeToken as string;
 };
+
+test("registration: real account, separate login, no tenant privileges and session revocation", async () => {
+  const email = "registered@example.com";
+  const registered = await api("POST", "/register", { fullName: "Registered User", email, password, confirmPassword: password });
+  assert.equal(registered.status, 201, JSON.stringify(registered.body));
+  assert.equal(registered.setCookie, null);
+  assert.deepEqual(Object.keys(registered.body.account).sort(), ["id", "fullName", "email", "platformRole", "status", "emailVerifiedAt"].sort());
+  assert.equal(registered.body.account.platformRole, "user");
+  assert.equal(registered.body.account.status, "active");
+  assert.equal(registered.body.account.emailVerifiedAt, null);
+  assert.equal(await authDb.collection("auth_sessions").countDocuments({ userId: new mongoose.Types.ObjectId(registered.body.account.id) }), 0);
+  const stored = await authDb.collection("accounts-admin").findOne({ email });
+  assert.match(stored!.password, /^\$2[aby]\$/);
+  assert.equal(stored!.authVersion, 0);
+  assert.equal((await api("POST", "/login", { email, password: "wrong" })).status, 401);
+  const signed = await api("POST", "/login", { email, password });
+  assert.equal(signed.status, 200);
+  const session = asSession(signed);
+  assert.equal((await api("GET", "/me", undefined, session)).status, 200);
+  const targetTenant = new mongoose.Types.ObjectId();
+  const targetCourse = new mongoose.Types.ObjectId();
+  await tenantDb.collection("tenants").insertOne({ _id: targetTenant, name: "Registration ACL", code: "REG-ACL", status: "active", deleted: false });
+  await tenantDb.collection("courses").insertOne({ _id: targetCourse, tenantId: targetTenant, code: "REG-101", name: "Registration ACL Course", status: "active", deleted: false });
+  assert.equal(await tenantDb.collection("tenant_memberships").countDocuments({ userId: new mongoose.Types.ObjectId(registered.body.account.id) }), 0);
+  assert.equal((await request(tenantUrl, "POST", "/internal/authorization/course", { courseId: targetCourse.toString() }, session, { Authorization: "Bearer " + documentKey })).status, 403);
+  assert.equal((await request(tenantUrl, "POST", "/internal/authorization/check", { tenantId: targetTenant.toString(), courseId: targetCourse.toString(), action: "chat:ask" }, session, { Authorization: "Bearer " + chatKey })).status, 403);
+  assert.equal((await request(authUrl, "POST", "/admin/account-admin/create", { fullName: "Cannot Escalate", email: "escalate@example.com", password, confirmPassword: password, status: "active" }, session)).status, 403);
+  assert.equal((await api("POST", "/logout", {}, { cookie: signed.cookie })).status, 403);
+  assert.equal((await api("POST", "/logout", {}, session)).status, 200);
+  assert.equal((await api("GET", "/me", undefined, session)).status, 401);
+});
+
+test("registration: reserved, inactive, deleted and concurrent duplicate emails never overwrite accounts", async () => {
+  const payload = { fullName: "Registration Race", email: "race-registration@example.com", password, confirmPassword: password };
+  const results = await Promise.all([api("POST", "/register", payload), api("POST", "/register", payload)]);
+  assert.deepEqual(results.map((item) => item.status).sort(), [201, 409]);
+  assert.equal(results.find((item) => item.status === 409)!.body.reasonCode, "REGISTRATION_EMAIL_UNAVAILABLE");
+  assert.equal(await authDb.collection("accounts-admin").countDocuments({ email: payload.email }), 1);
+  for (const status of ["initial", "inactive", "active"]) {
+    await authDb.collection("rate_limits").deleteMany({});
+    await authDb.collection("accounts-admin").updateOne({ email: payload.email }, { $set: { status, deleted: status === "active" } });
+    const before = await authDb.collection("accounts-admin").findOne({ email: payload.email });
+    const duplicate = await api("POST", "/register", { ...payload, email: " RACE-REGISTRATION@EXAMPLE.COM ", password: "Changed-password-2026!", confirmPassword: "Changed-password-2026!" });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.reasonCode, "REGISTRATION_EMAIL_UNAVAILABLE");
+    assert.deepEqual(await authDb.collection("accounts-admin").findOne({ email: payload.email }), before);
+  }
+  await authDb.collection("rate_limits").deleteMany({});
+  const reserved = await api("POST", "/register", { ...payload, email: " SUPER-ADMIN@EXAMPLE.COM " });
+  assert.equal(reserved.status, 409);
+  assert.equal(reserved.body.reasonCode, "REGISTRATION_EMAIL_UNAVAILABLE");
+});
 
 test("sessions: legacy denial, owner isolation, current revoke, logout CSRF and server revocation", async () => {
   const first = await newUser("session-user");

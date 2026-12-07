@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { registerPost } from "../../controllers/admin/registration.controller";
+import { registrationGuard, validateRegistration } from "../../dto/request/registration.request";
+import { registration } from "../../configs/registration.config";
 import * as accountController from "../../controllers/admin/account.controller";
 import * as accountValidate from "../../validates/admin/account.validate";
 import { verifyToken } from "../../middlewares/admin/auth.middleware";
@@ -12,6 +15,13 @@ import {
 
 const router = Router();
 router.use(verifyOrigin);
+router.post(
+  "/register",
+  registrationGuard,
+  rateLimit("register", registration.limit, registration.windowSeconds),
+  validateRegistration,
+  registerPost
+);
 router.post(
   "/login",
   rateLimit("login", 15, 900),

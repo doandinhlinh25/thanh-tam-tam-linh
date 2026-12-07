@@ -1,6 +1,7 @@
 # Actor Delegation v1 — Auth/Tenant/Document/Retrieval
 
-Implementation branch: `feat/duy-tam-actor-delegation-20261129`, based directly on main8aaceec.
+Integrated dependency branch: `feat/duy-tam-actor-session-handoff-20261130`, combines Auth/Session
+PR17 head6ac48a1 and Actor Delegation PR18 heade0d0065. Contract version1.0.1; main is not merged/deployed.
 Contract: [OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml).
 Examples: [JSON](../../contracts/examples/actor-delegation.v1.json).
 
@@ -93,11 +94,15 @@ The additive actor_delegations collection has unique referenceHash and TTL expir
 Revoke is idempotent and immediately affects subsequent checks; requests already in flight are not a
 distributed transaction. Recheck immediately before releasing data and discard results on any error.
 
-**Main limitation:** logout currently clears a cookie and does not revoke the JWT server-side.
-Consequently cookie logout alone does not immediately invalidate an already minted reference.
-Chat must explicitly revoke when done/cancelled and expiry bounds lifetime. This task does not import
-PR17 or change legacy logout. If PR17 is integrated separately, getIdentity will also enforce its server
-session checks, but that integration must be retested rather than claimed as deployed here.
+**Integrated profile:** AuthService.getIdentity invokes SessionService.verify against current session,
+principal and security version on every delegation introspection. Single-session revoke, logout,
+logout-all and parent-session expiry deny already minted references with ACTOR_SESSION_INVALID403,
+even while their own TTL remains valid and without explicitly revoking their delegation rows.
+Membership API revoke keeps the Auth session valid but Tenant returns COURSE_ACCESS_DENIED403.
+These scenarios are tested through real Auth/Tenant APIs in the integrated branch, not inferred from
+two separate PR results. Main/standalone PR18 still lack this combined profile until separately merged.
+Explicit reference revoke on completion/cancellation remains appropriate cleanup. No distributed
+transaction is claimed for requests already in flight; always recheck before releasing candidates.
 
 ## Document adapter and search-owner responsibilities
 

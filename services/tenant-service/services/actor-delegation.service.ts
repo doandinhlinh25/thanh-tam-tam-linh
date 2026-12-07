@@ -89,10 +89,16 @@ export class ActorDelegationService {
     }
     try {
       payload = await response.json();
-    } catch {
+    } catch (error) {
+      if (error instanceof SyntaxError)
+        throw new ActorDelegationError(
+          "AUTH_RESPONSE_INVALID",
+          "Auth trả response không hợp lệ!",
+          503
+        );
       throw new ActorDelegationError(
-        "AUTH_RESPONSE_INVALID",
-        "Auth trả response không hợp lệ!",
+        "AUTH_DEPENDENCY_UNAVAILABLE",
+        "Không đọc được response Auth trong thời hạn!",
         503
       );
     }
