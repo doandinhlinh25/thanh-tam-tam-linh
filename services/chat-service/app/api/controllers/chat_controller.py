@@ -1,5 +1,6 @@
 """Chat controller handling RAG QA endpoints."""
 
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -25,6 +26,16 @@ router = APIRouter()
 _UOW_DEPENDENCY = Depends(get_uow)
 _COURSE_CONTEXT_DEPENDENCY = Depends(get_course_chat_context)
 _MUTATING_CONTEXT_DEPENDENCY = Depends(get_mutating_verified_tenant_context)
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _resolve_request_id(header_value: str | None, context_id: str | None) -> str:
+    """Accept a bounded, safe correlation id or fall back to the middleware UUID."""
+    if header_value and _SAFE_REQUEST_ID.fullmatch(header_value):
+        return header_value
+    if context_id and _SAFE_REQUEST_ID.fullmatch(context_id):
+        return context_id
+    return f"req-{uuid.uuid4().hex[:12]}"
 
 
 def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
@@ -108,7 +119,7 @@ async def ask_course_chat(
     chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
 ):
     """Ask a question using authorized course and personal documents."""
-    req_id = x_request_id or context.request_id or f"req-{uuid.uuid4().hex[:12]}"
+    req_id = _resolve_request_id(x_request_id, context.request_id)
     context = TenantContext(
         tenant_id=context.tenant_id,
         user_id=context.user_id,

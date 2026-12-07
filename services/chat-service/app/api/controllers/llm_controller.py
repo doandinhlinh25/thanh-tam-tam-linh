@@ -3,13 +3,14 @@
 import secrets
 import time
 import uuid
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.ai.llm.base import LLMProvider
 from app.ai.llm.providers.openai_provider import OpenAIProvider
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, secret_value
 from app.schemas.llm import ErrorBody, GenerateRequest, GenerateResponse, Output
 from app.services.errors import LLMServiceError
 from app.services.llm_service import LLMService
@@ -20,9 +21,20 @@ _SETTINGS_DEPENDENCY = Depends(get_settings)
 _BEARER_DEPENDENCY = Depends(bearer)
 
 
-def get_provider(settings: Settings = _SETTINGS_DEPENDENCY) -> LLMProvider:
-    """Tạo provider mặc định; test có thể override dependency này."""
-    return OpenAIProvider(settings)
+async def get_provider(
+    request: Request,
+    settings: Settings = _SETTINGS_DEPENDENCY,
+) -> AsyncIterator[LLMProvider]:
+    """Reuse app-scoped LLM provider when available; otherwise create and close per request."""
+    app_provider = getattr(request.app.state, "llm_provider", None)
+    if app_provider is not None:
+        yield app_provider
+        return
+    provider = OpenAIProvider(settings)
+    try:
+        yield provider
+    finally:
+        await provider.aclose()
 
 
 _PROVIDER_DEPENDENCY = Depends(get_provider)
@@ -79,11 +91,12 @@ async def generate(
     """Xác thực bearer token rồi gọi application service."""
     request_id = resolve_request_id(request, x_request_id)
 
+    expected_token = secret_value(settings.llm_api_access_token)
     if (
         credentials is None
         or credentials.scheme.lower() != "bearer"
-        or not settings.llm_api_access_token
-        or not secrets.compare_digest(credentials.credentials, settings.llm_api_access_token)
+        or not expected_token
+        or not secrets.compare_digest(credentials.credentials, expected_token)
     ):
         raise LLMServiceErrorWithStatus(
             "LLM_UNAUTHORIZED", 401, "Bearer token không hợp lệ", request_id

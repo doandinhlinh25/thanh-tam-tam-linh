@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.exceptions import AppBaseException
+from app.core.logging import logger
 from app.services.errors import LLMServiceError
 
 
@@ -143,6 +144,9 @@ def register_error_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         """Handle unexpected exceptions gracefully without leaking sensitive info."""
+        logger.exception(
+            "Unhandled exception on %s %s", request.method, request.url.path
+        )
         if "/internal/llm" in request.url.path:
             return JSONResponse(
                 status_code=500,
@@ -152,6 +156,23 @@ def register_error_handlers(app: FastAPI) -> None:
                         "code": "LLM_INTERNAL_ERROR",
                         "message": "Lỗi máy chủ nội bộ",
                     },
+                },
+            )
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "successful": False,
+                    "data": None,
+                    "error": {
+                        "errorCode": "INTERNAL_SERVER_ERROR",
+                        "errorMessage": "Internal server error.",
+                        "fieldErrors": {},
+                        "code": "INTERNAL_SERVER_ERROR",
+                        "message": "Internal server error.",
+                        "details": {},
+                    },
+                    "success": False,
                 },
             )
         return JSONResponse(

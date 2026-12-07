@@ -73,10 +73,10 @@ def _load_completed(path: Path) -> dict[str, Observation]:
 
 def _real_provider():
     from app.ai.llm.factory import LLMFactory
-    from app.core.config import Settings
+    from app.core.config import Settings, secret_value
 
     settings = Settings()
-    if not (settings.LLM_API_KEY or "").strip() or not (settings.LLM_MODEL or "").strip():
+    if not secret_value(settings.LLM_API_KEY).strip() or not (settings.LLM_MODEL or "").strip():
         raise ValueError("llm mode needs LLM_API_KEY and LLM_MODEL (set them in .env)")
     return LLMFactory.get_provider(settings), settings.LLM_MODEL
 

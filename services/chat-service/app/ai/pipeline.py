@@ -216,7 +216,18 @@ class AIPipeline:
             return PipelineResult(
                 "insufficient_evidence",
                 RefusalPolicy.get_refusal("insufficient_evidence"),
-                metadata={**common, "reason": "semantic_refusal", "llm_called": True},
+                metadata={
+                    **common,
+                    "latency_ms": int((time.perf_counter() - started) * 1000),
+                    "reason": "semantic_refusal",
+                    "llm_called": True,
+                    "llm_model": getattr(response, "model", ""),
+                    "model": getattr(response, "model", ""),
+                    "prompt_version": "v1",
+                    "prompt_tokens": getattr(response, "prompt_tokens", 0),
+                    "completion_tokens": getattr(response, "completion_tokens", 0),
+                    "total_tokens": getattr(response, "total_tokens", 0),
+                },
                 retrieval_provenance=provenance,
             )
         if not self.citation_validator.validate_citations(parsed.text, candidates):
@@ -232,6 +243,7 @@ class AIPipeline:
             citations,
             {
                 **common,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
                 "llm_called": True,
                 "llm_model": getattr(response, "model", ""),
                 "model": getattr(response, "model", ""),
