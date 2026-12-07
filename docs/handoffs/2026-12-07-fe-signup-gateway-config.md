@@ -56,3 +56,10 @@
 - Live suite đã có explicit environment/opt-in và safe diagnostics, nhưng live gateway/accounts/factors chưa được bàn giao: **BLOCKED**, không có live request/account write. Actual screen reader/native zoom cũng **BLOCKED**; keyboard/viewport/layout fixture evidence đã có. Không dùng fixture/local synthetic proxy PASS làm chứng nhận gateway thật.
 - Pre-publication recheck: remote main vẫn `7792d1e`, feature/head `e399afd`; PR33 OPEN/Draft/MERGEABLE, REVIEW_REQUIRED, autoMergeRequest null; CI old head vẫn fail Auth scope gate. Source/config fingerprint trong report; backend/contracts/deps/workflows/root scripts không đổi.
 - Tiếp tục publication theo user authorization trước đó, chỉ commit/push vào existing PR33, không merge/auto-merge. Formal Test/Review cho diff mới chưa chạy; next `$test`.
+
+### Cook publication read-back — 2026-12-07 — Codex
+
+- Source/config/docs commit `e9eaae5cba9760ccaa5bf0cce928d53b0dff9b3d` (`feat(frontend): add signup and configurable gateway proxies`) đã push thành công vào `origin/feat/frontend-auth-foundation`.
+- PR33 title/body đã cập nhật theo implementation mới, current checks và limits. GitHub read-back xác nhận source head đúng `e9eaae5`, OPEN/Draft, base main, MERGEABLE, REVIEW_REQUIRED và autoMergeRequest null. Không merge, không yêu cầu hay bỏ qua reviewer approval.
+- Source-head CI run [47867791133](https://github.com/doandinhlinh25/thanh-tam-tam-linh/actions/runs/47867791133), job146798720458: FAILURE tại `Enforce Auth and Actor dependency scope`; npm ci, build/regression, typecheck và Document regression đều SKIPPED. Không gọi đây là FE test failure hoặc CI PASS. Maintainer vẫn cần xử lý FE workflow scope theo quy trình riêng.
+- Sau commit/push, FE source/config fingerprint vẫn khớp final checks và worktree sạch. Follow-up chỉ cập nhật record publication này và plan/report; không đổi tested source, không chạy lại completed stages để publish metadata. Final remote/document-head được kiểm tra ngoài commit để tránh tự tham chiếu SHA.

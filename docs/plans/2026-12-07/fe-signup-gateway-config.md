@@ -152,7 +152,7 @@ Sau khi T6/T8 tạo files mới, thêm kiểm tra tương ứng bằng `node --t
 - [x] AC7: typecheck/build, 217 unit/component, 7 demo + 13 Auth Chromium, 8 deployment tests PASS trong Cook.
 - [ ] AC8: **BLOCKED live** — suite/preflight đã chuẩn bị nhưng chưa có public target/isolated accounts; Auth vẫn false mặc định.
 - [ ] AC9: **PARTIAL** — labels/error/focus/keyboard, narrow/wide layout và fixture text-zoom có evidence; screen-reader/native zoom **BLOCKED**, không gọi PASS.
-- [x] AC10 (local): changed-path/dependency/artifact checks và docs hoàn tất; publication giữ Draft/no-merge. Remote read-back ghi tại handoff sau push.
+- [x] AC10: changed-path/dependency/artifact checks và docs hoàn tất; source `e9eaae5` đã push, PR33 read-back OPEN/Draft/no-auto-merge. CI Auth scope gate/review-required vẫn chưa giải quyết; chi tiết tại handoff.
 
 Cook evidence, limitations và exact commands nằm trong [Cook report](../../reports/2026-12-07/2026-12-07-fe-signup-gateway-config-cook.md). Những check trên là implementation verification; Test/Review chính thức cho diff mới chưa chạy.
 
