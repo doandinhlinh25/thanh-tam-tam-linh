@@ -1,0 +1,23 @@
+import { useEffect, useRef } from "react";
+import { Navigate, Link } from "react-router-dom";
+import { useAuthSession } from "../model/AuthSessionProvider";
+import { RetryAction } from "../components/RetryAction";
+
+export function AccountPage() {
+  const { state, session } = useAuthSession();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (state.phase === "authenticated") heading.current?.focus(); }, [state.phase]);
+  if (["anonymous", "unavailable", "mfa", "factor-pending", "login-pending"].includes(state.phase)) return <Navigate to="/login" replace />;
+  return <main className="real-auth-page"><section className="real-auth-card">
+    <Link className="real-auth-brand" to="/login">Minh Tâm</Link>
+    <h1 ref={heading} tabIndex={-1}>Tài khoản của bạn</h1>
+    {state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">{state.phase === "logout-pending" ? "Đang đăng xuất…" : "Đang kiểm tra phiên…"}</p>
+      : state.phase === "error" ? <><p role="alert">{state.message}</p><RetryAction retryAt={state.retryAt} onRetry={session.refresh}>Thử lại</RetryAction></>
+      : state.account && <>
+        <dl className="real-account-details"><dt>Họ và tên</dt><dd>{state.account.fullName}</dd><dt>Email</dt><dd>{state.account.email}</dd><dt>Xác minh hai bước</dt><dd>{state.account.mfaEnabled ? "Đã bật" : "Chưa bật"}</dd></dl>
+        {state.message && <p className="auth-error" role="alert">{state.message}</p>}
+        <RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction>
+      </>}
+    <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>
+  </section></main>;
+}

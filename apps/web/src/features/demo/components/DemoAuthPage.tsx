@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../../../shared/ui/Icon";
-import { demoAccounts, demoPassword } from "../../demo/adapters/demoData";
+import { demoAccounts, demoPassword } from "../adapters/demoData";
 import { demoRoleLabels } from "../../../shared/domain/roles";
 import type { DemoAccount, DemoRole, DemoUser } from "../../../shared/domain/types";
 
@@ -10,7 +10,7 @@ function publicDemoUser(account: DemoAccount): DemoUser {
   return { id: account.id, name: account.name, email: account.email, role: account.role, courseIds: account.courseIds };
 }
 
-export function AuthPage({ initialMode = "login", onModeChange, onLogin, onSignup }: {
+export function DemoAuthPage({ initialMode = "login", onModeChange, onLogin, onSignup }: {
   initialMode?: AuthMode;
   onModeChange: (mode: AuthMode) => void;
   onLogin: (user: DemoUser) => void;

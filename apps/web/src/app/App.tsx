@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate, Outlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { SearchInput, Toast } from "../shared/ui/Primitives";
-import { AuthPage } from "../features/auth/components/AuthPage";
+import { DemoAuthPage } from "../features/demo/components/DemoAuthPage";
+import { AuthSessionProvider } from "../features/auth/model/AuthSessionProvider";
+import { LoginPage } from "../features/auth/pages/LoginPage";
+import { AccountPage } from "../features/auth/pages/AccountPage";
 import { demoRoleLabels } from "../shared/domain/roles";
 import { demoEvaluationMetrics, demoEvaluationQuestionScores, initialCourses, initialDocuments, initialEvaluation, initialFeedback, initialQuestions, initialSettings } from "../features/demo/adapters/mockData";
 import { CoursesPage } from "../features/courses/pages/CoursesPage";
@@ -160,12 +163,12 @@ export function AdminWorkspace({ user, onLogout }: { user: DemoUser; onLogout: (
   );
 }
 
-export default function App() {
+function DemoRoutes() {
   const [session, setSession] = useState<DemoUser | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const mode = location.pathname === routes.signup ? "signup" : "login";
+  const mode = location.pathname === routes.demo.signup ? "signup" : "login";
   const enterDemo = (user: DemoUser) => {
     queryClient.clear();
     setSession(user);
@@ -174,10 +177,10 @@ export default function App() {
   const logout = () => {
     setSession(null);
     queryClient.clear();
-    navigate(routes.login, { replace: true });
+    navigate(routes.demo.login, { replace: true });
   };
   const workspace = (role: DemoRole) => {
-    if (!session) return <Navigate to={routes.login} replace />;
+    if (!session) return <Navigate to={routes.demo.login} replace />;
     if (session.role !== role) return <Navigate to={getRoleHomePath(session.role)} replace />;
     if (role === "student") return <StudentWorkspace user={session} onLogout={logout} />;
     if (role === "teacher") return <TeacherWorkspace user={session} onLogout={logout} />;
@@ -185,9 +188,9 @@ export default function App() {
   };
 
   return <Routes>
-    <Route path="/" element={<Navigate to={routes.login} replace />} />
-    <Route path={routes.login} element={<AuthPage initialMode="login" onModeChange={(nextMode) => navigate(nextMode === "signup" ? routes.signup : routes.login)} onLogin={enterDemo} onSignup={enterDemo} />} />
-    <Route path={routes.signup} element={<AuthPage initialMode={mode} onModeChange={(nextMode) => navigate(nextMode === "signup" ? routes.signup : routes.login)} onLogin={enterDemo} onSignup={enterDemo} />} />
+    <Route path="/" element={<Navigate to={routes.demo.login} replace />} />
+    <Route path={routes.demo.login} element={<DemoAuthPage initialMode="login" onModeChange={(nextMode) => navigate(nextMode === "signup" ? routes.demo.signup : routes.demo.login)} onLogin={enterDemo} onSignup={enterDemo} />} />
+    <Route path={routes.demo.signup} element={<DemoAuthPage initialMode={mode} onModeChange={(nextMode) => navigate(nextMode === "signup" ? routes.demo.signup : routes.demo.login)} onLogin={enterDemo} onSignup={enterDemo} />} />
     <Route path="/student" element={<Navigate to={routes.student.home} replace />} />
     <Route path="/teacher" element={<Navigate to={routes.teacher.home} replace />} />
     <Route path="/admin" element={<Navigate to={routes.admin.overview} replace />} />
@@ -195,5 +198,17 @@ export default function App() {
     <Route path="/teacher/*" element={workspace("teacher")} />
     <Route path="/admin/*" element={workspace("admin")} />
     <Route path="*" element={<NotFoundPage />} />
+  </Routes>;
+}
+
+export default function App() {
+  return <Routes>
+    <Route path="/" element={<Navigate to={routes.login} replace />} />
+    <Route element={<AuthSessionProvider><Outlet /></AuthSessionProvider>}>
+      <Route path={routes.login} element={<LoginPage />} />
+      <Route path={routes.account} element={<AccountPage />} />
+    </Route>
+    <Route path="/signup" element={<Navigate to={routes.demo.signup} replace />} />
+    <Route path="*" element={<DemoRoutes />} />
   </Routes>;
 }
