@@ -1,12 +1,12 @@
 # Plan: Signup thật và cấu hình gateway cho FE
 
 - Task ID: `2026-12-07-fe-signup-gateway-config`.
-- Status: **DRAFT — chờ duyệt implementation plan trước Cook**.
+- Status: **APPROVED (by user, 2026-12-07) — Cook authorized by `$cook`**.
 - Date: 07/12/2026, `Asia/Ho_Chi_Minh`.
 - Inputs: [Scout và FE follow-up](../../reports/2026-12-07/2026-12-07-gateway-auth-fe-readiness-scout.md), [handoff mới](../../handoffs/2026-12-07-fe-signup-gateway-config.md), Auth OpenAPI và DTO trên main, FE foundation Test/Review ngày 05/12.
 - Baseline: `feat/frontend-auth-foundation@204d99ccadda7ef061f702b5d732fe1b6af145fe`, từ verified `origin/main@7792d1e`.
 - Existing PR: [#33 — FE Auth foundation](https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/33), Draft/open, auto-merge tắt.
-- Direction: user chỉ làm FE, đã yêu cầu push/tạo PR không merge rồi tiếp tục các ưu tiên signup/config/tests. Direction được dùng lại; không lặp Scout/BA/Analyze đã có. **Chưa có approval cho implementation plan mới này.**
+- Direction: user chỉ làm FE, đã yêu cầu push/tạo PR không merge rồi tiếp tục các ưu tiên signup/config/tests. Direction được dùng lại; không lặp Scout/BA/Analyze đã có. User đã duyệt implementation plan bằng `$cook` ngày 07/12/2026. Cook bắt đầu ở `e399afd` (chỉ thêm plan/handoff so với source baseline `204d99c`).
 
 ## 1. Objective and background
 
@@ -22,7 +22,7 @@ Mốc FE preparation hoàn thành bằng contract fixtures và kiểm tra cấu 
 
 Giữ `/account` làm đích sau login. Giữ `/demo/login` và `/demo/signup`; `/signup` sẽ trở thành route signup thật theo direction mới. Không có role picker trong signup thật và không suy tenant role từ platformRole.
 
-## 3. Current-state findings
+## 3. Findings at the pre-Cook baseline
 
 - **Verified:** foundation đã push tại `204d99c`, PR #33 Draft/open, head khớp remote và không có auto-merge. Các thay đổi local cũ ở worktree `feat/fe-auth-session` được giữ nguyên.
 - **Verified:** 65 file src/e2e/config foundation trùng hoàn toàn snapshot đã typecheck/build và chạy 148 Vitest PASS ngày 07/12. Đây là baseline kế thừa, không phải test mới cho tính năng signup chưa triển khai.
@@ -66,11 +66,11 @@ Giữ `/account` làm đích sau login. Giữ `/demo/login` và `/demo/signup`; 
 | --- | --- | --- |
 | `apps/web/src/features/auth/api/authApi.types.ts`, `authApi.ts`, `authApi.test.ts` | Registration DTO/operation/strict success and failure decoding; update typed test doubles | T1 |
 | `apps/web/src/features/auth/components/RegistrationForm.tsx`, `RegistrationForm.test.tsx` (new) | Fields/validation/pending/error/cooldown and sensitive-value lifecycle | T2 |
-| `apps/web/src/features/auth/pages/SignupPage.tsx` (new), `LoginPage.tsx`, `AuthPages.test.tsx` | Signup outcome and safe login email notice | T3 |
+| `apps/web/src/features/auth/pages/SignupPage.tsx`, `SignupPage.test.tsx` (new), `LoginPage.tsx`, `AuthPages.test.tsx` | Signup outcome and safe login email notice; focused page coverage | T3 |
 | `apps/web/src/app/App.tsx`, `routes.ts`, `Providers.tsx` | Real signup route, links and real/demo query lifetime | T3 |
 | `apps/web/src/shared/api/gatewayConfig.ts`, `gatewayConfig.test.ts` (new), `httpTransport.ts`, `httpTransport.test.ts` | Pure config normalization/validation and request boundary | T4 |
 | `apps/web/vite.config.ts`, `src/vite-env.d.ts`, `.env.example` | Dev server proxy/TLS inputs and public env docs/types | T5 |
-| `apps/web/Dockerfile`, `nginx.conf` to `nginx/default.conf.template`, `docker-entrypoint.d/15-gateway-config.sh` (new) | Build args, parameterized verified upstream and config validation | T6 |
+| `apps/web/Dockerfile`, `nginx.conf` to `nginx/default.conf.template`, `docker-entrypoint.d/15-gateway-config.envsh` (new) | Build args, parameterized verified upstream and sourced config validation | T6 |
 | `apps/web/test/gateway-deployment.test.mjs` (new) | Server/container config generation/failure tests | T6 |
 | `apps/web/src/test/authFixtures.ts`, Auth typed test doubles, `e2e/auth.fixture.spec.ts`, `e2e/auth.disabled.spec.ts` | Registration fixtures/journey plus preserved baseline assertions | T7 |
 | `apps/web/playwright.live.config.ts`, `e2e/auth.live.spec.ts` (new), existing Playwright configs | Isolated real-target smoke; exclude live from default/fixture runs | T8 |
@@ -143,16 +143,18 @@ Sau khi T6/T8 tạo files mới, thêm kiểm tra tương ứng bằng `node --t
 
 ## 10. Acceptance criteria
 
-- [ ] AC1: register gửi đúng payload và chỉ xác nhận success đúng 201/DTO, không tạo session/token phía FE.
-- [ ] AC2: validation/normalization khớp registration contract, không đổi semantics login.
-- [ ] AC3: error/retry/pending/ambiguous states rõ, không double POST hoặc auto replay.
-- [ ] AC4: `/signup` thật, default-disabled/demo/account routes và success handoff đúng.
-- [ ] AC5: public gateway config normalize/validate đúng, browser requests vẫn credentialed và giữ path/origin boundary.
-- [ ] AC6: dev/build/container config được kiểm chứng hoặc ghi tool-specific BLOCKED; TLS/Origin/cookie không bị hạ enforcement.
-- [ ] AC7: typecheck/build/unit và fixture browser regressions PASS với exact commands/snapshot; failures ghi đúng.
-- [ ] AC8: live smoke có explicit target/evidence; chưa có environment thì BLOCKED và chưa bật live mặc định.
-- [ ] AC9: có accessibility evidence tương ứng; screen-reader/native zoom chưa chạy được không đánh PASS.
-- [ ] AC10: scope FE/deps/secrets/user work bảo toàn; docs và PR thể hiện đúng readiness, không merge/auto-merge.
+- [x] AC1: exact payload/strict 201/DTO và no-session handoff có API/page/browser fixture evidence.
+- [x] AC2: normalization, UTF-16/UTF-8 boundaries và unchanged login có component/regression evidence.
+- [x] AC3: validation/403/409/429/pending/uncertain/no-replay có unit và browser evidence.
+- [x] AC4: real signup, default-disabled/demo/account routes và login handoff có page/browser evidence.
+- [x] AC5: origin helper/transport matrix và actual proxy path/header/cookie probes PASS.
+- [x] AC6: actual Vite/Nginx HTTP/verified HTTPS/untrusted-certificate probes, image build PASS; không TLS bypass.
+- [x] AC7: typecheck/build, 217 unit/component, 7 demo + 13 Auth Chromium, 8 deployment tests PASS trong Cook.
+- [ ] AC8: **BLOCKED live** — suite/preflight đã chuẩn bị nhưng chưa có public target/isolated accounts; Auth vẫn false mặc định.
+- [ ] AC9: **PARTIAL** — labels/error/focus/keyboard, narrow/wide layout và fixture text-zoom có evidence; screen-reader/native zoom **BLOCKED**, không gọi PASS.
+- [x] AC10 (local): changed-path/dependency/artifact checks và docs hoàn tất; publication giữ Draft/no-merge. Remote read-back ghi tại handoff sau push.
+
+Cook evidence, limitations và exact commands nằm trong [Cook report](../../reports/2026-12-07/2026-12-07-fe-signup-gateway-config-cook.md). Những check trên là implementation verification; Test/Review chính thức cho diff mới chưa chạy.
 
 ## 11. Rollback or recovery
 
@@ -167,10 +169,10 @@ Sau khi T6/T8 tạo files mới, thêm kiểm tra tương ứng bằng `node --t
 - [x] Source/contract hiện tại và existing Scout/Test/Review đã đủ để lập plan, không lặp stages.
 - [x] User direction FE-only và lệnh push/PR/no-merge được ghi; PR #33 đã tạo, head 204d99c.
 - [x] Plan có scope, files, ordered tasks, dependencies, AC/check mapping và recovery.
-- [ ] User duyệt implementation plan; đổi status APPROVED và ghi approval trước Cook.
-- [ ] Cook mở/follow specialist skills: frontend-api-integration, frontend-forms, frontend-security, frontend-ui-engineering, frontend-testing; frontend-git-flow cho publication/branch checks.
-- [ ] T1–T9 hoàn tất hoặc ghi rõ phần deferred/BLOCKED theo dependency.
+- [x] User duyệt implementation plan bằng `$cook`; status APPROVED và approval ghi trước Cook.
+- [x] Cook mở/follow specialist skills: frontend-api-integration, frontend-forms, frontend-security, frontend-ui-engineering, frontend-testing; frontend-git-flow cho publication/branch checks.
+- [x] T1–T9 implementation/preparation hoàn tất; T8 live/manual checks ghi BLOCKED trong Cook report.
 - [ ] Test có exact evidence và Review có decision cho diff mới; không dùng baseline 148 để chứng nhận signup chưa làm.
-- [ ] Handoff/docs/config examples cập nhật; CI scope/review/live gaps vẫn ghi đúng trạng thái; không merge.
+- [x] Handoff/docs/config examples cập nhật; CI scope/review/live gaps vẫn ghi đúng trạng thái; không merge.
 
-Stage hiện tại kết thúc ở Plan DRAFT. Theo AGENTS và plan skill, Cook chỉ bắt đầu sau approval implementation plan này.
+Plan đã được user duyệt bằng `$cook`; Cook được phép thực hiện T1–T9 trong scope trên. Test/Review chính thức là stage tiếp theo, không tự merge PR.

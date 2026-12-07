@@ -6,6 +6,7 @@ import { SearchInput, Toast } from "../shared/ui/Primitives";
 import { DemoAuthPage } from "../features/demo/components/DemoAuthPage";
 import { AuthSessionProvider } from "../features/auth/model/AuthSessionProvider";
 import { LoginPage } from "../features/auth/pages/LoginPage";
+import { SignupPage } from "../features/auth/pages/SignupPage";
 import { AccountPage } from "../features/auth/pages/AccountPage";
 import { demoRoleLabels } from "../shared/domain/roles";
 import { demoEvaluationMetrics, demoEvaluationQuestionScores, initialCourses, initialDocuments, initialEvaluation, initialFeedback, initialQuestions, initialSettings } from "../features/demo/adapters/mockData";
@@ -206,9 +207,9 @@ export default function App() {
     <Route path="/" element={<Navigate to={routes.login} replace />} />
     <Route element={<AuthSessionProvider><Outlet /></AuthSessionProvider>}>
       <Route path={routes.login} element={<LoginPage />} />
+      <Route path={routes.signup} element={<SignupPage />} />
       <Route path={routes.account} element={<AccountPage />} />
     </Route>
-    <Route path="/signup" element={<Navigate to={routes.demo.signup} replace />} />
     <Route path="*" element={<DemoRoutes />} />
   </Routes>;
 }

@@ -14,9 +14,42 @@ npm install
 npm run dev
 ```
 
-`/login` is the entry for issued accounts; `/account` shows the server profile after session verification. Real Auth is **disabled by default**, so this entry currently shows an unavailable state and a link to `/demo/login`. There is no automatic mock login for a real account.
+`/login` signs in an issued account; `/signup` registers an ordinary account; `/account` shows the server profile after session verification. Real Auth is **disabled by default**, so the real entry pages show an unavailable state and a link to `/demo/login`. There is no automatic mock login for a real account.
 
-Copy `.env.example` to your own local `.env` only when preparing an approved public gateway environment. `VITE_REAL_AUTH_ENABLED=true` opts in to network Auth; `VITE_PUBLIC_API_BASE_URL` optionally sets the public gateway origin (otherwise the browser origin). Never use an internal/service URL or put secrets in Vite variables. Do not enable shared/live deployments until the prerequisites below are verified.
+Copy `.env.example` to your own local `.env` when preparing a gateway environment. Browser settings are build-time values: `VITE_REAL_AUTH_ENABLED=true` opts in to network Auth; `VITE_PUBLIC_API_BASE_URL` optionally sets the public gateway origin. Unset, empty or whitespace-only values use the browser origin. Only HTTP(S) origins are accepted, without credentials, a path prefix, query or fragment. Never put internal/service URLs or secrets in Vite variables. Keep shared/live deployments disabled until the prerequisites below are verified.
+
+## Configure local development
+
+The preferred local topology serves `/api` through Vite to the gateway. For example, put these non-secret values in an ignored `apps/web/.env.local`, adjusting the upstream to the gateway address supplied by its owner:
+
+```dotenv
+VITE_REAL_AUTH_ENABLED=true
+VITE_PUBLIC_API_BASE_URL=
+DEV_GATEWAY_UPSTREAM=http://127.0.0.1:8000
+```
+
+Then run `npm run dev --prefix apps/web`. `DEV_GATEWAY_UPSTREAM` is a server-only origin, never a direct Auth-service target. Leaving it empty disables the proxy. `/api` paths, browser Origin, cookies and CSRF headers are preserved; the proxy does not rewrite cookies or invent an allowed Origin. Restart Vite after config changes.
+
+When the browser origin must use HTTPS, set both `DEV_TLS_CERT_FILE` and `DEV_TLS_KEY_FILE` to a locally trusted certificate/key pair outside Git. For an HTTPS gateway with a private CA, provide `NODE_EXTRA_CA_CERTS=/absolute/path/to/ca.pem` in the process environment **before** starting Vite. Upstream TLS verification stays enabled; browser trust in the FE certificate must also be configured locally. Never commit private keys or disable certificate checking.
+
+Alternatively set `VITE_PUBLIC_API_BASE_URL` to the externally reachable public gateway origin and leave the dev proxy empty. Direct cross-origin requests need the gateway owner's matching CORS, credentials, Origin and cookie/site configuration. A successful local proxy test does not prove that deployment topology.
+
+## Configure the frontend container
+
+```sh
+docker build -t minhtam-web:local \
+  --build-arg VITE_REAL_AUTH_ENABLED=true \
+  --build-arg VITE_PUBLIC_API_BASE_URL= apps/web
+# Run on a network that can resolve/reach the gateway named here:
+docker run --rm -p 127.0.0.1:3000:80 \
+  -e GATEWAY_UPSTREAM=http://kong:8000 minhtam-web:local
+```
+
+Both `VITE_*` settings are public build arguments: changing them requires rebuilding the bundle. With an empty public URL, the browser uses its own origin and Nginx proxies `/api`; changing that upstream only requires restarting the container with `GATEWAY_UPSTREAM`. It defaults to `http://kong:8000`, which requires the appropriate Docker DNS/network. For a standalone container, supply a gateway address reachable from that container. This also applies when a direct public API origin is baked into the bundle: configure the container's upstream rather than leaving an unresolvable default.
+
+`GATEWAY_UPSTREAM` accepts an HTTP(S) origin without credentials/path/query. `GATEWAY_TLS_SERVER_NAME` optionally overrides the hostname checked and sent as SNI; its default is the upstream hostname. `GATEWAY_TLS_CA_FILE` defaults to `/etc/ssl/certs/ca-certificates.crt`. For a private CA, mount the **public CA bundle** read-only and set that variable to its absolute container path. Invalid settings stop startup. Nginx verifies upstream TLS, preserves `/api` paths/Origin/cookies/CSRF, and does not retry mutations against another upstream.
+
+Nginx serves HTTP inside the container. A deployment using Secure cookies needs the agreed public HTTPS edge/topology; publishing port 3000 alone does not establish a working production cookie flow. Server TLS keys belong outside the FE build context; `.env` files and certificate/key formats are excluded from the image context.
 
 The demo uses synthetic data and in-memory UI state. Demo routes make no Auth calls, store no uploaded file contents, and do not persist edits after refresh.
 
@@ -32,7 +65,7 @@ Open `/demo/login`. Use a quick-entry card to open one of the three role views:
 - **Giáo viên:** `colan@minhtam.demo`
 - **Quản trị viên tổ chức:** `admin@minhtam.demo`
 
-All three demo accounts use the public sample password `demo1234`. Demo signup at `/demo/signup` (legacy `/signup` redirects here) opens a temporary student or teacher session; it does not create a persistent account. Admin is available only as the seeded demo persona. Role-scoped menus and data are for product review and do not enforce authorization.
+All three demo accounts use the public sample password `demo1234`. Demo signup at `/demo/signup` opens a temporary student or teacher session; it does not create a persistent account. `/signup` belongs to real Auth. Admin is available only as the seeded demo persona. Role-scoped menus and data are for product review and do not enforce authorization.
 
 ## Checks
 
@@ -44,6 +77,10 @@ npm test --prefix apps/web -- --run
 npm run test:e2e --prefix apps/web
 # Real UI with intercepted contract fixtures (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1
+# Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
+node --test apps/web/test/gateway-deployment.test.mjs
+# Include actual Nginx startup/proxy/TLS tests after building the image above:
+FE_GATEWAY_IMAGE=minhtam-web:local node --test apps/web/test/gateway-deployment.test.mjs
 
 # Or from apps/web
 npm run typecheck
@@ -52,7 +89,7 @@ npm test -- --run
 npm run test:e2e
 ```
 
-The UI tests use Vitest, jsdom, and Testing Library. The default Playwright config starts a dedicated Vite server with Auth disabled on `127.0.0.1:4173`; the Auth fixture config uses `4174` with the flag enabled and intercepts requests only in test code. Both configs refuse to reuse an existing server and keep output under ignored `.test-data/fe-auth-session/`. Playwright uses Chromium; install its browser with `npx playwright install chromium` in an environment where browser downloads and local server binding are allowed. A failed E2E run caused by environment permissions does not establish a browser test result.
+The UI tests use Vitest, jsdom, and Testing Library. The default Playwright config starts a dedicated Vite server with Auth disabled on `127.0.0.1:4173`; the Auth fixture config uses `4174` with the flag enabled and intercepts requests only in test code. Both configs exclude live specs, isolate public/proxy/TLS settings, refuse to reuse an existing server and keep output under ignored `.test-data/fe-auth-session/`. Playwright uses Chromium; install its browser with `npx playwright install chromium` in an environment where browser downloads and local server binding are allowed. A failed E2E run caused by environment permissions does not establish a browser test result. Deployment probes use disposable loopback servers, temporary synthetic certificates and, when explicitly configured, owned containers; they do not start or modify the backend stack.
 
 ## Frontend structure and API boundary
 
@@ -63,16 +100,37 @@ The UI tests use Vitest, jsdom, and Testing Library. The default Playwright conf
 
 `sendHttp` owns public-gateway requests, forced credentials, cancellation and redirect rejection. `requestApi<T>` decodes only the shared envelope. `createAuthApi` decodes the distinct Auth contract, preserving operation status and optional reasonCode/Retry-After; the session owner decides how each error affects the current flow. The account type is never converted to a demo role/course list.
 
-Real Auth supports password login, rememberPassword, MFA completion with OTP or recovery code, `/me` + CSRF bootstrap, revalidation when returning to the tab, and current-session logout. Account/CSRF/challenge stay in memory; password/factors stay in their current form. It stores no token in localStorage/sessionStorage. Ambiguous POST results are reconciled through safe reads; mutations and factors are not replayed automatically. Opening demo does not log out the real server cookie; returning to the account area verifies the session again.
+Real Auth supports registration, password login, rememberPassword, MFA completion with OTP or recovery code, `/me` + CSRF bootstrap, revalidation when returning to the tab, and current-session logout. Account/CSRF/challenge stay in memory; passwords/factors stay in their current form. It stores no token in localStorage/sessionStorage. Ambiguous session mutations use safe reads for reconciliation; mutations and factors are not replayed automatically. Opening demo does not log out the real server cookie; returning to the account area verifies the session again.
+
+Registration sends only full name, normalized email, raw password and confirmation. It validates name/email limits, the contract's 12–128 UTF-16-unit password length and 72 UTF-8-byte cap, plus matching confirmation. Successful `201` must decode as an active ordinary account with `emailVerifiedAt: null`; it returns to login with only an email/notice. It creates no FE session, email verification, tenant membership or demo role. Existing-account login validation is unchanged.
+
+Signup distinguishes validation, registration-disabled, unavailable-email and rate-limit outcomes. Pending submissions are locked; a valid Retry-After shows a countdown. Network/proxy/invalid-success outcomes are explicitly uncertain: no automatic retry, auto-login or `/me` guess. The user can choose login or explicitly unlock another attempt; unlocking alone does not send a POST.
 
 A valid `Retry-After` delay on a rate-limited session read or logout disables that action and shows a countdown. Logout reconciliation and later safe reads preserve the logout deadline. Expiry only enables an explicit retry; missing or invalid delays do not create a countdown.
 
 ## Live integration prerequisites — Auth/Platform handoff
 
-The FE preparation changes no backend or gateway files. The checked-in [`auth-account.v1.yaml`](../../contracts/openapi/auth-account.v1.yaml) supplies login, MFA, profile and logout DTOs. `GET /api/v1/auth/csrf` currently follows the working `account.controller.ts` handler and is explicitly **source-derived** until Auth provides its versioned operation/schema/errors.
+The FE preparation changes no backend or gateway files. The checked-in [`auth-account.v1.yaml`](../../contracts/openapi/auth-account.v1.yaml) supplies registration, login, MFA, profile and logout DTOs. `GET /api/v1/auth/csrf` currently follows the working `account.controller.ts` handler and is explicitly **source-derived** until Auth provides its versioned operation/schema/errors.
 
 Before enabling live Auth, owners must supply the public Kong Auth route, matching browser Origin/CORS/preflight/cookie/CSRF setup, MFA startup configuration, Mongo replica set, and isolated active test accounts (including MFA factors, provided outside Git). SameSite/credentials alone do not prove the topology works. Do not bypass Kong by pointing FE at Auth directly.
 
 Live smoke must use the real public gateway without interception: password login, MFA 202→200, reload restoration, logout/revocation, and rejected missing/wrong Origin/CSRF. Record environment/SHA and outcomes without passwords, factors, tokens or credential-bearing traces. Fixture tests prove UI behavior only. Live integration remains blocked until that handoff and smoke pass.
+
+The prepared live suite targets an **already running**, isolated FE/gateway deployment; it starts no server and performs no interception. Supply credentials through a secure local process environment, then run:
+
+```sh
+npm run test:e2e --prefix apps/web -- --config=playwright.live.config.ts
+```
+
+| Process variable | Meaning |
+| --- | --- |
+| `FE_E2E_BASE_URL` | Required real FE HTTP(S) origin, already built with Auth enabled |
+| `FE_E2E_API_ORIGIN` | Optional actual public API origin; defaults to FE origin |
+| `FE_E2E_EMAIL`, `FE_E2E_PASSWORD` | Required isolated issued-account credentials, outside Git |
+| `FE_E2E_OTP` **or** `FE_E2E_RECOVERY_CODE` | One fresh factor if that account requires MFA; never both |
+| `FE_E2E_ALLOW_REGISTRATION=true` | Explicit opt-in to creating one ordinary account on the approved isolated target |
+| `FE_E2E_REGISTRATION_EMAIL`, `FE_E2E_REGISTRATION_PASSWORD` | Fresh isolated registration inputs, required only with opt-in |
+
+Missing required inputs fail preflight as BLOCKED. Without registration opt-in that case is explicitly skipped/BLOCKED; an issued-account pass alone does not verify signup. The live suite disables retries, traces, video and screenshots, and reports only safe failure phases. It keeps the old HttpOnly cookie only in memory for a post-logout revocation probe. Optional registration does not automatically retry or delete the account; arrange data cleanup with its owner. Do not enable credential-bearing debug logs or commit real environment files. Screen-reader and native browser zoom checks remain separate manual evidence; fixture keyboard/viewport checks do not substitute for them.
 
 See [`frontend-api-map.md`](../../docs/engineering/frontend-api-map.md) for the operation map. Tenant/course data and workspace routing from real membership remain a separate slice; `/me` platformRole does not authorize a demo role route.

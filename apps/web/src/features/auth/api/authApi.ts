@@ -40,6 +40,19 @@ export function createAuthApi(options: HttpOptions = {}): AuthApi {
     return { csrfToken: body.csrfToken };
   };
   return {
+    async register(input) {
+      const { body, status } = await request("/register", post({
+        fullName: input.fullName, email: input.email,
+        password: input.password, confirmPassword: input.confirmPassword,
+      }));
+      const a = body.account;
+      if (status !== 201 || !text(body.message) || !record(a)
+        || typeof a.id !== "string" || !/^[a-f0-9]{24}$/.test(a.id)
+        || typeof a.fullName !== "string" || a.fullName.trim().length < 2 || a.fullName.length > 120
+        || typeof a.email !== "string" || a.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email)
+        || a.platformRole !== "user" || a.status !== "active" || a.emailVerifiedAt !== null) throw invalid(status);
+      return { id: a.id, fullName: a.fullName, email: a.email, platformRole: a.platformRole, status: a.status, emailVerifiedAt: a.emailVerifiedAt };
+    },
     async login(input): Promise<LoginResult> {
       const result = await request("/login", post(input));
       if (result.status === 202) {

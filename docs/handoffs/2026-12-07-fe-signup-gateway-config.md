@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 2026-12-07 | Commit/push FE foundation, tạo PR vào main; không merge | User request ở trên |
 | 2026-12-07 | Tiếp tục direction FE signup/config/tests đã đề xuất; giữ current account destination | User “rồi làm tiếp tục” sau recommendation FE-only; không tự mở rộng sang Tenant/BE |
-| Pending | Implementation plan mới phải được duyệt trước Cook | AGENTS.md và plan skill; plan hiện DRAFT |
+| 2026-12-07 | Duyệt implementation plan signup/config/tests và bắt đầu Cook, giữ FE-only/no-merge | User `$cook` sau plan cụ thể và supplied Cook skill |
 
 ## Stage log
 
@@ -40,3 +40,19 @@
 - Existing Scout/FE follow-up và approved Auth foundation design được dùng lại. Không chạy lại Brainstorm hoặc Test/Review đã hoàn tất; không sửa source/config mới trong stage Plan.
 - Design: registration giữ anonymous, success→login; empty public URL fallback và safe origin config; build-time config được document; dev/container proxy hỗ trợ correct topology/TLS; fixture/live tests phân biệt; account vẫn là đích, workspace demo chưa nối Tenant.
 - Remaining: user approve plan mới, sau đó Cook theo scope; live environment và manual accessibility có thể còn BLOCKED. Không merge/auto-merge.
+
+### Cook approval/preflight — 2026-12-07 — Codex
+
+- User gọi `$cook` và cung cấp Cook skill; plan chuyển APPROVED trước source edits. Dùng lại các stages và baseline đã hoàn tất.
+- HEAD `e399afd`, remote feature cùng SHA; remote main vẫn `7792d1e`. Chênh lệch với source baseline `204d99c` chỉ hai tài liệu plan/handoff; tracked/staged/untracked worktree ban đầu sạch.
+- Tiếp tục worktree PR #33 theo plan; giữ nguyên old Auth/root worktrees. Specialist API integration/forms/security/UI/testing/Git flow đã mở. Live/public-gateway và manual AT/zoom evidence vẫn ghi riêng.
+
+### Cook implementation — 2026-12-07 — Codex
+
+- **DONE FE preparation:** T1–T9 implemented/prepared theo approved plan; [Cook report](../reports/2026-12-07/2026-12-07-fe-signup-gateway-config-cook.md) map files/tasks, exact commands/snapshot, corrected failures và deviations.
+- Signup thật `/signup`: strict registration201 ordinary/unverified account, validation/pending/error/Retry-After/uncertain outcome; success→separate login, không session/role picker/membership. Demo routes giữ riêng.
+- Gateway config: origin helper sửa empty fallback, dev proxy/HTTPS inputs, Docker public build args và Nginx runtime origin/TLS name/CA validation; upstream TLS verify bật. `.envsh` được dùng thay `.sh` theo official entrypoint source semantics; tests trang signup tách file để gọn.
+- Final standard FE typecheck/build PASS; 217 unit/component + 7 demo Chromium + 13 Auth Chromium + 8 actual dev/container proxy tests PASS; FE image build PASS. Supplemental Vite/live static check PASS với existing cached Node declarations sau sửa harness mount; FE-only deps không có `@types/node`, không thêm dependency. Chi tiết failure/correction trong report.
+- Live suite đã có explicit environment/opt-in và safe diagnostics, nhưng live gateway/accounts/factors chưa được bàn giao: **BLOCKED**, không có live request/account write. Actual screen reader/native zoom cũng **BLOCKED**; keyboard/viewport/layout fixture evidence đã có. Không dùng fixture/local synthetic proxy PASS làm chứng nhận gateway thật.
+- Pre-publication recheck: remote main vẫn `7792d1e`, feature/head `e399afd`; PR33 OPEN/Draft/MERGEABLE, REVIEW_REQUIRED, autoMergeRequest null; CI old head vẫn fail Auth scope gate. Source/config fingerprint trong report; backend/contracts/deps/workflows/root scripts không đổi.
+- Tiếp tục publication theo user authorization trước đó, chỉ commit/push vào existing PR33, không merge/auto-merge. Formal Test/Review cho diff mới chưa chạy; next `$test`.

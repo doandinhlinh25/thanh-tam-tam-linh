@@ -7,7 +7,8 @@ This map describes the current React demo and checked-in contracts. “Mock-only
 | Screen / flow | Current implementation | Production operation | Status / owner dependency |
 | --- | --- | --- | --- |
 | `/login`, `/account` | Auth adapter, in-memory server-session owner, password/MFA/bootstrap/logout; live disabled by default | `POST /api/v1/auth/login`, `/login/2fa`, `/logout`; `GET /me`, `/csrf` | FE preparation; Auth/Platform public route + versioned `/csrf` + browser cookie/CSRF evidence required |
-| `/demo/login`, `/demo/signup` | Seeded personas and temporary in-memory demo identity; `/signup` redirects demo signup | None; quick-entry never authenticates a backend account | Demo-only; workspace role routes remain demo-only |
+| `/signup` | Ordinary-account registration form/decoder; `201` returns to separate login without a session; live disabled by default | `POST /api/v1/auth/register` | Contract-backed FE preparation; backend registration gate and real gateway smoke required; no role picker, membership or auto-login |
+| `/demo/login`, `/demo/signup` | Seeded personas and temporary in-memory demo identity, separate from real signup | None; quick-entry never authenticates a backend account | Demo-only; workspace role routes remain demo-only |
 | Student home and course list | Seeded courses filtered by the demo persona | Current enrollments and course permissions | Mock-only; Tenant membership/course contract required |
 | Student personal library | PDF/DOCX metadata is held in page state; file bytes are not sent or read | Course-scoped upload, validation, storage ownership, ingestion status, retry/cancel, list and delete | Mock-only; Document contract must resolve supported file formats, limits and state model |
 | Teacher course and documents | Seeded assigned courses and shared course documents | Assigned courses, documents, upload and processing state | Mock-only; Tenant and Document contracts required |
@@ -20,7 +21,7 @@ This map describes the current React demo and checked-in contracts. “Mock-only
 
 ## Required contract details before connecting screens
 
-- **Auth:** login200/MFA202→200, `/me` and logout follow Auth account v1. `/csrf` is source-derived from its handler pending a versioned operation. Platform must publish the public gateway path and prove Origin/CORS/cookie/CSRF, MFA startup, session restore and revocation with browser evidence. Production flag stays false before those gates.
+- **Auth:** registration201, login200/MFA202→200, `/me` and logout follow Auth account v1. Registration returns an ordinary active, email-unverified account and requires a separate login; it grants no tenant/course role. `/csrf` is source-derived from its handler pending a versioned operation. Platform must publish the public gateway path and prove registration policy, Origin/CORS/cookie/CSRF, MFA startup, session restore and revocation with browser evidence. Production flag stays false before those gates.
 - **Tenant:** membership/course scope, role permissions, pagination/filtering, and behavior on tenant/course changes.
 - **Document:** accepted formats, size and quota constraints, server content validation, ownership, upload response, ingestion lifecycle, retry/cancel/delete, and polling or event semantics.
 - **Chat and feedback:** request/answer/refusal/error shapes, validated citation metadata and protected source access, history, and feedback operations.
@@ -35,3 +36,11 @@ All future browser requests must use the shared public-gateway transport. A UI r
 Shared HTTP and shared-envelope decoding stay separate from the operation-specific Auth decoder. A decoded Auth 401 from a session read means anonymous; login/MFA rejections and 403/429/5xx/malformed/proxy failures follow their own UI paths. No automatic POST/factor retry or generic transport auto-logout is installed.
 
 The real account and demo subtrees own separate query/component lifetimes. `/account` displays the verified account only, without fixture tenant/course roles. Demo entry makes no Auth calls; returning to real Auth bootstraps again. Contract fixture tests exercise these frontend boundaries, not server authorization.
+
+Registration projects exactly four request fields, validates name/email and raw-password limits, and decodes only the documented `201` shape. Validation, disabled registration, unavailable email and Retry-After have separate UI handling. An uncertain POST outcome blocks immediate resubmission until an explicit user action; `/me` cannot establish that signup committed. Only the normalized email/notice crosses into login route state, never passwords.
+
+## Gateway configuration and verification
+
+`VITE_PUBLIC_API_BASE_URL` accepts a public HTTP(S) origin only; unset/empty/whitespace falls back to the browser origin. Both it and `VITE_REAL_AUTH_ENABLED` are build-time settings. Same-origin development can use the server-only `DEV_GATEWAY_UPSTREAM` proxy and optional paired local TLS files. The container exposes runtime `GATEWAY_UPSTREAM`, `GATEWAY_TLS_SERVER_NAME` and `GATEWAY_TLS_CA_FILE`; upstream changes in same-origin mode do not require a JS rebuild. Both proxies preserve contract paths, browser Origin, cookies and CSRF; upstream TLS verification is enabled.
+
+See [`apps/web/README.md`](../../apps/web/README.md) for exact dev/container/live commands and topology prerequisites. Unit/component/Chromium contract fixtures and disposable HTTP/HTTPS proxy tests establish FE/config behavior only. `playwright.live.config.ts` requires explicit real-target credentials, collects no secret traces and makes registration separately opt-in. Real gateway smoke, native zoom and screen-reader checks remain BLOCKED until their environment/evidence is available; no backend/workflow/ruleset changes are implied.

@@ -56,9 +56,12 @@ it("real default entry makes no Auth request and demo remains available", async 
   expect(await screen.findByText(/hôm nay bạn muốn học gì/)).toBeVisible(); expect(fetcher).not.toHaveBeenCalled();
 });
 
-it("legacy signup leads to the explicit demo page", async () => {
+it("real signup is unavailable by default and remains separate from demo", async () => {
+  vi.stubEnv("VITE_REAL_AUTH_ENABLED", "false"); const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
   renderApp(<App />,"/signup");
-  expect(await screen.findByRole("heading",{name:"Tạo tài khoản demo"})).toBeVisible();
+  expect(await screen.findByRole("heading",{name:"Tạo tài khoản"})).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("chưa khả dụng");
+  expect(screen.queryByRole("form")).toBeNull(); expect(fetcher).not.toHaveBeenCalled();
 });
 it("query cache is disposed when crossing real/demo route families", async () => {
   function Probe() {
@@ -113,6 +116,7 @@ it("renders hostile account metadata as inert text without loading external avat
 
 function rateLimitedPage(initial: string, operation: "read" | "logout") {
   const api = {
+    register: vi.fn(),
     getMe: vi.fn().mockResolvedValue(account), getCsrf: vi.fn().mockResolvedValue("synthetic-csrf"),
     login: vi.fn(), completeMfaLogin: vi.fn(), logout: vi.fn().mockResolvedValue(undefined),
   } satisfies AuthApi;

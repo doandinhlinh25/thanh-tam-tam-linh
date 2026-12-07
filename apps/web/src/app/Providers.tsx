@@ -11,6 +11,6 @@ function QueryScope({ children }: PropsWithChildren) {
 /** Route families have separate query and component lifetimes. */
 export function Providers({ children }: PropsWithChildren) {
   const { pathname } = useLocation();
-  const family = /^\/(demo|student|teacher|admin)(\/|$)/.test(pathname) || pathname === "/signup" ? "demo" : "account";
+  const family = /^\/(demo|student|teacher|admin)(\/|$)/.test(pathname) ? "demo" : "account";
   return <QueryScope key={family}>{children}</QueryScope>;
 }

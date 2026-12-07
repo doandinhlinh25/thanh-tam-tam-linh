@@ -1,7 +1,95 @@
 import { test, expect } from "@playwright/test";
-import { account, signedIn, challenge } from "../src/test/authFixtures";
+import { account, signedIn, challenge, registered } from "../src/test/authFixtures";
 
 // Intercepted contract fixtures: these tests prove FE behavior, never gateway enforcement.
+for (const width of [390, 1440]) {
+  test(`registration is separate from login and survives account reload/logout at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 1000 });
+    let authenticated = false; let registrations = 0; let logins = 0;
+    const password = "ExamplePass123!";
+    await page.route("**/api/v1/auth/**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/register")) {
+        registrations++;
+        expect(route.request().postDataJSON()).toEqual({ fullName: account.fullName, email: account.email, password, confirmPassword: password });
+        await route.fulfill({ status: 201, json: registered }); return;
+      }
+      if (path.endsWith("/login")) {
+        logins++; authenticated = true;
+        expect(route.request().postDataJSON()).toEqual({ email: account.email, password, rememberPassword: false });
+        await route.fulfill({ json: signedIn }); return;
+      }
+      if (path.endsWith("/logout")) {
+        expect(route.request().headers()["x-csrf-token"]).toBe("synthetic-csrf"); authenticated = false;
+        await route.fulfill({ json: { code: "success", message: "OK" } }); return;
+      }
+      await route.fulfill({ status: authenticated ? 200 : 401, json: authenticated ? (path.endsWith("/me") ? { code: "success", account } : { code: "success", csrfToken: "synthetic-csrf" }) : { code: "error", message: "No session" } });
+    });
+    await page.goto("/signup");
+    await expect(page.getByRole("heading", { name: "Tạo tài khoản" })).toBeFocused();
+    await page.keyboard.press("Tab"); await expect(page.getByLabel("Họ và tên")).toBeFocused();
+    await page.getByLabel("Họ và tên").fill(account.fullName);
+    await page.getByLabel("Email", { exact: true }).fill(account.email.toUpperCase());
+    await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await page.getByLabel("Xác nhận mật khẩu").fill(password);
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`signup-${width}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/); await expect(page.getByRole("status")).toContainText("Đăng ký thành công");
+    await expect(page.getByLabel("Email", { exact: true })).toHaveValue(account.email);
+    await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveValue("");
+    expect(registrations).toBe(1); expect(logins).toBe(0);
+    expect(await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) }))).toEqual({ local: [], session: [] });
+    await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await expect(page).toHaveURL(/\/account$/); await expect(page.getByText(account.email, { exact: true })).toBeVisible();
+    await page.reload(); await expect(page.getByText(account.fullName, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Đăng xuất", exact: true }).click(); await expect(page).toHaveURL(/\/login$/);
+    expect(registrations).toBe(1); expect(logins).toBe(1);
+  });
+}
+
+for (const mode of ["email-conflict", "registration-disabled", "rate-limit", "uncertain"] as const) {
+  test(`signup ${mode} keeps an honest result and never automatically retries`, async ({ page }, testInfo) => {
+    let posts = 0;
+    if (mode === "rate-limit") await page.clock.install({ time: new Date("2026-12-07T12:00:00Z") });
+    await page.setViewportSize({ width: 390, height: 1000 });
+    await page.route("**/api/v1/auth/**", async route => {
+      if (!new URL(route.request().url()).pathname.endsWith("/register")) {
+        await route.fulfill({ status: 401, json: { code: "error", message: "No session" } }); return;
+      }
+      posts++;
+      if (mode === "uncertain") { await route.abort("failed"); return; }
+      const status = mode === "email-conflict" ? 409 : mode === "registration-disabled" ? 403 : 429;
+      const reasonCode = mode === "email-conflict" ? "REGISTRATION_EMAIL_UNAVAILABLE" : mode === "registration-disabled" ? "REGISTRATION_DISABLED" : undefined;
+      await route.fulfill({ status, headers: mode === "rate-limit" ? { "Retry-After": "60" } : {}, json: { code: "error", message: "Synthetic failure", reasonCode } });
+    });
+    await page.goto("/signup");
+    await page.getByLabel("Họ và tên").fill(account.fullName); await page.getByLabel("Email", { exact: true }).fill(account.email);
+    await page.getByLabel("Mật khẩu", { exact: true }).fill("ExamplePass123!"); await page.getByLabel("Xác nhận mật khẩu").fill("ExamplePass123!");
+    await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+    const alert = page.getByRole("alert");
+    if (mode === "email-conflict") { await expect(alert).toContainText("Email này không thể sử dụng"); await expect(page.getByLabel("Email", { exact: true })).toBeFocused(); }
+    if (mode === "registration-disabled") await expect(alert).toContainText("tạm đóng");
+    if (mode === "rate-limit") {
+      await expect(alert).toContainText("Quá nhiều yêu cầu");
+      await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeDisabled();
+      await page.clock.fastForward(60_000);
+      await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeEnabled();
+    }
+    if (mode === "uncertain") {
+      await expect(alert).toContainText("Chưa xác nhận");
+      await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Cho phép thử lại đăng ký" }).click();
+      await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeEnabled();
+    }
+    await expect(page).toHaveURL(/\/signup$/); expect(posts).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`signup-${mode}.png`), fullPage: true });
+  });
+}
+
 for (const width of [390,1440]) {
   test(`account password/MFA, reload, logout and demo isolation at ${width}px`, async ({ page },testInfo) => {
     await page.setViewportSize({width,height:900});

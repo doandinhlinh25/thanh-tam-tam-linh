@@ -4,3 +4,10 @@ test-results
 .env
 .env.*
 e2e
+test
+*.tsbuildinfo
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx

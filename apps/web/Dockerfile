@@ -4,12 +4,16 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 ARG VITE_REAL_AUTH_ENABLED=false
+ARG VITE_PUBLIC_API_BASE_URL=
 ENV VITE_REAL_AUTH_ENABLED=${VITE_REAL_AUTH_ENABLED}
+ENV VITE_PUBLIC_API_BASE_URL=${VITE_PUBLIC_API_BASE_URL}
 RUN npm run build
 
 FROM nginx:1.28-alpine
 RUN sed -i 's/worker_processes[[:space:]]*auto;/worker_processes 1;/' /etc/nginx/nginx.conf
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=755 docker-entrypoint.d/15-gateway-config.envsh /docker-entrypoint.d/15-gateway-config.envsh
+ENV GATEWAY_UPSTREAM=http://kong:8000
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=10s --timeout=3s CMD wget -q -O /dev/null http://127.0.0.1/healthz || exit 1

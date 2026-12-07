@@ -1,4 +1,5 @@
 import { ApiError } from "./apiError";
+import { resolveGatewayOrigin } from "./gatewayConfig";
 
 export interface HttpOptions { baseUrl?: string; fetcher?: typeof fetch }
 
@@ -14,7 +15,7 @@ export async function sendHttp(path: string, init: RequestInit = {}, options: Ht
   }
   let url: URL;
   try {
-    const base = new URL(options.baseUrl ?? import.meta.env.VITE_PUBLIC_API_BASE_URL ?? window.location.origin);
+    const base = new URL(resolveGatewayOrigin(options.baseUrl ?? import.meta.env.VITE_PUBLIC_API_BASE_URL, window.location.origin));
     url = new URL(path, base);
     if (!["https:", "http:"].includes(base.protocol) || base.username || base.password || url.origin !== base.origin) throw new Error();
   } catch { throw new ApiError("Địa chỉ gateway không hợp lệ.", "invalid-response"); }

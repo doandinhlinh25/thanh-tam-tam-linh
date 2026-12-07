@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { LoginForm } from "../components/LoginForm";
 import { MfaForm } from "../components/MfaForm";
@@ -7,17 +7,21 @@ import { RetryAction } from "../components/RetryAction";
 
 export function LoginPage() {
   const { state, session } = useAuthSession();
+  const location = useLocation();
+  const entry = location.state as { email?: unknown; registrationCompleted?: unknown } | null;
   // Retain only the non-secret draft when verification temporarily replaces the form.
-  const [emailDraft, setEmailDraft] = useState("");
+  const [emailDraft, setEmailDraft] = useState(() => typeof entry?.email === "string" && entry.email.length <= 254 ? entry.email : "");
   if (state.phase === "authenticated") return <Navigate to="/account" replace />;
   return <main className="real-auth-page"><section className="real-auth-card" aria-label="Tài khoản Minh Tâm">
     <Link className="real-auth-brand" to="/login">Minh Tâm <small>AI Learning Assistant</small></Link>
     {!state.challenge && <h1>Đăng nhập</h1>}
+    {state.phase === "anonymous" && entry?.registrationCompleted === true && <p role="status">Đăng ký thành công. Vui lòng đăng nhập; quyền tổ chức và khóa học được cấp riêng.</p>}
     {state.phase === "unavailable" ? <p role="status">Đăng nhập tài khoản hiện chưa khả dụng. Vui lòng thử lại sau.</p>
       : state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">Đang kiểm tra phiên…</p>
       : state.phase === "error" ? <><p role="alert">{state.message}</p><RetryAction retryAt={state.retryAt} onRetry={session.refresh}>Thử lại</RetryAction></>
       : state.challenge ? <MfaForm pending={state.phase === "factor-pending"} expiresAt={state.challenge.expiresAt} message={state.message} retryAt={state.retryAt} onSubmit={session.completeFactor} onRestart={session.restart} />
       : <><p>Sử dụng tài khoản đã được cấp để tiếp tục.</p><LoginForm defaultEmail={emailDraft} onEmailChange={setEmailDraft} pending={state.phase === "login-pending"} message={state.message} retryAt={state.retryAt} onSubmit={session.login} /></>}
+    {state.phase === "anonymous" && <Link className="real-auth-demo-link" to="/signup">Tạo tài khoản</Link>}
     <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>
   </section></main>;
 }

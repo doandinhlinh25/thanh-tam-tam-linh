@@ -6,7 +6,7 @@ import { account } from "../../../test/authFixtures";
 const anonymous = () => new AuthError("no session", "api", 401);
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 function setup() {
-  const api = { getMe: vi.fn().mockRejectedValue(anonymous()), getCsrf: vi.fn().mockResolvedValue("csrf"), login: vi.fn().mockResolvedValue({ kind: "session", csrfToken: "csrf" }), completeMfaLogin: vi.fn().mockResolvedValue({ csrfToken: "csrf" }), logout: vi.fn().mockResolvedValue(undefined) } satisfies AuthApi;
+  const api = { register: vi.fn(), getMe: vi.fn().mockRejectedValue(anonymous()), getCsrf: vi.fn().mockResolvedValue("csrf"), login: vi.fn().mockResolvedValue({ kind: "session", csrfToken: "csrf" }), completeMfaLogin: vi.fn().mockResolvedValue({ csrfToken: "csrf" }), logout: vi.fn().mockResolvedValue(undefined) } satisfies AuthApi;
   const clear = vi.fn(); const session = new AuthSession(api,true,clear);
   session.start(); return { api, clear, session };
 }
