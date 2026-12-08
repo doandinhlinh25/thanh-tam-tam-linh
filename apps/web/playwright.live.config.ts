@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolveGatewayOrigin } from "./src/shared/api/gatewayConfig.ts";
 
+// Playwright 1.64 also captures failure ARIA snapshots independently of tracing.
+// Set before workers/fixtures start; the artifact regression exercises the real runner.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
+
 // Explicit real target only. Default/fixture configs never collect this spec.
 if (!process.env.FE_E2E_BASE_URL || !process.env.FE_E2E_EMAIL || !process.env.FE_E2E_PASSWORD) {
   throw new Error("BLOCKED: live smoke requires FE_E2E_BASE_URL, FE_E2E_EMAIL and FE_E2E_PASSWORD for an isolated issued account.");

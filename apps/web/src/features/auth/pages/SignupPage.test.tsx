@@ -4,19 +4,29 @@ import App from "../../../app/App";
 import { renderApp } from "../../../test/renderApp";
 import { account, registered, signedIn } from "../../../test/authFixtures";
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const password = "ExamplePass123!";
 function setup(respond: () => Response | Promise<Response> = () => new Response(JSON.stringify(registered), { status: 201 }), existing = false) {
   let authenticated = existing;
+  let readReply: (() => Promise<Response>) | undefined;
   const fetcher = vi.fn(async (url: URL | RequestInfo, init?: RequestInit) => {
     const path = String(url);
+    if (path.endsWith("/me") && readReply) return readReply();
     if (path.endsWith("/register")) return respond();
     if (path.endsWith("/login")) { authenticated = true; return new Response(JSON.stringify(signedIn)); }
     if (path.endsWith("/logout")) { authenticated = false; expect(init?.headers).toEqual({ "X-CSRF-Token": "synthetic-csrf" }); return new Response(JSON.stringify({ code: "success", message: "OK" })); }
     return new Response(JSON.stringify(authenticated ? (path.endsWith("/me") ? { code: "success", account } : { code: "success", csrfToken: "synthetic-csrf" }) : { code: "error", message: "No session" }), { status: authenticated ? 200 : 401 });
   });
   vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true"); vi.stubGlobal("fetch", fetcher);
-  return { ...renderApp(<App />, "/signup"), fetcher };
+  return { ...renderApp(<App />, "/signup"), fetcher, setReadReply: (reply: () => Promise<Response>) => { readReply = reply; }, setAuthenticated: (value: boolean) => { authenticated = value; } };
+}
+function deferredResponse() {
+  let resolve!: (value: Response) => void;
+  return { promise: new Promise<Response>(done => { resolve = done; }), resolve: (value: Response) => resolve(value) };
+}
+function returnToTab() {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
 }
 async function submitSignup(user: ReturnType<typeof renderApp>["user"]) {
   await screen.findByRole("form", { name: "Đăng ký tài khoản" });
@@ -92,4 +102,67 @@ it("ignores a late successful POST after leaving signup for demo", async () => {
   await act(async () => resolve(new Response(JSON.stringify(registered), { status: 201 })));
   await waitFor(() => expect(screen.getByRole("button", { name: /Sinh viên/ })).toBeVisible());
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/register"))).toHaveLength(1);
+});
+
+it("keeps the mounted draft and blocks submits through an anonymous tab recheck", async () => {
+  const { user, fetcher, setReadReply } = setup();
+  await screen.findByRole("form", { name: "Đăng ký tài khoản" });
+  const name = screen.getByLabelText("Họ và tên");
+  const email = screen.getByLabelText("Email");
+  fireEvent.change(name, { target: { value: "Người học thử" } });
+  fireEvent.change(email, { target: { value: account.email } });
+  fireEvent.change(screen.getByLabelText("Mật khẩu"), { target: { value: password } });
+  fireEvent.change(screen.getByLabelText("Xác nhận mật khẩu"), { target: { value: password } });
+  await user.click(email);
+  const read = deferredResponse(); setReadReply(() => read.promise); returnToTab();
+  expect(await screen.findByText("Đang kiểm tra phiên…")).toBeVisible();
+  expect(screen.getByLabelText("Họ và tên")).toBe(name);
+  expect(screen.getByRole("button", { name: "Tạo tài khoản" })).toBeDisabled();
+  fireEvent.submit(screen.getByRole("form", { name: "Đăng ký tài khoản" }));
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/register"))).toHaveLength(0);
+  await act(async () => read.resolve(new Response(JSON.stringify({ code: "error", message: "No session" }), { status: 401 })));
+  expect(screen.getByLabelText("Email")).toBe(email);
+  expect(email).toHaveValue(account.email); expect(name).toHaveValue("Người học thử");
+  expect(screen.getByLabelText("Mật khẩu")).toHaveValue(password);
+  expect(screen.getByLabelText("Xác nhận mật khẩu")).toHaveValue(password);
+  expect(screen.getByRole("heading", { name: "Tạo tài khoản" })).not.toHaveFocus();
+  expect(screen.getByRole("button", { name: "Tạo tài khoản" })).toBeEnabled();
+  await user.click(screen.getByRole("link", { name: "Đăng nhập" }));
+  expect(await screen.findByLabelText("Mật khẩu")).toHaveValue("");
+  expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
+});
+
+it("retains pending and rejected registration through session-read errors and recovery without replay", async () => {
+  const post = deferredResponse(); const read = deferredResponse();
+  const { user, fetcher, setReadReply } = setup(() => post.promise);
+  await submitSignup(user);
+  const name = screen.getByLabelText("Họ và tên");
+  setReadReply(() => read.promise); returnToTab();
+  expect(await screen.findByText("Đang kiểm tra phiên…")).toBeVisible();
+  expect(screen.getByLabelText("Họ và tên")).toBe(name);
+  expect(screen.getByRole("button", { name: "Đang đăng ký…" })).toBeDisabled();
+  await act(async () => post.resolve(new Response(JSON.stringify({ code: "error", message: "Invalid" }), { status: 400 })));
+  await act(async () => read.resolve(new Response("unavailable", { status: 502 })));
+  expect(screen.getByLabelText("Mật khẩu")).toHaveValue(password);
+  expect(screen.getByRole("button", { name: "Tạo tài khoản" })).toBeDisabled();
+  const retry = deferredResponse(); setReadReply(() => retry.promise);
+  await user.click(screen.getByRole("button", { name: "Thử lại" }));
+  await act(async () => retry.resolve(new Response(JSON.stringify({ code: "error", message: "No session" }), { status: 401 })));
+  expect(screen.getByLabelText("Họ và tên")).toBe(name);
+  expect(screen.getByLabelText("Mật khẩu")).toHaveValue(password);
+  expect(screen.getByRole("alert")).toHaveTextContent("chưa được chấp nhận");
+  expect(screen.getByRole("button", { name: "Tạo tài khoản" })).toBeEnabled();
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/register"))).toHaveLength(1);
+});
+
+it("discards signup inputs and redirects when tab revalidation confirms an authenticated account", async () => {
+  const { fetcher, setReadReply, setAuthenticated } = setup();
+  await screen.findByRole("form", { name: "Đăng ký tài khoản" });
+  fireEvent.change(screen.getByLabelText("Mật khẩu"), { target: { value: password } });
+  const read = deferredResponse(); setReadReply(() => read.promise); returnToTab();
+  setAuthenticated(true);
+  await act(async () => read.resolve(new Response(JSON.stringify({ code: "success", account }))));
+  expect(await screen.findByRole("heading", { name: "Tài khoản của bạn" })).toBeVisible();
+  expect(screen.queryByLabelText("Mật khẩu")).toBeNull();
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/register"))).toHaveLength(0);
 });

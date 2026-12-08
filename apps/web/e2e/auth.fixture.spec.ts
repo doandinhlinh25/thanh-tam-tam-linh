@@ -1,6 +1,58 @@
 import { test, expect } from "@playwright/test";
 import { account, signedIn, challenge, registered } from "../src/test/authFixtures";
 
+test("signup preserves its draft and pending rejection across visible-tab rechecks", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 1000 });
+  let releaseRead: (() => void) | undefined;
+  let releasePost: (() => void) | undefined;
+  let holdReads = false; let authenticated = false; let posts = 0;
+  await page.route("**/api/v1/auth/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/register")) {
+      posts++;
+      await new Promise<void>(resolve => { releasePost = resolve; });
+      await route.fulfill({ status: 400, json: { code: "error", message: "Synthetic rejection" } }); return;
+    }
+    if (path.endsWith("/me") && holdReads) await new Promise<void>(resolve => { releaseRead = resolve; });
+    await route.fulfill({ status: authenticated ? 200 : 401, json: authenticated ? (path.endsWith("/me") ? { code: "success", account } : { code: "success", csrfToken: "synthetic-csrf" }) : { code: "error", message: "No session" } });
+  });
+  await page.goto("/signup");
+  await page.getByLabel("Họ và tên").fill(account.fullName);
+  await page.getByLabel("Email", { exact: true }).fill(account.email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill("ExamplePass123!");
+  await page.getByLabel("Xác nhận mật khẩu").fill("ExamplePass123!");
+  await page.getByLabel("Email", { exact: true }).focus();
+  holdReads = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText("Đang kiểm tra phiên…", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(account.email);
+  await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeDisabled();
+  await page.getByRole("form", { name: "Đăng ký tài khoản" }).evaluate(form => (form as HTMLFormElement).requestSubmit());
+  expect(posts).toBe(0); holdReads = false; releaseRead!();
+  await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeEnabled();
+  await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveValue("ExamplePass123!");
+  await expect(page.getByRole("heading", { name: "Tạo tài khoản", exact: true })).not.toBeFocused();
+  await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Đang đăng ký…", exact: true })).toBeDisabled();
+  holdReads = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByText("Đang kiểm tra phiên…", { exact: true })).toBeVisible();
+  releasePost!();
+  await expect(page.getByRole("alert")).toContainText("chưa được chấp nhận");
+  await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeDisabled();
+  holdReads = false; releaseRead!();
+  await expect(page.getByRole("button", { name: "Tạo tài khoản", exact: true })).toBeEnabled();
+  await expect(page.getByLabel("Họ và tên")).toHaveValue(account.fullName);
+  await expect(page.getByLabel("Xác nhận mật khẩu")).toHaveValue("ExamplePass123!");
+  expect(posts).toBe(1);
+  authenticated = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("heading", { name: "Tài khoản của bạn" })).toBeVisible();
+  await expect(page.getByLabel("Mật khẩu", { exact: true })).toHaveCount(0);
+  expect(posts).toBe(1);
+  expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
+});
+
 // Intercepted contract fixtures: these tests prove FE behavior, never gateway enforcement.
 for (const width of [390, 1440]) {
   test(`registration is separate from login and survives account reload/logout at ${width}px`, async ({ page }, testInfo) => {

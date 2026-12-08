@@ -62,7 +62,7 @@ it("honors Retry-After without automatically submitting when the countdown ends"
   act(() => vi.advanceTimersByTime(60_000));
   expect(screen.getByRole("button", { name: "Tạo tài khoản" })).toBeEnabled(); expect(submit).not.toHaveBeenCalled();
 });
-it.each([{ pending: true, uncertain: false }, { pending: false, uncertain: true }])("prevents a POST for disabled outcome state %j", props => {
+it.each([{ pending: true, uncertain: false }, { pending: false, uncertain: true }, { pending: false, disabled: true }])("prevents a POST for disabled outcome state %j", props => {
   const submit = vi.fn(); render(<RegistrationForm {...props} onSubmit={submit} />); fill();
   fireEvent.submit(screen.getByRole("form", { name: "Đăng ký tài khoản" }));
   expect(submit).not.toHaveBeenCalled();

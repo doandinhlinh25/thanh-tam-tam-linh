@@ -17,12 +17,18 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
   const [retryAt, setRetryAt] = useState<number>();
   const [uncertain, setUncertain] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState("");
+  const [formStarted, setFormStarted] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const generation = useRef(0);
   const active = useRef(false);
   const locked = useRef(false);
   useEffect(() => { active.current = true; return () => { active.current = false; generation.current += 1; }; }, []);
-  useEffect(() => { if (state.phase === "anonymous") heading.current?.focus(); }, [state.phase]);
+  useEffect(() => {
+    if (state.phase === "anonymous" && !formStarted) {
+      setFormStarted(true);
+      heading.current?.focus();
+    }
+  }, [state.phase, formStarted]);
 
   async function register(input: RegistrationInput) {
     if (!active.current || locked.current || session.getSnapshot().phase !== "anonymous" || uncertain || (retryAt ?? 0) > Date.now()) return;
@@ -65,10 +71,12 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
     {state.phase === "unavailable" ? <p role="status">Đăng ký tài khoản hiện chưa khả dụng. Vui lòng thử lại sau.</p>
       : state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">Đang kiểm tra phiên…</p>
       : state.phase === "error" ? <><p role="alert">{state.message}</p><RetryAction retryAt={state.retryAt} onRetry={session.refresh}>Thử lại</RetryAction></>
-      : <>
+      : null}
+    {/* Keep the same form instance through background checks/errors; secrets remain form-local. */}
+    {state.phase !== "unavailable" && (formStarted || state.phase === "anonymous") && <>
         <p>Tạo tài khoản, sau đó đăng nhập để tiếp tục. Quyền tổ chức và khóa học được cấp riêng.</p>
-        <RegistrationForm pending={pending} message={message} emailError={emailError} retryAt={retryAt} uncertain={uncertain} onSubmit={register} onEdit={() => { setEmailError(undefined); if (!uncertain) setMessage(undefined); }} />
-        {uncertain && <button className="real-auth-secondary" type="button" onClick={() => { setUncertain(false); setMessage(undefined); }}>Cho phép thử lại đăng ký</button>}
+        <RegistrationForm pending={pending} disabled={state.phase !== "anonymous"} message={message} emailError={emailError} retryAt={retryAt} uncertain={uncertain} onSubmit={register} onEdit={() => { setEmailError(undefined); if (!uncertain) setMessage(undefined); }} />
+        {uncertain && <button className="real-auth-secondary" type="button" disabled={state.phase !== "anonymous" || pending} onClick={() => { setUncertain(false); setMessage(undefined); }}>Cho phép thử lại đăng ký</button>}
       </>}
     <Link className="real-auth-demo-link" to="/login" state={submittedEmail ? { email: submittedEmail } : undefined}>Đăng nhập</Link>
     <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>

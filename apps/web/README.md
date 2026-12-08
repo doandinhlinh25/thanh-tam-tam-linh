@@ -81,6 +81,8 @@ npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --worke
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:
 FE_GATEWAY_IMAGE=minhtam-web:local node --test apps/web/test/gateway-deployment.test.mjs
+# Synthetic failing-MFA/timeout runs; checks every artifact and reporter output for secrets:
+node --test apps/web/test/live-auth-artifacts.test.mjs
 
 # Or from apps/web
 npm run typecheck
@@ -105,6 +107,8 @@ Real Auth supports registration, password login, rememberPassword, MFA completio
 Registration sends only full name, normalized email, raw password and confirmation. It validates name/email limits, the contract's 12–128 UTF-16-unit password length and 72 UTF-8-byte cap, plus matching confirmation. Successful `201` must decode as an active ordinary account with `emailVerifiedAt: null`; it returns to login with only an email/notice. It creates no FE session, email verification, tenant membership or demo role. Existing-account login validation is unchanged.
 
 Signup distinguishes validation, registration-disabled, unavailable-email and rate-limit outcomes. Pending submissions are locked; a valid Retry-After shows a countdown. Network/proxy/invalid-success outcomes are explicitly uncertain: no automatic retry, auto-login or `/me` guess. The user can choose login or explicitly unlock another attempt; unlocking alone does not send a POST.
+
+Returning to the tab revalidates the session while preserving the mounted signup draft. Controls stay disabled until the session is confirmed anonymous; a confirmed authenticated session redirects to account and removes the form. Passwords remain form-local and disappear when leaving signup; no draft is copied into persistent storage or route state.
 
 A valid `Retry-After` delay on a rate-limited session read or logout disables that action and shows a countdown. Logout reconciliation and later safe reads preserve the logout deadline. Expiry only enables an explicit retry; missing or invalid delays do not create a countdown.
 
@@ -131,6 +135,6 @@ npm run test:e2e --prefix apps/web -- --config=playwright.live.config.ts
 | `FE_E2E_ALLOW_REGISTRATION=true` | Explicit opt-in to creating one ordinary account on the approved isolated target |
 | `FE_E2E_REGISTRATION_EMAIL`, `FE_E2E_REGISTRATION_PASSWORD` | Fresh isolated registration inputs, required only with opt-in |
 
-Missing required inputs fail preflight as BLOCKED. Without registration opt-in that case is explicitly skipped/BLOCKED; an issued-account pass alone does not verify signup. The live suite disables retries, traces, video and screenshots, and reports only safe failure phases. It keeps the old HttpOnly cookie only in memory for a post-logout revocation probe. Optional registration does not automatically retry or delete the account; arrange data cleanup with its owner. Do not enable credential-bearing debug logs or commit real environment files. Screen-reader and native browser zoom checks remain separate manual evidence; fixture keyboard/viewport checks do not substitute for them.
+Missing required inputs fail preflight as BLOCKED. Without registration opt-in that case is explicitly skipped/BLOCKED; an issued-account pass alone does not verify signup. The live suite disables retries, traces, video and screenshots, sets `PLAYWRIGHT_NO_COPY_PROMPT=1` before workers start to suppress Playwright's automatic failure page snapshots, and reports only safe failure phases. The artifact regression executes the locked runner with synthetic pending MFA/timeout cases and scans all produced files and stdout/stderr; rerun it when upgrading Playwright. It keeps the old HttpOnly cookie only in memory for a post-logout revocation probe. Optional registration does not automatically retry or delete the account; arrange data cleanup with its owner. Do not enable credential-bearing debug logs or commit real environment files. Screen-reader and native browser zoom checks remain separate manual evidence; fixture keyboard/viewport checks do not substitute for them.
 
 See [`frontend-api-map.md`](../../docs/engineering/frontend-api-map.md) for the operation map. Tenant/course data and workspace routing from real membership remain a separate slice; `/me` platformRole does not authorize a demo role route.

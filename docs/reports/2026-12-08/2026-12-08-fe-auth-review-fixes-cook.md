@@ -1,0 +1,24 @@
+# Cook: resolve FE Auth review findings R1/R2
+
+- Authorization: user explicitly requested `$cook` for both confirmed defects and regression tests, then automatic `$test` and `$review`. This bounded request is the approved repair plan under Cook's small-change rule; the original approved signup/config plan remains the parent scope.
+- Baseline: `a07f336018337969846ab66d98bd86f4b7a31be9`, `feat/frontend-auth-foundation`, existing PR33 worktree. Initial branch/status, staged/unstaged/untracked paths were clean; remote feature matched and main remained `7792d1e`. Existing root/other worktrees preserved.
+- Inputs: [Review R1/R2](2026-12-07-fe-signup-gateway-config-review.md), [parent plan](../../plans/2026-12-07/fe-signup-gateway-config.md), user direction. API integration/forms/security/UI/testing/Git-flow specialist instructions were opened and followed.
+
+| Repair task | Files | Result/reason |
+| --- | --- | --- |
+| R1 suppress automatic live failure snapshots | `apps/web/playwright.live.config.ts` | Set `PLAYWRIGHT_NO_COPY_PROMPT=1` before workers/fixtures; existing trace/video/screenshot-off, sanitized errors, no-retry and explicit live inputs remain. No real credential was used. |
+| R1 meaningful artifact regression | New `apps/web/test/live-auth-artifacts.test.mjs` | Executes unchanged real live spec/runner against disposable Vite/synthetic MFA upstream for assertion failure and test timeout. Random synthetic email/password/recovery/cookie sentinels are checked against every artifact and stdout/stderr; binary captures/page snapshots are rejected. Owned processes/temp artifacts cleaned up. |
+| R2 keep form state across revalidation | `SignupPage.tsx`, `RegistrationForm.tsx` | Keep the same form mounted once anonymous identity is first confirmed; session checking/error disables fields/submit. Draft/password stay in form-local state, not page/query/route/persistent storage. Focus heading only on initial anonymous entry; verified authenticated account still redirects/unmounts. |
+| R2 regression coverage | `SignupPage.test.tsx`, `RegistrationForm.test.tsx`, `e2e/auth.fixture.spec.ts` | Draft preserved through401 tab recheck; no submit during checking/error; pending/rejected POST survives recheck/error/recovery without replay; authenticated return removes form; leaving signup clears passwords. Browser390px verifies draft/pending/error/no-replay and redirect. |
+| Docs/handoff | `apps/web/README.md`, this report and handoff | Document draft lifecycle and automatic page-snapshot suppression, exact regression command and remaining live/manual gates. |
+
+Commands from worktree root, with logs under ignored `.test-data/fe-auth-review-fixes-20261208/`:
+
+- `npm test --prefix apps/web -- --run src/features/auth/pages/SignupPage.test.tsx src/features/auth/components/RegistrationForm.test.tsx`: corrected run exit0, **33 tests PASS** (`cook-signup-corrected.log`). Initial run had1 test failure because the test filled via change events without moving initial heading focus; adding the actual user focus action made the intended focus-regression assertion meaningful.
+- `npm run typecheck --prefix apps/web`: corrected run exit0 (`cook-typecheck.log`). Initial TS2769 was an unsupported Testing Library test-query option; removed that option, not the assertion.
+- `node --test apps/web/test/live-auth-artifacts.test.mjs`: exit0, **2 tests PASS**, no skips (`cook-artifacts.log`). Nested live-spec failures are intentional and verified, not live PASS.
+- `npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1 --grep="signup preserves" --output=../../.test-data/fe-auth-review-fixes-20261208/cook-browser`: exit0, **1 Chromium regression PASS** (`cook-browser.log`).
+- `node --check apps/web/test/live-auth-artifacts.test.mjs`: exit0.
+- Regression sensitivity: a detached owned worktree at `a07f336`, overlaying only the new test files, ran `npm test --prefix apps/web -- --run src/features/auth/pages/SignupPage.test.tsx --testNamePattern="tab recheck|session-read errors"` → exit1, **2 failures** from missing unmounted inputs; `node --test --test-name-pattern=expectation-failure apps/web/test/live-auth-artifacts.test.mjs` → exit1, **Credential sentinel reached diagnostics** (boolean assertion only, no raw sentinel). Baseline logs and command metadata retained; scratch worktree removed, user work untouched.
+
+Completed: both repairs and regressions. Small necessary addition: one Node test harness invokes the actual live runner rather than mirroring config values. No dependencies/scripts/backend/gateway/Host-policy changes. C1 Host topology remains an owner concern; live gateway/manual accessibility/CI scope gates remain open. Next stages Test and Review are explicitly authorized to run automatically in this same request; no intermediate approval needed. Prior push/PR authorization persists; no merge/auto-merge/deployment.

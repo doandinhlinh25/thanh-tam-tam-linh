@@ -82,3 +82,23 @@
 - Review xác nhận existing Test logs/source fingerprint; rerun59 API/config tests PASS. Các suite pass không bao phủ R1/R2. Review cùng conversation với Cook/Test, findings được fresh code/probe evidence hỗ trợ; không giả danh reviewer độc lập/human approval.
 - Chỉ review report và handoff thay đổi; implementation fingerprint vẫn `39c1aca6649129b542b31a0770ba97a436729fc25fd3458471befe129b89879d`. Publish docs vào existing Draft PR33 theo authorization trước; không sửa source/plan/workflow/rules, không merge/auto-merge. Initial PR head63648e0 vẫn review-required và CI Auth scope gate đỏ (run47964110999/job147133592175).
 - Next **`$cook`** cho R1/R2 và regression, rồi Test/Review lại. Live/manual/CI gates vẫn mở; formal review không chứng nhận production readiness.
+
+### Cook follow-up R1/R2 — 2026-12-08 — Codex
+
+- User explicitly authorized fixing both confirmed defects, regression tests, then automatic Test and Review in this request. This fully specified repair request counts as the bounded approved plan; original FE-only/no-merge constraints persist. Baseline `a07f336`, clean worktree, remote feature/main verified before edits.
+- [Repair Cook report](../reports/2026-12-08/2026-12-08-fe-auth-review-fixes-cook.md): R1 suppresses automatic Playwright failure page snapshots before workers start;2 actual runner artifact regressions scan random synthetic credentials across all files/output for pending-MFA assertion failure and test timeout. R2 preserves mounted form through checking/error, disables submission until anonymous verification, keeps password form-local, redirects/unmounts on authenticated return and avoids repeated heading focus.
+- Focused form/page33 tests, artifact2 tests, Chromium1 new regression and app typecheck PASS after correcting two test-authoring issues recorded in Cook. New regressions failed on isolated pre-fix baseline as intended; no expectations or security controls weakened. Only owned temporary resources removed.
+- No backend/dependency/workflow/Host-routing change. C1 topology/live/manual/CI gates remain open. Proceeding automatically to Test then read-only Review as user explicitly requested; only publish after final evidence is recorded, keep PR33 Draft/no-merge.
+
+### Automatic Test R1/R2 repairs — 2026-12-08 — Codex
+
+- [Repair Test report](../reports/2026-12-08/2026-12-08-fe-auth-review-fixes-test.md): bounded R1/R2 **PASS**; parent readiness **PARTIAL** because real gateway/manual/CI gates remain. Source/config80-file fingerprint `2ed41471ac83b5bed08c2aceee9c27ffb5c3ffa2c6e0ceb4e40c2a8d46993bb8`, base `a07f336` + recorded repair diff, no staged changes during checks.
+- Actual full typecheck/build,221 unit/component,7 demo +14 Auth Chromium,2 actual live-runner artifact regressions, fresh image and8 dev/container proxy tests PASS, zero skipped. Config/spec static check PASS with cached Node declarations under readonly/network-none. Actual live preflight BLOCKED as expected, no real target/account mutation.
+- Tests fail on pre-fix baseline as intended. No runtime/dependency/backend/gateway/workflow changes beyond bounded repairs. Moving to read-only Review automatically per explicit user request; code must stay unchanged during Review. Final commit/remote status recorded at publication.
+
+### Automatic Review R1/R2 repairs — 2026-12-08 — Codex
+
+- [Repair Review](../reports/2026-12-08/2026-12-08-fe-auth-review-fixes-review.md): **APPROVE WITH CONDITIONS** for bounded FE repairs/preparation; R1 High and R2 Medium resolved, no new confirmed Critical/High defect found. Review actual diff/tests independently within same conversation, not human/GitHub approving review.
+- Source/config fingerprint unchanged from Test. Fresh production-image Chromium390 probe rechecked R2: same input DOM, draft/password retained, submit blocked until401 confirms anonymous,0registerPOSTs, no page error/overflow; only owned container/browser cleanup. R1 has actual runtime sentinel artifact checks and baseline-fail evidence, not config-only tests.
+- Conditions remain: real gateway/`/csrf`/TLS/CORS/cookie/CSRF/MFA/revocation smoke, C1 HTTP Host topology owner confirmation, actual screen reader/native zoom, artifact checks on Playwright upgrades, pre-existing CI Auth scope and approving-review gates. Do not call this production/security certification.
+- No implementation edits during Review; only new review report/handoff. User-authorized Cook→Test→Review sequence now complete. Publish tested repairs and all three reports to same Draft PR33 under prior authorization, no merge/auto-merge/deploy; final commit/status read back outside commit.
