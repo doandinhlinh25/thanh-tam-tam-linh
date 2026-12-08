@@ -600,20 +600,59 @@ test("Tenant uses its Auth credential, derived audience, no cookie forwarding, a
   const expiredInTransit = await check(ref, "document", scope, {}, faultTenant);
   assert.equal(expiredInTransit.status, 403);
   assert.equal(expiredInTransit.body.error.errorCode, "ACTOR_DELEGATION_INVALID");
-  upstreamBodyDelayMs = 3500;
-  const timedOut = await check(ref, "document", scope, {}, faultTenant);
-  upstreamBodyDelayMs = 0;
-  assert.equal(timedOut.status, 503);
-  assert.equal(
-    timedOut.body.error.errorCode,
-    "AUTH_DEPENDENCY_UNAVAILABLE",
-    "Body timeout is transport failure, not malformed JSON or browser logout"
-  );
+  // Both otherwise-valid and expired late bodies are infrastructure failures.
+  for (const expiresAt of [new Date(Date.now() + 60000).toISOString(), new Date(Date.now() - 1).toISOString()]) {
+    upstreamPayload = { ...upstreamPayload as object, data: { actorId: String(users.owner._id),
+      ...scope, audience: "document", expiresAt } };
+    upstreamBodyDelayMs = 3500;
+    const timedOut = await check(ref, "document", scope, {}, faultTenant);
+    upstreamBodyDelayMs = 0;
+    assert.equal(timedOut.status, 503);
+    assert.equal(
+      timedOut.body.error.errorCode,
+      "AUTH_DEPENDENCY_UNAVAILABLE",
+      "Body timeout is transport failure, not malformed JSON or browser logout"
+    );
+  }
   await new Promise<void>((done) => upstream.close(() => done()));
   assert.equal(
     (await check(ref, "retrieval", scope, {}, faultTenant)).body.error.errorCode,
     "AUTH_DEPENDENCY_UNAVAILABLE"
   );
+});
+
+test("Tenant rejects an overdue Auth response even before the abort timer can run", async (t) => {
+  const { ActorDelegationService } = await import("../services/tenant-service/services/actor-delegation.service");
+  const { CourseService } = await import("../services/tenant-service/services/course.service");
+  const { performance } = await import("node:perf_hooks");
+  const originalUrl = process.env.AUTH_SERVICE_URL;
+  process.env.AUTH_SERVICE_URL = "http://fixture.invalid";
+  let now = 0;
+  let aclCalled = false;
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(CourseService, "canAccessCourse", async () => { aclCalled = true; return true; });
+  try {
+    for (const mode of ["headers", "body", "malformed-body"]) {
+      now = 0;
+      const fetchMock = t.mock.method(globalThis, "fetch", async () => {
+        if (mode === "headers") now = 3001;
+        return { status: mode === "headers" ? 401 : 200, ok: mode !== "headers", json: async () => {
+          now = 3001;
+          if (mode === "malformed-body") throw new SyntaxError("partial JSON");
+          return { successful: true, error: null, data: { ...scope, actorId: String(users.owner._id),
+            audience: "document", expiresAt: new Date(Date.now() - 1).toISOString() } };
+        } } as Response;
+      });
+      await assert.rejects(ActorDelegationService.authorize("ad1_" + "a".repeat(43), scope, "document"),
+        (error: any) => error.status === 503 && error.errorCode === "AUTH_DEPENDENCY_UNAVAILABLE");
+      fetchMock.mock.restore();
+    }
+    assert.equal(aclCalled, false, "Never authorize a late response");
+  } finally {
+    if (originalUrl === undefined) delete process.env.AUTH_SERVICE_URL;
+    else process.env.AUTH_SERVICE_URL = originalUrl;
+    t.mock.restoreAll();
+  }
 });
 
 test("integrated sessions: single revoke, logout, logout-all, expiry and membership API revoke invalidate existing actor references", async () => {
