@@ -54,7 +54,7 @@ test("personal library routes are exact, owner-private and distinct from persona
   const service = kong.services.find((item) => item.name === "personal-document-service");
   assert.equal(service.retries, 0);
   const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  const matches = (path, method) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((p) => new RegExp(p.slice(1)).test(path)));
+  const matches = (path, method) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
   assert.ok(matches("/api/v1/personal-documents", "POST"));
   for (const path of [`/api/v1/personal-documents/${id}`, `/api/v1/personal-documents/${id}/content`, `/api/v1/personal-documents/${id}/processing`]) assert.ok(matches(path, "GET"));
   assert.ok(matches(`/api/v1/personal-documents/${id}`, "DELETE"));
