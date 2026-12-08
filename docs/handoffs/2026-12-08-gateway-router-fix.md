@@ -43,3 +43,17 @@ Không thay bất cứ nhánh người khác hoặc sửa hai phần Chat trên 
 
 Không tự gửi tin nhắn/comment cho Lavie306. Báo cáo cuối sẽ chứa URL PR nguồn,
 head đã push, kết quả CI và quyết định review.
+
+## Publication và review sau push
+
+Đã push #26 `d471521`, #27 `06dc5cd`, #28 `b9e5a71`, #29 `5e8e8b8`,
+#30 `551c8d5`, #36 `f9b9f4b`; mọi PR vẫn open, base main, chưa merge.
+Static Gateway 6/6 đạt; diff/scope/merge-tree checks cả sáu đạt, frontend và
+ba file Chat của Lavie306 giữ nguyên so với main. Không force-push.
+
+Review: F7 đã sửa; F8/F9 giữ nguyên để chuyển Lavie306. **REQUEST CHANGES**
+cho merge readiness: runtime lộ thêm F10 regex paths `~^/` không hợp lệ (phần
+Duy Tâm); Auth CI #36 còn C1 ca timeout403/503 chưa rõ nguyên nhân. Gateway
+failure cả sáu, Operations failure cả năm; Auth success năm PR, failure #36.
+Báo cáo chi tiết `docs/reports/2026-12-08/2026-12-08-gateway-router-owner-review.md`.
+Giai đoạn review chỉ ghi docs cục bộ, không sửa thêm implementation.
