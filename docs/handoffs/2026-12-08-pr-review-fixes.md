@@ -51,3 +51,19 @@ F1 chung đưa vào #26 trước. Các sửa operations/Auth/Chat/Document đưa
 merge bổ sung từ nhánh duy-tam trước sang nhánh sau theo chuỗi #27 → #28 → #29 →
 #30 → #36. Không force-push, không đưa feature phía sau vào PR phía trước, không
 đụng main. Mỗi head cuối phải được xác minh và ghi kết quả publication riêng.
+
+## Publication và Review sau push
+
+Đã push đủ sáu nhánh: #26 `0704612`, #27 `09dc082`, #28 `bf68280`,
+#29 `e82a6c6`, #30 `94d3f2e`, #36 `df7e706`. Tất cả PR vẫn open, chưa merge,
+target main; không force-push. Khi xử lý conflict giữ feature của từng nhánh,
+không lấy cả file từ nhánh sau. Head #27 được chạy lại npm/native riêng, đạt
+4/4 Operations, Python465/2skip, Java64run/1skip. Implementation của head #36
+giống prepared tree đã test; chỉ chỉnh test alias để dùng được trước student search.
+
+Người dùng yêu cầu review lại sau push. Kết quả: F1–F6 đã khắc phục nhưng
+**REQUEST CHANGES** do F7 Kong invalid router_flavor, F8 canonical contract hash
+LF/CRLF, F9 cancellation test fail Python3.11. Auth CI success cả sáu, Gateway
+failure cả sáu, Operations failure cả năm có workflow. Báo cáo chi tiết:
+`docs/reports/2026-12-08/2026-12-08-open-prs-rereview.md`.
+Lượt review chỉ ghi báo cáo/handoff cục bộ, không sửa implementation hoặc tự merge.
