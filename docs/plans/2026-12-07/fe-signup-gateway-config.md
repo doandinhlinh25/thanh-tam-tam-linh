@@ -154,7 +154,7 @@ Sau khi T6/T8 tạo files mới, thêm kiểm tra tương ứng bằng `node --t
 - [ ] AC9: **PARTIAL** — labels/error/focus/keyboard, narrow/wide layout và fixture text-zoom có evidence; screen-reader/native zoom **BLOCKED**, không gọi PASS.
 - [x] AC10: changed-path/dependency/artifact checks và docs hoàn tất; source `e9eaae5` đã push, PR33 read-back OPEN/Draft/no-auto-merge. CI Auth scope gate/review-required vẫn chưa giải quyết; chi tiết tại handoff.
 
-Cook evidence, limitations và exact commands nằm trong [Cook report](../../reports/2026-12-07/2026-12-07-fe-signup-gateway-config-cook.md). Những check trên là implementation verification; Test/Review chính thức cho diff mới chưa chạy.
+Cook evidence, limitations và exact commands nằm trong [Cook report](../../reports/2026-12-07/2026-12-07-fe-signup-gateway-config-cook.md). Formal [Test ngày08/12](../../reports/2026-12-08/2026-12-07-fe-signup-gateway-config-test.md) đã chạy trên `d72c08a`: **PARTIAL**, FE checks pass, live/manual accessibility blocked và CI scope gate pre-existing. Review chính thức cho diff mới chưa chạy.
 
 ## 11. Rollback or recovery
 
@@ -172,7 +172,8 @@ Cook evidence, limitations và exact commands nằm trong [Cook report](../../re
 - [x] User duyệt implementation plan bằng `$cook`; status APPROVED và approval ghi trước Cook.
 - [x] Cook mở/follow specialist skills: frontend-api-integration, frontend-forms, frontend-security, frontend-ui-engineering, frontend-testing; frontend-git-flow cho publication/branch checks.
 - [x] T1–T9 implementation/preparation hoàn tất; T8 live/manual checks ghi BLOCKED trong Cook report.
-- [ ] Test có exact evidence và Review có decision cho diff mới; không dùng baseline 148 để chứng nhận signup chưa làm.
+- [x] Test có exact evidence/AC mapping cho diff mới: 217 unit/component, 20 Chromium, 8 proxy tests và supplemental production probe; overall PARTIAL với blockers ghi rõ.
+- [ ] Review có decision cho diff mới; không dùng baseline 148 hoặc fixture PASS để chứng nhận live readiness.
 - [x] Handoff/docs/config examples cập nhật; CI scope/review/live gaps vẫn ghi đúng trạng thái; không merge.
 
-Plan đã được user duyệt bằng `$cook`; Cook được phép thực hiện T1–T9 trong scope trên. Test/Review chính thức là stage tiếp theo, không tự merge PR.
+Plan đã được user duyệt bằng `$cook`; T1–T9 FE implementation/preparation đã hoàn tất. User gọi `$test` ngày08/12, kết quả PARTIAL; stage đề xuất tiếp theo là `$review`, không tự merge PR.
