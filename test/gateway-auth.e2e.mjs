@@ -5,6 +5,7 @@ import { request as httpRequest, createServer } from "node:http";
 import { createRequire } from "node:module";
 import mongoose from "mongoose";
 import YAML from "yaml";
+import { decodeGatewayTestResponse, MAX_GATEWAY_TEST_RESPONSE_BYTES } from "./gateway-auth-response.mjs";
 
 // No production hook: this module runs only in the dedicated Docker fixture.
 assert.equal(process.env.GATEWAY_TEST_NODE, "1", "Fixture runner only");
@@ -15,7 +16,7 @@ const email = "gateway@example.com";
 const payload = (target = email) => ({ fullName: "Gateway User", email: target, password, confirmPassword: password });
 
 /** TLS CA is explicit; do not disable certificate verification. Cookie is scoped to gateway origin. */
-function send(method, path, body, session = {}, extra = {}, base = origin) {
+function send(method, path, body, session = {}, extra = {}, base = origin, responseOptions = {}) {
   const url = new URL(path, base);
   const encoded = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Origin: origin, ...extra };
@@ -29,13 +30,24 @@ function send(method, path, body, session = {}, extra = {}, base = origin) {
       signal: AbortSignal.timeout(25000)
     }, (res) => {
       let data = "";
-      res.on("data", (chunk) => { data += chunk; });
+      let bytes = 0;
+      res.on("data", (chunk) => {
+        bytes += chunk.length;
+        if (bytes > MAX_GATEWAY_TEST_RESPONSE_BYTES) {
+          reject(new Error("Gateway fixture response exceeds size limit"));
+          res.destroy(); req.destroy();
+          return;
+        }
+        data += chunk;
+      });
+      res.on("error", () => reject(new Error("Gateway fixture response interrupted")));
       res.on("end", () => {
-        let result;
-        try { result = data ? JSON.parse(data) : null; }
-        catch { reject(new Error("Expected JSON or empty gateway response")); return; }
+        let decoded;
+        try { decoded = decodeGatewayTestResponse(data, res.statusCode, responseOptions); }
+        catch (error) { reject(error); return; }
+        const result = decoded.body;
         const cookies = res.headers["set-cookie"] || [];
-        resolve({ status: res.statusCode, body: result, headers: res.headers, cookies,
+        resolve({ status: res.statusCode, ...decoded, headers: res.headers, cookies,
           cookie: cookies[0]?.split(";")[0], csrfToken: result?.csrfToken });
       });
     });
@@ -186,11 +198,18 @@ async function main() {
       upstream.host = "fault";
       upstream.port = 65534;
       await reload(fault);
-      assert.ok([502, 503].includes((await send("GET", "/api/v1/auth/me")).status));
+      const unavailable = await send("GET", "/api/v1/auth/me", undefined, {}, {}, origin,
+        { nonJsonStatuses: [502, 503] });
+      assert.ok([502, 503].includes(unavailable.status));
+      assert.equal(unavailable.cookies.length, 0, "Upstream failure must not issue a session");
+      assert.equal(unavailable.csrfToken, undefined);
       upstream.port = 8080;
       await reload(fault);
-      const failed = await send("POST", "/api/v1/auth/register", payload("timeout@example.com"));
+      const failed = await send("POST", "/api/v1/auth/register", payload("timeout@example.com"), {}, {}, origin,
+        { nonJsonStatuses: [504] });
       assert.equal(failed.status, 504);
+      assert.equal(failed.cookies.length, 0, "Timed-out registration must not issue a session");
+      assert.equal(failed.csrfToken, undefined);
       const stats = await fetch("http://fault:8080/stats").then((result) => result.json());
       assert.equal(stats.count, 1, "Kong must not retry the mutation");
     } finally { await reload(original); }
