@@ -13,14 +13,14 @@ services:
     routes:
       - name: auth-mutations
         paths:
-          - '~^/api/v1/auth/(register|login|login/2fa|logout)$'
+          - '~/api/v1/auth/(register|login|login/2fa|logout)$'
         methods: [POST, OPTIONS]
         protocols: [https]
         strip_path: false
         path_handling: v0
       - name: auth-session
         paths:
-          - '~^/api/v1/auth/(me|csrf)$'
+          - '~/api/v1/auth/(me|csrf)$'
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false

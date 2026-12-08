@@ -114,7 +114,7 @@ async function main() {
     assert.equal(preflight.headers["access-control-allow-credentials"], "true");
     const badPreflight = await send("OPTIONS", "/api/v1/auth/login", undefined, {}, { Origin: "https://wrong.example.com", "Access-Control-Request-Method": "POST" });
     assert.equal(badPreflight.headers["access-control-allow-origin"], undefined);
-    for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/api/v1/auth/logout-all", "/health/ready", "/api/v1/auth/%2e%2e/%2e%2e/internal/auth/introspect"]) {
+    for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/prefix/api/v1/auth/login", "/prefix/api/v1/auth/me", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/api/v1/auth/logout-all", "/health/ready", "/api/v1/auth/%2e%2e/%2e%2e/internal/auth/introspect"]) {
       assert.equal((await send("POST", path, {})).status, 404, "Unlisted path must not reach Auth");
     }
     assert.equal((await send("GET", "/api/v1/auth/login")).status, 404);

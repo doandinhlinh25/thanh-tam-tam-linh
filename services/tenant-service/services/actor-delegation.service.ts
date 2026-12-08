@@ -60,47 +60,68 @@ export class ActorDelegationService {
   }> {
     let response: globalThis.Response;
     let payload: unknown;
-    try {
-      response = await fetch(new URL(ACTOR_DELEGATION.authPath, process.env.AUTH_SERVICE_URL), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + process.env.AUTH_TENANT_TOKEN,
-          "X-Actor-Delegation": reference
-        },
-        body: JSON.stringify({ ...scope, audience }),
-        redirect: "error",
-        signal: AbortSignal.timeout(ACTOR_DELEGATION.timeoutMs)
-      });
-    } catch {
-      throw new ActorDelegationError(
-        "AUTH_DEPENDENCY_UNAVAILABLE",
-        "Không thể xác minh delegation qua Auth!",
-        503
-      );
-    }
-    if (response.status === 401) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new ActorDelegationError(
-        "AUTH_SERVICE_CREDENTIAL_INVALID",
-        "Credential Tenant–Auth không hợp lệ!",
-        503
-      );
-    }
-    try {
-      payload = await response.json();
-    } catch (error) {
-      if (error instanceof SyntaxError)
+    // Bound headers AND body, including responses delivered after an event-loop stall.
+    const controller = new AbortController();
+    const deadline = performance.now() + ACTOR_DELEGATION.timeoutMs;
+    const timeout = setTimeout(() => controller.abort(), ACTOR_DELEGATION.timeoutMs);
+    const checkDeadline = () => {
+      if (controller.signal.aborted || performance.now() >= deadline) {
+        controller.abort();
         throw new ActorDelegationError(
-          "AUTH_RESPONSE_INVALID",
-          "Auth trả response không hợp lệ!",
+          "AUTH_DEPENDENCY_UNAVAILABLE",
+          "Không đọc được response Auth trong thời hạn!",
           503
         );
-      throw new ActorDelegationError(
-        "AUTH_DEPENDENCY_UNAVAILABLE",
-        "Không đọc được response Auth trong thời hạn!",
-        503
-      );
+      }
+    };
+    try {
+      try {
+        response = await fetch(new URL(ACTOR_DELEGATION.authPath, process.env.AUTH_SERVICE_URL), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + process.env.AUTH_TENANT_TOKEN,
+            "X-Actor-Delegation": reference
+          },
+          body: JSON.stringify({ ...scope, audience }),
+          redirect: "error",
+          signal: controller.signal
+        });
+      } catch {
+        throw new ActorDelegationError(
+          "AUTH_DEPENDENCY_UNAVAILABLE",
+          "Không thể xác minh delegation qua Auth!",
+          503
+        );
+      }
+      checkDeadline();
+      if (response.status === 401) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ActorDelegationError(
+          "AUTH_SERVICE_CREDENTIAL_INVALID",
+          "Credential Tenant–Auth không hợp lệ!",
+          503
+        );
+      }
+      try {
+        payload = await response.json();
+      } catch (error) {
+        checkDeadline();
+        if (error instanceof SyntaxError)
+          throw new ActorDelegationError(
+            "AUTH_RESPONSE_INVALID",
+            "Auth trả response không hợp lệ!",
+            503
+          );
+        throw new ActorDelegationError(
+          "AUTH_DEPENDENCY_UNAVAILABLE",
+          "Không đọc được response Auth trong thời hạn!",
+          503
+        );
+      }
+      checkDeadline();
+    } finally {
+      clearTimeout(timeout);
     }
     const denial = payload as {
       successful?: boolean;
