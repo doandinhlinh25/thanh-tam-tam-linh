@@ -10,7 +10,7 @@ services:
       KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
       KONG_ADMIN_LISTEN: 0.0.0.0:8001
       KONG_PLUGINS: bundled,opa-authorizer
-      KONG_ROUTER_FLAVOR: traditional_compat
+      KONG_ROUTER_FLAVOR: traditional_compatible
       KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
       KONG_SSL_CERT: /etc/kong/tls/cert.pem
       KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
