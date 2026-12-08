@@ -37,3 +37,17 @@ Lavie306 theo PR #23/#21, không skip/đổi Python/hash để ép CI xanh.
 - Chỉ push sáu PR author tamduyngn, fast-forward; không force hoặc merge main.
 - Local không có Docker: theo dõi Gateway CI trên pinned image để kiểm chứng
   schema parse và HTTPS/fault phases sau push. Không tự nhận production E2E.
+
+## Publication và Review
+
+- Full Node/build ở #26:87 passed; typecheck passed. Static từng nhánh passed,
+  Actor Delegation9/9. Push đủ #26 `be986a5`, #27 `2f8bc35`, #28 `2d1c28d`,
+  #29 `8c62f21`, #30 `d8ab85a`, #36 `fa956f6`; tất cả PR vẫn open, chưa merge.
+- Auth CI mới success cả sáu. Gateway parse/start và năm phase gate/functional/
+  rate-client1/client-ips/opa-down passed ở artifacts #26/#36; regex đã khắc phục.
+- Review **REQUEST CHANGES** cho merge readiness: lỗi mới F12 helper fault-test
+  đòi JSON khi Kong trả502 chủ động tạo, khiến chưa chạy được phần fault/Mongo
+  outage còn lại. Đây là phần Duy Tâm. Operations vẫn đúng F8/F9 thuộc Lavie,
+  giữ nguyên theo yêu cầu.
+- Báo cáo: `docs/reports/2026-12-08/2026-12-08-regex-timeout-review.md`.
+  Review chỉ ghi docs cục bộ, không sửa thêm implementation hoặc merge main.
