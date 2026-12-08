@@ -66,6 +66,7 @@ test("gateway production topology keeps admin local, TLS explicit and proxy IP e
   const compose = YAML.parse(read("infrastructure/gateway/compose.yaml"));
   const node = YAML.parse(read("infrastructure/node/compose.yaml"));
   const service = compose.services.kong;
+  assert.equal(service.environment.KONG_ROUTER_FLAVOR, "traditional_compatible");
   assert.equal(service.environment.KONG_TRUSTED_IPS, "");
   assert.ok(service.volumes.some((item) => item.endsWith(":/etc/kong/tls:ro")));
   assert.ok(service.ports.some((item) => item.startsWith("127.0.0.1:") && item.endsWith(":8001")));
@@ -84,6 +85,7 @@ test("gateway deployment preflight rejects mismatched ports, broad trust and out
 
 test("gateway HTTPS fixture uses real production routes, private replica set and separate clients", () => {
   const fixture = YAML.parse(read("infrastructure/gateway/test/compose.yaml"));
+  assert.equal(fixture.services.kong.environment.KONG_ROUTER_FLAVOR, "traditional_compatible");
   for (const service of Object.values(fixture.services)) assert.equal(service.ports, undefined);
   assert.equal(fixture.services["auth-service"].environment.NODE_ENV, "production");
   assert.equal(fixture.services["auth-service"].environment.AUTH_REGISTRATION_ENABLED, "${AUTH_REGISTRATION_ENABLED:-false}");
