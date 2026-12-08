@@ -74,8 +74,8 @@ public class RedisExtractionWorker {
         if (registration.isEmpty() || !"D03_REGISTERED".equals(registration.get().getString("registration"))) {
             return Optional.empty();
         }
-        Optional<Document> reservation = reservations.reserve(tenant, document, version, job, owner,
-                reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS);
+        Optional<Document> reservation = reservations.reserveWithSource(tenant, document, version, job, owner,
+                reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS, stream, group, messageId);
         if (reservation.isEmpty()) return Optional.empty();
         if (reservations.reconcile(tenant, document, version, job, owner, reservationId)
                 != ExtractionReservationService.ReservationResolution.CURRENT) return Optional.empty();

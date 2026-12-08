@@ -49,6 +49,37 @@ public class ExtractionReservationService {
      */
     public Optional<Document> reserve(String tenant, String document, int version, String job,
             String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts) {
+        return reserveInternal(tenant, document, version, job, owner, reservationId,
+                leaseMillis, retryDelayMillis, maxAttempts, null);
+    }
+
+    /**
+     * Cấp reservation và lưu identity của source cùng transaction.
+     * @param tenant tenant đã xác minh
+     * @param document document đã xác minh
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner worker sở hữu
+     * @param reservationId identity reservation ổn định
+     * @param leaseMillis thời hạn quyền sở hữu
+     * @param retryDelayMillis thời gian chờ takeover
+     * @param maxAttempts giới hạn attempt
+     * @param stream source stream
+     * @param group source group
+     * @param messageId source message
+     * @return reservation được cấp hoặc rỗng
+     */
+    public Optional<Document> reserveWithSource(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts,
+            String stream, String group, String messageId) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank()) throw new IllegalArgumentException("Invalid source identity");
+        return reserveInternal(tenant, document, version, job, owner, reservationId, leaseMillis,
+                retryDelayMillis, maxAttempts, new Document("stream", stream).append("group", group).append("messageId", messageId));
+    }
+
+    private Optional<Document> reserveInternal(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
         if (!valid(tenant, document, version, job, owner, reservationId, leaseMillis, maxAttempts)
                 || retryDelayMillis < 0) {
             throw new IllegalArgumentException("Invalid extraction reservation");
@@ -60,7 +91,7 @@ public class ExtractionReservationService {
         while (true) {
             try {
                 return reserveOnce(tenant, document, version, job, owner, reservationId,
-                        leaseMillis, retryDelayMillis, maxAttempts);
+                        leaseMillis, retryDelayMillis, maxAttempts, source);
             } catch (RuntimeException error) {
                 if (hasLabel(error, "UnknownTransactionCommitResult")) {
                     try {
@@ -112,7 +143,7 @@ public class ExtractionReservationService {
     }
 
     private Optional<Document> reserveOnce(String tenant, String document, int version, String job,
-            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts) {
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
         return Optional.ofNullable(transactions.execute(status -> {
             Document identity = new Document("_id", job).append("tenantId", tenant)
                     .append("documentId", document).append("documentVersion", version)
@@ -122,6 +153,9 @@ public class ExtractionReservationService {
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             Document existing = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(sameReservation).first();
             if (existing != null) {
+                if (source != null && !source.equals(existing.get("reservationSource"))) {
+                    throw new IllegalStateException("Reservation source requires reconciliation");
+                }
                 Query currentDocument = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
                         .and("documentVersion").is(version).and("status").is("PROCESSING"));
                 Query currentJob = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
@@ -148,6 +182,7 @@ public class ExtractionReservationService {
                     .append("fencingToken", new Document("$add", List.of("$fencingToken", 1)))
                     .append("attemptToken", reservationId).append("reservationId", reservationId)
                     .append("ownerId", owner).append("state", "PROCESSING")
+                    .append("reservationSource", new Document("$literal", source))
                     .append("leaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
                             .append("unit", "millisecond").append("amount", leaseMillis)))
                     .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
@@ -157,6 +192,7 @@ public class ExtractionReservationService {
                             List.of(new Document("reservationId", reservationId).append("ownerId", owner)
                                     .append("attemptCount", new Document("$add", List.of("$attemptCount", 1)))
                                     .append("fencingToken", new Document("$add", List.of("$fencingToken", 1)))
+                                    .append("source", new Document("$literal", source))
                                     .append("reservedAt", "$$NOW")))))
                     .append("updatedAt", "$$NOW");
             Document reserved = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(

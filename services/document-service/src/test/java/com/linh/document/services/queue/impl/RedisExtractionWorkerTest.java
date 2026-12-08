@@ -72,6 +72,41 @@ class RedisExtractionWorkerTest {
                 "jobId", IngestionJobIds.forIdentity(id, version)));
     }
 
+    @Test void listenerReadsRedisGroupAndKeepsMessagePendingWithoutAck() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "d03-v327-" + UUID.randomUUID();
+        String owner = "worker-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+        var listener = new RedisExtractionStreamListener(worker, group, owner);
+        CountDownLatch delivered = new CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    try { listener.onMessage(message); }
+                    catch (Throwable error) { failure.set(error); }
+                    finally { delivered.countDown(); }
+                });
+        try {
+            container.start();
+            var idWritten = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", event("t", id, 1))));
+            assertTrue(delivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(idWritten.getValue(), ledger.get("reservationSource", Document.class).getString("messageId"));
+            assertEquals(group, ledger.get("reservationSource", Document.class).getString("group"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally { container.stop(); }
+    }
+
     @Test void concurrentDuplicateStreamEntriesGrantOnlyOneReservation() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
@@ -101,6 +136,12 @@ class RedisExtractionWorkerTest {
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals(1, ledger.getInteger("attemptCount"));
         assertEquals(1L, ledger.getLong("fencingToken"));
+        Document source = ledger.get("reservationSource", Document.class);
+        assertNotNull(source);
+        assertEquals(DocumentContract.INGEST_STREAM, source.getString("stream"));
+        assertEquals("sandbox-group", source.getString("group"));
+        assertTrue(java.util.Set.of(firstId.getValue(), secondId.getValue()).contains(source.getString("messageId")));
+        assertEquals(source, ledger.getList("reservationHistory", Document.class).get(0).get("source", Document.class));
         assertEquals(1, mongo.getCollection("ingestion_jobs").countDocuments(new Document("_id", job)));
         assertEquals(1, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", job)));
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
