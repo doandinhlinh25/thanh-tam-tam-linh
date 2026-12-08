@@ -63,6 +63,7 @@ class FeedbackReviewService:
             raise ValidationException("Explicit timezone required")
         course_map = {item["id"]: item for item in scope["courses"]}
         match: dict[str, Any] = {"tenantId": scope["tenantId"], "reviewVisible": True,
+                                "reviewSnapshot.version": 2,
                                 "reviewCourseId": {"$in": list(course_map)}, "reviewSnapshot": {"$type": "object"},
                                 "reviewSnapshot.question": {"$type": "string"}, "reviewSnapshot.answer": {"$type": "string"}}
         if rating:

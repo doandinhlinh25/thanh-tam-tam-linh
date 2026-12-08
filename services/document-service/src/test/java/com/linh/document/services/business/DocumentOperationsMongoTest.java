@@ -54,6 +54,29 @@ class DocumentOperationsMongoTest {
                 .append("storageKey", tenant + "/original.pdf").append("fileName", "original.pdf").append("byteSize", 123).append("createdAt", new Date());
         mongo.insert(row, "documents"); return row;
     }
+    @Test void retryReusesCanonicalJobCreatedByUpload() {
+        var repository = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
+        repository.initializeIndexes();
+        var input = new com.linh.document.entity.Documents(UUID.randomUUID().toString(), tenant, "course", "uploader",
+                "normal-upload", "original.pdf", 123, "a".repeat(64), tenant + "/uploaded.pdf", "COURSE",
+                "UPLOADED", 1, null, null, null, null);
+        var uploaded = repository.createIfAbsent(input);
+        repository.markQueued(uploaded);
+        String jobId = com.linh.document.utils.IngestionJobIds.forDocument(uploaded);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(uploaded.documentId())),
+                new Update().set("status", "FAILED").set("failureCode", "INGESTION_FAILED"), "documents");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId)), new Update().set("status", "FAILED"), "ingestion_jobs");
+        var row = operations.document(tenant, "course", uploaded.documentId());
+        var retry = operations.reprocess(row, "actor", "normal-retry");
+        assertEquals(jobId, retry.get("jobId"));
+        assertEquals(1, mongo.count(Query.query(Criteria.where("documentId").is(uploaded.documentId())), "ingestion_jobs"));
+        var job = mongo.findById(jobId, Document.class, "ingestion_jobs");
+        assertEquals("RETRY_PENDING", job.getString("status"));
+        assertEquals(retry.get("attemptId"), job.getString("currentAttemptId"));
+        assertEquals(1, operations.document(tenant, "course", uploaded.documentId()).getInteger("documentVersion"));
+        assertEquals(1, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+        assertEquals(retry, operations.reprocess(row, "actor", "normal-retry"));
+    }
     @Test void concurrentSameKeyHasOneDurableAttemptAndOutbox() throws Exception {
         var row = failed();
         try (var pool = Executors.newFixedThreadPool(4)) {

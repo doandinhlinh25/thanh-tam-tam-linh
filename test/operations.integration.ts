@@ -140,6 +140,19 @@ test("management reference checks live session and membership, never accepts ad1
   const session = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
   const issued = await request(authUrl, "/internal/management-actors/issue", { tenantId: ids.tenant }, session, { Authorization: "Bearer " + key });
   assert.equal(issued.status, 200);
+  const introspection = { tenantId: ids.tenant, actorDelegation: issued.body.data.actorDelegation };
+  for (const credential of [key, chatReporting, docReporting]) {
+    const result = await request(authUrl, "/internal/management-actors/introspect", introspection,
+      undefined, { Authorization: "Bearer " + credential });
+    assert.equal(result.status, 200); assert.equal(result.body.data.actorId, ids.owner);
+  }
+  for (const credential of [chatReporting, docReporting, "wrong-service-key"]) {
+    for (const path of ["/internal/management-actors/issue", "/internal/management-actors/revoke",
+      "/internal/auth/introspect", "/internal/account/lookup", "/internal/account/provision"]) {
+      const denied = await request(authUrl, path, introspection, session, { Authorization: "Bearer " + credential });
+      assert.equal(denied.status, 401); assert.equal(denied.body.reasonCode, "SERVICE_CREDENTIAL_INVALID");
+    }
+  }
   const headers = { Authorization: "Bearer " + chatKey, "x-actor-delegation": issued.body.data.actorDelegation };
   const body = { tenantId: ids.tenant, action: "feedback:read" };
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 200);
@@ -154,6 +167,11 @@ test("management reference checks live session and membership, never accepts ad1
   const wrong = await request(authUrl, "/internal/management-actors/introspect", { tenantId: ids.tenant, actorDelegation: "ad1_" + "a".repeat(43) }, undefined, { Authorization: "Bearer " + key });
   assert.equal(wrong.status, 401);
   await request(authUrl, "/api/v1/auth/logout", {}, session);
+  for (const credential of [key, chatReporting, docReporting]) {
+    const expired = await request(authUrl, "/internal/management-actors/introspect", introspection,
+      undefined, { Authorization: "Bearer " + credential });
+    assert.equal(expired.status, 401); assert.equal(expired.body.reasonCode, "SESSION_INVALID");
+  }
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 401);
 });
 

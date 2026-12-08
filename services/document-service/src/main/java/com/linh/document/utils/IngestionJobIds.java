@@ -17,7 +17,12 @@ public final class IngestionJobIds {
      * @return mã tác vụ xử lý dữ liệu
      */
     public static String forDocument(Documents document) {
-        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, document.documentId(),
-                DocumentContract.VERSION_PREFIX, Integer.toString(document.documentVersion()));
+        return forVersion(document.documentId(), document.documentVersion());
+    }
+
+    /** Same canonical identity for uploads and later attempts of that content version. */
+    public static String forVersion(String documentId, int documentVersion) {
+        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, documentId,
+                DocumentContract.VERSION_PREFIX, Integer.toString(documentVersion));
     }
 }

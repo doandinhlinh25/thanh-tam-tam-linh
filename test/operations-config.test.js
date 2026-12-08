@@ -3,6 +3,16 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("operations test pipelines inherit explicit fail-fast bash", () => {
+  const workflow = YAML.parse(readFileSync(".github/workflows/backend-operations.yml", "utf8"));
+  assert.equal(workflow.defaults.run.shell, "bash");
+  for (const job of Object.values(workflow.jobs)) {
+    for (const step of job.steps.filter((step) => step.run?.includes("| tee"))) {
+      assert.equal(step.shell || job.defaults?.run?.shell || workflow.defaults.run.shell, "bash");
+    }
+  }
+});
+
 test("operations gateway exposes only intended HTTPS read/reprocess routes; worker and internal APIs stay private", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const services = kong.services.filter((item) => ["tenant-reporting-service", "chat-reporting-service", "document-operations-service"].includes(item.name));
