@@ -150,6 +150,30 @@ test("reporting policy rejects student reviews, untrusted actor IDs and service 
   } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
 });
 
+test("personal library context trusts Auth identity and current membership, preserves Chat credential boundary", async () => {
+  const route = "/internal/authorization/personal-documents";
+  const body = { tenantId: ids.tenant }, headers = { Authorization: "Bearer " + docKey };
+  const context = await request(tenantUrl, route, body, student, headers);
+  assert.equal(context.status, 200); assert.equal(context.body.data.userId, ids.student);
+  assert.equal(context.body.data.csrfVerified, true); assert.equal(context.body.data.courseId, null);
+  assert.equal((await request(tenantUrl, route, { ...body, ownerUserId: ids.owner }, student, headers)).status, 400);
+  assert.equal((await request(tenantUrl, route, body, student, { Authorization: "Bearer " + chatKey })).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/authorization/context", body, student, headers)).status, 401);
+  assert.equal((await request(tenantUrl, route, body, student, { ...headers, "X-CSRF-Token": "wrong" })).status, 403);
+  assert.equal((await request(tenantUrl, route, { ...body, courseId: ids.course }, owner, headers)).status, 200);
+  assert.equal((await request(tenantUrl, route, { ...body, courseId: ids.course }, student, headers)).status, 404);
+  const enrollment = await tenantDb.collection("course_enrollments").insertOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant),
+    userId: new mongoose.Types.ObjectId(ids.student), courseId: new mongoose.Types.ObjectId(ids.course), status: "active" });
+  try {
+    const tagged = await request(tenantUrl, route, { ...body, courseId: ids.course }, student, headers);
+    assert.equal(tagged.status, 200); assert.equal(tagged.body.data.courseId, ids.course);
+  } finally { await tenantDb.collection("course_enrollments").deleteOne({ _id: enrollment.insertedId }); }
+  const selector = { tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.student) };
+  await tenantDb.collection("tenant_memberships").updateOne(selector, { $set: { status: "inactive" } });
+  try { assert.equal((await request(tenantUrl, route, body, student, headers)).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne(selector, { $set: { status: "active" } }); }
+});
+
 test("dashboard composes scope-bound adapters, uses null on outage and does not expose evaluation mocks", async () => {
   const full = await request(tenantUrl, "/api/v1/tenants/" + ids.tenant + "/dashboard", undefined, owner);
   assert.equal(full.status, 200); assert.equal(full.body.data.courses, 2); assert.equal(full.body.data.partial, false);

@@ -1,0 +1,43 @@
+{
+  "privacy": "Only the verified owner in the selected active tenant; admin has no bypass. courseId is a private label, not sharing.",
+  "upload": {
+    "method": "POST",
+    "path": "/api/v1/personal-documents",
+    "headers": {
+      "Cookie": "tokenAdmin=<session>",
+      "X-Tenant-Id": "<tenantId>",
+      "Origin": "<allowed origin>",
+      "X-CSRF-Token": "<session csrf>",
+      "Idempotency-Key": "private-upload-1"
+    },
+    "multipart": [
+      "file=<PDF or DOCX>",
+      "courseId=<optional authorized course>"
+    ],
+    "status": 202
+  },
+  "reads": [
+    "/api/v1/personal-documents",
+    "/api/v1/personal-documents/<id>",
+    "/api/v1/personal-documents/<id>/content",
+    "/api/v1/personal-documents/<id>/processing"
+  ],
+  "processingExcerpt": {
+    "stage": "dispatch_pending",
+    "progress": null,
+    "processingAvailable": false,
+    "reasonCode": "WORKER_NOT_READY",
+    "pollAfterSeconds": 0
+  },
+  "delete": {
+    "method": "DELETE",
+    "path": "/api/v1/personal-documents/<id>",
+    "headers": "Same cookie, tenant, Origin and CSRF as upload",
+    "result": {
+      "status": "DELETING",
+      "cleanupPending": true
+    },
+    "poll": "/api/v1/personal-documents/<id>/deletion"
+  },
+  "worker": "Separate personal-document-ingestion stream and dedicated token; never reuse course pipeline without owner/deletion compatibility evidence."
+}

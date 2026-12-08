@@ -5,6 +5,13 @@ import { resolve } from "node:path";
 /** Additive indexes only. Legacy consent/progress is never invented or backfilled true. */
 export const operationsIndexes = {
   document: {
+    personal_documents: [
+      { key: { tenantId: 1, ownerUserId: 1, idempotencyKey: 1 }, unique: true, name: "personal_upload_key" },
+      { key: { tenantId: 1, ownerUserId: 1, deletedAt: 1, courseId: 1, createdAt: -1, _id: -1 }, name: "personal_owner_page" },
+      { key: { status: 1, leaseUntil: 1 }, name: "personal_worker_lease" }
+    ],
+    personal_ingestion_outbox: [{ key: { status: 1, nextAt: 1, claimUntil: 1 }, name: "personal_dispatch" }],
+    personal_document_cleanup: [{ key: { status: 1, nextAt: 1, claimUntil: 1 }, name: "personal_cleanup" }],
     documents: [{ key: { tenantId: 1, courseId: 1, status: 1, createdAt: -1, _id: -1 }, name: "ops_document_page" }],
     ingestion_attempts: [
       { key: { tenantId: 1, documentId: 1, requestedBy: 1, idempotencyKey: 1 }, unique: true, partialFilterExpression: { manual: true }, name: "ops_retry_idempotency" },
