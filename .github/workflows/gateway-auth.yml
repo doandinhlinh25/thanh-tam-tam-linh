@@ -7,6 +7,10 @@ on:
     branches: ['feat/duy-tam-gateway-auth-*']
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
