@@ -55,3 +55,15 @@ has not been added in this backend-only change.
 Review search supports an additional `student` pseudonym filter and full
 pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
 require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).
+
+Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
+message, scoped to the same owner, tenant and conversation. Timestamps are never
+used to infer the related question. Legacy answers without that link still accept
+private ratings, but cannot be shared. Old snapshots without version 2 are excluded
+from lists, details and summaries until the owner explicitly shares a verifiable
+turn again; deploying this change does not backfill guesses or automatically opt in.
+Student labels are stable SHA-256 pseudonyms of the complete tenant/owner pair,
+so accounts created in the same second differ and the same owner has different
+labels across tenants. These labels are pseudonymous, not anonymized identities;
+no real name, email or raw owner ID is returned. Previously published labels are
+not reused when rebuilding an explicitly shared snapshot.

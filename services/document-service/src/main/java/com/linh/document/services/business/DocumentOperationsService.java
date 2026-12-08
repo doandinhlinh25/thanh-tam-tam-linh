@@ -2,6 +2,7 @@ package com.linh.document.services.business;
 
 import com.linh.document.exception.DocumentException;
 import com.linh.document.constants.DocumentContract;
+import com.linh.document.utils.IngestionJobIds;
 import com.linh.document.services.storage.IDocumentObjectStore;
 import java.time.Instant;
 import java.util.*;
@@ -149,7 +150,7 @@ public class DocumentOperationsService {
                     .and("manual").is(true).and("createdAt").gte(Date.from(Instant.now().minusSeconds(3600)))), "ingestion_attempts") >= 3)
                 throw error(HttpStatus.TOO_MANY_REQUESTS, "RETRY_RATE_LIMITED", "Vượt giới hạn xử lý lại trong giờ");
             String attemptId = UUID.randomUUID().toString();
-            String jobId = DocumentContract.JOB_PREFIX + "-" + documentId + "-" + DocumentContract.VERSION_PREFIX + row.getInteger("documentVersion");
+            String jobId = IngestionJobIds.forVersion(documentId, row.getInteger("documentVersion"));
             Date now = new Date();
             var accepted = new Document("_id", attemptId).append("tenantId", tenantId).append("documentId", documentId)
                     .append("courseId", row.getString("courseId")).append("documentVersion", row.getInteger("documentVersion"))

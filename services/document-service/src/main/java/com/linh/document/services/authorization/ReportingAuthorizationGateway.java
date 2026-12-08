@@ -4,10 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.linh.document.exception.DocumentException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Duration;
-import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -22,8 +22,9 @@ public class ReportingAuthorizationGateway {
             @Value("${document.authorization.token}") String token) {
         this.url = url;
         this.token = token;
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
+        var http = java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+                .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build();
+        var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(3));
         client = RestClient.builder().requestFactory(factory).build();
     }
@@ -48,8 +49,10 @@ public class ReportingAuthorizationGateway {
                 JsonNode body = response.bodyTo(JsonNode.class);
                 if (!response.getStatusCode().is2xxSuccessful()) {
                     int status = response.getStatusCode().value();
-                    if ((status == 401 || status == 403 || status == 404) && body != null &&
-                            !"SERVICE_CREDENTIAL_INVALID".equals(body.path("reasonCode").asText()))
+                    String reason = body == null ? "" : body.path("reasonCode").asText();
+                    if ((status == 401 && "SESSION_INVALID".equals(reason)) ||
+                            (status == 403 && Set.of("ACCESS_DENIED", "TENANT_ACCESS_DENIED", "CSRF_INVALID").contains(reason)) ||
+                            (status == 404 && "RESOURCE_NOT_FOUND".equals(reason)))
                         throw new DocumentException(HttpStatus.valueOf(status), status == 401 ? "SESSION_INVALID" : status == 404 ? "RESOURCE_NOT_FOUND" : "ACCESS_DENIED", "Không có quyền truy cập");
                     throw unavailable();
                 }
