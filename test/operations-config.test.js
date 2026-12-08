@@ -17,7 +17,7 @@ test("operations gateway exposes only intended HTTPS read/reprocess routes; work
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const services = kong.services.filter((item) => ["tenant-reporting-service", "chat-reporting-service", "document-operations-service"].includes(item.name));
   assert.equal(services.length, 3);
-  const matches = (path, method) => services.some((service) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((pattern) => new RegExp(pattern.slice(1)).test(path))));
+  const matches = (path, method) => services.some((service) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path))));
   const tenant = "a".repeat(24), course = "b".repeat(24);
   for (const service of services) {
     assert.equal(service.retries, 0);
