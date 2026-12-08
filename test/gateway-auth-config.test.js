@@ -26,6 +26,9 @@ test("Auth and gateway workflows propagate failed tests through tee", () => {
 });
 
 test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal endpoints", () => {
+  for (const service of kong.services) for (const route of service.routes) for (const path of route.paths || []) {
+    assert.ok(path.startsWith("/") || path.startsWith("~/"), "Kong schema rejects route path: " + path);
+  }
   const service = kong.services.find((item) => item.name === "auth-service");
   assert.equal(service.host, "auth-service");
   assert.equal(service.port, 8080);
@@ -35,7 +38,7 @@ test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal en
   assert.equal(service.write_timeout, 10000);
   assert.equal(service.plugins, undefined);
   const accepts = (path, method) => service.routes.some((route) =>
-    route.methods.includes(method) && route.paths.some((pattern) => new RegExp(pattern.slice(1)).test(path)));
+    route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path)));
   for (const name of ["register", "login", "login/2fa", "logout"]) {
     assert.ok(accepts("/api/v1/auth/" + name, "POST"));
     assert.ok(accepts("/api/v1/auth/" + name, "OPTIONS"));
@@ -43,7 +46,7 @@ test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal en
   }
   for (const name of ["me", "csrf"]) for (const method of ["GET", "HEAD", "OPTIONS"])
     assert.ok(accepts("/api/v1/auth/" + name, method));
-  for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/api/v1/auth/logout-all", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/health/ready"])
+  for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/api/v1/auth/logout-all", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/health/ready", "/prefix/api/v1/auth/login", "/api/v1/auth/login/suffix"])
     for (const method of ["POST", "GET", "OPTIONS"]) assert.equal(accepts(path, method), false);
   for (const route of service.routes) {
     assert.equal(route.strip_path, false);

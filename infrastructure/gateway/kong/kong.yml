@@ -12,7 +12,7 @@ services:
     retries: 0
     routes:
       - name: tenant-dashboard
-        paths: ['~^/api/v1/tenants/[a-f0-9]{24}/dashboard$']
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/dashboard$']
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
@@ -26,7 +26,7 @@ services:
     retries: 0
     routes:
       - name: feedback-review
-        paths: ['~^/api/v1/tenants/[a-f0-9]{24}/(feedback|feedback-summary|feedback/[^/]+)$']
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/(feedback|feedback-summary|feedback/[^/]+)$']
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
@@ -45,12 +45,12 @@ services:
         protocols: [https]
         strip_path: false
       - name: document-read-operations
-        paths: ['~^/api/v1/courses/[a-f0-9]{24}/documents(/[^/]+(/processing)?)?$']
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents(/[^/]+(/processing)?)?$']
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
       - name: document-reprocess
-        paths: ['~^/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
         methods: [POST, OPTIONS]
         protocols: [https]
         strip_path: false
@@ -65,14 +65,14 @@ services:
     routes:
       - name: auth-mutations
         paths:
-          - '~^/api/v1/auth/(register|login|login/2fa|logout)$'
+          - '~/api/v1/auth/(register|login|login/2fa|logout)$'
         methods: [POST, OPTIONS]
         protocols: [https]
         strip_path: false
         path_handling: v0
       - name: auth-session
         paths:
-          - '~^/api/v1/auth/(me|csrf)$'
+          - '~/api/v1/auth/(me|csrf)$'
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
