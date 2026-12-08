@@ -7,6 +7,33 @@ const { resolve } = require("node:path");
 const read = (path) => readFileSync(path, "utf8");
 const kong = YAML.parse(read("infrastructure/gateway/kong/kong.yml"));
 
+test("normal fixture responses require valid JSON even on error statuses", async () => {
+  const { decodeGatewayTestResponse: decode } = await import("./gateway-auth-response.mjs");
+  assert.deepEqual(decode('{"csrfToken":"fixture"}', 200), { body: { csrfToken: "fixture" }, bodyFormat: "json" });
+  assert.deepEqual(decode("", 204), { body: null, bodyFormat: "empty" });
+  for (const status of [200, 401, 403, 429, 502, 503, 504])
+    assert.throws(() => decode("<html>upstream error</html>", status), /Expected JSON/);
+});
+
+test("fault requests accept non-JSON only for their declared upstream status", async () => {
+  const { decodeGatewayTestResponse: decode } = await import("./gateway-auth-response.mjs");
+  for (const status of [502, 503, 504]) {
+    const options = { nonJsonStatuses: [status] };
+    assert.deepEqual(decode("upstream failed", status, options), { body: null, bodyFormat: "non-json" });
+    assert.deepEqual(decode('{"message":"failed"}', status, options).body, { message: "failed" });
+    for (const unexpected of [200, 401, 403, 429, ...[502, 503, 504].filter((code) => code !== status)])
+      assert.throws(() => decode("not-json", unexpected, options), /Expected JSON/);
+  }
+  assert.throws(() => decode("not-json", 200, { nonJsonStatuses: [200] }), /Only expected upstream/);
+});
+
+test("raw and JSON fault responses remain bounded without returning error-body contents", async () => {
+  const { decodeGatewayTestResponse: decode, MAX_GATEWAY_TEST_RESPONSE_BYTES: limit } = await import("./gateway-auth-response.mjs");
+  assert.equal(decode("x".repeat(limit), 502, { nonJsonStatuses: [502] }).body, null);
+  for (const body of ["x".repeat(limit + 1), "é".repeat(limit / 2 + 1), JSON.stringify("x".repeat(limit))])
+    assert.throws(() => decode(body, 502, { nonJsonStatuses: [502] }), /size limit/);
+});
+
 test("Auth and gateway workflows propagate failed tests through tee", () => {
   for (const file of ["gateway-auth", "auth-features"]) {
     const workflow = YAML.parse(read(`.github/workflows/${file}.yml`));
