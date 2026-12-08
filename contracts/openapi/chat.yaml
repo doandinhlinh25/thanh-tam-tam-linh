@@ -991,7 +991,7 @@ components:
         shareForReview:
           type: boolean
           nullable: true
-          description: Explicit opt-in for a minimal course Q/A review snapshot; absent preserves existing choice, false withdraws it.
+          description: Explicit opt-in for a minimal course Q/A review snapshot with a server-verified turn association; legacy answers without that link cannot be shared. Absent preserves existing choice, false withdraws it. Older unverified snapshots are excluded from review until explicitly reshared with a verifiable link.
         rating:
           type: string
           enum: [positive, negative]
@@ -1006,7 +1006,7 @@ components:
         shareForReview:
           type: boolean
           nullable: true
-          description: Explicit opt-in for a minimal course Q/A review snapshot; absent preserves existing choice, false withdraws it.
+          description: Explicit opt-in for a minimal course Q/A review snapshot with a server-verified turn association; legacy answers without that link cannot be shared. Absent preserves existing choice, false withdraws it. Older unverified snapshots are excluded from review until explicitly reshared with a verifiable link.
         message_id:
           type: string
           nullable: true
