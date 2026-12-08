@@ -66,13 +66,98 @@ async def seed(uow, source="course_only"):
         {"_id": question, "tenantId": TENANT, "ownerUserId": OWNER, "conversationId": conversation,
          "role": "user", "content": "Shared question", "createdAt": now - timedelta(seconds=1)},
         {"_id": answer, "tenantId": TENANT, "ownerUserId": OWNER, "conversationId": conversation,
-         "role": "assistant", "content": "Shared answer", "createdAt": now}])
+         "role": "assistant", "content": "Shared answer", "createdAt": now, "replyToMessageId": question}])
     return conversation, answer
 
 
 def scope(course=COURSE):
     return {"tenantId": TENANT, "actorId": "d" * 24, "scopeFingerprint": "e" * 64,
             "courses": [{"id": course, "name": "Assigned course", "code": "C01"}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_millisecond", [False, True])
+async def test_review_uses_explicit_turn_for_overlapping_answers(mongo_uow, same_millisecond):
+    from app.domain.entities.message import Message
+
+    conversation, answer_a = await seed(mongo_uow)
+    original = await mongo_uow.database["messages"].find_one({"_id": answer_a})
+    now = original["createdAt"]
+    await mongo_uow.database["messages"].update_one({"_id": answer_a}, {"$set": {
+        "createdAt": now + timedelta(seconds=3), "content": "answer-A"}})
+    # Two interleaved turns, B completes first; use the real message repository.
+    question_b = Message(uuid4().hex, conversation, "user", "question-B", now)
+    answer_b = Message(uuid4().hex, conversation, "assistant", "answer-B",
+        now if same_millisecond else now + timedelta(seconds=1), reply_to_message_id=question_b.id)
+    await mongo_uow.messages.save(question_b)
+    await mongo_uow.messages.save(answer_b)
+    await mongo_uow.commit()
+    assert (await mongo_uow.messages.get_by_id(answer_b.id, TENANT, OWNER)).reply_to_message_id == question_b.id
+    if same_millisecond:
+        await mongo_uow.database["messages"].update_many({"conversationId": conversation}, {"$set": {"createdAt": now}})
+    service = FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow)
+    for answer in [answer_a, answer_b.id]:
+        await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT, share_for_review=True)
+    items = (await FeedbackReviewService(mongo_uow.database).read(scope()))["items"]
+    assert {(row["question"], row["answer"]) for row in items} == {
+        ("Shared question", "answer-A"), ("question-B", "answer-B")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_reference", [None, "missing", "other-owner", "other-tenant", "other-conversation", "assistant"])
+async def test_review_rejects_unknown_or_out_of_scope_question(mongo_uow, bad_reference):
+    conversation, answer = await seed(mongo_uow)
+    original = await mongo_uow.database["messages"].find_one({"_id": answer})
+    question = await mongo_uow.database["messages"].find_one({"_id": original["replyToMessageId"]})
+    if bad_reference in {"other-owner", "other-tenant", "other-conversation", "assistant"}:
+        question["_id"] = bad_reference
+        question.update({{"other-owner": "ownerUserId", "other-tenant": "tenantId",
+            "other-conversation": "conversationId", "assistant": "role"}[bad_reference]: "assistant" if bad_reference == "assistant" else "untrusted"})
+        await mongo_uow.database["messages"].insert_one(question)
+    await mongo_uow.database["messages"].update_one({"_id": answer}, {"$set": {"replyToMessageId": bad_reference}})
+    service = FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow)
+    with pytest.raises(ValidationException):
+        await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT, share_for_review=True)
+    assert (await FeedbackReviewService(mongo_uow.database).read(scope()))["total"] == 0
+    # Private rating remains usable for legacy conversations without a known turn.
+    await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT)
+
+
+@pytest.mark.asyncio
+async def test_review_hides_legacy_snapshots_until_explicit_reshare(mongo_uow):
+    _, answer = await seed(mongo_uow)
+    service = FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow)
+    await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT, share_for_review=True)
+    await mongo_uow.database["feedback"].update_one({"messageId": answer}, {
+        "$unset": {"reviewSnapshot.version": "", "reviewSnapshot.questionMessageId": ""},
+        "$set": {"reviewSnapshot.question": "old guessed question", "reviewSnapshot.student": "old timestamp label"}})
+    review = FeedbackReviewService(mongo_uow.database)
+    assert (await review.read(scope()))["total"] == 0
+    await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT)
+    assert (await review.read(scope()))["total"] == 0
+    await service.submit_feedback(answer, OWNER, "positive", tenant_id=TENANT, share_for_review=True)
+    item = (await review.read(scope()))["items"][0]
+    assert item["question"] == "Shared question"
+    assert item["student"] != "old timestamp label"
+
+
+@pytest.mark.asyncio
+async def test_student_alias_uses_full_owner_identity_and_tenant(mongo_uow):
+    labels = []
+    for tenant, owner in [(TENANT, "65a1b2c31111111111111111"), (TENANT, "65a1b2c32222222222222222"),
+                          ("f" * 24, "65a1b2c31111111111111111"), (TENANT, "65a1b2c31111111111111111")]:
+        conversation, answer = await seed(mongo_uow)
+        await mongo_uow.database["conversations"].update_one({"_id": conversation}, {"$set": {"tenantId": tenant, "ownerUserId": owner}})
+        await mongo_uow.database["messages"].update_many({"conversationId": conversation}, {"$set": {"tenantId": tenant, "ownerUserId": owner}})
+        await FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow).submit_feedback(
+            answer, owner, "positive", tenant_id=tenant, share_for_review=True)
+        row = await mongo_uow.database["feedback"].find_one({"messageId": answer})
+        labels.append(row["reviewSnapshot"]["student"])
+        assert owner not in labels[-1]
+    assert labels[0] == labels[3]
+    assert len(set(labels[:3])) == 3
+    selected = await FeedbackReviewService(mongo_uow.database).read(scope())
+    assert sum(row["student"] == labels[1] for row in selected["items"]) == 1
 
 
 @pytest.mark.asyncio

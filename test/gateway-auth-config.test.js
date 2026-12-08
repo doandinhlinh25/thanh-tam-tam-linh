@@ -2,8 +2,28 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
+const { spawnSync, execFileSync } = require("node:child_process");
+const { resolve } = require("node:path");
 const read = (path) => readFileSync(path, "utf8");
 const kong = YAML.parse(read("infrastructure/gateway/kong/kong.yml"));
+
+test("Auth and gateway workflows propagate failed tests through tee", () => {
+  for (const file of ["gateway-auth", "auth-features"]) {
+    const workflow = YAML.parse(read(`.github/workflows/${file}.yml`));
+    assert.equal(workflow.defaults.run.shell, "bash");
+    for (const job of Object.values(workflow.jobs)) {
+      for (const step of job.steps.filter((step) => step.run?.includes("| tee"))) {
+        assert.equal(step.shell || job.defaults?.run?.shell || workflow.defaults.run.shell, "bash");
+      }
+    }
+  }
+  const bash = process.platform === "win32"
+    ? resolve(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "../../../bin/bash.exe") : "bash";
+  // These are the exact flags Actions applies for an explicit bash shell.
+  const failed = spawnSync(bash, ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", "false | tee /dev/null"]);
+  assert.ifError(failed.error);
+  assert.equal(failed.status, 1);
+});
 
 test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal endpoints", () => {
   const service = kong.services.find((item) => item.name === "auth-service");

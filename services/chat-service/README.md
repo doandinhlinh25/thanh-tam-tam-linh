@@ -61,3 +61,15 @@ citations, reason/comment and creation/update/sharing timestamps. Lists and deta
 share the same item DTO; summaries avoid retrieving Q/A items. Scope is rechecked
 and private/withdrawn/personal/changed-course records stay excluded. Opt-in requires
 known official source provenance. See [feedback read contract and privacy guide](../../docs/architecture/feedback-review-v1.md).
+
+Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
+message, scoped to the same owner, tenant and conversation. Timestamps are never
+used to infer the related question. Legacy answers without that link still accept
+private ratings, but cannot be shared. Old snapshots without version 2 are excluded
+from lists, details and summaries until the owner explicitly shares a verifiable
+turn again; deploying this change does not backfill guesses or automatically opt in.
+Student labels are stable SHA-256 pseudonyms of the complete tenant/owner pair,
+so accounts created in the same second differ and the same owner has different
+labels across tenants. These labels are pseudonymous, not anonymized identities;
+no real name, email or raw owner ID is returned. Previously published labels are
+not reused when rebuilding an explicitly shared snapshot.

@@ -228,6 +228,7 @@ class ChatService:
                 created_at=assistant_created_at,
                 request_id=getattr(context, "request_id", None),
                 retrieval_provenance=pipeline_res.retrieval_provenance,
+                reply_to_message_id=user_msg_id,
             )
 
             # Update conversation timestamp

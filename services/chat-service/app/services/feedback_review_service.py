@@ -104,6 +104,7 @@ class FeedbackReviewService:
         q, student = q.strip(), student.strip()
         course_map = {item["id"]: item for item in scope["courses"]}
         match: dict[str, Any] = {"tenantId": scope["tenantId"], "reviewVisible": True,
+                                "reviewSnapshot.version": 2,
                                 "reviewCourseId": {"$in": list(course_map)}, "reviewSnapshot": {"$type": "object"},
                                 "reviewSnapshot.question": {"$type": "string"}, "reviewSnapshot.answer": {"$type": "string"},
                                 "reviewSnapshot.student": {"$type": "string"}, "reviewSnapshot.sources": {"$type": "array"},
