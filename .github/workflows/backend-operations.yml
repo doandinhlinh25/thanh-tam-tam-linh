@@ -5,6 +5,10 @@ on:
   push:
     branches: ['feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*']
   workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 concurrency:

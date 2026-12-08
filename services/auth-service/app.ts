@@ -52,8 +52,8 @@ app.get("/health/ready", async (_req, res) => {
 app.use("/admin", adminRoutes);
 app.use("/api/v1/auth", accountRoutes);
 app.use(ACTOR_DELEGATION.prefix, actorDelegationRoutes);
-app.use("/internal", internalRoutes);
 app.use("/internal/management-actors", managementActors);
+app.use("/internal", internalRoutes);
 app.use((_req, res) =>
   res.status(404).json({ code: "error", message: "Không tìm thấy đường dẫn!" })
 );
