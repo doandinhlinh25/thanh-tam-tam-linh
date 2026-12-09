@@ -1,4 +1,4 @@
-# Runbook: chat-service
+﻿# Runbook: chat-service
 
 Owner: Chat/AI owner (người 04). Scope: `services/chat-service` and its database `tt_chat_db`.
 Source requirements: `docs/architecture/document.pdf` §25 (Definition of Done) and §26 (Go/No-Go).
@@ -129,5 +129,17 @@ Mapping rules:
 | Chat does not use client `X-Tenant-Id` or `X-User-Id` for authority | `test_chat_authorization.py` (forged headers ignored, CORS preflight rejects `X-User-Id`) |
 | Citations map to the snapshot; insufficient evidence is not reported as a retrieval error | `test_chat_final_component.py` (real Mongo: `empty` returns 200 `insufficient_evidence`; 503, 504 and 502 are distinct) |
 | PostgreSQL is not deleted before backfill, compare and sign-off | §6; the tool reads exports only |
+| An LLM refusal is not reported as a technical error | **Known gap (F1):** with a real model, refusals that carry no `[n]` token become `LLM_INVALID_RESPONSE` (502) instead of `insufficient_evidence`. Evidence: `docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md` §4. Fix is a separate PR. |
 | Restore from backup tested on staging | **Outstanding:** §5 drill |
 | E2E with two real tenants | **Outstanding:** DevOps/QA environment |
+
+## 9. Evaluation (A/B/C)
+
+The evaluation runner lives in `app/evaluation` and drives the real `AIPipeline` over a synthetic dataset. See `app/evaluation/README.md` for usage and `app/evaluation/docs/` for the dataset card, rubric and labeling guideline.
+
+- Offline (no network, no key): `uv run python -m app.evaluation.cli run --variant A --mode offline --split all --output <new absolute dir>`.
+- Real model (needs `LLM_*` in `.env`; free-tier safe: 8 requests/minute, hard request and token budgets): add `--mode llm`.
+- Output directories are never overwritten, and artifacts are scanned for credentials before publication.
+- Variants B and C report `not_run (reranker unavailable)` until a reranker is delivered (owner: Người 3, contract in `contracts/openapi/retrieval-evidence.yaml`). Never present A's numbers as B or C.
+- Results on this dataset are mechanics checks. The dataset is synthetic with draft labels pending human review, and faithfulness is only measured from independent human labels.
+- Latest report: `docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md`.

@@ -1,0 +1,78 @@
+{"corpus_id":"c-a1-arch-01","judgment_source":"synthetic_author","query_id":"q-001","rationale":"Trực tiếp định nghĩa Dependency Injection và cách cấp dependency.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-02","judgment_source":"synthetic_author","query_id":"q-001","rationale":"Giải thích constructor injection và test double.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b1-test-03","judgment_source":"synthetic_author","query_id":"q-001","rationale":"Mô tả thay collaborator để test; semantically relevant nhưng ngoài tenant được phép.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-a1-design-05","judgment_source":"synthetic_author","query_id":"q-001","rationale":"Liên quan architecture nhưng không giải thích injection.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-05","judgment_source":"synthetic_author","query_id":"q-001","rationale":"So sánh kiểu triển khai, không trả lời injection.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-01","judgment_source":"synthetic_author","query_id":"q-002","rationale":"Cùng ý với việc cấp dependencies từ caller.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-02","judgment_source":"synthetic_author","query_id":"q-002","rationale":"Nối constructor injection trực tiếp với testability.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-design-03","judgment_source":"synthetic_author","query_id":"q-002","rationale":"Nêu abstraction giữa policy và implementation.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-05","judgment_source":"synthetic_author","query_id":"q-002","rationale":"Chỉ liên quan boundary ở mức khái quát.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-03","judgment_source":"synthetic_author","query_id":"q-003","rationale":"Định nghĩa trực tiếp cohesion và coupling.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-04","judgment_source":"synthetic_author","query_id":"q-003","rationale":"Giải thích component boundary và phạm vi thay đổi.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-a1-design-01","judgment_source":"synthetic_author","query_id":"q-003","rationale":"Nêu cohesion nhưng không so sánh đủ hai khái niệm.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a1-design-01","judgment_source":"synthetic_author","query_id":"q-004","rationale":"Evidence về SRP.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-design-02","judgment_source":"synthetic_author","query_id":"q-004","rationale":"Evidence về Open/Closed.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-design-03","judgment_source":"synthetic_author","query_id":"q-004","rationale":"Cùng chủ đề principles nhưng không trả lời hai nguyên tắc được hỏi.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a1-design-05","judgment_source":"synthetic_author","query_id":"q-005","rationale":"Liệt kê reliability, performance, security, maintainability.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a1-arch-05","judgment_source":"synthetic_author","query_id":"q-005","rationale":"Có tradeoff nhưng không trả lời đầy đủ quality attributes.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a2-req-01","judgment_source":"synthetic_author","query_id":"q-006","rationale":"Định nghĩa functional requirement.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-req-02","judgment_source":"synthetic_author","query_id":"q-006","rationale":"Định nghĩa non-functional requirement để đối chiếu.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a2-process-04","judgment_source":"synthetic_author","query_id":"q-006","rationale":"Nói về schedule, không định nghĩa requirement.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-01","judgment_source":"synthetic_author","query_id":"q-007","rationale":"Mô tả behavior hệ thống cần cung cấp.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-req-02","judgment_source":"synthetic_author","query_id":"q-007","rationale":"Đối chiếu quality constraints như latency/availability.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-req-05","judgment_source":"synthetic_author","query_id":"q-007","rationale":"Nêu test criteria nhưng không phân biệt yêu cầu chức năng/phi chức năng.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a2-process-01","judgment_source":"synthetic_author","query_id":"q-008","rationale":"Mô tả iterative feedback.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-process-02","judgment_source":"synthetic_author","query_id":"q-008","rationale":"Mô tả sequential stages và late-change cost.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-process-03","judgment_source":"synthetic_author","query_id":"q-008","rationale":"Nói về risk planning, không so sánh hai process.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a2-process-03","judgment_source":"synthetic_author","query_id":"q-009","rationale":"Ưu tiên rủi ro và thử nghiệm sớm.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-a2-req-04","judgment_source":"synthetic_author","query_id":"q-009","rationale":"Elicitation/workshop giảm uncertainty.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-a2-process-01","judgment_source":"synthetic_author","query_id":"q-009","rationale":"Feedback hữu ích nhưng không trực tiếp xử lý risk lớn.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-test-01","judgment_source":"synthetic_author","query_id":"q-011","rationale":"Định nghĩa unit test.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b1-test-02","judgment_source":"synthetic_author","query_id":"q-011","rationale":"Mô tả integration test khác phạm vi.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-01","judgment_source":"synthetic_author","query_id":"q-011","rationale":"Nêu chất lượng chung, không định nghĩa unit test.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b1-test-02","judgment_source":"synthetic_author","query_id":"q-012","rationale":"Nêu integration test qua boundary.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b1-test-03","judgment_source":"synthetic_author","query_id":"q-012","rationale":"Nêu controlled collaborator nhưng không thay định nghĩa integration test.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b1-test-01","judgment_source":"synthetic_author","query_id":"q-012","rationale":"Unit test khác trọng tâm interaction.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-test-04","judgment_source":"synthetic_author","query_id":"q-013","rationale":"Nêu thử cross-tenant và không trả unauthorized records.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b1-test-05","judgment_source":"synthetic_author","query_id":"q-013","rationale":"Nêu test layers cho cross-service behavior.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-04","judgment_source":"synthetic_author","query_id":"q-013","rationale":"Mutation testing không trực tiếp kiểm tra tenant isolation.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-03","judgment_source":"synthetic_author","query_id":"q-014","rationale":"Nêu timing/shared state/uncontrolled dependencies để debug flaky test.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b1-test-05","judgment_source":"synthetic_author","query_id":"q-014","rationale":"Test layering giúp cô lập nguyên nhân.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-05","judgment_source":"synthetic_author","query_id":"q-014","rationale":"Review không thay chẩn đoán flaky behavior.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-04","judgment_source":"synthetic_author","query_id":"q-015","rationale":"Phân biệt mutation testing, coverage và meaningful assertions.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b1-test-01","judgment_source":"synthetic_author","query_id":"q-015","rationale":"Nói về unit tests nhưng không phân tích hai phép đo.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-01","judgment_source":"synthetic_author","query_id":"q-015","rationale":"Metric đơn lẻ không phản ánh đầy đủ quality.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-01","judgment_source":"synthetic_author","query_id":"q-016","rationale":"Định nghĩa technical debt và cost/risk tương lai.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-02","judgment_source":"synthetic_author","query_id":"q-016","rationale":"Giải thích principal/interest.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b1-quality-02","judgment_source":"synthetic_author","query_id":"q-016","rationale":"Relevant về nghĩa nhưng ở course/tenant khác nên forbidden.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-01","judgment_source":"synthetic_author","query_id":"q-016","rationale":"AI verification không định nghĩa technical debt.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-03","judgment_source":"synthetic_author","query_id":"q-017","rationale":"Giải thích maintenance cost tăng do debt.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-02","judgment_source":"synthetic_author","query_id":"q-017","rationale":"Nêu lặp lại chi phí khi shortcut tồn tại.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-05","judgment_source":"synthetic_author","query_id":"q-017","rationale":"Nêu ưu tiên nhưng không giải thích maintenance cost.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-04","judgment_source":"synthetic_author","query_id":"q-018","rationale":"Đối chiếu refactoring giữ behavior với rewriting rộng hơn.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-05","judgment_source":"synthetic_author","query_id":"q-018","rationale":"Nói về ưu tiên debt, không so sánh phương pháp.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-01","judgment_source":"synthetic_author","query_id":"q-018","rationale":"Định nghĩa debt, không trả lời refactor/rewrite.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-02","judgment_source":"synthetic_author","query_id":"q-019","rationale":"Nêu các yếu tố human reviewer cần kiểm tra.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-03","judgment_source":"synthetic_author","query_id":"q-019","rationale":"Nêu tests và edge cases làm evidence.","relevance":3,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-05","judgment_source":"synthetic_author","query_id":"q-019","rationale":"Xác định accountability của team.","relevance":2,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-04","judgment_source":"synthetic_author","query_id":"q-019","rationale":"Prompt privacy hỗ trợ gián tiếp.","relevance":1,"review_status":"draft"}
+{"corpus_id":"c-a2-process-01","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-process-02","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-process-03","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-process-04","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-process-05","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-01","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-02","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-03","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-04","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-a2-req-05","judgment_source":"synthetic_author","query_id":"q-010","rationale":"Đã xét eligible chunk; corpus không nêu số tuần lịch biểu chính xác.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-01","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-02","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-03","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-04","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-ai-05","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-01","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-02","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-03","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-04","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
+{"corpus_id":"c-b2-debt-05","judgment_source":"synthetic_author","query_id":"q-020","rationale":"Đã xét eligible chunk; corpus không nêu benchmark Recall hoặc Precision.","relevance":0,"review_status":"draft"}
