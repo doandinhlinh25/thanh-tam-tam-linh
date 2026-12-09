@@ -13,6 +13,14 @@ class ParsedAnswer:
     semantic_refusal: bool = False
 
 
+_BRACKET_CHARS = re.compile(r"[\[\]【】［］]")
+
+
+def _is_refusal(text: str) -> bool:
+    folded = text.casefold()
+    return any(marker in folded for marker in AnswerValidator.REFUSAL_INDICATORS)
+
+
 def parse_answer(raw: str, candidate_count: int) -> ParsedAnswer:
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("empty answer")
@@ -23,6 +31,12 @@ def parse_answer(raw: str, candidate_count: int) -> ParsedAnswer:
     )
     matches = list(token_pattern.finditer(text))
     if not matches:
+        # The prompt tells the model to refuse politely *without* citations, so a
+        # clear refusal that carries no citation token is a valid refusal, not a
+        # malformed answer. Anything else without a token stays rejected, and so
+        # does a refusal containing stray brackets.
+        if _is_refusal(text) and not _BRACKET_CHARS.search(text):
+            return ParsedAnswer(text=text, citation_indices=(), semantic_refusal=True)
         raise ValueError("malformed citation")
     tokens = [
         next(group for group in match.groups() if group is not None)
@@ -47,9 +61,7 @@ def parse_answer(raw: str, candidate_count: int) -> ParsedAnswer:
                     raise ValueError("invalid citation range")
                 values = list(range(start, end + 1))
             indices.extend(value for value in values if value not in indices)
-    refusal = any(
-        marker in text.casefold() for marker in AnswerValidator.REFUSAL_INDICATORS
-    )
+    refusal = _is_refusal(text)
     if refusal:
         return ParsedAnswer(text=text, citation_indices=(), semantic_refusal=True)
     if not indices or any(index < 1 or index > candidate_count for index in indices):
