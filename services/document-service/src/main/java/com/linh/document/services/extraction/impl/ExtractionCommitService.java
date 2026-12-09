@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ExtractionCommitService {
     private static final String ATTEMPTS = "extraction_message_attempts";
     private static final String PROCESSING = "PROCESSING";
+    private static final String AUDIT = "extraction_message_audit";
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     private final ExtractedPagesRepository pages;
@@ -81,6 +82,21 @@ public class ExtractionCommitService {
                     new Update().inc("extractionRevision", 1).currentDate("updatedAt"), DocumentsRepository.JOBS);
             requireMatched(jobResult, "Job ownership not confirmed");
             pages.replaceInTransaction(tenantId, documentId, version, jobId, attemptToken, extracted);
+            Document currentAttempt = mongo.getCollection(ATTEMPTS).find(new Document("_id", jobId)
+                    .append("attemptToken", attemptToken).append("state", "COMMITTING")).first();
+            if (currentAttempt == null) throw new IllegalStateException("Attempt audit source unavailable");
+            Document source = currentAttempt.get("reservationSource", Document.class);
+            if (source != null) {
+                Document identity = new Document("stream", source.getString("stream"))
+                        .append("group", source.getString("group")).append("messageId", source.getString("messageId"));
+                if (identity.values().stream().anyMatch(value -> !(value instanceof String text) || text.isBlank())) {
+                    throw new IllegalStateException("Attempt audit source invalid");
+                }
+                mongo.getCollection(AUDIT).insertOne(new Document("_id", identity).append("tenantId", tenantId)
+                        .append("documentId", documentId).append("documentVersion", version).append("jobId", jobId)
+                        .append("reservationId", attemptToken).append("ownerId", ownerId).append("fencingToken", fencingToken)
+                        .append("decision", "EXTRACTION_COMMITTED").append("recordedAt", new java.util.Date()));
+            }
             Query completion = new Query(Criteria.where("_id").is(jobId).and("attemptToken").is(attemptToken)
                     .and("state").is("COMMITTING"));
             requireMatched(mongo.updateFirst(completion, new Update().set("state", "EXTRACTED")
@@ -129,7 +145,17 @@ public class ExtractionCommitService {
         Document scope = new Document("tenantId", tenant).append("documentId", document)
                 .append("documentVersion", version);
         return ConsistentSnapshot.read(mongo, (db, session) -> {
-            if (db.getCollection(ATTEMPTS).find(session, attempt).first() == null) return SnapshotState.UNKNOWN;
+            Document recorded = db.getCollection(ATTEMPTS).find(session, attempt).first();
+            if (recorded == null) return SnapshotState.UNKNOWN;
+            Document source = recorded.get("reservationSource", Document.class);
+            if (source != null) {
+                Document identity = new Document("stream", source.getString("stream"))
+                        .append("group", source.getString("group")).append("messageId", source.getString("messageId"));
+                Document audit = new Document("_id", identity).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job).append("reservationId", operation)
+                        .append("ownerId", owner).append("fencingToken", fence).append("decision", "EXTRACTION_COMMITTED");
+                if (db.getCollection(AUDIT).find(session, audit).first() == null) return SnapshotState.UNKNOWN;
+            }
             boolean eligible = db.getCollection(DocumentsRepository.DOCUMENTS).find(session, doc).first() != null
                     && db.getCollection(DocumentsRepository.JOBS).find(session, jobGuard).first() != null
                     && db.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pageGuard) == pageCount

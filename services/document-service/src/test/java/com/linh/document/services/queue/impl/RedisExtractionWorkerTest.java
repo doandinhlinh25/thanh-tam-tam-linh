@@ -197,6 +197,13 @@ class RedisExtractionWorkerTest {
                 Document doc = mongo.getCollection("documents").find(new Document("_id", id)).first();
                 Document storedPage = mongo.getCollection("extracted_pages").find(new Document("documentId", id)).first();
                 assertEquals("EXTRACTED", ledger.getString("state"));
+                Document audit = mongo.getCollection("extraction_message_audit")
+                        .find(new Document("_id", ledger.get("reservationSource", Document.class))).first();
+                assertNotNull(audit);
+                assertEquals("EXTRACTION_COMMITTED", audit.getString("decision"));
+                assertEquals(tenant, audit.getString("tenantId"));
+                assertEquals(job, audit.getString("jobId"));
+                assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("jobId", job)));
                 assertEquals(1, ledger.getInteger("attemptCount"));
                 assertEquals(1L, ledger.getLong("fencingToken"));
                 assertEquals("PROCESSING", doc.getString("status"));
