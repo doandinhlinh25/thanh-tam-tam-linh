@@ -3,25 +3,29 @@ info:
   title: Document metadata, retry and trusted worker lifecycle
   version: 1.0.0
 paths:
-  /api/v1/courses/{courseId}/documents:
+  /api/v1/tenants/{tenantId}/documents:
     get:
-      summary: Paged metadata with q/status/page/pageSize; rawStatus and uiStatus,
-        no storage keys
+      summary: Search authorized tenant documents; optional courseId, literal q/status,
+        bounded stable pagination
       security:
       - sessionCookie: []
       parameters:
-      - &id002
-        name: courseId
+      - name: tenantId
         in: path
         required: true
         schema: &id001
           type: string
           pattern: ^[a-f0-9]{24}$
-      - &id003
-        name: X-Tenant-Id
+      - name: X-Tenant-Id
         in: header
         required: true
         schema: *id001
+      - name: courseId
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^[a-f0-9]{24}$
       - name: q
         in: query
         required: false
@@ -77,6 +81,9 @@ paths:
                     - total
                     - page
                     - pageSize
+                    - totalPages
+                    - hasNextPage
+                    - hasPreviousPage
                     properties:
                       items:
                         type: array
@@ -92,6 +99,138 @@ paths:
                         type: integer
                         minimum: 1
                         maximum: 100
+                      totalPages:
+                        type: integer
+                        minimum: 0
+                      hasNextPage:
+                        type: boolean
+                      hasPreviousPage:
+                        type: boolean
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      description: Requires DOCUMENT_OPERATIONS_ENABLED, matching selected tenant
+        and live Tenant document:read scope. Omitted courseId searches all currently
+        authorized courses only. Empty/out-of-range pages preserve the filtered total;
+        totalPages=0 for no matches.
+  /api/v1/courses/{courseId}/documents:
+    get:
+      summary: Paged metadata with q/status/page/pageSize; rawStatus and uiStatus,
+        no storage keys
+      security:
+      - sessionCookie: []
+      parameters:
+      - &id003
+        name: courseId
+        in: path
+        required: true
+        schema: &id002
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - &id004
+        name: X-Tenant-Id
+        in: header
+        required: true
+        schema: *id002
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - items
+                    - total
+                    - page
+                    - pageSize
+                    - totalPages
+                    - hasNextPage
+                    - hasPreviousPage
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/DocumentMetadata'
+                      total:
+                        type: integer
+                        minimum: 0
+                      page:
+                        type: integer
+                        minimum: 1
+                      pageSize:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      totalPages:
+                        type: integer
+                        minimum: 0
+                      hasNextPage:
+                        type: boolean
+                      hasPreviousPage:
+                        type: boolean
                   error:
                     type: object
                     nullable: true
@@ -121,8 +260,8 @@ paths:
       security:
       - sessionCookie: []
       parameters:
-      - *id002
       - *id003
+      - *id004
       - name: documentId
         in: path
         required: true
@@ -176,8 +315,8 @@ paths:
       security:
       - sessionCookie: []
       parameters:
-      - *id002
       - *id003
+      - *id004
       - name: documentId
         in: path
         required: true
@@ -263,8 +402,8 @@ paths:
       - sessionCookie: []
         csrf: []
       parameters:
-      - *id002
       - *id003
+      - *id004
       - name: documentId
         in: path
         required: true
@@ -376,24 +515,24 @@ paths:
                     - artifactManifestKey
                     - leaseSeconds
                     properties:
-                      attemptId: &id005
+                      attemptId: &id006
                         type: string
-                      jobId: &id006
+                      jobId: &id007
                         type: string
-                      status: &id007
+                      status: &id008
                         type: string
-                      stage: &id008
+                      stage: &id009
                         type: string
                         nullable: true
-                      documentVersion: &id009
+                      documentVersion: &id010
                         type: integer
-                      createdAt: &id004
+                      createdAt: &id005
                         type: string
                         format: date-time
                         nullable: true
-                      startedAt: *id004
-                      finishedAt: *id004
-                      heartbeatAt: *id004
+                      startedAt: *id005
+                      finishedAt: *id005
+                      heartbeatAt: *id005
                       leaseToken:
                         type: string
                       storageKey:
@@ -604,9 +743,9 @@ components:
           - processing
           - completed
           - failed
-        createdAt: *id004
-        updatedAt: *id004
-        finishedAt: *id004
+        createdAt: *id005
+        updatedAt: *id005
+        finishedAt: *id005
         error:
           type: object
           nullable: true
@@ -639,12 +778,12 @@ components:
       - finishedAt
       - heartbeatAt
       properties:
-        attemptId: *id005
-        jobId: *id006
-        status: *id007
-        stage: *id008
-        documentVersion: *id009
-        createdAt: *id004
-        startedAt: *id004
-        finishedAt: *id004
-        heartbeatAt: *id004
+        attemptId: *id006
+        jobId: *id007
+        status: *id008
+        stage: *id009
+        documentVersion: *id010
+        createdAt: *id005
+        startedAt: *id005
+        finishedAt: *id005
+        heartbeatAt: *id005

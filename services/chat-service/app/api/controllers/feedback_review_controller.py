@@ -50,12 +50,13 @@ def enabled(request):
 @router.get("/api/v1/tenants/{tenant_id}/feedback")
 @router.get("/api/v1/tenants/{tenant_id}/feedback-summary")
 async def list_feedback(tenant_id: str, request: Request, q: str = Query("", max_length=100),
+    student: str = Query("", max_length=100),
     rating: Literal["positive", "negative"] | None = None, courseId: str | None = None,
     start: datetime | None = Query(None, alias="from"), end: datetime | None = Query(None, alias="to"),
     page: int = Query(1, ge=1, le=10000), pageSize: int = Query(20, ge=1, le=100), uow=uow_dependency):
     enabled(request)
     scope = await reporting_scope(request, tenant_id, courseId)
-    data = await FeedbackReviewService(uow.database).read(scope, q=q, rating=rating, start=start, end=end, page=page, page_size=pageSize)
+    data = await FeedbackReviewService(uow.database).read(scope, q=q, student=student, rating=rating, start=start, end=end, page=page, page_size=pageSize)
     latest = await reporting_scope(request, tenant_id, courseId)
     if latest["scopeFingerprint"] != scope["scopeFingerprint"]:
         raise ForbiddenException("Reporting scope changed")

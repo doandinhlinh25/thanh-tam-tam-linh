@@ -52,6 +52,10 @@ See [privacy, indexes and rollout](../../docs/architecture/backend-operations-v1
 and [Chat OpenAPI](../../contracts/openapi/chat.yaml). Frontend opt-in integration
 has not been added in this backend-only change.
 
+Review search supports an additional `student` pseudonym filter and full
+pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
+require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).
+
 Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
 message, scoped to the same owner, tenant and conversation. Timestamps are never
 used to infer the related question. Legacy answers without that link still accept

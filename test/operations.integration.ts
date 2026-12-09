@@ -121,6 +121,11 @@ test("reporting policy rejects student reviews, untrusted actor IDs and service 
   const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
   const assigned = await request(tenantUrl, "/internal/reporting/authorize", body, lecturer, { Authorization: "Bearer " + chatKey });
   assert.equal(assigned.status, 200); assert.deepEqual(assigned.body.data.courses.map((item: any) => item.id), [ids.course]);
+  const documents = { tenantId: ids.tenant, action: "document:read" };
+  const readable = await request(tenantUrl, "/internal/reporting/authorize", documents, lecturer, { Authorization: "Bearer " + docKey });
+  assert.equal(readable.status, 200); assert.deepEqual(readable.body.data.courses.map((item: any) => item.id), [ids.course]);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", { ...documents, courseId: ids.hidden }, lecturer,
+    { Authorization: "Bearer " + docKey })).status, 404);
 });
 
 test("dashboard composes scope-bound adapters, uses null on outage and does not expose evaluation mocks", async () => {
