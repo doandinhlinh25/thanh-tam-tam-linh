@@ -77,3 +77,10 @@ Tenant-wide search is available at `GET /api/v1/tenants/{tenantId}/documents`
 with optional courseId/q/status/page/pageSize, matching X-Tenant-Id and current
 read permissions. Lists now include totalPages/hasNextPage/hasPreviousPage.
 See [search/filter/pagination semantics](../../docs/architecture/search-filter-pagination-v1.md).
+
+Processing now includes current job/attempt timing, lease health, specific safe
+failure reasons, dispatch delay information and retry configuration/state hints.
+Completed/failed responses use pollAfterSeconds=0; active work uses 5. Worker
+HEARTBEAT may report a genuine monotonic stage. Retry clears old counts/excerpt
+until new completion; frontend and real worker integration are separate.
+See [document tracking/reprocess guide](../../docs/architecture/document-tracking-reprocess-v1.md).

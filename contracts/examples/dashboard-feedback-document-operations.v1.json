@@ -83,5 +83,47 @@
       "Cookie: tokenAdmin=<browser session>",
       "X-Tenant-Id: aaaaaaaaaaaaaaaaaaaaaaaa"
     ]
+  },
+  "processing": {
+    "method": "GET",
+    "path": "/api/v1/courses/<courseId>/documents/<documentId>/processing",
+    "headers": {
+      "Cookie": "tokenAdmin=<session>",
+      "X-Tenant-Id": "<tenantId>"
+    },
+    "dataExcerpt": {
+      "progress": null,
+      "pollAfterSeconds": 5,
+      "attempt": {
+        "stage": "embedding",
+        "heartbeatAt": "2026-12-06T12:00:00Z",
+        "leaseExpiresAt": "2026-12-06T12:01:00Z",
+        "leaseExpired": false,
+        "error": null
+      },
+      "reprocess": {
+        "enabled": false,
+        "stateEligible": false,
+        "reasonCode": "FEATURE_DISABLED"
+      }
+    },
+    "note": "Excerpt only, see OpenAPI for the full envelope. Percent is unknown. Read state does not authorize POST retry."
+  },
+  "workerHeartbeat": {
+    "method": "POST",
+    "path": "/internal/ingestion/jobs/<jobId>/attempts/<attemptId>/events",
+    "headers": {
+      "Authorization": "Bearer <worker credential>",
+      "X-Worker-Lease": "<lease token>"
+    },
+    "body": {
+      "type": "HEARTBEAT",
+      "stage": "embedding"
+    }
+  },
+  "failureExample": {
+    "reasonCode": "WORKER_LEASE_EXPIRED",
+    "message": "Tiến trình xử lý đã ngừng phản hồi; có thể yêu cầu xử lý lại",
+    "retryable": true
   }
 }

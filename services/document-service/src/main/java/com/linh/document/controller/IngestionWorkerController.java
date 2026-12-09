@@ -39,7 +39,9 @@ public class IngestionWorkerController {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestHeader(value = "X-Worker-Lease", required = false) String lease, @RequestBody JsonNode body) {
         verify(authorization);
-        fields(body, Set.of("type", "pageCount", "chunkCount", "failureCode", "artifactsCommitted", "generation", "excerpt"));
+        fields(body, Set.of("type", "pageCount", "chunkCount", "failureCode", "artifactsCommitted", "generation", "excerpt", "stage"));
+        if (body.hasNonNull("stage") && !body.path("stage").isTextual())
+            throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Stage phải là text");
         for (String key : List.of("pageCount", "chunkCount")) if (body.hasNonNull(key) && (!body.path(key).isIntegralNumber() || !body.path(key).canConvertToInt()))
             throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Counts phải là số nguyên");
         if (body.hasNonNull("artifactsCommitted") && !body.path("artifactsCommitted").isBoolean())
@@ -49,7 +51,7 @@ public class IngestionWorkerController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("code", "success", "data", lifecycle.event(jobId, attemptId, lease,
                 body.path("type").asText(), body.hasNonNull("pageCount") ? body.path("pageCount").asInt() : null,
                 body.hasNonNull("chunkCount") ? body.path("chunkCount").asInt() : null, body.path("failureCode").asText(null),
-                body.path("artifactsCommitted").asBoolean(), body.path("generation").asText(null), body.path("excerpt").asText(null))));
+                body.path("artifactsCommitted").asBoolean(), body.path("generation").asText(null), body.path("excerpt").asText(null), body.path("stage").asText(null))));
     }
     private static void fields(JsonNode body, Set<String> allowed) {
         if (!body.isObject()) throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Body không hợp lệ");

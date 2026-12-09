@@ -126,6 +126,12 @@ test("reporting policy rejects student reviews, untrusted actor IDs and service 
   assert.equal(readable.status, 200); assert.deepEqual(readable.body.data.courses.map((item: any) => item.id), [ids.course]);
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", { ...documents, courseId: ids.hidden }, lecturer,
     { Authorization: "Bearer " + docKey })).status, 404);
+  const retry = { tenantId: ids.tenant, courseId: ids.course, action: "document:upload" };
+  const documentHeaders = { Authorization: "Bearer " + docKey };
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, owner, documentHeaders)).status, 200);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, owner, { ...documentHeaders, "X-CSRF-Token": "" })).status, 403);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, owner, { ...documentHeaders, Origin: "https://untrusted.example" })).status, 403);
+  assert.equal((await request(tenantUrl, "/internal/reporting/authorize", retry, student, documentHeaders)).status, 404);
 });
 
 test("dashboard composes scope-bound adapters, uses null on outage and does not expose evaluation mocks", async () => {

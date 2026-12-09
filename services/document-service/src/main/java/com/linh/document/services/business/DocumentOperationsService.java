@@ -61,9 +61,9 @@ public class DocumentOperationsService {
         result.put("rawStatus", value.getString("status"));
         result.put("uiStatus", uiStatus(value.getString("status")));
         for (String field : List.of("createdAt", "updatedAt", "finishedAt")) result.put(field, instant(value.get(field)));
-        result.put("error", "FAILED".equals(value.getString("status")) ? Map.of("reasonCode", safeFailure(value.getString("failureCode")),
-                "message", "Không thể xử lý tài liệu; kiểm tra nguồn hoặc thử lại", "retryable", retryable(value.getString("failureCode"))) : null);
+        result.put("error", "FAILED".equals(value.getString("status")) ? failureView(value.getString("failureCode")) : null);
         String excerpt = "COMPLETED".equals(value.getString("status")) &&
+                value.get("currentAttemptId") instanceof String &&
                 Objects.equals(value.get("activeGeneration"), value.get("currentAttemptId")) && value.get("artifactExcerpt") instanceof String text
                 ? text.substring(0, Math.min(4000, text.length())) : null;
         result.put("extractedText", excerpt); result.put("excerptAvailable", excerpt != null);
@@ -108,14 +108,38 @@ public class DocumentOperationsService {
     }
 
     public Map<String, Object> processing(Document row) {
+        requireEnabled();
         var result = new LinkedHashMap<String, Object>();
-        result.put("document", publicDocument(row)); result.put("progress", null); result.put("pollAfterSeconds", 5);
+        result.put("document", publicDocument(row)); result.put("progress", null);
+        result.put("pollAfterSeconds", Set.of("COMPLETED", "FAILED").contains(Objects.toString(row.getString("status"), "")) ? 0 : 5);
         String attemptId = row.getString("currentAttemptId");
-        var attempt = attemptId == null ? null : mongo.findOne(Query.query(Criteria.where("_id").is(attemptId).and("tenantId").is(row.getString("tenantId"))), Document.class, "ingestion_attempts");
+        var scope = Criteria.where("tenantId").is(row.getString("tenantId")).and("documentId").is(row.getString("_id"))
+                .and("documentVersion").is(row.get("documentVersion"));
+        var attempt = attemptId == null ? null : mongo.findOne(Query.query(new Criteria().andOperator(scope, Criteria.where("_id").is(attemptId))), Document.class, "ingestion_attempts");
         result.put("attempt", attempt == null ? null : attemptView(attempt));
-        var dispatch = attemptId == null ? null : mongo.findById(attemptId, Document.class, "ingestion_outbox");
-        result.put("dispatch", dispatch == null ? null : new LinkedHashMap<>(Map.of(
-                "status", dispatch.getString("status"), "failures", dispatch.getInteger("dispatchFailures", 0))));
+        var job = mongo.findOne(Query.query(scope), Document.class, "ingestion_jobs");
+        var jobView = new LinkedHashMap<String, Object>();
+        if (job != null) {
+            jobView.put("jobId", job.getString("_id")); jobView.put("status", job.getString("status"));
+            for (String field : List.of("createdAt", "updatedAt")) jobView.put(field, instant(job.get(field)));
+        }
+        result.put("job", job == null ? null : jobView);
+        var dispatch = attemptId == null ? null : mongo.findOne(Query.query(new Criteria().andOperator(scope, Criteria.where("_id").is(attemptId))), Document.class, "ingestion_outbox");
+        var dispatchView = new LinkedHashMap<String, Object>();
+        if (dispatch != null) {
+            dispatchView.put("status", dispatch.getString("status")); dispatchView.put("failures", dispatch.getInteger("dispatchFailures", 0));
+            dispatchView.put("nextRetryAt", "PENDING".equals(dispatch.getString("status")) ? instant(dispatch.get("nextAt")) : null);
+            dispatchView.put("sentAt", instant(dispatch.get("sentAt")));
+            dispatchView.put("error", "DISPATCH_DELAYED".equals(dispatch.getString("safeFailureCode")) && !"SENT".equals(dispatch.getString("status"))
+                    ? Map.of("reasonCode", "DISPATCH_DELAYED", "message", "BLOCKED".equals(dispatch.getString("status"))
+                            ? "Chưa thể gửi yêu cầu xử lý; cần quản trị viên kiểm tra hàng đợi" : "Yêu cầu đã được lưu và đang chờ gửi lại") : null);
+        }
+        result.put("dispatch", dispatch == null ? null : dispatchView);
+        boolean eligible = "FAILED".equals(row.getString("status")) && retryable(row.getString("failureCode"));
+        var retry = new LinkedHashMap<String, Object>();
+        retry.put("enabled", retryEnabled); retry.put("stateEligible", eligible);
+        retry.put("reasonCode", !retryEnabled ? "FEATURE_DISABLED" : !eligible ? "REPROCESS_NOT_ALLOWED" : null);
+        result.put("reprocess", retry); // State/config only; POST separately verifies upload permission, CSRF, source and rate.
         return result;
     }
 
@@ -158,7 +182,8 @@ public class DocumentOperationsService {
                     .append("status", "RETRY_PENDING").append("stage", "dispatch_pending").append("createdAt", now);
             var changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("status").is("FAILED")
                     .and("currentAttemptId").is(row.get("currentAttemptId"))), new Update().set("status", "RETRY_PENDING")
-                    .set("currentAttemptId", attemptId).set("updatedAt", now).unset("failureCode"), "documents");
+                    .set("currentAttemptId", attemptId).set("updatedAt", now).unset("failureCode")
+                    .unset("finishedAt").unset("pageCount").unset("chunkCount").unset("artifactExcerpt"), "documents");
             if (changed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Đã có lượt xử lý khác");
             mongo.insert(accepted, "ingestion_attempts");
             mongo.upsert(Query.query(Criteria.where("_id").is(jobId)), new Update().set("status", "RETRY_PENDING")
@@ -200,8 +225,23 @@ public class DocumentOperationsService {
         var result = new LinkedHashMap<String, Object>();
         for (String field : List.of("jobId", "status", "stage", "documentVersion")) result.put(field, row.get(field));
         result.put("attemptId", row.getString("_id"));
-        for (String field : List.of("createdAt", "startedAt", "finishedAt", "heartbeatAt")) result.put(field, instant(row.get(field)));
+        for (String field : List.of("createdAt", "queuedAt", "startedAt", "finishedAt", "heartbeatAt")) result.put(field, instant(row.get(field)));
+        result.put("leaseExpiresAt", instant(row.get("leaseUntil")));
+        result.put("leaseExpired", "PROCESSING".equals(row.getString("status")) && row.get("leaseUntil") instanceof Date until && !until.after(new Date()));
+        result.put("error", "FAILED".equals(row.getString("status")) ? failureView(row.getString("failureCode")) : null);
+        for (String field : List.of("pageCount", "chunkCount")) result.put(field, "COMPLETED".equals(row.getString("status")) ? row.get(field) : null);
         return result;
+    }
+
+    public static Map<String, Object> failureView(String code) {
+        String safe = safeFailure(code);
+        String message = switch (safe) {
+            case "SOURCE_MISSING" -> "Không tìm thấy tệp gốc; cần tải lại tài liệu";
+            case "UNSUPPORTED_FORMAT" -> "Định dạng tài liệu không được hỗ trợ";
+            case "WORKER_LEASE_EXPIRED" -> "Tiến trình xử lý đã ngừng phản hồi; có thể yêu cầu xử lý lại";
+            default -> "Không thể xử lý tài liệu; kiểm tra nguồn hoặc thử lại";
+        };
+        return Map.of("reasonCode", safe, "message", message, "retryable", retryable(code));
     }
 
     public static String safeFailure(String code) {

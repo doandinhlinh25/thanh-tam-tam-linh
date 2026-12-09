@@ -40,7 +40,9 @@ public class IngestionLifecycleService {
                 attemptId = UUID.randomUUID().toString();
                 mongo.insert(new Document("_id", attemptId).append("tenantId", tenant).append("documentId", documentId)
                         .append("documentVersion", job.get("documentVersion")).append("jobId", jobId)
-                        .append("status", "QUEUED").append("manual", false).append("createdAt", new Date()), "ingestion_attempts");
+                        .append("courseId", document.getString("courseId"))
+                        .append("status", "QUEUED").append("manual", false).append("createdAt", new Date())
+                        .append("queuedAt", document.get("updatedAt") instanceof Date queued ? queued : document.get("createdAt")), "ingestion_attempts");
                 var changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(documentId).and("currentAttemptId").is(null).and("status").is("QUEUED")),
                         new Update().set("currentAttemptId", attemptId), "documents");
                 if (changed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job đã được claim");
@@ -73,6 +75,14 @@ public class IngestionLifecycleService {
 
     public Map<String, Object> event(String jobId, String attemptId, String lease, String type,
             Integer pages, Integer chunks, String failure, boolean artifactsCommitted, String generation, String excerpt) {
+        return event(jobId, attemptId, lease, type, pages, chunks, failure, artifactsCommitted, generation, excerpt, null);
+    }
+
+    public Map<String, Object> event(String jobId, String attemptId, String lease, String type,
+            Integer pages, Integer chunks, String failure, boolean artifactsCommitted, String generation, String excerpt, String stage) {
+        var stages = List.of("processing", "extracting", "chunking", "embedding", "indexing");
+        if (stage != null && (!"HEARTBEAT".equals(type) || !stages.contains(stage)))
+            throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Stage chỉ dành cho heartbeat hợp lệ");
         if (excerpt != null && (excerpt.length() > 4000 || !"COMPLETED".equals(type)))
             throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Excerpt chỉ dành cho kết quả đã hoàn tất, tối đa 4000 ký tự");
         if (!Set.of("HEARTBEAT", "COMPLETED", "FAILED").contains(type) || lease == null || lease.length() > 128)
@@ -100,9 +110,19 @@ public class IngestionLifecycleService {
                     .and("documentVersion").is(attempt.get("documentVersion"))), Document.class, "documents");
             if (document == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt không còn hiện hành");
             var update = new Update().set("heartbeatAt", now);
-            if ("HEARTBEAT".equals(type)) update.set("leaseUntil", Date.from(Instant.now().plusSeconds(60)));
-            else update.set("status", type).set("stage", type.toLowerCase(Locale.ROOT)).set("finishedAt", now)
-                    .set("terminalLeaseHash", hash(lease)).set("terminalEventHash", digest).unset("leaseHash").unset("leaseUntil");
+            if ("HEARTBEAT".equals(type)) {
+                if (stage != null) {
+                    if (stages.indexOf(stage) < stages.indexOf(attempt.getString("stage")))
+                        throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Stage cũ không được ghi đè tiến độ hiện tại");
+                    update.set("stage", stage);
+                }
+                update.set("leaseUntil", Date.from(Instant.now().plusSeconds(60)));
+            } else {
+                update.set("status", type).set("stage", type.toLowerCase(Locale.ROOT)).set("finishedAt", now)
+                        .set("terminalLeaseHash", hash(lease)).set("terminalEventHash", digest).unset("leaseHash").unset("leaseUntil");
+                if ("FAILED".equals(type)) update.set("failureCode", DocumentOperationsService.safeFailure(failure));
+                else update.set("pageCount", pages).set("chunkCount", chunks).unset("failureCode");
+            }
             var claimed = mongo.updateFirst(Query.query(Criteria.where("_id").is(attemptId).and("leaseHash").is(hash(lease))
                     .and("status").is("PROCESSING").and("leaseUntil").gt(now)), update, "ingestion_attempts");
             if (claimed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Lease đã thay đổi");
@@ -123,13 +143,15 @@ public class IngestionLifecycleService {
         for (var attempt : mongo.find(Query.query(Criteria.where("status").is("PROCESSING").and("leaseUntil").lte(new Date())).limit(100), Document.class, "ingestion_attempts")) {
             transactions.executeWithoutResult(status -> {
                 var expired = mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("_id")).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())),
-                        new Update().set("status", "FAILED").set("finishedAt", new Date()).set("stage", "lease_expired").unset("leaseHash").unset("leaseUntil"), "ingestion_attempts");
+                        new Update().set("status", "FAILED").set("finishedAt", new Date()).set("stage", "lease_expired")
+                                .set("failureCode", "WORKER_LEASE_EXPIRED").unset("leaseHash").unset("leaseUntil"), "ingestion_attempts");
                 if (expired.getModifiedCount() == 1) {
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("documentId")).and("tenantId").is(attempt.getString("tenantId"))
                             .and("currentAttemptId").is(attempt.getString("_id")).and("status").is("PROCESSING")),
-                            new Update().set("status", "FAILED").set("failureCode", "WORKER_LEASE_EXPIRED").set("updatedAt", new Date()), "documents");
+                            new Update().set("status", "FAILED").set("failureCode", "WORKER_LEASE_EXPIRED")
+                                    .set("finishedAt", new Date()).set("updatedAt", new Date()), "documents");
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("jobId")).and("currentAttemptId").is(attempt.getString("_id"))),
-                            new Update().set("status", "FAILED"), "ingestion_jobs");
+                            new Update().set("status", "FAILED").set("updatedAt", new Date()), "ingestion_jobs");
                 }
             });
         }
