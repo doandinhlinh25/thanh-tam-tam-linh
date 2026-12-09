@@ -1,0 +1,50 @@
+#!/bin/sh
+# Sourced by the official Nginx entrypoint before template rendering.
+configure_gateway() {
+    gateway_upstream=${GATEWAY_UPSTREAM:-http://kong:8000}
+    case "$gateway_upstream" in
+        *[[:space:]]*) echo "GATEWAY_UPSTREAM must be an HTTP(S) origin without credentials or a path." >&2; return 1 ;;
+    esac
+    if ! printf '%s\n' "$gateway_upstream" | grep -Eq '^https?://(\[[[:xdigit:]:]+\]|[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(:[0-9]{1,5})?/?$'; then
+        echo "GATEWAY_UPSTREAM must be an HTTP(S) origin without credentials or a path." >&2
+        return 1
+    fi
+    gateway_scheme=${gateway_upstream%%://*}
+    gateway_authority=${gateway_upstream#*://}
+    gateway_authority=${gateway_authority%/}
+    gateway_port=
+    case "$gateway_authority" in
+        \[*\]*)
+            gateway_host=${gateway_authority#\[}
+            gateway_host=${gateway_host%%\]*}
+            gateway_tail=${gateway_authority#*\]}
+            gateway_port=${gateway_tail#:}
+            ;;
+        *:*) gateway_host=${gateway_authority%:*}; gateway_port=${gateway_authority##*:} ;;
+        *) gateway_host=$gateway_authority ;;
+    esac
+    if [ -n "$gateway_port" ] && { [ "$gateway_port" -lt 1 ] || [ "$gateway_port" -gt 65535 ]; }; then
+        echo "GATEWAY_UPSTREAM contains an invalid port." >&2
+        return 1
+    fi
+    gateway_tls_name=${GATEWAY_TLS_SERVER_NAME:-$gateway_host}
+    if ! printf '%s\n' "$gateway_tls_name" | grep -Eq '^[A-Za-z0-9_.:-]+$'; then
+        echo "GATEWAY_TLS_SERVER_NAME must contain a hostname or IP only." >&2
+        return 1
+    fi
+    case "$gateway_tls_name" in *[[:space:]]*) echo "GATEWAY_TLS_SERVER_NAME is invalid." >&2; return 1 ;; esac
+    gateway_ca=${GATEWAY_TLS_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}
+    if ! printf '%s\n' "$gateway_ca" | grep -Eq '^/[A-Za-z0-9_./-]+$' || [ ! -r "$gateway_ca" ]; then
+        echo "GATEWAY_TLS_CA_FILE must be a readable absolute certificate-bundle path." >&2
+        return 1
+    fi
+    case "$gateway_ca" in *[[:space:]]*) echo "GATEWAY_TLS_CA_FILE is invalid." >&2; return 1 ;; esac
+    # Removing the trailing slash keeps /api paths intact in proxy_pass.
+    export GATEWAY_UPSTREAM="$gateway_scheme://$gateway_authority"
+    export GATEWAY_TLS_SERVER_NAME="$gateway_tls_name"
+    export GATEWAY_TLS_CA_FILE="$gateway_ca"
+    # Preserve $host/$scheme/etc., even if the process environment defines them.
+    export NGINX_ENVSUBST_FILTER='^(GATEWAY_UPSTREAM|GATEWAY_TLS_SERVER_NAME|GATEWAY_TLS_CA_FILE)$'
+}
+
+configure_gateway

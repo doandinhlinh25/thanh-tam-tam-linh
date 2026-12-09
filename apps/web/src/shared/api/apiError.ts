@@ -1,4 +1,5 @@
-export type ApiErrorKind = "network" | "http" | "api" | "invalid-response";
+/** Cancellation is distinct from failures; callers can suppress obsolete-request feedback. */
+export type ApiErrorKind = "network" | "http" | "api" | "invalid-response" | "aborted";
 
 export class ApiError extends Error {
   constructor(

@@ -781,8 +781,8 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .student-citations-label { display: inline-flex; align-items: center; gap: 6px; color: #7772cf; font-size: 7px; font-weight: 750; }
 .student-citation { display: flex; min-width: 0; align-items: center; gap: 8px; width: 100%; border: 1px solid #e6e7f0; border-radius: 7px; background: #fff; padding: 8px; cursor: pointer; text-align: left; }
 .student-citation:hover, .student-citation:focus-visible { border-color: #aaa5ec; background: #fbfaff; }
-.student-citation > span { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; }
-.student-citation strong { overflow: hidden; color: #555b70; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.student-citation > span { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; align-items: center; gap: 7px; }
+.student-citation strong { min-width: 0; max-width: 100%; color: #555b70; font-size: 8px; overflow-wrap: anywhere; white-space: normal; }
 .student-citation small { flex: 0 0 auto; border-radius: 4px; background: #f1f0ff; padding: 3px 5px; color: #6b65d3; font-size: 7px; }
 .student-citation > svg { color: #989daf; }
 .student-retry-button { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; border: 1px solid #edcfd1; border-radius: 7px; background: #fff8f8; padding: 6px 8px; color: #a74e58; cursor: pointer; font-size: 8px; font-weight: 750; }
@@ -1173,3 +1173,99 @@ body { font-size: 15px; line-height: 1.55; }
   .personal-document-item { align-items: flex-start; gap: 10px; padding: 11px; }
   .personal-document-item > .icon-button { margin-left: auto; }
 }
+
+/* Stable sizes keep nested chat labels readable at every viewport width. */
+.role-nav-item { font-size: .9375rem; color: #626a80; }
+.role-brand small, .role-workspace-card small, .role-help-card small,
+.role-sidebar-account small, .role-nav-label, .role-topbar-identity small,
+.role-session-tag, .role-footer { font-size: .8125rem; color: #626a80; }
+.role-workspace-card strong, .role-help-card strong, .role-sidebar-account strong,
+.role-breadcrumb, .role-breadcrumb strong, .role-topbar-identity strong,
+.role-logout-button { font-size: .875rem; }
+.role-workspace-card strong { white-space: normal; overflow-wrap: anywhere; }
+.role-workspace-icon, .role-demo-pill { font-size: .6875rem; }
+.role-logout-button { min-height: 40px; }
+.student-chat-page .page-description { font-size: 1rem; color: #626a80; }
+.student-chat-page .eyebrow, .student-chat-page .demo-banner,
+.demo-chat-badge { font-size: .875rem; }
+.student-chat-context-heading > div span, .student-suggestion-card > span,
+.student-demo-state-actions > span { font-size: .8125rem; color: #626a80; }
+.student-chat-context-heading strong, .student-context-course h3,
+.student-chat-header strong { font-size: 1rem; }
+.student-chat-context .field-label, .student-course-select,
+.student-context-course p, .student-context-rule, .student-source-list li,
+.student-suggestion-card button, .student-scope-note, .student-personal-disclosure,
+.student-demo-state-actions button, .student-feedback-simulation,
+.student-chat-header small, .student-chat-header-status,
+.student-message-author, .student-answer-status, .student-citations-label,
+.student-citation strong, .student-citation small, .student-answer-feedback,
+.student-retry-button, .student-chat-disclosure, .student-feedback-error p,
+.citation-drawer-heading .eyebrow, .citation-drawer-meta,
+.citation-drawer-meta strong, .citation-drawer-disclosure { font-size: .875rem; }
+.student-chat-page .student-course-code { font-size: .875rem !important; }
+.student-context-course p, .student-source-list li, .student-scope-note,
+.student-demo-state-actions > span, .student-demo-state-actions button,
+.student-chat-header small, .student-chat-day-label,
+.student-message-author small, .student-answer-feedback,
+.student-user-bubble span, .student-pending-bubble,
+.student-chat-disclosure, .student-chat-key-hint { color: #626a80; }
+.student-chat-context-icon, .student-chat-context-heading > div,
+.student-context-rule svg, .student-citation > svg { flex-shrink: 0; }
+.student-context-rule { align-items: flex-start; gap: 8px; }
+.student-context-rule > span, .student-source-list li span,
+.student-chat-header > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.student-source-list li { line-height: 1.6; }
+.student-demo-state-actions button, .student-suggestion-card button,
+.student-retry-button { min-height: 40px; }
+.student-chat-header { min-height: 72px; padding-block: 12px; }
+.student-chat-header-status { color: #277352; }
+.student-message-author { flex-wrap: wrap; }
+.student-chat-day-label, .student-message-author small,
+.student-user-bubble span, .student-chat-key-hint { font-size: .8125rem; }
+.student-answer-bubble > p, .student-user-bubble,
+.student-chat-composer textarea, .student-pending-bubble,
+.citation-drawer-snippet { font-size: 1rem; }
+.student-answer-bubble > p, .citation-drawer-snippet { line-height: 1.75; }
+.student-answer-status-answered { color: #277352; }
+.student-citations-label { color: #5c55b5; }
+.student-citation { padding: 12px; }
+.student-citation small { color: #5650bc; }
+.student-answer-feedback { flex-wrap: wrap; }
+.student-answer-feedback button { width: 36px; height: 36px; font-size: 1rem; }
+.student-chat-composer textarea::placeholder { color: #626a80; }
+.student-send-button { width: 36px; height: 36px; flex-basis: 36px; }
+.citation-drawer-heading h2 { font-size: 1.25rem; }
+.citation-drawer-meta { flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .student-chat-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Account authentication shares the existing typography and form controls. */
+.real-auth-page { min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px; background: #f4f7fb; color: #172b4d; }
+.real-auth-card { width: min(100%, 470px); min-width: 0; padding: 36px; border: 1px solid #dbe3ee; border-radius: 20px; background: #fff; box-shadow: 0 12px 40px #172b4d0a; }
+.real-auth-card h1 { font-size: 28px; margin: 28px 0 12px; }
+.real-auth-card h2 { font-size: 23px; margin: 0; }
+.real-auth-card p { line-height: 1.65; overflow-wrap: anywhere; }
+.real-auth-brand { display: block; color: #203f79; font-size: 24px; font-weight: 750; text-decoration: none; }
+.real-auth-brand small { display: block; font-size: 12px; font-weight: 500; color: #50617a; margin-top: 4px; }
+.real-auth-card .auth-form { margin-top: 24px; }
+.real-auth-card .auth-field input { min-width: 0; width: 100%; }
+.real-auth-card .auth-error { display: block; color: #9b202b; background: #fff1f2; overflow-wrap: anywhere; }
+.real-auth-demo-link { display: block; width: fit-content; margin-top: 28px; color: #294f94; font-weight: 650; text-underline-offset: 4px; }
+.real-auth-check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: #344765; }
+.real-auth-check input { width: 18px; height: 18px; }
+.real-auth-secondary { min-height: 44px; border: 1px solid #c9d4e5; border-radius: 10px; background: #fff; color: #294f94; padding: 10px 14px; cursor: pointer; }
+.real-auth-card :is(button, a, input):focus-visible { outline: 3px solid #315fb4; outline-offset: 3px; }
+.real-auth-card :disabled { cursor: default; opacity: .65; }
+.real-account-details { margin: 28px 0; }
+.real-account-details dt { margin-top: 20px; color: #53647d; font-size: 13px; }
+.real-account-details dd { margin: 6px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .real-auth-page { padding: 16px; } .real-auth-card { padding: 26px 20px; border-radius: 16px; } }
+/* Real account pages also reflow when zoom makes the CSS viewport narrower than the demo minimum. */
+body:has(.real-auth-page) { min-width: 0; }
+.real-auth-page { grid-template-columns: minmax(0, 1fr); }
+.real-auth-card { justify-self: center; }
+.real-auth-card :is(h1, h2, a, button) { overflow-wrap: anywhere; }
+.real-auth-card .auth-submit { width: 100%; min-height: 44px; font-size: 14px; }
+.real-auth-card .auth-field > label { font-size: 14px; }
+.real-auth-card .auth-field > input { min-height: 44px; font-size: 16px; }

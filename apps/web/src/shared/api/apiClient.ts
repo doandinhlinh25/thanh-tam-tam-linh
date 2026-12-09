@@ -1,17 +1,16 @@
 import { ApiError } from "./apiError";
+import { sendHttp, isAborted, type HttpOptions } from "./httpTransport";
 
 type ApiSuccess<T> = { successful: true; data: T; error: null };
 type ApiFailure = { successful: false; data: null; error: { errorCode: string; errorMessage: string; fieldErrors: Record<string, string> } };
 type ApiEnvelope<T> = ApiSuccess<T> | ApiFailure;
 
-export interface ApiClientOptions {
-  baseUrl?: string;
-  fetcher?: typeof fetch;
-}
+export type ApiClientOptions = HttpOptions;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
 
 function parseEnvelope<T>(value: unknown, status: number): ApiEnvelope<T> {
   if (!isRecord(value) || typeof value.successful !== "boolean") {
@@ -33,34 +32,30 @@ function parseEnvelope<T>(value: unknown, status: number): ApiEnvelope<T> {
   return value as ApiFailure;
 }
 
-/** Makes a same-origin or configured public-gateway request using the shared response envelope. */
+/**
+ * Makes a credentialed public-gateway request using only the shared response envelope.
+ * Preserves business failures at any HTTP status; cancellation has kind "aborted".
+ */
 export async function requestApi<T>(path: string, init: RequestInit = {}, options: ApiClientOptions = {}): Promise<T> {
-  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
-    throw new ApiError("Đường dẫn API phải là đường dẫn tương đối trên gateway.", "invalid-response");
-  }
-  const baseUrl = options.baseUrl ?? import.meta.env.VITE_PUBLIC_API_BASE_URL ?? window.location.origin;
-  const requestUrl = new URL(path, baseUrl);
-  if (requestUrl.origin !== new URL(baseUrl).origin) {
-    throw new ApiError("Đường dẫn API phải giữ nguyên origin của gateway.", "invalid-response");
-  }
-  const fetcher = options.fetcher ?? fetch;
-  let response: Response;
-  try {
-    response = await fetcher(requestUrl, { ...init, credentials: "include" });
-  } catch {
-    throw new ApiError("Không thể kết nối dịch vụ. Vui lòng thử lại.", "network");
-  }
+  const response = await sendHttp(path, init, options);
 
-  let payload: unknown;
+  let envelope: ApiEnvelope<T>;
   try {
-    payload = await response.json();
-  } catch {
+    const payload: unknown = await response.json();
+    envelope = parseEnvelope<T>(payload, response.status);
+  } catch (error) {
+    if (isAborted(error, init.signal)) {
+      throw new ApiError("Yêu cầu đã bị hủy.", "aborted", response.status);
+    }
+    if (!response.ok) {
+      throw new ApiError(`Yêu cầu thất bại (HTTP ${response.status}).`, "http", response.status);
+    }
+    if (error instanceof ApiError) throw error;
     throw new ApiError("Dịch vụ trả về dữ liệu không đọc được.", "invalid-response", response.status);
   }
-  const envelope = parseEnvelope<T>(payload, response.status);
-  if (!response.ok) throw new ApiError(`Yêu cầu thất bại (HTTP ${response.status}).`, "http", response.status);
   if (!envelope.successful) {
     throw new ApiError(envelope.error.errorMessage, "api", response.status, envelope.error.errorCode, envelope.error.fieldErrors);
   }
+  if (!response.ok) throw new ApiError(`Yêu cầu thất bại (HTTP ${response.status}).`, "http", response.status);
   return envelope.data;
 }

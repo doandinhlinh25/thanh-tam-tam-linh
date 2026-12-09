@@ -41,14 +41,14 @@ async function measureTextContrast(text: Locator) {
 }
 
 async function openStudentAssistant(page: Page) {
-  await page.goto("/");
+  await page.goto("/demo/login");
   await page.getByRole("button", { name: /Sinh viên/ }).click();
   await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("button", { name: "Trợ lý AI", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hỏi đáp cùng AI" })).toBeVisible();
 }
 
 test("demo entry reaches the student home and personal library route", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/demo/login");
   await expect(page.getByRole("heading", { name: "Đăng nhập" })).toBeVisible();
   await page.getByRole("button", { name: /Sinh viên/ }).click();
   await expect(page).toHaveURL(/\/student\/home$/);
