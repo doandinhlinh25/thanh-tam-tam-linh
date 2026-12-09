@@ -79,3 +79,15 @@ export const authorizationContext = async (req: AccountRequest, res: Response) =
     errorResponse(res, error);
   }
 };
+
+/** Personal files remain owner-private; optional course is a label, never sharing permission. */
+export const personalDocumentContext = async (req: AccountRequest, res: Response) => {
+  try {
+    const context = await AuthorizationService.getContext(req.body.tenantId, req.adminId!);
+    const courseId = req.body.courseId;
+    if (courseId && !(await CourseService.canAccessCourse(context.tenantId, courseId, context.userId, "course:read")))
+      throw new ServiceError("Không tìm thấy môn học được phép gắn nhãn!", 404, "RESOURCE_NOT_FOUND");
+    res.json({ code: "success", successful: true, data: { allowed: true, ...context,
+      courseId: courseId || null, csrfVerified: res.locals.csrfVerified === true } });
+  } catch (error) { errorResponse(res, error); }
+};

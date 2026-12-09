@@ -64,4 +64,30 @@ class S3DocumentObjectStoreImplTest {
         DocumentException deleteError = assertThrows(DocumentException.class, () -> store.remove(KEY));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, deleteError.status());
     }
+
+    @Test void privateReadsAreBoundedAndPrefixCleanupCannotTargetCourseOrBucketRoot() {
+        S3Client client = mock(S3Client.class);
+        var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        org.mockito.Mockito.when(client.getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class)))
+                .thenReturn(new software.amazon.awssdk.core.ResponseInputStream<>(software.amazon.awssdk.services.s3.model.GetObjectResponse.builder().build(),
+                        new java.io.ByteArrayInputStream(PDF)));
+        assertThrows(DocumentException.class, () -> store.read(KEY, 4));
+        assertThrows(IllegalArgumentException.class, () -> store.removePrefix(""));
+        assertThrows(IllegalArgumentException.class, () -> store.removePrefix("tenant/course/"));
+        verify(client, org.mockito.Mockito.never()).listObjectsV2(any(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.class));
+    }
+
+    @Test void prefixCleanupUsesBoundedBatchAndWaitsForEmptyRecheck() {
+        S3Client client = mock(S3Client.class); var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        String prefix = "personal/v1/" + "a".repeat(24) + "/" + "b".repeat(24) + "/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/";
+        org.mockito.Mockito.when(client.listObjectsV2(any(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.class)))
+                .thenReturn(software.amazon.awssdk.services.s3.model.ListObjectsV2Response.builder()
+                    .contents(software.amazon.awssdk.services.s3.model.S3Object.builder().key(prefix + "source.pdf").build()).build())
+                .thenReturn(software.amazon.awssdk.services.s3.model.ListObjectsV2Response.builder().build());
+        org.mockito.Mockito.when(client.deleteObjects(any(software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.class)))
+                .thenReturn(software.amazon.awssdk.services.s3.model.DeleteObjectsResponse.builder().build());
+        assertEquals(false, store.removePrefix(prefix)); assertEquals(true, store.removePrefix(prefix));
+        var deletion = ArgumentCaptor.forClass(software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.class);
+        verify(client).deleteObjects(deletion.capture()); assertEquals(prefix + "source.pdf", deletion.getValue().delete().objects().get(0).key());
+    }
 }

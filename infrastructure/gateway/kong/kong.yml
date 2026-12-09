@@ -2,6 +2,30 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: personal-document-service
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 30000
+    write_timeout: 30000
+    retries: 0
+    routes:
+      - name: personal-document-list-upload
+        paths: ['~/api/v1/personal-documents$']
+        methods: [GET, POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: personal-document-detail-delete
+        paths: ['~/api/v1/personal-documents/[a-f0-9-]{36}$']
+        methods: [GET, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: personal-document-reads
+        paths: ['~/api/v1/personal-documents/[a-f0-9-]{36}/(content|processing|deletion)$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: tenant-reporting-service
     host: tenant-service
     port: 8080

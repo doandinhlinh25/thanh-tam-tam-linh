@@ -84,3 +84,14 @@ Completed/failed responses use pollAfterSeconds=0; active work uses 5. Worker
 HEARTBEAT may report a genuine monotonic stage. Retry clears old counts/excerpt
 until new completion; frontend and real worker integration are separate.
 See [document tracking/reprocess guide](../../docs/architecture/document-tracking-reprocess-v1.md).
+
+## Owner-private personal library
+
+`/api/v1/personal-documents` adds owner/tenant-scoped PDF/DOCX upload, list/detail,
+authenticated original content, processing, delete and cleanup status. PDF is
+inline; DOCX is an attachment. Optional courseId is a private label, not sharing.
+No admin bypass or personal RAG integration. Apply additive private indexes before
+PERSONAL_DOCUMENTS_ENABLED; PERSONAL_DOCUMENT_WORKER_READY stays false until a
+compatible private worker/cleanup contract is verified. Real .env secrets stay
+outside Git. See [private library contract/config/recovery](../../docs/architecture/personal-document-library-v1.md)
+and [OpenAPI](../../contracts/openapi/personal-documents.v1.yaml).

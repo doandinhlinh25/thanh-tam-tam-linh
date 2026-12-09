@@ -48,3 +48,19 @@ test("operational migrations are additive and privacy defaults are explicit", as
   assert.match(properties, /document.operations.worker-v2-ready=\$\{DOCUMENT_WORKER_V2_READY:false\}/);
   assert.match(properties, /document.operations.reprocess-enabled=\$\{DOCUMENT_REPROCESS_ENABLED:false\}/);
 });
+
+test("personal library routes are exact, owner-private and distinct from personal chat and worker APIs", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((item) => item.name === "personal-document-service");
+  assert.equal(service.retries, 0);
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const matches = (path, method) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  assert.ok(matches("/api/v1/personal-documents", "POST"));
+  for (const path of [`/api/v1/personal-documents/${id}`, `/api/v1/personal-documents/${id}/content`, `/api/v1/personal-documents/${id}/processing`]) assert.ok(matches(path, "GET"));
+  assert.ok(matches(`/api/v1/personal-documents/${id}`, "DELETE"));
+  for (const path of ["/api/v1/personal-documents/chat", "/internal/authorization/personal-documents", `/internal/personal-documents/${id}/claim`, `/api/v1/personal-documents/${id}/share`])
+    for (const method of ["GET", "POST", "DELETE"]) assert.equal(matches(path, method), false);
+  const config = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
+  assert.match(config, /document.personal.enabled=\$\{PERSONAL_DOCUMENTS_ENABLED:false\}/);
+  assert.match(config, /document.personal.worker-ready=\$\{PERSONAL_DOCUMENT_WORKER_READY:false\}/);
+});

@@ -40,3 +40,9 @@ never trust browser actor IDs. Configure the Auth/Chat/Document URLs and separat
 credentials documented in the [operations guide](../../docs/architecture/backend-operations-v1.md).
 Contracts: [dashboard](../../contracts/openapi/dashboard.v1.yaml) and
 [reporting authorization](../../contracts/openapi/reporting-authorization.v1.yaml).
+
+Document-only `POST /internal/authorization/personal-documents` resolves verified
+user/active selected tenant for the private library. Optional courseId uses current
+course:read for a label; it never shares the owner's file. Existing Chat context
+credential policy is unchanged. See [private library contract](../../contracts/openapi/personal-documents.v1.yaml)
+and [privacy/identity guide](../../docs/architecture/personal-document-library-v1.md).
