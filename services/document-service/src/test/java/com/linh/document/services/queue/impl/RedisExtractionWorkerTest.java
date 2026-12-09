@@ -107,6 +107,113 @@ class RedisExtractionWorkerTest {
         } finally { container.stop(); }
     }
 
+    @Test void listenerExtractsSyntheticPdfFromIsolatedS3AndDoesNotRepeat() throws Exception {
+        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
+        String access = System.getenv("D03_S3_TEST_ACCESS");
+        String secret = System.getenv("D03_S3_TEST_SECRET");
+        Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
+        assertEquals("127.0.0.1", URI.create(endpoint).getHost());
+        var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
+                .region(software.amazon.awssdk.regions.Region.US_EAST_1)
+                .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                        software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(access, secret)))
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder().pathStyleAccessEnabled(true).build()).build();
+        String bucket = "d03-v329-" + UUID.randomUUID().toString().replace("-", "");
+        s3.createBucket(software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(bucket).build());
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage();
+            pdf.addPage(page);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(40, 700);
+                content.showText("Synthetic D03 extraction");
+                content.endText();
+            }
+            pdf.save(bytes);
+        }
+        byte[] pdf = bytes.toByteArray();
+        var transactionConfig = new com.linh.document.configuration.MongoPersistenceConfiguration();
+        var transactions = transactionConfig.documentTransactions(transactionConfig.documentTransactionManager(mongoFactory));
+        var documents = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
+        var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        var queueWorker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo), reservations, MAPPER);
+        var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
+        var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
+                storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
+                new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, transactions, pages), 1048576);
+        String id = UUID.randomUUID().toString();
+        String tenant = "tenant-" + UUID.randomUUID();
+        String key = tenant + "/" + id + "/1.pdf";
+        String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf));
+        var record = new com.linh.document.entity.Documents(id, tenant, "course", "user", "key", "synthetic.pdf", pdf.length,
+                digest, key, "COURSE", "UPLOADED", 1, null, null, null, null);
+        try {
+            storage.put(key, pdf);
+            var saved = documents.createIfAbsent(record);
+            documents.markQueued(saved);
+            String job = IngestionJobIds.forIdentity(id, 1);
+            org.mockito.Mockito.doAnswer(invocation -> {
+                Document observed = mongo.getCollection("extraction_message_attempts")
+                        .find(new Document("_id", job)).first();
+                assertEquals("PROCESSING", observed.getString("state"));
+                assertEquals(1, observed.getInteger("attemptCount"));
+                assertEquals(1L, observed.getLong("fencingToken"));
+                assertNotNull(observed.get("reservationSource"));
+                return invocation.callRealMethod();
+            }).when(storage).get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(),
+                    org.mockito.ArgumentMatchers.anyLong());
+            String group = "d03-v329-" + UUID.randomUUID();
+            String owner = "worker-" + UUID.randomUUID();
+            String stream = DocumentContract.INGEST_STREAM;
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+            redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+            var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                    .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                    .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+            var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+            var listener = new RedisExtractionStreamListener(queueWorker, processor, group, owner);
+            CountDownLatch delivered = new CountDownLatch(3);
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                    org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                            org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                        try { listener.onMessage(message); } catch (Throwable error) { failure.compareAndSet(null, error); }
+                        finally { delivered.countDown(); }
+                    });
+            try {
+                container.start();
+                String payload = event(tenant, id, 1);
+                redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+                redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+                redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", event("other-tenant", id, 1))));
+                assertTrue(delivered.await(30, TimeUnit.SECONDS));
+                assertNull(failure.get());
+                Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+                Document doc = mongo.getCollection("documents").find(new Document("_id", id)).first();
+                Document storedPage = mongo.getCollection("extracted_pages").find(new Document("documentId", id)).first();
+                assertEquals("EXTRACTED", ledger.getString("state"));
+                assertEquals(1, ledger.getInteger("attemptCount"));
+                assertEquals(1L, ledger.getLong("fencingToken"));
+                assertEquals("PROCESSING", doc.getString("status"));
+                assertEquals("PROCESSING", mongo.getCollection("ingestion_jobs")
+                        .find(new Document("_id", job)).first().getString("status"));
+                assertEquals(1, doc.getInteger("pageCount"));
+                assertEquals(tenant, storedPage.getString("tenantId"));
+                assertEquals(1, storedPage.getInteger("documentVersion"));
+                assertEquals(1, storedPage.getInteger("pageNumber"));
+                assertEquals("Synthetic D03 extraction", storedPage.getString("extractedText"));
+                assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+                org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(1)).get(key, pdf.length, 1048576);
+                assertEquals(3, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            } finally { container.stop(); }
+        } finally { s3.close(); }
+    }
+
     @Test void concurrentDuplicateStreamEntriesGrantOnlyOneReservation() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);

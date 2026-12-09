@@ -10,6 +10,7 @@ import org.springframework.data.redis.stream.StreamListener;
 public final class RedisExtractionStreamListener implements StreamListener<String, MapRecord<String, String, String>> {
     private static final String PAYLOAD_FIELD = "payload";
     private final RedisExtractionWorker worker;
+    private final com.linh.document.services.extraction.impl.DocumentExtractionProcessor processor;
     private final String group;
     private final String owner;
 
@@ -19,10 +20,22 @@ public final class RedisExtractionStreamListener implements StreamListener<Strin
      * @param owner định danh consumer
      */
     public RedisExtractionStreamListener(RedisExtractionWorker worker, String group, String owner) {
+        this(worker, null, group, owner);
+    }
+
+    /**
+     * @param worker reservation worker
+     * @param processor extraction processor
+     * @param group Redis group
+     * @param owner worker identity
+     */
+    public RedisExtractionStreamListener(RedisExtractionWorker worker,
+            com.linh.document.services.extraction.impl.DocumentExtractionProcessor processor, String group, String owner) {
         if (worker == null || group == null || group.isBlank() || owner == null || owner.isBlank()) {
             throw new IllegalArgumentException("Invalid stream consumer identity");
         }
         this.worker = worker;
+        this.processor = processor;
         this.group = group;
         this.owner = owner;
     }
@@ -36,6 +49,7 @@ public final class RedisExtractionStreamListener implements StreamListener<Strin
         String identity = stream.length() + ":" + stream + group.length() + ":" + group
                 + owner.length() + ":" + owner + id.length() + ":" + id;
         String reservationId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
-        worker.reserveMessage(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner, reservationId);
+        var reservation = worker.reserveMessage(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner, reservationId);
+        if (processor != null && reservation.isPresent()) processor.process(reservation.get());
     }
 }

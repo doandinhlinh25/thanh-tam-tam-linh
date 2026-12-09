@@ -10,6 +10,8 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import java.io.IOException;
 
 /** Ghi dữ liệu PDF vào bucket riêng tương thích với S3. */
 @Component
@@ -38,6 +40,22 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
                     .contentType(DocumentContract.PDF_MIME).build();
             client.putObject(request, RequestBody.fromBytes(content));
         } catch (RuntimeException error) {
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public byte[] get(String key, long expectedBytes, long maxBytes) {
+        if (key == null || key.isBlank() || expectedBytes <= 0 || maxBytes <= 0
+                || expectedBytes > maxBytes || expectedBytes >= Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid stored document size");
+        }
+        try (var input = client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            byte[] bytes = input.readNBytes(Math.toIntExact(expectedBytes + 1));
+            if (bytes.length != expectedBytes) throw new IllegalStateException("Stored document size mismatch");
+            return bytes;
+        } catch (IOException | RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
     }
