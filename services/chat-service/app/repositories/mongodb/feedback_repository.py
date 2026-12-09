@@ -1,5 +1,7 @@
 """Tenant-scoped, idempotent MongoDB feedback writes."""
 from datetime import UTC, datetime
+import hashlib
+import json
 from typing import Any
 from uuid import uuid4
 
@@ -7,6 +9,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.pagination import bson_datetime
 from app.domain.entities.feedback import Feedback
+from app.core.exceptions import ValidationException
 
 
 class MongoFeedbackRepository:
@@ -52,6 +55,41 @@ class MongoFeedbackRepository:
                 if not parent:
                     raise LookupError("Assistant message not found in tenant/owner scope")
                 conversation_id = parent["conversationId"]
+                if feedback.share_for_review is not None:
+                    values["reviewVisible"] = False
+                    values["reviewSnapshot"] = None
+                    if feedback.share_for_review:
+                        conversation = await self.uow.database["conversations"].find_one({
+                            "_id": conversation_id, "tenantId": tenant_id, "ownerUserId": owner_user_id,
+                            "status": "active", "sourceScope": "course_only"}, session=session)
+                        if not conversation or not conversation.get("courseId"):
+                            raise ValidationException("Only course-only feedback can be shared for review")
+                        reply_to = parent.get("replyToMessageId")
+                        if not isinstance(reply_to, str) or not reply_to:
+                            raise ValidationException("Related question is unavailable")
+                        question = await self.uow.database["messages"].find_one({
+                            "_id": reply_to,
+                            "conversationId": conversation_id, "tenantId": tenant_id,
+                            "ownerUserId": owner_user_id, "role": "user"}, session=session)
+                        citations = await self.uow.database["citation_snapshots"].find({
+                            "tenantId": tenant_id, "ownerUserId": owner_user_id, "messageId": feedback.message_id
+                        }, session=session).limit(20).to_list(length=20)
+                        if any(item.get("sourceType", "official") != "official" for item in citations):
+                            raise ValidationException("Personal source content cannot be shared for review")
+                        if not question or not isinstance(question.get("content"), str) or not isinstance(parent.get("content"), str):
+                            raise ValidationException("Related question is unavailable")
+                        values["reviewVisible"] = True
+                        values["reviewCourseId"] = conversation["courseId"]
+                        values["reviewSnapshot"] = {
+                            "version": 2, "questionMessageId": reply_to,
+                            "question": str(question.get("content", ""))[:8000],
+                            "answer": str(parent.get("content", ""))[:16000],
+                            "student": "Học viên " + hashlib.sha256(json.dumps(
+                                [tenant_id, owner_user_id], separators=(",", ":")
+                            ).encode("utf-8")).hexdigest(),
+                            "sources": [{key: item.get(key) for key in (
+                                "documentId", "documentName", "pageFrom", "pageTo", "citationId"
+                            )} for item in citations], "sharedAt": now}
                 if not await self.uow.conversations.fence_feedback_write(
                     conversation_id, tenant_id, owner_user_id
                 ):

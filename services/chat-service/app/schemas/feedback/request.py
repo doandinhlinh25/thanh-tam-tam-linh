@@ -11,6 +11,8 @@ class FeedbackRequest(BaseModel):
     )
     comment: str | None = Field(None, max_length=2000, description="Optional feedback explanation")
     reason: str | None = Field(None, max_length=255, description="Optional feedback reason")
+    share_for_review: bool | None = Field(None, alias="shareForReview", strict=True,
+        description="Explicit consent to share only this course Q/A snapshot with authorized reviewers")
 
     @field_validator("rating")
     @classmethod

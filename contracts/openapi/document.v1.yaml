@@ -291,3 +291,5 @@ components:
           $ref: '#/components/schemas/SearchResult'
         error:
           nullable: true
+
+x-operations-extension: document-operations.v1.yaml

@@ -52,6 +52,8 @@ class Settings(BaseSettings):
 
     TENANT_SERVICE_URL: str = ""
     CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
+    CHAT_REPORTING_TOKEN: SecretStr = SecretStr("")
+    FEEDBACK_REVIEW_ENABLED: bool = False
     TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]

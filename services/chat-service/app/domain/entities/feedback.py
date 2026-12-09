@@ -14,3 +14,4 @@ class Feedback:
     tenant_id: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    share_for_review: bool | None = None

@@ -16,4 +16,10 @@ public interface IDocumentObjectStore {
      * @param key khóa lưu trữ đối tượng riêng tư
      */
     void remove(String key);
+
+    /** Confirm the original object exists without downloading or exposing it. */
+    default boolean exists(String key) {
+        throw new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Không thể kiểm tra tệp gốc");
+    }
 }

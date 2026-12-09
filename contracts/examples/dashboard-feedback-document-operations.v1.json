@@ -1,0 +1,70 @@
+{
+  "featureGates": "default closed; configure matching per-service credentials outside Git",
+  "dashboard": {
+    "method": "GET",
+    "path": "/api/v1/tenants/<tenantId>/dashboard",
+    "headers": {
+      "Cookie": "tokenAdmin=<session>"
+    },
+    "response": {
+      "code": "success",
+      "data": {
+        "courses": 2,
+        "members": 5,
+        "partial": true,
+        "documents": {
+          "available": false,
+          "values": null,
+          "reasonCode": "DEPENDENCY_UNAVAILABLE"
+        },
+        "feedback": {
+          "available": true,
+          "values": {
+            "total": 2,
+            "positive": 1,
+            "negative": 1,
+            "positiveRate": 0.5
+          }
+        },
+        "evaluation": {
+          "available": false,
+          "values": null
+        }
+      }
+    }
+  },
+  "sharing": {
+    "method": "POST",
+    "path": "/api/v1/messages/<assistantMessageId>/feedback",
+    "body": {
+      "rating": "negative",
+      "reason": "missing_evidence",
+      "shareForReview": true
+    },
+    "note": "Existing Origin, selected tenant, current course permission and session-bound CSRF required; course-only private history is not shared without this explicit choice."
+  },
+  "reprocess": {
+    "method": "POST",
+    "path": "/api/v1/courses/<courseId>/documents/<documentId>/reprocess",
+    "headers": {
+      "X-Tenant-Id": "<tenantId>",
+      "Origin": "<allowed origin>",
+      "X-CSRF-Token": "<session csrf>",
+      "Idempotency-Key": "example-operation-1"
+    },
+    "body": {},
+    "status": 202,
+    "response": {
+      "successful": true,
+      "data": {
+        "attemptId": "<attempt UUID>",
+        "jobId": "ingest-<document UUID>-v1",
+        "documentVersion": 1,
+        "status": "RETRY_PENDING",
+        "stage": "dispatch_pending"
+      },
+      "error": null
+    }
+  },
+  "worker": "Real consumer is a dependency, not implemented here. Do not enable worker-v2 gate or claim ingestion E2E before handoff evidence."
+}

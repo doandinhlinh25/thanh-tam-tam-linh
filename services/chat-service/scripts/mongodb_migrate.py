@@ -18,6 +18,7 @@ INDEXES = {
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('messageId', ASCENDING)], "citation_owner_message"),
     ],
     "feedback": [
+        ([('tenantId', ASCENDING), ('reviewVisible', ASCENDING), ('reviewCourseId', ASCENDING), ('createdAt', DESCENDING), ('_id', DESCENDING)], "ops_review_page"),
         ([('tenantId', ASCENDING), ('messageId', ASCENDING), ('userId', ASCENDING)], "feedback_message_user", True),
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('conversationId', ASCENDING)], "feedback_conversation_owner"),
     ],

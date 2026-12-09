@@ -132,3 +132,12 @@ Rollback by closing the gate; existing accounts and login sessions remain valid.
 Never drop the unique index or delete accounts to roll back registration.
 API examples: `contracts/examples/auth-registration.v1.json`; formal contract:
 `contracts/openapi/auth-account.v1.yaml`. Never commit `.env` or real secrets.
+
+## Management reporting identity
+
+`MANAGEMENT_ACTOR_ENABLED` defaults closed. The separate internal management
+reference API reuses live session verification without broadening chat:ask actor
+delegation. Configure distinct AUTH_TENANT_TOKEN, CHAT_REPORTING_TOKEN and
+DOCUMENT_REPORTING_TOKEN before enabling. See the
+[operations contract and rollout](../../docs/architecture/backend-operations-v1.md)
+and [OpenAPI](../../contracts/openapi/management-actor.v1.yaml).

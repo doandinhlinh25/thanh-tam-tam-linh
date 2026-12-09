@@ -1,0 +1,100 @@
+"""Dedicated consent-aware read view; never relax ordinary conversation ownership."""
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+from app.core.exceptions import AppBaseException, ForbiddenException, ValidationException
+from app.dependencies import _session_cookie
+
+
+class ReportingUnavailable(AppBaseException):
+    status_code = 503
+    error_code = "DEPENDENCY_UNAVAILABLE"
+
+
+async def reporting_scope(request, tenant_id: str, course_id: str | None = None, reference: str | None = None):
+    if not re.fullmatch(r"[a-f0-9]{24}", tenant_id) or (course_id and not re.fullmatch(r"[a-f0-9]{24}", course_id)):
+        raise ValidationException("Invalid tenant/course selector")
+    settings = request.app.state.settings
+    key = settings.CHAT_SERVICE_TOKEN.get_secret_value()
+    if len(key) < 32 or not settings.TENANT_SERVICE_URL:
+        raise ReportingUnavailable("Reporting authorization is unavailable")
+    headers = {"Authorization": "Bearer " + key}
+    if reference:
+        headers["x-actor-delegation"] = reference
+    else:
+        selectors = request.headers.getlist("x-tenant-id")
+        if selectors != [tenant_id]:
+            raise ValidationException("Selected tenant must match the path")
+        headers["Cookie"] = _session_cookie(request)
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            response = await client.post(settings.TENANT_SERVICE_URL.rstrip("/") + "/internal/reporting/authorize",
+                headers=headers, json={"tenantId": tenant_id, "action": "feedback:read", **({"courseId": course_id} if course_id else {})})
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise ReportingUnavailable("Reporting authorization is unavailable") from None
+    if response.status_code in (401, 403, 404) and payload.get("reasonCode") != "SERVICE_CREDENTIAL_INVALID":
+        error = ForbiddenException("Reporting access denied")
+        error.status_code = response.status_code
+        error.error_code = "SESSION_INVALID" if response.status_code == 401 else "RESOURCE_NOT_FOUND" if response.status_code == 404 else "ACCESS_DENIED"
+        raise error
+    data = payload.get("data", {})
+    if not response.is_success or payload.get("code") != "success" or data.get("tenantId") != tenant_id or not isinstance(data.get("courses"), list):
+        raise ReportingUnavailable("Invalid reporting authorization response")
+    if not all(isinstance(item, dict) and re.fullmatch(r"[a-f0-9]{24}", item.get("id", "")) for item in data["courses"]):
+        raise ReportingUnavailable("Invalid reporting course scope")
+    return data
+
+
+class FeedbackReviewService:
+    def __init__(self, database):
+        self.database = database
+
+    async def read(self, scope: dict, *, q: str = "", rating: str | None = None,
+                   start: datetime | None = None, end: datetime | None = None,
+                   page: int = 1, page_size: int = 20, feedback_id: str | None = None) -> dict[str, Any]:
+        if len(q) > 100 or not 1 <= page <= 10000 or not 1 <= page_size <= 100:
+            raise ValidationException("Invalid feedback pagination/search")
+        if start and end and start >= end:
+            raise ValidationException("from must be before to")
+        if any(value and value.tzinfo is None for value in (start, end)):
+            raise ValidationException("Explicit timezone required")
+        course_map = {item["id"]: item for item in scope["courses"]}
+        match: dict[str, Any] = {"tenantId": scope["tenantId"], "reviewVisible": True,
+                                "reviewSnapshot.version": 2,
+                                "reviewCourseId": {"$in": list(course_map)}, "reviewSnapshot": {"$type": "object"},
+                                "reviewSnapshot.question": {"$type": "string"}, "reviewSnapshot.answer": {"$type": "string"}}
+        if rating:
+            match["rating"] = rating
+        if feedback_id:
+            match["_id"] = feedback_id
+        if start or end:
+            match["createdAt"] = {**({"$gte": start} if start else {}), **({"$lt": end} if end else {})}
+        if q:
+            expression = {"$regex": re.escape(q), "$options": "i"}
+            match["$or"] = [{"reviewSnapshot.question": expression}, {"reviewSnapshot.student": expression},
+                            {"reviewCourseId": {"$in": [key for key, item in course_map.items() if q.lower() in (item.get("name", "") + item.get("code", "")).lower()]}}]
+        pipeline = [{"$match": match}, {"$lookup": {"from": "conversations",
+            "let": {"parentId": "$conversationId", "tenant": "$tenantId", "owner": "$ownerUserId"},
+            "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$_id", "$$parentId"]},
+                {"$eq": ["$tenantId", "$$tenant"]}, {"$eq": ["$ownerUserId", "$$owner"]}, {"$eq": ["$status", "active"]}]}}}],
+            "as": "parent"}}, {"$match": {"parent.0": {"$exists": True}}},
+            {"$facet": {"items": [{"$sort": {"createdAt": -1, "_id": -1}}, {"$skip": (page - 1) * page_size}, {"$limit": page_size}],
+                        "counts": [{"$group": {"_id": "$rating", "count": {"$sum": 1}}}]}}]
+        rows = await (await self.database["feedback"].aggregate(pipeline)).to_list(length=1)
+        result = rows[0] if rows else {"items": [], "counts": []}
+        counts = {item["_id"]: item["count"] for item in result["counts"]}
+        total = sum(counts.values())
+        items = []
+        for item in result["items"]:
+            snapshot = item["reviewSnapshot"]
+            items.append({"id": item["_id"], "courseId": item["reviewCourseId"],
+                "course": course_map[item["reviewCourseId"]]["name"], "student": snapshot["student"],
+                "question": snapshot["question"], "answer": snapshot["answer"], "sources": snapshot["sources"],
+                "rating": item["rating"], "category": item.get("reason") or "unknown", "createdAt": item["createdAt"]})
+        return {"items": items, "page": page, "pageSize": page_size, "total": total,
+            "positive": counts.get("positive", 0), "negative": counts.get("negative", 0),
+            "positiveRate": counts.get("positive", 0) / total if total else None,
+            "scopeFingerprint": scope["scopeFingerprint"], "asOf": datetime.now(UTC).isoformat()}

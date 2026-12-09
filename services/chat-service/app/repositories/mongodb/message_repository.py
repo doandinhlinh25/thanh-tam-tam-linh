@@ -52,6 +52,7 @@ class MongoMessageRepository:
             citations=citations,
             status=d.get("resultState"),
             request_id=d.get("requestId"),
+            reply_to_message_id=d.get("replyToMessageId"),
             retrieval_provenance=RetrievalProvenance.from_dict(
                 d.get("retrievalProvenance")
             ),
@@ -123,6 +124,7 @@ class MongoMessageRepository:
             "content": message.content,
             "resultState": message.status,
             "requestId": message.request_id,
+            "replyToMessageId": message.reply_to_message_id,
             "refused": message.refused,
             "refusalReason": message.refusal_reason,
             "createdAt": created,

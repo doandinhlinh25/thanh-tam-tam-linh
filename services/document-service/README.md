@@ -57,3 +57,18 @@ From the repository root, run npm run sandbox:init, npm run sandbox:up, then npm
 ## R1 conversion and rollback
 
 Only existing upload persistence changed. See [mapping, cutover and rollback](database/R1-MIGRATION-ROLLBACK.md). The preserved SQL migration is historical rollback material and is not executed by the Mongo runtime. Docker integration and operational cutover require separate verification; unit tests do not prove a complete upload stack.
+
+## Document operations v1
+
+Added scoped list/detail/processing and durable manual reprocess acceptance.
+DOCUMENT_OPERATIONS_ENABLED, DOCUMENT_REPROCESS_ENABLED and
+DOCUMENT_WORKER_V2_READY all default false. Apply the additive operations indexes
+before enabling retry. Configure the Tenant reporting authorization URL, service,
+reporting and worker credentials, and allowed origins outside Git.
+
+Retry preserves content version and creates a new fenced attempt/outbox/audit;
+HTTP 202 does not mean processing completed. Private worker claim/events require
+leases and committed generation artifacts. A real PDF/vector consumer is still
+an external dependency; keep retry closed until its E2E evidence is available.
+See [operations/migration/recovery guide](../../docs/architecture/backend-operations-v1.md)
+and [OpenAPI](../../contracts/openapi/document-operations.v1.yaml).

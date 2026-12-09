@@ -598,9 +598,10 @@ test("MFA: password-only challenge, TOTP replay, remember duration, one-time rec
   const original = await newUser("mfa-login");
   const mfa = await enroll(original);
   const firstChallenge = await challenge(users["mfa-login"].email, password, true);
+  const acceptedOtp = otp(mfa.secret, 30);
   const verified = await api("POST", "/login/2fa", {
     challengeToken: firstChallenge,
-    otp: otp(mfa.secret, 30)
+    otp: acceptedOtp
   });
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
   const claims = jwt.decode(verified.cookie!.slice("tokenAdmin=".length));
@@ -616,7 +617,7 @@ test("MFA: password-only challenge, TOTP replay, remember duration, one-time rec
   );
   const secondChallenge = await challenge(users["mfa-login"].email);
   assert.equal(
-    (await api("POST", "/login/2fa", { challengeToken: secondChallenge, otp: otp(mfa.secret, 30) }))
+    (await api("POST", "/login/2fa", { challengeToken: secondChallenge, otp: acceptedOtp }))
       .status,
     401
   );

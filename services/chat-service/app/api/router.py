@@ -6,6 +6,7 @@ from app.api.controllers.conversation_controller import router as conversation_r
 from app.api.controllers.feedback_controller import router as feedback_router
 from app.api.controllers.health_controller import router as health_router
 from app.api.controllers.llm_controller import router as llm_router
+from app.api.controllers.feedback_review_controller import router as feedback_review_router
 
 api_router = APIRouter()
 
@@ -22,3 +23,4 @@ v1_router.include_router(conversation_router, prefix="/conversations", tags=["Co
 v1_router.include_router(feedback_router, tags=["Feedback"])
 
 api_router.include_router(v1_router)
+api_router.include_router(feedback_review_router)

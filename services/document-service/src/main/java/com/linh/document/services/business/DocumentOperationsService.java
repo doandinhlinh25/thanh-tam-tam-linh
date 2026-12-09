@@ -1,0 +1,204 @@
+package com.linh.document.services.business;
+
+import com.linh.document.exception.DocumentException;
+import com.linh.document.constants.DocumentContract;
+import com.linh.document.utils.IngestionJobIds;
+import com.linh.document.services.storage.IDocumentObjectStore;
+import java.time.Instant;
+import java.util.*;
+import java.util.regex.Pattern;
+import org.bson.Document;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Document-owned metadata, durable retry acceptance and per-attempt worker fencing. */
+@Service
+public class DocumentOperationsService {
+    private final MongoTemplate mongo;
+    private final TransactionTemplate transactions;
+    private final IDocumentObjectStore objects;
+    private final boolean enabled;
+    private final boolean retryEnabled;
+
+    public DocumentOperationsService(MongoTemplate mongo, TransactionTemplate transactions, IDocumentObjectStore objects,
+            @Value("${document.operations.enabled:false}") boolean enabled,
+            @Value("${document.operations.reprocess-enabled:false}") boolean retryEnabled,
+            @Value("${document.operations.worker-v2-ready:false}") boolean workerReady) {
+        this.mongo = mongo; this.transactions = transactions; this.objects = objects;
+        this.enabled = enabled; this.retryEnabled = retryEnabled && workerReady;
+    }
+
+    public void requireEnabled() {
+        if (!enabled) throw error(HttpStatus.FORBIDDEN, "FEATURE_DISABLED", "Chức năng tài liệu đang đóng");
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void indexReadiness() {
+        if (enabled && retryEnabled && mongo.indexOps("ingestion_attempts").getIndexInfo().stream()
+                .noneMatch(index -> "ops_retry_idempotency".equals(index.getName()) && index.isUnique()))
+            throw new IllegalStateException("Apply operations Mongo migration before enabling document reprocess");
+    }
+
+    public static String uiStatus(String raw) {
+        if (raw == null) return "pending";
+        return switch (raw) {
+            case "PROCESSING" -> "processing";
+            case "COMPLETED" -> "completed";
+            case "FAILED" -> "failed";
+            default -> "pending";
+        };
+    }
+
+    public static Map<String, Object> publicDocument(Document value) {
+        var result = new LinkedHashMap<String, Object>();
+        result.put("id", value.getString("_id"));
+        for (String field : List.of("tenantId", "courseId", "fileName", "byteSize", "documentVersion", "pageCount", "chunkCount")) result.put(field, value.get(field));
+        result.put("rawStatus", value.getString("status"));
+        result.put("uiStatus", uiStatus(value.getString("status")));
+        for (String field : List.of("createdAt", "updatedAt", "finishedAt")) result.put(field, instant(value.get(field)));
+        result.put("error", "FAILED".equals(value.getString("status")) ? Map.of("reasonCode", safeFailure(value.getString("failureCode")),
+                "message", "Không thể xử lý tài liệu; kiểm tra nguồn hoặc thử lại", "retryable", retryable(value.getString("failureCode"))) : null);
+        String excerpt = "COMPLETED".equals(value.getString("status")) &&
+                Objects.equals(value.get("activeGeneration"), value.get("currentAttemptId")) && value.get("artifactExcerpt") instanceof String text
+                ? text.substring(0, Math.min(4000, text.length())) : null;
+        result.put("extractedText", excerpt); result.put("excerptAvailable", excerpt != null);
+        return result;
+    }
+
+    public Document document(String tenantId, String courseId, String documentId) {
+        requireEnabled();
+        var row = mongo.findOne(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("courseId").is(courseId)), Document.class, "documents");
+        if (row == null) throw error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Không tìm thấy tài liệu");
+        return row;
+    }
+
+    public Map<String, Object> list(String tenantId, List<String> courses, String q, String status, int page, int size, Instant from, Instant to) {
+        requireEnabled();
+        if (q.length() > 100 || page < 1 || page > 10000 || size < 1 || size > 100 || (from != null && to != null && !from.isBefore(to)))
+            throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Query không hợp lệ");
+        Criteria criteria = Criteria.where("tenantId").is(tenantId).and("courseId").in(courses);
+        if (!q.isBlank()) criteria.and("fileName").regex(Pattern.quote(q), "i");
+        if (status != null) {
+            List<String> states = switch (status) {
+                case "pending" -> List.of("UPLOADED", "QUEUED", "RETRY_PENDING");
+                case "processing" -> List.of("PROCESSING"); case "completed" -> List.of("COMPLETED"); case "failed" -> List.of("FAILED");
+                default -> throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Status không hợp lệ");
+            };
+            criteria.and("status").in(states);
+        }
+        if (from != null || to != null) { var dates = criteria.and("createdAt"); if (from != null) dates.gte(Date.from(from)); if (to != null) dates.lt(Date.from(to)); }
+        long total = mongo.count(Query.query(criteria), "documents");
+        var rows = mongo.find(Query.query(criteria).with(Sort.by(Sort.Direction.DESC, "createdAt", "_id"))
+                .skip((long) (page - 1) * size).limit(size), Document.class, "documents");
+        return Map.of("items", rows.stream().map(DocumentOperationsService::publicDocument).toList(), "total", total, "page", page, "pageSize", size);
+    }
+
+    public Map<String, Object> processing(Document row) {
+        var result = new LinkedHashMap<String, Object>();
+        result.put("document", publicDocument(row)); result.put("progress", null); result.put("pollAfterSeconds", 5);
+        String attemptId = row.getString("currentAttemptId");
+        var attempt = attemptId == null ? null : mongo.findOne(Query.query(Criteria.where("_id").is(attemptId).and("tenantId").is(row.getString("tenantId"))), Document.class, "ingestion_attempts");
+        result.put("attempt", attempt == null ? null : attemptView(attempt));
+        var dispatch = attemptId == null ? null : mongo.findById(attemptId, Document.class, "ingestion_outbox");
+        result.put("dispatch", dispatch == null ? null : new LinkedHashMap<>(Map.of(
+                "status", dispatch.getString("status"), "failures", dispatch.getInteger("dispatchFailures", 0))));
+        return result;
+    }
+
+    public Map<String, Object> reprocess(Document input, String actorId, String key) {
+        requireEnabled();
+        if (!retryEnabled) throw error(HttpStatus.FORBIDDEN, "FEATURE_DISABLED", "Chưa xác nhận worker hỗ trợ retry v2");
+        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần Idempotency-Key hợp lệ");
+        String documentId = input.getString("_id"), tenantId = input.getString("tenantId");
+        Query replay = Query.query(Criteria.where("tenantId").is(tenantId).and("documentId").is(documentId).and("requestedBy").is(actorId).and("idempotencyKey").is(key));
+        var existing = mongo.findOne(replay, Document.class, "ingestion_attempts");
+        if (existing != null) {
+            if (!Objects.equals(existing.get("documentVersion"), input.get("documentVersion")))
+                throw error(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "Key thuộc phiên bản khác");
+            return attemptView(existing);
+        }
+        if (!"FAILED".equals(input.getString("status")) || !retryable(input.getString("failureCode")))
+            throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Chỉ xử lý lại tài liệu lỗi có thể retry");
+        if (!objects.exists(input.getString("storageKey"))) throw error(HttpStatus.CONFLICT, "DOCUMENT_SOURCE_MISSING", "Tệp gốc không còn tồn tại");
+        return retryTransaction(() -> {
+            var duplicate = mongo.findOne(replay, Document.class, "ingestion_attempts");
+            if (duplicate != null) {
+                if (!Objects.equals(duplicate.get("documentVersion"), input.get("documentVersion")))
+                    throw error(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "Key thuộc phiên bản khác");
+                return attemptView(duplicate);
+            }
+            var row = document(tenantId, input.getString("courseId"), documentId);
+            if (!Objects.equals(row.get("documentVersion"), input.get("documentVersion")))
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Phiên bản tài liệu đã thay đổi");
+            if (!"FAILED".equals(row.getString("status")) || !retryable(row.getString("failureCode")))
+                throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Chỉ xử lý lại tài liệu lỗi có thể retry");
+            if (mongo.count(Query.query(Criteria.where("tenantId").is(tenantId).and("documentId").is(documentId)
+                    .and("manual").is(true).and("createdAt").gte(Date.from(Instant.now().minusSeconds(3600)))), "ingestion_attempts") >= 3)
+                throw error(HttpStatus.TOO_MANY_REQUESTS, "RETRY_RATE_LIMITED", "Vượt giới hạn xử lý lại trong giờ");
+            String attemptId = UUID.randomUUID().toString();
+            String jobId = IngestionJobIds.forVersion(documentId, row.getInteger("documentVersion"));
+            Date now = new Date();
+            var accepted = new Document("_id", attemptId).append("tenantId", tenantId).append("documentId", documentId)
+                    .append("courseId", row.getString("courseId")).append("documentVersion", row.getInteger("documentVersion"))
+                    .append("jobId", jobId).append("requestedBy", actorId).append("idempotencyKey", key).append("manual", true)
+                    .append("status", "RETRY_PENDING").append("stage", "dispatch_pending").append("createdAt", now);
+            var changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("status").is("FAILED")
+                    .and("currentAttemptId").is(row.get("currentAttemptId"))), new Update().set("status", "RETRY_PENDING")
+                    .set("currentAttemptId", attemptId).set("updatedAt", now).unset("failureCode"), "documents");
+            if (changed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Đã có lượt xử lý khác");
+            mongo.insert(accepted, "ingestion_attempts");
+            mongo.upsert(Query.query(Criteria.where("_id").is(jobId)), new Update().set("status", "RETRY_PENDING")
+                    .set("currentAttemptId", attemptId).set("updatedAt", now).setOnInsert("tenantId", tenantId)
+                    .setOnInsert("documentId", documentId).setOnInsert("documentVersion", row.getInteger("documentVersion"))
+                    .setOnInsert("createdAt", now), "ingestion_jobs");
+            mongo.insert(new Document("_id", attemptId).append("tenantId", tenantId).append("attemptId", attemptId)
+                    .append("documentId", documentId).append("documentVersion", row.getInteger("documentVersion"))
+                    .append("jobId", jobId).append("status", "PENDING").append("createdAt", now).append("nextAt", now), "ingestion_outbox");
+            mongo.insert(new Document("tenantId", tenantId).append("documentId", documentId).append("actorId", actorId)
+                    .append("action", "document:reprocess").append("attemptId", attemptId).append("createdAt", now), "document_operation_audit");
+            return attemptView(accepted);
+        });
+    }
+
+    public <T> T retryTransaction(java.util.function.Supplier<T> work) {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            try { return transactions.execute(status -> work.get()); }
+            catch (DocumentException error) { throw error; }
+            catch (RuntimeException error) {
+                boolean retry = error instanceof org.springframework.dao.DuplicateKeyException;
+                for (Throwable current = error; current != null; current = current.getCause())
+                    if (current instanceof com.mongodb.MongoException mongoError &&
+                            (mongoError.getCode() == 112 || mongoError.hasErrorLabel("TransientTransactionError"))) retry = true;
+                if (!retry || attempt == 4) {
+                    var unavailable = DocumentOperationsService.error(HttpStatus.SERVICE_UNAVAILABLE, "DEPENDENCY_UNAVAILABLE", "Chưa thể lưu yêu cầu xử lý lại");
+                    unavailable.initCause(error);
+                    throw unavailable;
+                }
+                try { Thread.sleep(10L << attempt); } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt(); throw DocumentOperationsService.error(HttpStatus.SERVICE_UNAVAILABLE, "DEPENDENCY_UNAVAILABLE", "Yêu cầu bị gián đoạn");
+                }
+            }
+        }
+        throw new IllegalStateException("Unreachable transaction retry");
+    }
+
+    public static Map<String, Object> attemptView(Document row) {
+        var result = new LinkedHashMap<String, Object>();
+        for (String field : List.of("jobId", "status", "stage", "documentVersion")) result.put(field, row.get(field));
+        result.put("attemptId", row.getString("_id"));
+        for (String field : List.of("createdAt", "startedAt", "finishedAt", "heartbeatAt")) result.put(field, instant(row.get(field)));
+        return result;
+    }
+
+    public static String safeFailure(String code) {
+        return Set.of("INGESTION_FAILED", "SOURCE_MISSING", "UNSUPPORTED_FORMAT", "WORKER_LEASE_EXPIRED").contains(code == null ? "" : code) ? code : "INGESTION_FAILED";
+    }
+    public static boolean retryable(String code) { return Set.of("INGESTION_FAILED", "WORKER_LEASE_EXPIRED").contains(code == null ? "" : code); }
+    private static Object instant(Object value) { return value instanceof Date date ? date.toInstant().toString() : value instanceof Instant time ? time.toString() : null; }
+    public static DocumentException error(HttpStatus status, String code, String message) { return new DocumentException(status, code, message); }
+}
