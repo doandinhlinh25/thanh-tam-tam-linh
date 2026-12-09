@@ -73,8 +73,10 @@ class MongoFeedbackRepository:
                             "ownerUserId": owner_user_id, "role": "user"}, session=session)
                         citations = await self.uow.database["citation_snapshots"].find({
                             "tenantId": tenant_id, "ownerUserId": owner_user_id, "messageId": feedback.message_id
-                        }, session=session).limit(20).to_list(length=20)
-                        if any(item.get("sourceType", "official") != "official" for item in citations):
+                        }, session=session).sort("ordinal", 1).limit(21).to_list(length=21)
+                        if len(citations) > 20:
+                            raise ValidationException("Too many citations for a bounded review snapshot")
+                        if any(item.get("sourceType") != "official" for item in citations):
                             raise ValidationException("Personal source content cannot be shared for review")
                         if not question or not isinstance(question.get("content"), str) or not isinstance(parent.get("content"), str):
                             raise ValidationException("Related question is unavailable")

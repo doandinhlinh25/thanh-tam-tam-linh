@@ -56,6 +56,12 @@ Review search supports an additional `student` pseudonym filter and full
 pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
 require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).
 
+Admin/lecturer review responses now include typed source display/structured
+citations, reason/comment and creation/update/sharing timestamps. Lists and detail
+share the same item DTO; summaries avoid retrieving Q/A items. Scope is rechecked
+and private/withdrawn/personal/changed-course records stay excluded. Opt-in requires
+known official source provenance. See [feedback read contract and privacy guide](../../docs/architecture/feedback-review-v1.md).
+
 Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
 message, scoped to the same owner, tenant and conversation. Timestamps are never
 used to infer the related question. Legacy answers without that link still accept

@@ -38,6 +38,71 @@ def operations_error(kind, message, code):
     return error
 
 
+class FeedbackReviewSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    documentId: str | None = Field(max_length=128)
+    documentName: str | None = Field(max_length=512)
+    citationId: str | None = Field(max_length=128)
+    pageFrom: int | None = Field(ge=1)
+    pageTo: int | None = Field(ge=1)
+
+
+class FeedbackReviewItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    courseId: str
+    course: str
+    student: str = Field(max_length=128)
+    question: str = Field(max_length=8000)
+    answer: str = Field(max_length=16000)
+    source: str
+    sources: list[FeedbackReviewSource] = Field(max_length=20)
+    rating: Literal["positive", "negative"]
+    category: str
+    reason: str | None = Field(max_length=255)
+    comment: str | None = Field(max_length=2000)
+    createdAt: datetime
+    updatedAt: datetime | None
+    sharedAt: datetime | None
+
+
+class FeedbackReviewSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int
+    pageSize: int
+    total: int
+    totalPages: int
+    hasNextPage: bool
+    hasPreviousPage: bool
+    positive: int
+    negative: int
+    positiveRate: float | None
+    scopeFingerprint: str
+    asOf: datetime
+
+
+class FeedbackReviewPage(FeedbackReviewSummary):
+    items: list[FeedbackReviewItem]
+
+
+class FeedbackReviewEnvelope(BaseModel):
+    successful: Literal[True] = True
+    data: FeedbackReviewPage
+    error: None = None
+
+
+class FeedbackReviewSummaryEnvelope(BaseModel):
+    successful: Literal[True] = True
+    data: FeedbackReviewSummary
+    error: None = None
+
+
+class FeedbackReviewDetailEnvelope(BaseModel):
+    successful: Literal[True] = True
+    data: FeedbackReviewItem
+    error: None = None
+
+
 router = APIRouter(route_class=OperationsRoute)
 uow_dependency = Depends(get_uow)
 
@@ -47,8 +112,8 @@ def enabled(request):
         raise operations_error(ForbiddenException, "Feedback review is disabled", "FEATURE_DISABLED")
 
 
-@router.get("/api/v1/tenants/{tenant_id}/feedback")
-@router.get("/api/v1/tenants/{tenant_id}/feedback-summary")
+@router.get("/api/v1/tenants/{tenant_id}/feedback", response_model=FeedbackReviewEnvelope)
+@router.get("/api/v1/tenants/{tenant_id}/feedback-summary", response_model=FeedbackReviewSummaryEnvelope)
 async def list_feedback(tenant_id: str, request: Request, q: str = Query("", max_length=100),
     student: str = Query("", max_length=100),
     rating: Literal["positive", "negative"] | None = None, courseId: str | None = None,
@@ -56,16 +121,18 @@ async def list_feedback(tenant_id: str, request: Request, q: str = Query("", max
     page: int = Query(1, ge=1, le=10000), pageSize: int = Query(20, ge=1, le=100), uow=uow_dependency):
     enabled(request)
     scope = await reporting_scope(request, tenant_id, courseId)
-    data = await FeedbackReviewService(uow.database).read(scope, q=q, student=student, rating=rating, start=start, end=end, page=page, page_size=pageSize)
+    summary_only = request.url.path.endswith("feedback-summary")
+    data = await FeedbackReviewService(uow.database).read(scope, q=q, student=student, rating=rating, start=start, end=end,
+        page=page, page_size=pageSize, include_items=not summary_only)
     latest = await reporting_scope(request, tenant_id, courseId)
     if latest["scopeFingerprint"] != scope["scopeFingerprint"]:
         raise ForbiddenException("Reporting scope changed")
-    if request.url.path.endswith("feedback-summary"):
+    if summary_only:
         data.pop("items", None)
     return {"successful": True, "data": data, "error": None}
 
 
-@router.get("/api/v1/tenants/{tenant_id}/feedback/{feedback_id}")
+@router.get("/api/v1/tenants/{tenant_id}/feedback/{feedback_id}", response_model=FeedbackReviewDetailEnvelope)
 async def feedback_detail(tenant_id: str, feedback_id: str, request: Request, uow=uow_dependency):
     enabled(request)
     scope = await reporting_scope(request, tenant_id)
@@ -97,7 +164,8 @@ async def feedback_summary(payload: SummaryRequest, request: Request, uow=uow_de
     if not re.fullmatch(r"ad1_[A-Za-z0-9_-]{43}", reference):
         raise ValidationException("Management actor required")
     scope = await reporting_scope(request, payload.tenantId, payload.courseId, reference)
-    data = await FeedbackReviewService(uow.database).read(scope, start=payload.start, end=payload.end, page_size=payload.recentLimit)
+    data = await FeedbackReviewService(uow.database).read(scope, start=payload.start, end=payload.end,
+        page_size=payload.recentLimit, include_items=False)
     latest = await reporting_scope(request, payload.tenantId, payload.courseId, reference)
     if latest["scopeFingerprint"] != scope["scopeFingerprint"]:
         raise ForbiddenException("Reporting scope changed")
