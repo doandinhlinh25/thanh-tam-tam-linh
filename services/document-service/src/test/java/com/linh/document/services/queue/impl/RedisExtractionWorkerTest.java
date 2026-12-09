@@ -147,7 +147,8 @@ class RedisExtractionWorkerTest {
         var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
         var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
                 storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
-                new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, transactions, pages), 1048576);
+                new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, transactions, pages), 1048576,
+                new com.linh.document.repository.ExtractionMessageAuditRepository(mongo));
         String id = UUID.randomUUID().toString();
         String tenant = "tenant-" + UUID.randomUUID();
         String key = tenant + "/" + id + "/1.pdf";
@@ -223,6 +224,124 @@ class RedisExtractionWorkerTest {
                 org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(1)).get(key, pdf.length, 1048576);
                 assertEquals(3, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
             } finally { container.stop(); }
+        } finally { s3.close(); }
+    }
+
+    @Test void missingS3ObjectCanRecoverSameReservationWithoutSpendingAttempt() throws Exception {
+        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
+        String access = System.getenv("D03_S3_TEST_ACCESS");
+        String secret = System.getenv("D03_S3_TEST_SECRET");
+        Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
+        assertEquals("127.0.0.1", URI.create(endpoint).getHost());
+        var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
+                .region(software.amazon.awssdk.regions.Region.US_EAST_1)
+                .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                        software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(access, secret)))
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder().pathStyleAccessEnabled(true).build()).build();
+        String bucket = "d03-c02-" + UUID.randomUUID().toString().replace("-", "");
+        s3.createBucket(software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(bucket).build());
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage();
+            pdf.addPage(page);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(40, 700);
+                content.showText("Recovery synthetic PDF");
+                content.endText();
+            }
+            pdf.save(bytes);
+        }
+        byte[] pdf = bytes.toByteArray();
+        var config = new com.linh.document.configuration.MongoPersistenceConfiguration();
+        var transactions = config.documentTransactions(config.documentTransactionManager(mongoFactory));
+        var documents = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
+        var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+        var actualWorker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo), reservations, MAPPER, audits);
+        var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
+        var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
+                storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
+                new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, transactions, pages), 1048576, audits);
+        String id = UUID.randomUUID().toString();
+        String tenant = "tenant-" + UUID.randomUUID();
+        String group = "recovery-" + UUID.randomUUID();
+        String key = tenant + "/" + id + "/1.pdf";
+        String checksum = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf));
+        var input = new com.linh.document.entity.Documents(id, tenant, "course", "user", "key", "synthetic.pdf", pdf.length,
+                checksum, key, "COURSE", "UPLOADED", 1, null, null, null, null);
+        try {
+            var saved = documents.createIfAbsent(input);
+            documents.markQueued(saved);
+            String job = IngestionJobIds.forIdentity(id, 1);
+            Document reservation = actualWorker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0",
+                    event(tenant, id, 1), "worker", "r-" + id).orElseThrow();
+            assertThrows(RuntimeException.class, () -> processor.process(reservation));
+            Document source = reservation.get("reservationSource", Document.class);
+            Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+            assertEquals("OBSERVED", audit.getString("decision"));
+            assertTrue(audit.getList("unresolvedReasons", String.class).contains("STORAGE_UNRESOLVED"));
+            assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.RecoveryState.CURRENT_OUTCOME_UNKNOWN,
+                    processor.reconcile(reservation));
+            storage.put(key, pdf);
+            assertTrue(processor.process(reservation));
+            assertEquals(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.RecoveryState.COMMITTED,
+                    processor.reconcile(reservation));
+            org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(2)).get(key, pdf.length, 1048576);
+            audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+            assertEquals("EXTRACTION_COMMITTED", audit.getString("decision"));
+            assertTrue(audit.getList("unresolvedReasons", String.class).contains("STORAGE_UNRESOLVED"));
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("EXTRACTED", ledger.getString("state"));
+            assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+            assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+            mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
+            assertEquals(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.RecoveryState.COMMITTED_INELIGIBLE,
+                    processor.reconcile(reservation));
+            assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+            org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(2)).get(key, pdf.length, 1048576);
+            String badId = UUID.randomUUID().toString();
+            String badTenant = "tenant-" + UUID.randomUUID();
+            String badKey = badTenant + "/" + badId + "/1.pdf";
+            storage.put(badKey, pdf);
+            var badInput = new com.linh.document.entity.Documents(badId, badTenant, "course", "user", "key", "synthetic.pdf",
+                    pdf.length, "a".repeat(64), badKey, "COURSE", "UPLOADED", 1, null, null, null, null);
+            var badSaved = documents.createIfAbsent(badInput);
+            documents.markQueued(badSaved);
+            Document badReservation = actualWorker.reserveMessage(DocumentContract.INGEST_STREAM, "bad-" + badId, "1-0",
+                    event(badTenant, badId, 1), "worker", "r-" + badId).orElseThrow();
+            assertThrows(IllegalStateException.class, () -> processor.process(badReservation));
+            Document badAudit = mongo.getCollection("extraction_message_audit")
+                    .find(new Document("_id", badReservation.get("reservationSource", Document.class))).first();
+            assertTrue(badAudit.getList("unresolvedReasons", String.class).contains("CHECKSUM_MISMATCH"));
+            assertEquals("OBSERVED", badAudit.getString("decision"));
+            assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", badId)));
+            String invalidId = UUID.randomUUID().toString();
+            String invalidTenant = "tenant-" + UUID.randomUUID();
+            String invalidKey = invalidTenant + "/" + invalidId + "/1.pdf";
+            byte[] invalidPdf = "synthetic invalid pdf".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            String invalidDigest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(invalidPdf));
+            storage.put(invalidKey, invalidPdf);
+            var invalidInput = new com.linh.document.entity.Documents(invalidId, invalidTenant, "course", "user", "key", "synthetic.pdf",
+                    invalidPdf.length, invalidDigest, invalidKey, "COURSE", "UPLOADED", 1, null, null, null, null);
+            var invalidSaved = documents.createIfAbsent(invalidInput);
+            documents.markQueued(invalidSaved);
+            Document invalidReservation = actualWorker.reserveMessage(DocumentContract.INGEST_STREAM, "invalid-" + invalidId, "1-0",
+                    event(invalidTenant, invalidId, 1), "worker", "r-" + invalidId).orElseThrow();
+            assertThrows(com.linh.document.services.extraction.PdfExtractionException.class, () -> processor.process(invalidReservation));
+            Document invalidAudit = mongo.getCollection("extraction_message_audit")
+                    .find(new Document("_id", invalidReservation.get("reservationSource", Document.class))).first();
+            assertTrue(invalidAudit.getList("unresolvedReasons", String.class).contains("PDF_INVALID"));
+            assertEquals("OBSERVED", invalidAudit.getString("decision"));
+            assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", invalidId)));
         } finally { s3.close(); }
     }
 

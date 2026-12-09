@@ -170,6 +170,27 @@ public class ExtractionMessageAuditRepository {
     }
 
     /**
+     * Ghi lỗi chưa giải quyết cho đúng reservation; không thay đổi quyết định terminal.
+     * @param attempt reservation do worker sở hữu
+     * @param reason mã lỗi nội bộ không chứa dữ liệu nhạy cảm
+     */
+    public void recordUnresolved(Document attempt, String reason) {
+        if (!java.util.Set.of("STORAGE_UNRESOLVED", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
+                "COMMIT_OUTCOME_UNKNOWN", "COMMIT_UNRESOLVED").contains(reason)) {
+            throw new IllegalArgumentException("Invalid unresolved audit reason");
+        }
+        Document source = attempt.get("reservationSource", Document.class);
+        if (source == null) throw new IllegalArgumentException("Reservation source required");
+        Document filter = new Document("_id", source).append("tenantId", attempt.getString("tenantId"))
+                .append("documentId", attempt.getString("documentId")).append("documentVersion", attempt.get("documentVersion"))
+                .append("jobId", attempt.getString("_id")).append("reservationId", attempt.getString("reservationId"))
+                .append("decision", "OBSERVED");
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+                new Document("$addToSet", new Document("unresolvedReasons", reason))
+                        .append("$currentDate", new Document("lastUnresolvedAt", true)));
+    }
+
+    /**
      * Ghi observation ledger đã trích xuất, không tạo quyết định terminal hoặc ACK.
      * @param stream source stream
      * @param group consumer group

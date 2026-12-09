@@ -19,6 +19,7 @@ public class DocumentExtractionProcessor {
     private final IPdfTextExtractor extractor;
     private final ExtractionCommitService commits;
     private final long maxBytes;
+    private final com.linh.document.repository.ExtractionMessageAuditRepository audits;
 
     /**
      * @param documents metadata repository
@@ -27,16 +28,19 @@ public class DocumentExtractionProcessor {
      * @param extractor PDF extractor
      * @param commits transactional page writer
      * @param maxBytes giới hạn PDF
+     * @param audits durable audit repository
      */
     public DocumentExtractionProcessor(DocumentsRepository documents, ExtractionReservationService reservations,
             IDocumentObjectStore storage, IPdfTextExtractor extractor, ExtractionCommitService commits,
-            @Value("${MAX_UPLOAD_BYTES}") long maxBytes) {
+            @Value("${MAX_UPLOAD_BYTES}") long maxBytes,
+            com.linh.document.repository.ExtractionMessageAuditRepository audits) {
         this.documents = documents;
         this.reservations = reservations;
         this.storage = storage;
         this.extractor = extractor;
         this.commits = commits;
         this.maxBytes = maxBytes;
+        this.audits = audits;
     }
 
     /**
@@ -56,13 +60,68 @@ public class DocumentExtractionProcessor {
                 != ExtractionReservationService.ReservationResolution.CURRENT) return false;
         var document = documents.findByDocumentIdAndTenantId(documentId, tenant).orElseThrow();
         if (document.documentVersion() != version || !"PROCESSING".equals(document.status())) return false;
-        byte[] content = storage.get(document.storageKey(), document.byteSize(), maxBytes);
+        byte[] content;
+        try { content = storage.get(document.storageKey(), document.byteSize(), maxBytes); }
+        catch (RuntimeException error) { record(attempt, "STORAGE_UNRESOLVED", error); throw error; }
         try {
             String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-            if (!checksum.equalsIgnoreCase(document.checksumSha256())) throw new IllegalStateException("Stored PDF checksum mismatch");
+            if (!checksum.equalsIgnoreCase(document.checksumSha256())) {
+                IllegalStateException error = new IllegalStateException("Stored PDF checksum mismatch");
+                record(attempt, "CHECKSUM_MISMATCH", error);
+                throw error;
+            }
         } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
-        var pages = extractor.extract(content);
-        commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages);
+        java.util.List<com.linh.document.services.extraction.ExtractedPage> pages;
+        try { pages = extractor.extract(content); }
+        catch (com.linh.document.services.extraction.PdfExtractionException error) {
+            String reason = com.linh.document.services.extraction.PdfExtractionException.PDF_INVALID.equals(error.errorCode())
+                    ? "PDF_INVALID" : "PDF_NO_TEXT";
+            record(attempt, reason, error);
+            throw error;
+        }
+        try { commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages); }
+        catch (RuntimeException error) {
+            record(attempt, hasUnknownCommit(error) ? "COMMIT_OUTCOME_UNKNOWN" : "COMMIT_UNRESOLVED", error);
+            throw error;
+        }
         return true;
+    }
+
+    /** Kết quả đối soát không suy ra rollback từ absence. */
+    public enum RecoveryState { COMMITTED, COMMITTED_INELIGIBLE, CURRENT_OUTCOME_UNKNOWN, SUPERSEDED_OR_INELIGIBLE, UNKNOWN }
+
+    /**
+     * Đối soát operation và ownership mà không gọi S3, extraction hoặc cấp attempt mới.
+     * @param attempt reservation cần đối soát
+     * @return trạng thái được chứng minh hoặc trạng thái chưa rõ
+     */
+    public RecoveryState reconcile(Document attempt) {
+        String tenant = attempt.getString("tenantId");
+        String document = attempt.getString("documentId");
+        String job = attempt.getString("_id");
+        String owner = attempt.getString("ownerId");
+        String token = attempt.getString("reservationId");
+        int version = attempt.getInteger("documentVersion");
+        long fence = ((Number) attempt.get("fencingToken")).longValue();
+        var commit = commits.reconcileCommitted(tenant, document, version, job, token, owner, fence);
+        if (commit == ExtractionCommitService.CommitResolution.COMMITTED_ELIGIBLE) return RecoveryState.COMMITTED;
+        if (commit == ExtractionCommitService.CommitResolution.COMMITTED_INELIGIBLE) return RecoveryState.COMMITTED_INELIGIBLE;
+        var ownerState = reservations.reconcile(tenant, document, version, job, owner, token);
+        if (ownerState == ExtractionReservationService.ReservationResolution.CURRENT) return RecoveryState.CURRENT_OUTCOME_UNKNOWN;
+        if (ownerState == ExtractionReservationService.ReservationResolution.SUPERSEDED) return RecoveryState.SUPERSEDED_OR_INELIGIBLE;
+        return RecoveryState.UNKNOWN;
+    }
+
+    private void record(Document attempt, String reason, RuntimeException error) {
+        try { audits.recordUnresolved(attempt, reason); }
+        catch (RuntimeException auditError) { error.addSuppressed(auditError); }
+    }
+
+    private boolean hasUnknownCommit(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof com.mongodb.MongoException mongoError
+                    && mongoError.hasErrorLabel("UnknownTransactionCommitResult")) return true;
+        }
+        return false;
     }
 }

@@ -152,6 +152,37 @@ public class ExtractionCommitService {
         }
     }
 
+    /** Kết quả đối soát commit; thiếu chứng cứ không chứng minh rollback. */
+    public enum CommitResolution { COMMITTED_ELIGIBLE, COMMITTED_INELIGIBLE, UNKNOWN }
+
+    /**
+     * Đối soát operation bằng ledger majority và snapshot, không chạy lại extraction.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản
+     * @param job logical job
+     * @param operation reservation và operation identity
+     * @param owner worker đã thực hiện
+     * @param fence fencing counter
+     * @return trạng thái commit đã được chứng minh hoặc UNKNOWN
+     */
+    public CommitResolution reconcileCommitted(String tenant, String document, int version, String job,
+            String operation, String owner, long fence) {
+        if (tenant == null || tenant.isBlank() || document == null || document.isBlank() || version <= 0
+                || job == null || job.isBlank() || operation == null || operation.isBlank()
+                || owner == null || owner.isBlank() || fence < 1) throw new IllegalArgumentException("Invalid reconciliation identity");
+        Document query = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("reservationId", operation).append("ownerId", owner)
+                .append("fencingToken", fence).append("state", "EXTRACTED").append("extractionOperationId", operation);
+        Document ledger = mongo.getCollection(ATTEMPTS).withReadConcern(com.mongodb.ReadConcern.MAJORITY).find(query).first();
+        if (ledger == null || !(ledger.get("extractionPageCount") instanceof Number count)
+                || count.longValue() <= 0 || count.longValue() > Integer.MAX_VALUE) return CommitResolution.UNKNOWN;
+        SnapshotState state = committedState(tenant, document, version, job, operation, owner, fence, count.intValue(), true);
+        if (state == SnapshotState.COMMITTED_ELIGIBLE) return CommitResolution.COMMITTED_ELIGIBLE;
+        if (state == SnapshotState.COMMITTED_INELIGIBLE) return CommitResolution.COMMITTED_INELIGIBLE;
+        return CommitResolution.UNKNOWN;
+    }
+
     private boolean hasUnknownCommit(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             if (current instanceof MongoException mongoError
