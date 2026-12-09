@@ -45,7 +45,8 @@ class RedisExtractionWorkerTest {
         redis = new StringRedisTemplate(redisFactory);
         redis.afterPropertiesSet();
         worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
-                new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory))), MAPPER);
+                new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory))), MAPPER,
+                new com.linh.document.repository.ExtractionMessageAuditRepository(mongo));
     }
 
     @AfterAll static void close() throws Exception {
@@ -141,7 +142,8 @@ class RedisExtractionWorkerTest {
         var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
         pages.initializeIndexes();
         var reservations = new ExtractionReservationService(mongo, transactions);
-        var queueWorker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo), reservations, MAPPER);
+        var queueWorker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo), reservations, MAPPER,
+                new com.linh.document.repository.ExtractionMessageAuditRepository(mongo));
         var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
         var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
                 storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
@@ -203,7 +205,10 @@ class RedisExtractionWorkerTest {
                 assertEquals("EXTRACTION_COMMITTED", audit.getString("decision"));
                 assertEquals(tenant, audit.getString("tenantId"));
                 assertEquals(job, audit.getString("jobId"));
-                assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("jobId", job)));
+                assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(
+                        new Document("jobId", job).append("decision", "EXTRACTION_COMMITTED")));
+                assertEquals(2, mongo.getCollection("extraction_message_audit").countDocuments(
+                        new Document("jobId", job).append("decision", "OBSERVED")));
                 assertEquals(1, ledger.getInteger("attemptCount"));
                 assertEquals(1L, ledger.getLong("fencingToken"));
                 assertEquals("PROCESSING", doc.getString("status"));
@@ -261,9 +266,29 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
     }
 
+    @Test void legacyObservationIsIdempotentAndConflictingBusinessIdentityIsRejected() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String group = "audit-" + UUID.randomUUID();
+        String message = "1-0";
+        String payload = event("t", id, 1);
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message, payload, "worker", "r1").isEmpty());
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message, payload, "worker", "r1").isEmpty());
+        Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", message);
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertEquals("UNVERIFIED", audit.getString("verification"));
+        assertEquals("document-service", audit.getString("namespace"));
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", source)));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", IngestionJobIds.forIdentity(id, 1))));
+        assertThrows(RuntimeException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message,
+                event("other", id, 1), "worker", "r2"));
+        assertEquals("t", mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first().getString("tenantId"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", IngestionJobIds.forIdentity(id, 1))));
+    }
+
     @Test void legacyAndTerminalMessagesCannotCreateReservation() throws Exception {
         String legacy = UUID.randomUUID().toString();
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "1-0", event("t", legacy, 1),
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "1-0", event("t", legacy, 1),
                 "worker", "legacy-token").isEmpty());
         assertEquals(0, mongo.getCollection("extraction_message_attempts")
                 .countDocuments(new Document("_id", IngestionJobIds.forIdentity(legacy, 1))));
@@ -274,7 +299,7 @@ class RedisExtractionWorkerTest {
         mongo.getCollection("extracted_pages").insertOne(new Document("_id", "terminal-" + id)
                 .append("tenantId", "t").append("documentId", id).append("documentVersion", 1)
                 .append("pageNumber", 1).append("text", "preserved"));
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "2-0", event("t", id, 1),
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "2-0", event("t", id, 1),
                 "worker", "terminal-token").isEmpty());
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals(2, ledger.getInteger("attemptCount"));
@@ -282,19 +307,49 @@ class RedisExtractionWorkerTest {
         assertEquals("preserved", mongo.getCollection("extracted_pages").find(new Document("_id", "terminal-" + id))
                 .first().getString("text"));
         String validId = fixture();
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "2-1", event("t", validId, 1),
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "2-1", event("t", validId, 1),
                 "worker", "valid-" + validId).isPresent());
+    }
+
+    @Test void sameSourceObservationAllowsTakeoverWithoutResettingBudget() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String payload = event("t", id, 1);
+        String group = "takeover-" + UUID.randomUUID();
+        String message = "1-0";
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message, payload, "old", "old-" + id).isPresent());
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message, payload, "new", "new-" + id).isPresent());
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        Document source = ledger.get("reservationSource", Document.class);
+        Document observation = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals(2, ledger.getInteger("attemptCount"));
+        assertEquals(2L, ledger.getLong("fencingToken"));
+        assertEquals("OBSERVED", observation.getString("decision"));
+        assertEquals("new-" + id, observation.getString("reservationId"));
+        var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
+                new TransactionTemplate(new MongoTransactionManager(mongoFactory)), pages);
+        commit.commitSourceBound("t", id, 1, job, "new-" + id, "new", 2,
+                java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "synthetic")));
+        assertEquals("EXTRACTION_COMMITTED", mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", source)).first().getString("decision"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, message, payload, "new", "new-" + id).isEmpty());
+        assertEquals(2, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
     }
 
     @Test void takeoverPreventsOldWorkerFromCommittingPages() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
         String payload = event("t", id, 1);
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "5-0", payload, "old", "old-" + id).isPresent());
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "5-0", payload, "old", "old-" + id).isPresent());
         mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
                 new Document("$set", new Document("leaseUntil", new java.util.Date(0))
                         .append("nextEligibleAt", new java.util.Date(0))));
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "6-0", payload, "new", "new-" + id).isPresent());
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "6-0", payload, "new", "new-" + id).isPresent());
         var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
         pages.initializeIndexes();
         var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
@@ -311,19 +366,19 @@ class RedisExtractionWorkerTest {
     @Test void missingFutureStaleAndDeletedNeverReserve() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "7-0", event("t", id, 2),
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "7-0", event("t", id, 2),
                 "worker", "future").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 2)));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g", "8-0", event("t", id, 1), "worker", "stale"));
+                "g-" + UUID.randomUUID(), "8-0", event("t", id, 1), "worker", "stale"));
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g", "9-0", event("t", id, 1), "worker", "deleted"));
+                "g-" + UUID.randomUUID(), "9-0", event("t", id, 1), "worker", "deleted"));
         mongo.getCollection("documents").deleteOne(new Document("_id", id));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g", "10-0", event("t", id, 1), "worker", "missing"));
+                "g-" + UUID.randomUUID(), "10-0", event("t", id, 1), "worker", "missing"));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals("REGISTERED", ledger.getString("state"));
         assertEquals(0, ledger.getInteger("attemptCount"));
@@ -334,11 +389,11 @@ class RedisExtractionWorkerTest {
     @Test void wrongTenantAndDeletingLifecycleNeverReserve() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
-        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "3-0", event("other", id, 1),
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "3-0", event("other", id, 1),
                 "worker", "wrong-tenant").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("status", "DELETING")));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM, "g", "4-0",
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "4-0",
                 event("t", id, 1), "worker", "deleting"));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals(0, ledger.getInteger("attemptCount"));

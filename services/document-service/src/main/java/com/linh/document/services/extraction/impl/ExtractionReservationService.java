@@ -215,6 +215,20 @@ public class ExtractionReservationService {
                     .getMatchedCount() != 1) {
                 throw new IllegalStateException("Job lifecycle not eligible");
             }
+            if (source != null) {
+                Document sourceId = new Document("stream", source.getString("stream"))
+                        .append("group", source.getString("group")).append("messageId", source.getString("messageId"));
+                Document match = new Document("_id", sourceId).append("tenantId", tenant)
+                        .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                        .append("decision", "OBSERVED");
+                Document observation = new Document("namespace", "document-service").append("tenantId", tenant)
+                        .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                        .append("decision", "OBSERVED")
+                        .append("observedAt", new java.util.Date());
+                mongo.getCollection("extraction_message_audit").updateOne(match,
+                        new Document("$setOnInsert", observation).append("$set", new Document("reservationId", reservationId)),
+                        new com.mongodb.client.model.UpdateOptions().upsert(true));
+            }
             return reserved;
         }));
     }

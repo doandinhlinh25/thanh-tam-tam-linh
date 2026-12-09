@@ -103,6 +103,40 @@ class ExtractionCommitServiceTest {
     }
 
     @Test
+    void sourceBoundWorkerCommitRejectsMissingSourceAndRollsBack() {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        assertThrows(IllegalStateException.class, () -> service.commitSourceBound("tenant-a", id, 1, id,
+                "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "synthetic"))));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals("PROCESSING", mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first().getString("state"));
+        assertEquals(null, mongo.getCollection("documents").find(new Document("_id", id)).first().get("pageCount"));
+        assertEquals(0, mongo.getCollection("extraction_message_audit").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test
+    void matchingObservationPromotesWithoutLosingHistory() {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        String token = "token-a" + id;
+        Document source = new Document("stream", "document-ingestion").append("group", "test-group").append("messageId", id);
+        Date observed = Date.from(Instant.now());
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("reservationSource", source)));
+        mongo.getCollection("extraction_message_audit").insertOne(new Document("_id", source)
+                .append("tenantId", "tenant-a").append("documentId", id).append("documentVersion", 1)
+                .append("jobId", id).append("decision", "OBSERVED").append("observedAt", observed));
+        service.commitSourceBound("tenant-a", id, 1, id, token, "worker-a", 1, List.of(new ExtractedPage(1, "synthetic")));
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("EXTRACTION_COMMITTED", audit.getString("decision"));
+        assertEquals(observed, audit.getDate("observedAt"));
+        assertEquals(token, audit.getString("reservationId"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertThrows(IllegalStateException.class, () -> service.commitSourceBound("tenant-a", id, 1, id, token,
+                "worker-a", 1, List.of(new ExtractedPage(1, "replacement"))));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals("EXTRACTION_COMMITTED", mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first().getString("decision"));
+    }
+
+    @Test
     void staleTokenExpiredLeaseOrDeletedDocumentCannotCommit() {
         String stale = fixture("PROCESSING", "new-token", Instant.now().plusSeconds(60));
         String expired = fixture("PROCESSING", "token-a", Instant.now().minusSeconds(1));
@@ -164,6 +198,31 @@ class ExtractionCommitServiceTest {
                 List.of(new ExtractedPage(1, "synthetic")));
         assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", source)));
         assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals("EXTRACTED", mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first().getString("state"));
+    }
+
+    @Test
+    void sourceBoundUnknownCommitDoesNotConfirmIfSourceDisappears() {
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        Document source = new Document("stream", "document-ingestion").append("group", "source-loss")
+                .append("messageId", id);
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("reservationSource", source)));
+        var template = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                T result = super.execute(callback);
+                mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                        new Document("$unset", new Document("reservationSource", "")));
+                com.mongodb.MongoException lost = new com.mongodb.MongoException("simulated loss after commit");
+                lost.addLabel("UnknownTransactionCommitResult");
+                throw lost;
+            }
+        };
+        var recovering = new ExtractionCommitService(mongo, template, new ExtractedPagesRepository(mongo));
+        assertThrows(RuntimeException.class, () -> recovering.commitSourceBound("tenant-a", id, 1, id,
+                "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "synthetic"))));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", source)));
         assertEquals("EXTRACTED", mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first().getString("state"));
     }
 

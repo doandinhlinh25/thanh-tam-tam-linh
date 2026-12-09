@@ -39,7 +39,8 @@ public class ExtractionCommitService {
     }
 
     /**
-     * Commit kết quả của attempt đã cấp; token cũ hoặc document đã đổi bị từ chối.
+     * Commit tương thích cho caller nội bộ cũ; worker phải dùng commitSourceBound.
+     * Token cũ hoặc document đã đổi bị từ chối.
      *
      * @param tenantId tenant sở hữu
      * @param documentId document sở hữu
@@ -52,6 +53,27 @@ public class ExtractionCommitService {
      */
     public void commit(String tenantId, String documentId, int version, String jobId,
             String attemptToken, String ownerId, long fencingToken, List<ExtractedPage> extracted) {
+        commitInternal(tenantId, documentId, version, jobId, attemptToken, ownerId, fencingToken, extracted, false);
+    }
+
+    /**
+     * Commit cho worker, bắt buộc source identity bền vững trong ledger.
+     * @param tenantId tenant sở hữu
+     * @param documentId document sở hữu
+     * @param version phiên bản document
+     * @param jobId logical job
+     * @param attemptToken token của attempt
+     * @param ownerId owner hiện hành
+     * @param fencingToken fencing counter
+     * @param extracted pages đã trích xuất
+     */
+    public void commitSourceBound(String tenantId, String documentId, int version, String jobId,
+            String attemptToken, String ownerId, long fencingToken, List<ExtractedPage> extracted) {
+        commitInternal(tenantId, documentId, version, jobId, attemptToken, ownerId, fencingToken, extracted, true);
+    }
+
+    private void commitInternal(String tenantId, String documentId, int version, String jobId,
+            String attemptToken, String ownerId, long fencingToken, List<ExtractedPage> extracted, boolean requireSource) {
         if (!validIdentity(tenantId, documentId, version, jobId, attemptToken, extracted)) {
             throw new IllegalArgumentException("Invalid extraction commit identity");
         }
@@ -86,16 +108,25 @@ public class ExtractionCommitService {
                     .append("attemptToken", attemptToken).append("state", "COMMITTING")).first();
             if (currentAttempt == null) throw new IllegalStateException("Attempt audit source unavailable");
             Document source = currentAttempt.get("reservationSource", Document.class);
+            if (requireSource && source == null) throw new IllegalStateException("Worker audit source required");
             if (source != null) {
                 Document identity = new Document("stream", source.getString("stream"))
                         .append("group", source.getString("group")).append("messageId", source.getString("messageId"));
                 if (identity.values().stream().anyMatch(value -> !(value instanceof String text) || text.isBlank())) {
                     throw new IllegalStateException("Attempt audit source invalid");
                 }
-                mongo.getCollection(AUDIT).insertOne(new Document("_id", identity).append("tenantId", tenantId)
+                Document match = new Document("_id", identity).append("tenantId", tenantId)
                         .append("documentId", documentId).append("documentVersion", version).append("jobId", jobId)
-                        .append("reservationId", attemptToken).append("ownerId", ownerId).append("fencingToken", fencingToken)
-                        .append("decision", "EXTRACTION_COMMITTED").append("recordedAt", new java.util.Date()));
+                        .append("decision", "OBSERVED")
+                        .append("$or", List.of(new Document("reservationId", new Document("$exists", false)),
+                                new Document("reservationId", attemptToken)));
+                Document audit = new Document("$set", new Document("decision", "EXTRACTION_COMMITTED")
+                        .append("reservationId", attemptToken).append("ownerId", ownerId)
+                        .append("fencingToken", fencingToken).append("verification", "VERIFIED").append("recordedAt", new java.util.Date()))
+                        .append("$setOnInsert", new Document("tenantId", tenantId).append("documentId", documentId)
+                                .append("documentVersion", version).append("jobId", jobId));
+                mongo.getCollection(AUDIT).updateOne(match, audit,
+                        new com.mongodb.client.model.UpdateOptions().upsert(true));
             }
             Query completion = new Query(Criteria.where("_id").is(jobId).and("attemptToken").is(attemptToken)
                     .and("state").is("COMMITTING"));
@@ -108,7 +139,7 @@ public class ExtractionCommitService {
                 SnapshotState observed = SnapshotState.UNKNOWN;
                 try {
                     observed = committedState(tenantId, documentId, version, jobId, attemptToken,
-                            ownerId, fencingToken, extracted.size());
+                            ownerId, fencingToken, extracted.size(), requireSource);
                 } catch (RuntimeException reconciliationError) {
                     error.addSuppressed(reconciliationError);
                 }
@@ -130,7 +161,7 @@ public class ExtractionCommitService {
     }
 
     private SnapshotState committedState(String tenant, String document, int version, String job,
-            String operation, String owner, long fence, int pageCount) {
+            String operation, String owner, long fence, int pageCount, boolean requireSource) {
         Document attempt = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
                 .append("documentVersion", version).append("reservationId", operation)
                 .append("ownerId", owner).append("fencingToken", fence).append("state", "EXTRACTED")
@@ -148,6 +179,7 @@ public class ExtractionCommitService {
             Document recorded = db.getCollection(ATTEMPTS).find(session, attempt).first();
             if (recorded == null) return SnapshotState.UNKNOWN;
             Document source = recorded.get("reservationSource", Document.class);
+            if (requireSource && source == null) return SnapshotState.UNKNOWN;
             if (source != null) {
                 Document identity = new Document("stream", source.getString("stream"))
                         .append("group", source.getString("group")).append("messageId", source.getString("messageId"));

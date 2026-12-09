@@ -62,7 +62,7 @@ public class DocumentExtractionProcessor {
             if (!checksum.equalsIgnoreCase(document.checksumSha256())) throw new IllegalStateException("Stored PDF checksum mismatch");
         } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
         var pages = extractor.extract(content);
-        commits.commit(tenant, documentId, version, jobId, token, owner, fence, pages);
+        commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages);
         return true;
     }
 }
