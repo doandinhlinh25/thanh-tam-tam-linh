@@ -131,7 +131,7 @@ public class ExtractionCommitService {
             Query completion = new Query(Criteria.where("_id").is(jobId).and("attemptToken").is(attemptToken)
                     .and("state").is("COMMITTING"));
             requireMatched(mongo.updateFirst(completion, new Update().set("state", "EXTRACTED")
-                    .set("extractionOperationId", attemptToken).set("extractionPageCount", extracted.size())
+                    .set("commitPhase", "COMMITTED").set("extractionOperationId", attemptToken).set("extractionPageCount", extracted.size())
                     .set("completedAt", Instant.now()), ATTEMPTS), "Attempt completion not confirmed");
         });
         } catch (RuntimeException error) {

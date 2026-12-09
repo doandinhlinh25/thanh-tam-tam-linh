@@ -125,7 +125,8 @@ public class ExtractionMessageAuditRepository {
                             .append("ownerId", ledger.getString("ownerId")).append("fencingToken", ledger.get("fencingToken"));
                     if (db.getCollection(DocumentsRepository.JOBS).find(session, jobIdentity).first() != null) {
                         boolean sameSource = ownerSource.equals(source);
-                        if ("PROCESSING".equals(ledger.getString("state"))) {
+                        if ("PROCESSING".equals(ledger.getString("state"))
+                                && !"PREPARED".equals(ledger.getString("commitPhase"))) {
                             Document current = new Document(identity).append("state", "PROCESSING").append("reservationId", token)
                                     .append("$expr", new Document("$gt", java.util.List.of("$leaseUntil", "$$NOW")));
                             if (db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, current).first() != null) {

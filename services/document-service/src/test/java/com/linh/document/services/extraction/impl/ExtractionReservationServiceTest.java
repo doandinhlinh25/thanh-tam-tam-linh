@@ -192,6 +192,44 @@ class ExtractionReservationServiceTest {
         assertTrue(service.reserve("t", id, 1, id, "b", "loser-" + id, 60000, 0, 5).isEmpty());
     }
 
+    @Test void preparedUnknownCommitBlocksTakeoverAfterLeaseExpiry() {
+        String id = registeredFixture();
+        String token = "prepared-" + id;
+        service.reserveWithSource("t", id, 1, id, "a", token, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "a", token, 1));
+        var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+        assertEquals("DUPLICATE_OUTCOME_UNKNOWN", audits.observeDuplicate("document-ingestion", "g-" + id,
+                "1-0", "t", id, 1, id));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0))
+                        .append("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(service.reserveWithSource("t", id, 1, id, "b", "new-" + id, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "2-0").isEmpty());
+        assertEquals(ExtractionReservationService.ReservationResolution.UNKNOWN,
+                service.reconcile("t", id, 1, id, "a", token));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("PREPARED", ledger.getString("commitPhase"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(token, mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first().getString("attemptToken"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void prepareCommitRollsBackWhenLifecycleIsDeleting() {
+        String id = registeredFixture();
+        String token = "lifecycle-" + id;
+        service.reserveWithSource("t", id, 1, id, "a", token, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "1-0").orElseThrow();
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
+        assertThrows(IllegalStateException.class, () -> service.prepareCommit("t", id, 1, id, "a", token, 1));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertFalse(ledger.containsKey("commitPhase"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals("DELETING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+    }
+
     @Test void takeoverBeforeOldCommitRejectsOldOwner() {
         String id = registeredFixture();
         service.reserve("t", id, 1, id, "a", "a-" + id, 60000, 5000, 5).orElseThrow();

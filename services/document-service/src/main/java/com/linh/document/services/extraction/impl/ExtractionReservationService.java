@@ -153,6 +153,7 @@ public class ExtractionReservationService {
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             Document existing = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(sameReservation).first();
             if (existing != null) {
+                if ("PREPARED".equals(existing.getString("commitPhase"))) return null;
                 if (source != null && !source.equals(existing.get("reservationSource"))) {
                     throw new IllegalStateException("Reservation source requires reconciliation");
                 }
@@ -171,7 +172,8 @@ public class ExtractionReservationService {
             Document previous = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                     .find(new Document(identity).append("reservationHistory.reservationId", reservationId)).first();
             if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");
-            Document eligible = new Document(identity).append("attemptCount", new Document("$lt", maxAttempts))
+            Document eligible = new Document(identity).append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("attemptCount", new Document("$lt", maxAttempts))
                     .append("reservationId", new Document("$ne", reservationId))
                     .append("$or", List.of(new Document("state", "REGISTERED"),
                             new Document("state", "RETRY_WAIT").append("$expr", new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))),
@@ -257,9 +259,14 @@ public class ExtractionReservationService {
                 .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
         return ConsistentSnapshot.read(mongo, (db, session) -> {
             var collection = db.getCollection(ExtractionAttemptsRepository.COLLECTION);
-            if (collection.find(session, identity).first() == null) return ReservationResolution.UNKNOWN;
+            Document history = collection.find(session, identity).first();
+            if (history == null) return ReservationResolution.UNKNOWN;
+            if ("PREPARED".equals(history.getString("commitPhase"))
+                    && reservationId.equals(history.getString("reservationId"))
+                    && owner.equals(history.getString("ownerId"))) return ReservationResolution.UNKNOWN;
             Document ledger = collection.find(session, current).first();
             if (ledger == null || !(ledger.get("fencingToken") instanceof Number)) return ReservationResolution.SUPERSEDED;
+            if ("PREPARED".equals(ledger.getString("commitPhase"))) return ReservationResolution.UNKNOWN;
             Document documentGuard = new Document("_id", document).append("tenantId", tenant)
                     .append("documentVersion", version).append("status", "PROCESSING");
             Document jobGuard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
@@ -270,6 +277,48 @@ public class ExtractionReservationService {
                     && db.getCollection(DocumentsRepository.JOBS).find(session, jobGuard).first() != null
                     ? ReservationResolution.CURRENT : ReservationResolution.SUPERSEDED;
         });
+    }
+
+    /**
+     * Lưu ý định commit trước transaction pages; outcome chưa rõ sẽ chặn attempt mới.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner owner hiện hành
+     * @param reservationId token hiện hành
+     * @param fence fencing counter
+     * @return true nếu intent được ghi với ownership và lifecycle hợp lệ
+     */
+    public boolean prepareCommit(String tenant, String document, int version, String job,
+            String owner, String reservationId, long fence) {
+        if (!valid(tenant, document, version, job, owner, reservationId, 1, 1) || fence < 1) {
+            throw new IllegalArgumentException("Invalid commit intent identity");
+        }
+        Boolean prepared = transactions.execute(status -> {
+            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence)
+                    .append("reservationSource", new Document("$type", "object"))
+                    .append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+            var result = mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(filter),
+                    new Update().set("commitPhase", "PREPARED").set("commitOperationId", reservationId)
+                            .currentDate("commitPreparedAt"), ExtractionAttemptsRepository.COLLECTION);
+            if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
+            Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservationId).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(doc, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Commit intent lifecycle requires reconciliation");
+            }
+            return true;
+        });
+        return Boolean.TRUE.equals(prepared);
     }
 
     /** Kết quả xác minh reservation, không mặc định việc thiếu bằng chứng là rollback. */

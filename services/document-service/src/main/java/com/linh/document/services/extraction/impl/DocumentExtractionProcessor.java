@@ -79,7 +79,10 @@ public class DocumentExtractionProcessor {
             record(attempt, reason, error);
             throw error;
         }
-        try { commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages); }
+        try {
+            if (!reservations.prepareCommit(tenant, documentId, version, jobId, owner, token, fence)) return false;
+            commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages);
+        }
         catch (RuntimeException error) {
             record(attempt, hasUnknownCommit(error) ? "COMMIT_OUTCOME_UNKNOWN" : "COMMIT_UNRESOLVED", error);
             throw error;
