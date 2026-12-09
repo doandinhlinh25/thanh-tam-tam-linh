@@ -39,7 +39,7 @@ public class ExtractionCommitService {
     }
 
     /**
-     * Commit tương thích cho caller nội bộ cũ; worker phải dùng commitSourceBound.
+     * Commit tương thích với caller hiện có và yêu cầu source identity trong ledger.
      * Token cũ hoặc document đã đổi bị từ chối.
      *
      * @param tenantId tenant sở hữu
@@ -53,7 +53,7 @@ public class ExtractionCommitService {
      */
     public void commit(String tenantId, String documentId, int version, String jobId,
             String attemptToken, String ownerId, long fencingToken, List<ExtractedPage> extracted) {
-        commitInternal(tenantId, documentId, version, jobId, attemptToken, ownerId, fencingToken, extracted, false);
+        commitInternal(tenantId, documentId, version, jobId, attemptToken, ownerId, fencingToken, extracted, true);
     }
 
     /**

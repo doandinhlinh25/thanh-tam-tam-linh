@@ -51,7 +51,7 @@ class MongoPersistenceConfigurationTest {
             String job = com.linh.document.utils.IngestionJobIds.forDocument(saved);
             assertTrue(reservations.reserveWithSource(tenant, id, 1, job, "worker", "token-" + id,
                     60000, 5000, 5, "document-ingestion", "group-" + id, "1-0").isPresent());
-            commits.commit(tenant, id, 1, job, "token-" + id, "worker", 1,
+            commits.commitSourceBound(tenant, id, 1, job, "token-" + id, "worker", 1,
                     java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "synthetic")));
             assertEquals(4, commands.size());
             assertTrue(commands.stream().allMatch(command -> "majority".equals(

@@ -54,16 +54,24 @@ public class RedisExtractionWorker {
     public Optional<Document> reserveMessage(String stream, String group, String messageId,
             String payload, String owner, String reservationId) {
         if (!DocumentContract.INGEST_STREAM.equals(stream) || !valid(group) || !valid(messageId)
-                || !valid(payload) || !valid(owner) || !valid(reservationId)) {
+                || !valid(owner) || !valid(reservationId)) {
             throw new IllegalArgumentException("Invalid source identity");
+        }
+        if (!valid(payload)) {
+            audits.observeMalformed(stream, group, messageId);
+            throw new IllegalArgumentException("Invalid ingestion event");
         }
         JsonNode event;
         try { event = mapper.readTree(payload); }
-        catch (JsonProcessingException error) { throw new IllegalArgumentException("Invalid ingestion event", error); }
+        catch (JsonProcessingException error) {
+            audits.observeMalformed(stream, group, messageId);
+            throw new IllegalArgumentException("Invalid ingestion event", error);
+        }
         if (event == null || !event.isObject() || !DocumentContract.INGEST_EVENT.equals(event.path("event").asText())
                 || !event.path("eventVersion").isIntegralNumber()
                 || event.path("eventVersion").asInt() != DocumentContract.EVENT_VERSION
                 || !event.path("documentVersion").isInt()) {
+            audits.observeMalformed(stream, group, messageId);
             throw new IllegalArgumentException("Invalid ingestion event");
         }
         String tenant = event.path("tenantId").asText();
@@ -72,14 +80,19 @@ public class RedisExtractionWorker {
         int version = event.path("documentVersion").asInt();
         if (!valid(tenant) || !valid(document) || !valid(job) || version <= 0
                 || !IngestionJobIds.forIdentity(document, version).equals(job)) {
+            audits.observeMalformed(stream, group, messageId);
             throw new IllegalArgumentException("Invalid logical job identity");
         }
         audits.observe(stream, group, messageId, tenant, document, version, job);
+        audits.classifyDocument(stream, group, messageId, tenant, document, version, job);
         Optional<Document> registration = attempts.findVerified(tenant, document, version, job);
         if (registration.isEmpty() || !"D03_REGISTERED".equals(registration.get().getString("registration"))) {
             return Optional.empty();
         }
-        if ("EXTRACTED".equals(registration.get().getString("state"))) return Optional.empty();
+        if ("EXTRACTED".equals(registration.get().getString("state"))) {
+            audits.observeTerminalRedelivery(stream, group, messageId, tenant, document, version, job);
+            return Optional.empty();
+        }
         Optional<Document> reservation = reservations.reserveWithSource(tenant, document, version, job, owner,
                 reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS, stream, group, messageId);
         if (reservation.isEmpty()) return Optional.empty();

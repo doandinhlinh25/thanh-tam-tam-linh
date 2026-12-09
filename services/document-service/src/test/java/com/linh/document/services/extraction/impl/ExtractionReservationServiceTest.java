@@ -130,7 +130,8 @@ class ExtractionReservationServiceTest {
 
     @Test void commitBeforeTakeoverLeavesTerminalAttemptAndPages() {
         String id = registeredFixture();
-        service.reserve("t", id, 1, id, "a", "a-" + id, 60000, 5000, 5).orElseThrow();
+        service.reserveWithSource("t", id, 1, id, "a", "a-" + id, 60000, 5000, 5,
+                "document-ingestion", "race-" + id, "1-0").orElseThrow();
         commits.commit("t", id, 1, id, "a-" + id, "a", 1, List.of(new ExtractedPage(1, "a")));
         assertTrue(service.reserve("t", id, 1, id, "b", "b-" + id, 60000, 5000, 5).isEmpty());
         assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
@@ -141,7 +142,8 @@ class ExtractionReservationServiceTest {
     @Test void extractionCommitWinsOverlappingStaleTakeover() throws Exception {
         String id = registeredFixture();
         String token = "winner-" + id;
-        service.reserve("t", id, 1, id, "a", token, 5000, 0, 5).orElseThrow();
+        service.reserveWithSource("t", id, 1, id, "a", token, 5000, 0, 5,
+                "document-ingestion", "race-" + id, "1-0").orElseThrow();
         CountDownLatch snapshotReady = new CountDownLatch(1);
         CountDownLatch commitDone = new CountDownLatch(1);
         TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));

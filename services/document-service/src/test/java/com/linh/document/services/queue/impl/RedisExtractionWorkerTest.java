@@ -286,6 +286,90 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", IngestionJobIds.forIdentity(id, 1))));
     }
 
+    @Test void namespaceIdentityAndMalformedAuditAreIsolated() throws Exception {
+        String group = "namespace-" + UUID.randomUUID();
+        String id = UUID.randomUUID().toString();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        var auditRepository = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+        auditRepository.observeInNamespace("document-service", DocumentContract.INGEST_STREAM, group, "1-0", "t", id, 1, job);
+        auditRepository.observeInNamespace("other-source", DocumentContract.INGEST_STREAM, group, "1-0", "t", id, 1, job);
+        auditRepository.observeInNamespace("other-source", DocumentContract.INGEST_STREAM, group, "1-0", "t", id, 1, job);
+        Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", "1-0");
+        Document other = new Document(source).append("namespace", "other-source");
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", source)));
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", other)));
+        assertThrows(RuntimeException.class, () -> auditRepository.observeInNamespace("other-source", DocumentContract.INGEST_STREAM,
+                group, "1-0", "other-tenant", id, 1, job));
+        String malformed = "2-0";
+        assertThrows(IllegalArgumentException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM, group,
+                malformed, "{untrusted", "worker", "token"));
+        Document malformedId = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", malformed);
+        Document stored = mongo.getCollection("extraction_message_audit").find(new Document("_id", malformedId)).first();
+        assertEquals("MALFORMED", stored.getString("classification"));
+        assertEquals("OBSERVED", stored.getString("decision"));
+        assertFalse(stored.containsKey("tenantId"));
+        assertFalse(stored.containsKey("payload"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", job)));
+    }
+
+    @Test void documentClassificationsUseAuthoritativeMetadataWithoutTerminalDecision() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "classify-" + UUID.randomUUID();
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0", event("other", id, 1), "w", "wrong").isEmpty());
+        Document auditId = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", "1-0");
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("TENANT_MISMATCH", audit.getString("classification"));
+        assertEquals("VERIFIED", audit.getString("verification"));
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "6-0", event("t", id, 2), "w", "future").isEmpty());
+        auditId.put("messageId", "6-0");
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("FUTURE_DOCUMENT_VERSION", audit.getString("classification"));
+        assertEquals("UNVERIFIED", audit.getString("verification"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 2)));
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "2-0", event("t", id, 1), "w", "stale"));
+        auditId.put("messageId", "2-0");
+        assertEquals("STALE_DOCUMENT_VERSION", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "3-0", event("t", id, 1), "w", "deleted"));
+        auditId.put("messageId", "3-0");
+        assertEquals("DOCUMENT_DELETED", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "4-0", event("t", id, 1), "w", "deleting"));
+        auditId.put("messageId", "4-0");
+        assertEquals("DOCUMENT_DELETING", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        mongo.getCollection("documents").deleteOne(new Document("_id", id));
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "5-0", event("t", id, 1), "w", "missing"));
+        auditId.put("messageId", "5-0");
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("DOCUMENT_MISSING", audit.getString("classification"));
+        assertEquals("UNVERIFIED", audit.getString("verification"));
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void terminalRedeliveryHasSeparateSourceObservationAndPreservesBudget() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "terminal-" + UUID.randomUUID();
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("state", "EXTRACTED").append("attemptCount", 3).append("fencingToken", 3L)));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0", event("t", id, 1), "w", "r").isEmpty());
+        Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", "1-0");
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("TERMINAL_REDELIVERY", audit.getString("classification"));
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertEquals(3, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(3L, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
     @Test void legacyAndTerminalMessagesCannotCreateReservation() throws Exception {
         String legacy = UUID.randomUUID().toString();
         assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + UUID.randomUUID(), "1-0", event("t", legacy, 1),
@@ -354,7 +438,7 @@ class RedisExtractionWorkerTest {
         pages.initializeIndexes();
         var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
                 new TransactionTemplate(new MongoTransactionManager(mongoFactory)), pages);
-        assertThrows(IllegalStateException.class, () -> commit.commit("t", id, 1, job, "old-" + id,
+        assertThrows(IllegalStateException.class, () -> commit.commitSourceBound("t", id, 1, job, "old-" + id,
                 "old", 1, java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "stale"))));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals("new", ledger.getString("ownerId"));

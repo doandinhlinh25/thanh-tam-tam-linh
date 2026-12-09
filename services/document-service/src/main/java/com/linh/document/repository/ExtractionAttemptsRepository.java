@@ -1,13 +1,12 @@
 package com.linh.document.repository;
 
 import jakarta.annotation.PostConstruct;
+import com.mongodb.ReadConcern;
 import java.util.Optional;
 import org.bson.Document;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.index.Index;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Repository;
 
 /** Kho nội bộ cho ledger extraction; không suy ra message mới từ việc thiếu bản ghi. */
@@ -45,9 +44,10 @@ public class ExtractionAttemptsRepository {
         if (!validIdentity(tenantId, documentId, version, jobId)) {
             throw new IllegalArgumentException("Invalid extraction attempt identity");
         }
-        Query query = new Query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId)
-                .and("documentId").is(documentId).and("documentVersion").is(version));
-        return Optional.ofNullable(mongo.findOne(query, Document.class, COLLECTION));
+        Document identity = new Document("_id", jobId).append("tenantId", tenantId)
+                .append("documentId", documentId).append("documentVersion", version);
+        return Optional.ofNullable(mongo.getCollection(COLLECTION).withReadConcern(ReadConcern.MAJORITY)
+                .find(identity).first());
     }
 
     private boolean validIdentity(String tenantId, String documentId, int version, String jobId) {

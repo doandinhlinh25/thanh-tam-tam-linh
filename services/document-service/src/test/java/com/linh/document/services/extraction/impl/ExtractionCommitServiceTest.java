@@ -56,7 +56,8 @@ class ExtractionCommitServiceTest {
         mongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", id)
                 .append("tenantId", "tenant-a").append("documentId", id).append("documentVersion", 1)
                 .append("state", "PROCESSING").append("attemptToken", token).append("reservationId", token)
-                .append("ownerId", "worker-a").append("fencingToken", 1L).append("leaseUntil", Date.from(lease)));
+                .append("ownerId", "worker-a").append("fencingToken", 1L).append("leaseUntil", Date.from(lease))
+                .append("reservationSource", new Document("stream", "document-ingestion").append("group", "fixture").append("messageId", id)));
         return id;
     }
 
@@ -105,7 +106,11 @@ class ExtractionCommitServiceTest {
     @Test
     void sourceBoundWorkerCommitRejectsMissingSourceAndRollsBack() {
         String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$unset", new Document("reservationSource", "")));
         assertThrows(IllegalStateException.class, () -> service.commitSourceBound("tenant-a", id, 1, id,
+                "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "synthetic"))));
+        assertThrows(IllegalStateException.class, () -> service.commit("tenant-a", id, 1, id,
                 "token-a" + id, "worker-a", 1, List.of(new ExtractedPage(1, "synthetic"))));
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
         assertEquals("PROCESSING", mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first().getString("state"));
