@@ -91,7 +91,7 @@ public class DocumentExtractionProcessor {
     }
 
     /** Kết quả đối soát không suy ra rollback từ absence. */
-    public enum RecoveryState { COMMITTED, COMMITTED_INELIGIBLE, CURRENT_OUTCOME_UNKNOWN, SUPERSEDED_OR_INELIGIBLE, UNKNOWN }
+    public enum RecoveryState { COMMITTED, COMMITTED_INELIGIBLE, CURRENT_OUTCOME_UNKNOWN, SUPERSEDED_OR_INELIGIBLE, FENCED_FOR_RETRY, UNKNOWN }
 
     /**
      * Đối soát operation và ownership mà không gọi S3, extraction hoặc cấp attempt mới.
@@ -113,6 +113,21 @@ public class DocumentExtractionProcessor {
         if (ownerState == ExtractionReservationService.ReservationResolution.CURRENT) return RecoveryState.CURRENT_OUTCOME_UNKNOWN;
         if (ownerState == ExtractionReservationService.ReservationResolution.SUPERSEDED) return RecoveryState.SUPERSEDED_OR_INELIGIBLE;
         return RecoveryState.UNKNOWN;
+    }
+
+    /**
+     * Đối soát và nếu đủ điều kiện fence atomically intent hết lease; không tự cấp attempt.
+     * @param attempt reservation cần phục hồi
+     * @return kết quả được chứng minh hoặc UNKNOWN
+     */
+    public RecoveryState recoverPrepared(Document attempt) {
+        RecoveryState observed = reconcile(attempt);
+        if (observed == RecoveryState.COMMITTED || observed == RecoveryState.COMMITTED_INELIGIBLE) return observed;
+        boolean fenced = reservations.fenceExpiredPrepared(attempt.getString("tenantId"), attempt.getString("documentId"),
+                attempt.getInteger("documentVersion"), attempt.getString("_id"), attempt.getString("ownerId"),
+                attempt.getString("reservationId"), ((Number) attempt.get("fencingToken")).longValue(),
+                attempt.get("reservationSource", Document.class));
+        return fenced ? RecoveryState.FENCED_FOR_RETRY : RecoveryState.UNKNOWN;
     }
 
     private void record(Document attempt, String reason, RuntimeException error) {

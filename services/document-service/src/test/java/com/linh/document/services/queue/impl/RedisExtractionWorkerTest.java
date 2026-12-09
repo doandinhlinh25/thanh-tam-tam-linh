@@ -505,6 +505,8 @@ class RedisExtractionWorkerTest {
         pages.initializeIndexes();
         var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
                 new TransactionTemplate(new MongoTransactionManager(mongoFactory)), pages);
+        var reservationGuard = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertTrue(reservationGuard.prepareCommit("t", id, 1, job, "worker", token, 1));
         commit.commitSourceBound("t", id, 1, job, token, "worker", 1,
                 java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "synthetic")));
         assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "3-0", payload, "other", "other2-" + id).isEmpty());
@@ -584,6 +586,8 @@ class RedisExtractionWorkerTest {
         pages.initializeIndexes();
         var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
                 new TransactionTemplate(new MongoTransactionManager(mongoFactory)), pages);
+        var reservationGuard = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertTrue(reservationGuard.prepareCommit("t", id, 1, job, "new", "new-" + id, 2));
         commit.commitSourceBound("t", id, 1, job, "new-" + id, "new", 2,
                 java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "synthetic")));
         assertEquals("EXTRACTION_COMMITTED", mongo.getCollection("extraction_message_audit")

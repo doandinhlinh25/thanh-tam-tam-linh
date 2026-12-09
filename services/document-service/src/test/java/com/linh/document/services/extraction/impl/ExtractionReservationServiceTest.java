@@ -132,6 +132,7 @@ class ExtractionReservationServiceTest {
         String id = registeredFixture();
         service.reserveWithSource("t", id, 1, id, "a", "a-" + id, 60000, 5000, 5,
                 "document-ingestion", "race-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "a", "a-" + id, 1));
         commits.commit("t", id, 1, id, "a-" + id, "a", 1, List.of(new ExtractedPage(1, "a")));
         assertTrue(service.reserve("t", id, 1, id, "b", "b-" + id, 60000, 5000, 5).isEmpty());
         assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
@@ -144,6 +145,7 @@ class ExtractionReservationServiceTest {
         String token = "winner-" + id;
         service.reserveWithSource("t", id, 1, id, "a", token, 5000, 0, 5,
                 "document-ingestion", "race-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "a", token, 1));
         CountDownLatch snapshotReady = new CountDownLatch(1);
         CountDownLatch commitDone = new CountDownLatch(1);
         TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));
@@ -161,7 +163,8 @@ class ExtractionReservationServiceTest {
                         } catch (InterruptedException error) {
                             Thread.currentThread().interrupt(); throw new IllegalStateException(error);
                         }
-                        service.reserve("t", id, 1, id, "b", "loser-" + id, 60000, 0, 5);
+                        service.fenceExpiredPrepared("t", id, 1, id, "a", token, 1,
+                                new Document("stream", "document-ingestion").append("group", "race-" + id).append("messageId", "1-0"));
                     });
                     return false;
                 } catch (RuntimeException error) {
@@ -228,6 +231,94 @@ class ExtractionReservationServiceTest {
         assertEquals(1, ledger.getInteger("attemptCount"));
         assertEquals(1L, ledger.getLong("fencingToken"));
         assertEquals("DELETING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+    }
+
+    @Test void expiredPreparedIntentCanBeFencedWithoutClaimingRollback() {
+        String id = registeredFixture();
+        String token = "fence-" + id;
+        Document source = new Document("stream", "document-ingestion").append("group", "g-" + id).append("messageId", "1-0");
+        service.reserveWithSource("t", id, 1, id, "old", token, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "old", token, 1));
+        assertFalse(service.fenceExpiredPrepared("t", id, 1, id, "old", token, 1, source));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(service.fenceExpiredPrepared("t", id, 1, id, "old", token, 1, source));
+        assertThrows(IllegalStateException.class, () -> commits.commitSourceBound("t", id, 1, id, token,
+                "old", 1, List.of(new ExtractedPage(1, "stale"))));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("FENCED", ledger.getString("commitPhase"));
+        assertEquals("RETRY_WAIT", ledger.getString("state"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertTrue(audit.getList("unresolvedReasons", String.class).contains("OPERATION_FENCED"));
+        Document next = service.reserveWithSource("t", id, 1, id, "new", "new-" + id, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "2-0").orElseThrow();
+        assertEquals(2, next.getInteger("attemptCount"));
+        assertEquals(2L, next.getLong("fencingToken"));
+    }
+
+    @Test void restartedProcessorFencesPreparedWithoutS3OrNewAttempt() {
+        String id = registeredFixture();
+        String token = "restart-" + id;
+        Document reservation = service.reserveWithSource("t", id, 1, id, "old", token, 60000, 0, 5,
+                "document-ingestion", "restart-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "old", token, 1));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        var storage = org.mockito.Mockito.mock(com.linh.document.services.storage.IDocumentObjectStore.class);
+        var processor = new DocumentExtractionProcessor(org.mockito.Mockito.mock(com.linh.document.repository.DocumentsRepository.class),
+                service, storage, org.mockito.Mockito.mock(com.linh.document.services.extraction.IPdfTextExtractor.class),
+                commits, 1048576, new com.linh.document.repository.ExtractionMessageAuditRepository(mongo));
+        assertEquals(DocumentExtractionProcessor.RecoveryState.FENCED_FOR_RETRY, processor.recoverPrepared(reservation));
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("FENCED", ledger.getString("commitPhase"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void recoveryAfterCommittedExtractionDoesNotFenceOrRepeat() {
+        String id = registeredFixture();
+        String token = "committed-" + id;
+        Document reservation = service.reserveWithSource("t", id, 1, id, "old", token, 60000, 0, 5,
+                "document-ingestion", "committed-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "old", token, 1));
+        commits.commitSourceBound("t", id, 1, id, token, "old", 1, List.of(new ExtractedPage(1, "synthetic")));
+        var storage = org.mockito.Mockito.mock(com.linh.document.services.storage.IDocumentObjectStore.class);
+        var processor = new DocumentExtractionProcessor(org.mockito.Mockito.mock(com.linh.document.repository.DocumentsRepository.class),
+                service, storage, org.mockito.Mockito.mock(com.linh.document.services.extraction.IPdfTextExtractor.class),
+                commits, 1048576, new com.linh.document.repository.ExtractionMessageAuditRepository(mongo));
+        assertEquals(DocumentExtractionProcessor.RecoveryState.COMMITTED, processor.recoverPrepared(reservation));
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("COMMITTED", ledger.getString("commitPhase"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void recoveryCannotFenceAfterLifecycleChanges() {
+        String id = registeredFixture();
+        String token = "fence-life-" + id;
+        Document source = new Document("stream", "document-ingestion").append("group", "g-" + id).append("messageId", "1-0");
+        service.reserveWithSource("t", id, 1, id, "old", token, 60000, 0, 5,
+                "document-ingestion", "g-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "old", token, 1));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
+        assertThrows(IllegalStateException.class, () -> service.fenceExpiredPrepared("t", id, 1, id, "old", token, 1, source));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("PREPARED", ledger.getString("commitPhase"));
+        assertEquals("PROCESSING", ledger.getString("state"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
     }
 
     @Test void takeoverBeforeOldCommitRejectsOldOwner() {
@@ -376,7 +467,9 @@ class ExtractionReservationServiceTest {
     @Test void staleSnapshotTransactionCannotCommitAfterTakeover() throws Exception {
         String id = registeredFixture();
         String tokenA = "a-" + id;
-        service.reserve("t", id, 1, id, "a", tokenA, 60000, 5000, 5).orElseThrow();
+        service.reserveWithSource("t", id, 1, id, "a", tokenA, 60000, 5000, 5,
+                "document-ingestion", "stale-" + id, "1-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, id, "a", tokenA, 1));
         CountDownLatch snapshotReady = new CountDownLatch(1);
         CountDownLatch takeoverDone = new CountDownLatch(1);
         TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));
@@ -410,6 +503,8 @@ class ExtractionReservationServiceTest {
                 mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
                         new Document("$set", new Document("leaseUntil", new java.util.Date(0))
                                 .append("nextEligibleAt", new java.util.Date(0))));
+                assertTrue(service.fenceExpiredPrepared("t", id, 1, id, "a", tokenA, 1,
+                        new Document("stream", "document-ingestion").append("group", "stale-" + id).append("messageId", "1-0")));
                 Document ownerB = service.reserve("t", id, 1, id, "b", "b-" + id, 60000, 5000, 5).orElseThrow();
                 assertEquals(2L, ownerB.getLong("fencingToken"));
             } finally { takeoverDone.countDown(); }
@@ -427,7 +522,9 @@ class ExtractionReservationServiceTest {
         for (String transition : List.of("VERSION", "DELETING", "DELETED")) {
             String id = registeredFixture();
             String token = "lifecycle-" + id;
-            service.reserve("t", id, 1, id, "worker", token, 60000, 5000, 5).orElseThrow();
+            service.reserveWithSource("t", id, 1, id, "worker", token, 60000, 5000, 5,
+                    "document-ingestion", "lifecycle-" + id, "1-0").orElseThrow();
+            assertTrue(service.prepareCommit("t", id, 1, id, "worker", token, 1));
             CountDownLatch snapshotReady = new CountDownLatch(1);
             CountDownLatch mutationDone = new CountDownLatch(1);
             TransactionTemplate outer = new TransactionTemplate(new MongoTransactionManager(factory));

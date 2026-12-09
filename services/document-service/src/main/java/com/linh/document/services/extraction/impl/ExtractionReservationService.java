@@ -321,6 +321,56 @@ public class ExtractionReservationService {
         return Boolean.TRUE.equals(prepared);
     }
 
+    /**
+     * Fence một intent PREPARED hết lease bằng transaction cạnh tranh trên chính ledger của commit.
+     * Không suy ra rollback và không cấp attempt mới; điều kiện retry vẫn được giữ nguyên.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner owner cũ
+     * @param reservationId operation identity
+     * @param fence fencing counter cũ
+     * @param source source identity đã lưu
+     * @return true nếu operation cũ đã bị fence; false nếu cần đối soát tiếp
+     */
+    public boolean fenceExpiredPrepared(String tenant, String document, int version, String job,
+            String owner, String reservationId, long fence, Document source) {
+        if (!valid(tenant, document, version, job, owner, reservationId, 1, 1) || fence < 1
+                || source == null || source.getString("stream") == null || source.getString("group") == null
+                || source.getString("messageId") == null) throw new IllegalArgumentException("Invalid recovery identity");
+        Boolean fenced = transactions.execute(status -> {
+            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
+                    .append("commitPhase", "PREPARED").append("commitOperationId", reservationId)
+                    .append("$expr", new Document("$lte", List.of("$leaseUntil", "$$NOW")));
+            var result = mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(filter),
+                    new Update().set("commitPhase", "FENCED").set("state", "RETRY_WAIT").currentDate("commitFencedAt"),
+                    ExtractionAttemptsRepository.COLLECTION);
+            if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
+            Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservationId).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(doc, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Recovery lifecycle requires reconciliation");
+            }
+            Document auditFilter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("jobId", job).append("reservationId", reservationId)
+                    .append("decision", "OBSERVED");
+            var audit = mongo.getCollection("extraction_message_audit").updateOne(auditFilter,
+                    new Document("$addToSet", new Document("unresolvedReasons", "OPERATION_FENCED"))
+                            .append("$currentDate", new Document("lastUnresolvedAt", true)));
+            if (!audit.wasAcknowledged() || audit.getMatchedCount() != 1) throw new IllegalStateException("Recovery audit unavailable");
+            return true;
+        });
+        return Boolean.TRUE.equals(fenced);
+    }
+
     /** Kết quả xác minh reservation, không mặc định việc thiếu bằng chứng là rollback. */
     public enum ReservationResolution { CURRENT, SUPERSEDED, UNKNOWN }
 

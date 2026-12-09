@@ -86,6 +86,8 @@ public class ExtractionCommitService {
                     .append("documentId", documentId).append("documentVersion", version)
                     .append("attemptToken", attemptToken).append("reservationId", attemptToken)
                     .append("ownerId", ownerId).append("fencingToken", fencingToken).append("state", PROCESSING)
+                    .append("registration", "D03_REGISTERED").append("commitPhase", "PREPARED")
+                    .append("commitOperationId", attemptToken).append("reservationSource", new Document("$type", "object"))
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             UpdateResult attempt = mongo.updateFirst(new BasicQuery(guard),
                     new Update().set("state", "COMMITTING").currentDate("updatedAt"), ATTEMPTS);
