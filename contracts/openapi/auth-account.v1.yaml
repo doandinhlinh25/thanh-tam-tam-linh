@@ -7,6 +7,22 @@ info:
     Admin. Public browser mutations validate Origin and session-bound CSRF.
     Password reset never disables MFA. Internal introspection remains in the
     existing Auth–Tenant contract.
+    Kong exposes only register, login, login/2fa, logout, me and csrf over HTTPS.
+    Auth still validates current sessions, Origin and CSRF; the gateway neither
+    issues JWTs nor bypasses revocation. Legacy admin aliases are not exposed
+    through Kong. Other account/security endpoints remain direct-service APIs.
+x-gateway-exposure:
+  upstream: auth-service:8080
+  stripPath: false
+  tlsRequired: true
+  retries: 0
+  connectTimeoutMs: 3000
+  readTimeoutMs: 10000
+  writeTimeoutMs: 10000
+  mutationPaths: [register, login, login/2fa, logout]
+  sessionPaths: [me, csrf]
+  preflight: OPTIONS on those exact paths, handled by Auth CORS
+  edgeErrors: Kong JSON 404 (no route), 426 (HTTPS required), 502/503 (upstream unavailable), 504 (upstream timeout); never interpreted as SESSION_INVALID
 servers:
   - url: /api/v1/auth
   - url: /admin/account

@@ -4,6 +4,14 @@ import { getMfaConfig, encryptMfaSecret, decryptMfaSecret } from "../helpers/mfa
 import { MfaService } from "../services/mfa.service";
 import { hashToken } from "../helpers/token.helper";
 import { registrationSchema } from "../dto/request/registration.request";
+import { getTrustedProxy } from "../configs/trusted-proxy.config";
+
+test("trusted proxy: empty defaults closed, only exact IP peers accepted, broad trust rejected", () => {
+  assert.equal(getTrustedProxy(""), false);
+  assert.deepEqual(getTrustedProxy("10.89.0.2/32, ::1/128,10.89.0.2/32"), ["10.89.0.2/32", "::1/128"]);
+  for (const value of ["true", "1", "*", "0.0.0.0/0", "::/0", "10.0.0.0/8", "172.18.0.0/16", "127.0.0.1/33", "::1/127", "10.0.0.2/32/1", "127.0.0.1,"])
+    assert.throws(() => getTrustedProxy(value));
+});
 
 test("registration validation: normalized identity, strict fields and UTF-8 bcrypt boundary", () => {
   const body = { fullName: "  Test User  ", email: "  TEST@Example.com  ", password: "a".repeat(12), confirmPassword: "a".repeat(12) };

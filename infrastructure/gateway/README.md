@@ -1,6 +1,8 @@
 # Kong Gateway custom OPA authorizer
 
-Kong là edge gateway của hệ thống. OPA quyết định authorization trước khi Kong chuyển request đến business service.
+Kong là edge gateway. Auth tự kiểm tra password/JWT/session/Origin/CSRF cho các
+route Auth mới. OPA vẫn bảo vệ các business service như cấu hình hiện tại.
+Frontend giữ nguyên; chưa có browser integration hoặc kết quả Kong runtime local.
 
 ## Prerequisites
 
@@ -20,14 +22,17 @@ Kong chạy DB-less, build custom plugin từ `kong/plugins/opa-authorizer` và 
 Client -> Kong authentication -> opa-authorizer -> OPA policy decision -> business service
 ```
 
-`identity-service` xác thực danh tính. `tenant-service` sở hữu membership user-tenant. OPA không được truy cập trực tiếp database của hai service này; policy data phải được đồng bộ qua bundle/event hoặc API nội bộ được kiểm soát.
+Luồng Auth mới dùng `auth-service`; `identity-service` hiện chỉ có health, nên route
+identity cũ không phải login API. `tenant-service` sở hữu membership user-tenant.
+OPA không truy cập trực tiếp database Auth/Tenant. Không thay ACL hoặc membership
+trong đợt gateway này.
 
 Policy mặc định hiện là deny-all. Khi tích hợp authentication, chỉ dùng identity context do Kong hoặc identity provider đã xác thực. Không sử dụng header do client tự gửi làm nguồn quyền hạn.
 
 ## Adding a protected service
 
 1. Thêm Kong Service và Route vào `kong/kong.yml`.
-2. Gắn plugin `opa` theo mẫu `tenant-service`.
+2. Gắn plugin `opa-authorizer` theo mẫu `tenant-service`.
 3. Mở rộng `opa/policies/authz.rego` và thêm test policy.
 4. Đảm bảo service chạy cùng network `saas-gateway` với Kong.
 5. Không gắn OPA vào route public như login, refresh token hoặc health check; các route này phải được khai báo tách biệt.
@@ -35,3 +40,101 @@ Policy mặc định hiện là deny-all. Khi tích hợp authentication, chỉ 
 ## Custom plugin
 
 `handler.lua` gọi OPA trong Kong access phase. `schema.lua` xác thực URL OPA, timeout, fail-open/fail-closed và danh sách header identity được phép gửi tới OPA. Plugin mặc định fail-closed và không chuyển toàn bộ request header, đặc biệt là credential, tới OPA.
+
+## Auth routing contract
+
+Kong chuyển nguyên path tới `auth-service:8080`, chỉ qua HTTPS:
+
+| Method | Path | Auth enforcement |
+| --- | --- | --- |
+| POST | `/api/v1/auth/register` | Gate, Origin, validation/rate limit |
+| POST | `/api/v1/auth/login` | Origin, password, session/MFA |
+| POST | `/api/v1/auth/login/2fa` | Challenge/factor; 202 chưa cấp session |
+| POST | `/api/v1/auth/logout` | Origin, session-bound CSRF, revoke/clear cookie |
+| GET/HEAD | `/api/v1/auth/me` | JWT và current server-side session |
+| GET/HEAD | `/api/v1/auth/csrf` | JWT và current server-side session |
+
+OPTIONS được route trên đúng các path trên, do Auth CORS xử lý. Không mở blanket
+Auth prefix, `/admin/**`, `/internal/**` hoặc health. Alias admin vẫn tồn tại nội bộ.
+Không gắn OPA/Kong JWT plugin lên Auth; me/csrf vẫn được Auth bảo vệ. Business OPA
+deny-all và fail-closed giữ nguyên. HTTP gọi route Auth nhận Kong 426 yêu cầu HTTPS.
+
+Giữ Cookie/Origin/X-CSRF-Token, Set-Cookie/no-store/Retry-After. Không đổi
+domain/path/HttpOnly/SameSite; production cookie Secure đòi HTTPS. Frontend triển
+khai sau cần site/scheme phù hợp SameSite=Strict; không nới Origin/CSRF để tích hợp.
+Không thêm CORS plugin thứ hai hoặc cache Auth routes.
+
+Auth giữ status/body 201/200/202/400/401/403/409/429/5xx. Gateway no-route trả JSON
+404; connect failure 502/503, read timeout 504; không đổi thành SESSION_INVALID.
+Upstream Auth connect 3000ms, read/write 10000ms, retries=0. Sau timeout thao tác
+có thể đã commit; không tự replay register/login/MFA/logout. Access log chỉ chứa
+method, URI không query, status, latency và request ID, không body/header credential.
+Không gửi password/token trong query string.
+
+## Deployment preflight
+
+Env example pin Kong OSS 3.9.1 và OPA 1.3.0 bằng digest. Tag cũ `kong:3.10` trả
+404 khi kiểm tra registry ngày 2026-12-05; không tự chuyển sang bản EE. Fixture
+nhắm Linux amd64. Không commit `.env`, TLS key hoặc secret thật.
+
+- `KONG_TLS_DIR`: đường dẫn tuyệt đối ngoài Git chứa cert.pem/key.pem đọc được
+  bởi Kong. Không dùng test cert/CA cho production.
+- `GATEWAY_NETWORK_SUBNET`: subnet canonical không xung đột mạng đang có.
+- `KONG_INTERNAL_IP`, `OPA_INTERNAL_IP`: hai IP khác nhau trong subnet, không
+  dùng network/broadcast hoặc địa chỉ bridge gateway. Cố định cả hai để tránh
+  tranh IP cấp động lúc startup.
+- Node profile dùng SERVICE_PORT=8080. Node env đặt
+  `AUTH_TRUSTED_PROXY_CIDRS=<KONG_INTERNAL_IP>/32`; Auth example cũng có biến này.
+- Auth chỉ tin exact peer IP hoặc /32, /128; default rỗng không trust proxy.
+  Không trust private subnet, all IP hoặc số hop. Kong không tin X-Forwarded-*
+  từ client trực tiếp. Nếu có LB trước Kong, phải xác nhận trust topology riêng.
+- Auth/Mongo không public port; Admin API/HTTPS bind loopback cho local. Ingress
+  production và việc đổi network đang dùng cần review/rollout riêng.
+
+Chạy từ repository root sau khi điền env local tương ứng:
+
+```powershell
+npm run gateway:auth:check -- --deployment --env-file infrastructure/gateway/.env --env-file infrastructure/node/.env
+docker compose --env-file infrastructure/gateway/.env -f infrastructure/gateway/compose.yaml config --quiet
+docker compose --env-file infrastructure/gateway/.env -f infrastructure/gateway/compose.yaml up -d --build
+docker compose --env-file infrastructure/node/.env -f infrastructure/node/compose.yaml up -d --build
+```
+
+Preflight không in secret; process env ưu tiên hơn env file. Không xóa/recreate
+shared network để vượt lỗi IPAM. Auth vẫn cần Mongo replica set, JWT/MFA/service
+config và ALLOWED_ORIGINS đúng môi trường. Đăng ký mặc định đóng; mở gate chỉ sau
+email-index readiness và duyệt rollout. Browser không cần giữ service credentials.
+
+## Docker integration và CI
+
+```powershell
+node --test test/gateway-auth-config.test.js
+npm run gateway:auth:check
+npm run test:gateway-auth
+```
+
+E2E cần Docker Engine/Compose và OpenSSL có SAN support. Windows có thể đặt
+OPENSSL_BIN trỏ Git/OpenSSL. Không có Docker thì command exit nonzero/BLOCKED,
+không skip thành PASS. Máy local hiện chưa có Docker/WSL nên runtime chưa xác minh.
+
+Fixture dùng project/network/volume riêng `duy-tam-gateway-<random>`, Auth production
+mode, Mongo replica set với credential app riêng và runtime cert/secrets trong
+.test-data bị ignore. Chỉ production Kong routes được mount, không route test thay
+thế hoặc production test hook. HTTPS client tin CA test, không tắt certificate
+validation/Secure. MFA seed trong DB fixture; hai client IP thật kiểm chứng rate
+limit/forged headers. Fault tests kiểm tra OPA down, connect/read timeout, no retry
+và Mongo down. Đây là HTTP integration, không phải frontend browser E2E.
+
+Runner cleanup đúng project nó tạo. Report/steps/sanitized logs ở thư mục runtime;
+CI không upload .env hoặc private key. `gateway-auth.yml` chạy Docker E2E và cleanup;
+`auth-features.yml` giữ hồi quy backend. Chưa chạy CI remote khi chưa được phép push.
+
+Rollback riêng route/proxy settings đã validate, giữ account/session/audit/index,
+không tắt OPA hoặc trust-all. Có thể đóng registration gate; không dùng down -v
+hoặc xóa network môi trường thật. Không triển khai production hoặc auto-merge.
+
+Contract: `contracts/openapi/auth-account.v1.yaml`; mẫu HTTP:
+`contracts/examples/gateway-auth.v1.json`. Đối chiếu
+[Kong Routes](https://developer.konghq.com/gateway/entities/route/),
+[configuration](https://developer.konghq.com/gateway/configuration/) và
+[DB-less reload](https://developer.konghq.com/gateway/db-less-mode/).

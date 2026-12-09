@@ -1,0 +1,15 @@
+{
+  "baseUrl": "https://localhost:8443/api/v1/auth",
+  "note": "Example host/port only. Trust the local test CA, never disable TLS validation. Frontend remains unchanged/demo.",
+  "sequence": [
+    { "method": "POST", "path": "/register", "headers": { "Origin": "https://localhost:8443", "Content-Type": "application/json" }, "body": { "fullName": "Gateway User", "email": "gateway@example.com", "password": "SyntheticPassword2026!", "confirmPassword": "SyntheticPassword2026!" }, "expectedStatus": 201, "cookieIssued": false },
+    { "method": "POST", "path": "/login", "headers": { "Origin": "https://localhost:8443" }, "body": { "email": "gateway@example.com", "password": "SyntheticPassword2026!" }, "expectedStatus": [200, 202], "note": "200 issues HttpOnly/Secure/SameSite=Strict tokenAdmin and csrfToken; 202 issues only an MFA challenge." },
+    { "method": "POST", "path": "/login/2fa", "headers": { "Origin": "https://localhost:8443" }, "body": { "challengeToken": "<challenge from 202>", "otp": "<current six-digit code>" }, "expectedStatus": 200, "note": "Only required for MFA; completion issues cookie and csrfToken." },
+    { "method": "GET", "path": "/me", "headers": { "Cookie": "tokenAdmin=<cookie issued by Auth>" }, "expectedStatus": 200 },
+    { "method": "GET", "path": "/csrf", "headers": { "Cookie": "tokenAdmin=<cookie issued by Auth>" }, "expectedStatus": 200 },
+    { "method": "POST", "path": "/logout", "headers": { "Origin": "https://localhost:8443", "Cookie": "tokenAdmin=<cookie issued by Auth>", "X-CSRF-Token": "<session-bound csrfToken>" }, "body": {}, "expectedStatus": 200, "note": "Clears cookie and revokes server session. Reusing the old cookie for me returns 401." }
+  ],
+  "errors": { "registrationDisabled": 403, "invalidInput": 400, "invalidCredentialsOrSession": 401, "originOrCsrfDenied": 403, "duplicateEmail": 409, "rateLimited": 429, "noEdgeRoute": 404, "httpsRequired": 426, "upstreamUnavailable": [502, 503], "upstreamTimeout": 504 },
+  "ownership": { "auth": "password, JWT, session, MFA, Origin, CSRF, CORS and rate limit", "gateway": "TLS, exact routes, bounded timeouts, no mutation retries and trustworthy forwarding", "tenant": "existing membership/course authorization; no changes" },
+  "notes": ["Registration gate defaults closed; no verified email or automatic membership.", "Auth API errors keep their original envelope. Gateway errors use Kong JSON; do not convert 5xx to user logout.", "After a timeout, the mutation might already be committed. Do not automatically replay login/register/logout.", "Internal/admin/health and other account APIs have no new public route."]
+}
