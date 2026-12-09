@@ -89,8 +89,15 @@ public class RedisExtractionWorker {
         if (registration.isEmpty() || !"D03_REGISTERED".equals(registration.get().getString("registration"))) {
             return Optional.empty();
         }
+        String duplicate = "DUPLICATE_OUTCOME_UNKNOWN";
+        if ("EXTRACTED".equals(registration.get().getString("state"))
+                || "PROCESSING".equals(registration.get().getString("state"))) {
+            duplicate = audits.observeDuplicate(stream, group, messageId, tenant, document, version, job);
+        }
         if ("EXTRACTED".equals(registration.get().getString("state"))) {
-            audits.observeTerminalRedelivery(stream, group, messageId, tenant, document, version, job);
+            if ("OTHER_SOURCE_EXTRACTION_COMMITTED".equals(duplicate)) {
+                audits.observeTerminalRedelivery(stream, group, messageId, tenant, document, version, job);
+            }
             return Optional.empty();
         }
         Optional<Document> reservation = reservations.reserveWithSource(tenant, document, version, job, owner,

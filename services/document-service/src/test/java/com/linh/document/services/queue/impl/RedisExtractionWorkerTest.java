@@ -354,6 +354,54 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
     }
 
+    @Test void namespaceAndSourceComponentsDoNotCollideOnSeparators() {
+        String unique = UUID.randomUUID().toString();
+        var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+        audits.observeInNamespace("ns:" + unique, "stream:a", "group", "1-0", "t", unique, 1, "job");
+        audits.observeInNamespace("ns", unique + ":stream", "a:group", "1-0", "t", unique, 1, "job");
+        Document first = new Document("stream", "stream:a").append("group", "group").append("messageId", "1-0")
+                .append("namespace", "ns:" + unique);
+        Document second = new Document("stream", unique + ":stream").append("group", "a:group").append("messageId", "1-0")
+                .append("namespace", "ns");
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", first)));
+        assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(new Document("_id", second)));
+    }
+
+    @Test void duplicateObservationsDistinguishSourceAndVerifyCommittedResult() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String payload = event("t", id, 1);
+        String group = "duplicate-" + UUID.randomUUID();
+        String token = "owner-" + id;
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0", payload, "worker", token).isPresent());
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0", payload, "worker", token).isPresent());
+        Document originalSource = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", "1-0");
+        Document originalAudit = mongo.getCollection("extraction_message_audit").find(new Document("_id", originalSource)).first();
+        assertEquals("SAME_SOURCE_IN_PROGRESS", originalAudit.get("duplicateObservation", Document.class).getString("classification"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "2-0", payload, "other", "other-" + id).isEmpty());
+        Document secondSource = new Document(originalSource).append("messageId", "2-0");
+        Document secondAudit = mongo.getCollection("extraction_message_audit").find(new Document("_id", secondSource)).first();
+        assertEquals("OTHER_SOURCE_IN_PROGRESS", secondAudit.get("duplicateObservation", Document.class).getString("classification"));
+        var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        var commit = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo,
+                new TransactionTemplate(new MongoTransactionManager(mongoFactory)), pages);
+        commit.commitSourceBound("t", id, 1, job, token, "worker", 1,
+                java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "synthetic")));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "3-0", payload, "other", "other2-" + id).isEmpty());
+        Document thirdSource = new Document(originalSource).append("messageId", "3-0");
+        Document thirdAudit = mongo.getCollection("extraction_message_audit").find(new Document("_id", thirdSource)).first();
+        assertEquals("OTHER_SOURCE_EXTRACTION_COMMITTED", thirdAudit.get("duplicateObservation", Document.class).getString("classification"));
+        assertEquals("TERMINAL_REDELIVERY", thirdAudit.getString("classification"));
+        assertEquals("OBSERVED", thirdAudit.getString("decision"));
+        assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1L, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+        assertEquals("SAME_SOURCE_EXTRACTION_COMMITTED", audits.observeDuplicate(DocumentContract.INGEST_STREAM, group, "1-0", "t", id, 1, job));
+        assertEquals("EXTRACTION_COMMITTED", mongo.getCollection("extraction_message_audit").find(new Document("_id", originalSource)).first().getString("decision"));
+    }
+
     @Test void terminalRedeliveryHasSeparateSourceObservationAndPreservesBudget() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
@@ -363,7 +411,8 @@ class RedisExtractionWorkerTest {
         assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0", event("t", id, 1), "w", "r").isEmpty());
         Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group).append("messageId", "1-0");
         Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
-        assertEquals("TERMINAL_REDELIVERY", audit.getString("classification"));
+        assertEquals("DUPLICATE_OUTCOME_UNKNOWN", audit.get("duplicateObservation", Document.class).getString("classification"));
+        assertEquals("UNVERIFIED", audit.get("duplicateObservation", Document.class).getString("verification"));
         assertEquals("OBSERVED", audit.getString("decision"));
         assertEquals(3, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
         assertEquals(3L, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));

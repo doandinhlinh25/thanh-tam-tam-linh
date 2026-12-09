@@ -88,6 +88,88 @@ public class ExtractionMessageAuditRepository {
     }
 
     /**
+     * Ghi nhận duplicate dựa trên snapshot của ledger, document, job và kết quả đã commit.
+     * Kết quả là observation, không phải quyền ACK hoặc khẳng định ownership hiện tại.
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId source message
+     * @param tenant tenant khai báo
+     * @param document document khai báo
+     * @param version phiên bản khai báo
+     * @param job logical job
+     * @return classification đã quan sát, hoặc UNKNOWN nếu không đủ bằng chứng
+     */
+    public String observeDuplicate(String stream, String group, String messageId, String tenant,
+            String document, int version, String job) {
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        String classification;
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var db = factory.getMongoDatabase();
+                Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("registration", "D03_REGISTERED");
+                Document ledger = db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, identity).first();
+                Document doc = db.getCollection(DocumentsRepository.DOCUMENTS).find(session,
+                        new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
+                                .append("status", "PROCESSING")).first();
+                classification = "DUPLICATE_OUTCOME_UNKNOWN";
+                if (ledger != null && doc != null && ledger.get("reservationSource") instanceof Document ownerSource
+                        && ledger.get("fencingToken") instanceof Number && ledger.getString("reservationId") != null
+                        && ledger.getString("ownerId") != null) {
+                    String token = ledger.getString("reservationId");
+                    Document jobIdentity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                            .append("documentVersion", version).append("status", "PROCESSING").append("attemptToken", token)
+                            .append("ownerId", ledger.getString("ownerId")).append("fencingToken", ledger.get("fencingToken"));
+                    if (db.getCollection(DocumentsRepository.JOBS).find(session, jobIdentity).first() != null) {
+                        boolean sameSource = ownerSource.equals(source);
+                        if ("PROCESSING".equals(ledger.getString("state"))) {
+                            Document current = new Document(identity).append("state", "PROCESSING").append("reservationId", token)
+                                    .append("$expr", new Document("$gt", java.util.List.of("$leaseUntil", "$$NOW")));
+                            if (db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, current).first() != null) {
+                                classification = sameSource ? "SAME_SOURCE_IN_PROGRESS" : "OTHER_SOURCE_IN_PROGRESS";
+                            }
+                        } else if ("EXTRACTED".equals(ledger.getString("state"))
+                                && token.equals(ledger.getString("extractionOperationId"))
+                                && ledger.get("extractionPageCount") instanceof Number pageCount
+                                && pageCount.longValue() > 0 && doc.get("pageCount") instanceof Number docCount
+                                && docCount.longValue() == pageCount.longValue()) {
+                            Document pageFilter = new Document("tenantId", tenant).append("documentId", document)
+                                    .append("documentVersion", version).append("jobId", job).append("extractionOperationId", token);
+                            Document pageScope = new Document("tenantId", tenant).append("documentId", document)
+                                    .append("documentVersion", version);
+                            Document auditFilter = new Document("_id", ownerSource).append("tenantId", tenant)
+                                    .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                                    .append("reservationId", token).append("ownerId", ledger.getString("ownerId"))
+                                    .append("fencingToken", ledger.get("fencingToken")).append("decision", "EXTRACTION_COMMITTED");
+                            if (db.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pageFilter) == pageCount.longValue()
+                                    && db.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pageScope) == pageCount.longValue()
+                                    && db.getCollection(COLLECTION).find(session, auditFilter).first() != null) {
+                                classification = sameSource ? "SAME_SOURCE_EXTRACTION_COMMITTED" : "OTHER_SOURCE_EXTRACTION_COMMITTED";
+                            }
+                        }
+                    }
+                }
+                session.commitTransaction();
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abort) { error.addSuppressed(abort); }
+                throw error;
+            }
+        }
+        Document filter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
+        Document result = new Document("classification", classification).append("verification",
+                "DUPLICATE_OUTCOME_UNKNOWN".equals(classification) ? "UNVERIFIED" : "VERIFIED");
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+                new Document("$addToSet", new Document("classifications", result))
+                        .append("$set", new Document("duplicateObservation", result))
+                        .append("$currentDate", new Document("duplicateObservedAt", true)));
+        return classification;
+    }
+
+    /**
      * Ghi observation ledger đã trích xuất, không tạo quyết định terminal hoặc ACK.
      * @param stream source stream
      * @param group consumer group
