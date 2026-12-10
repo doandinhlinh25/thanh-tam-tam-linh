@@ -81,3 +81,15 @@
 - Limits: no successful profile login/signup/MFA or browser trust installation claimed; browser Auth evidence uses fixtures. No lint script/OPA executable exists for separate checks. The production full-stack gateway fixture was not run.
 - Evidence: `.test-data/local-auth-test-20261210/` and the generated runtime directory; ignored, private and not staged. Test output changes are task documentation only. No push, remote PR, merge, deployment or Review was performed.
 - Recommended next action: `$review` for PR A.
+
+### Review — 2026-12-10 — Codex
+
+- Decision: **REQUEST CHANGES** at `446e3d55efa9588659e8e4f7becfdf12940a4d6c`; implementation remains unchanged.
+- Report: `docs/reports/2026-12-10/2026-12-10-auth-local-review.md`.
+- R1 — Confirmed defect, Medium: disabling Nginx access logs leaves request/query-bearing error logs enabled. An upstream-failure reproduction retained a synthetic token query through the actual CLI sanitizer, so exported evidence is not reliably sanitized (AC8 fails).
+- R2 — Confirmed defect, Medium: down/status depend on valid Origin/trust and Compose startup-required values. Invalid proxy configuration or an empty JWT value prevents the documented shutdown recovery (AC2 recovery path fails).
+- S1 — Low suggestion: keep narrow behavior regressions in the repository and distinguish Kong no-route responses from backend fallback 404 in committed smoke.
+- Verified strengths: planned diff scope, exact HTTPS Kong/Auth contract, closed registration, least-privilege DB configuration, verified TLS and sequential builds. The 346 Test results and 16 runtime assertions have matching logs/command records; their coverage missed the two failure paths above.
+- Fresh checks: remote SHA remains `f892dff`; diff check and local-auth check pass; 9 gateway config tests pass. Synthetic error-log and invalid-config shutdown probes confirm R1/R2. No real credentials were used or exposed in those probes.
+- Only the review report and handoff are written in this stage. No plan/source/test/config fix, remote PR, push, merge or deployment was performed. Disposable probe container removed; no task containers/networks left; volume and user work preserved.
+- Next action: `$cook` to fix R1/R2, then focused Test and Review. Prior Test PASS covers its executed cases and does not override these review findings.
