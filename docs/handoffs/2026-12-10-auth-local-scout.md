@@ -119,3 +119,28 @@
 - OPA standalone test is blocked because `opa` is not installed; OPA is unchanged and root gateway checks passed. No lint script exists. Live successful login/signup/MFA and browser CA installation remain outside PR A.
 - No product source, API contract, dependency, production gateway, push, merge, deployment or user-data cleanup occurred.
 - Next stage: `$review`.
+
+### Corrective Review — 2026-12-10 — Codex
+
+- Decision: **APPROVE WITH CONDITIONS** for HEAD `e76512f`; report:
+  `docs/reports/2026-12-10/2026-12-10-auth-local-review-fixes-review.md`.
+- The two confirmed defects from the first Review are resolved: request-bearing
+  proxy diagnostics are discarded/allowlisted, and `status`/`down` recover from
+  invalid startup configuration through project-label ownership checks. S1 route
+  smoke is also covered by committed regression tests.
+- All AC1–AC10 are verified by the actual diff and Test evidence. Root (94), FE
+  (221 plus browser/deployment/artifact suites) and local-auth (16) checks pass;
+  actual runtime smoke, route boundaries, TLS, Mongo role, privacy markers and
+  retained-volume cleanup pass. OPA standalone execution remains unavailable
+  because `opa` is not installed; no OPA source changed.
+- Review concern, Medium: lifecycle accepts `dead`/`removing` container states
+  but routes every accepted ID through one `docker stop` call without direct
+  state-specific regression coverage. Paused/exited stop succeeded on Docker
+  29.8.1, so this is unverified hardening, not a reproduced defect.
+- Review suggestion, Low: the real lifecycle regression creates networks/volume
+  before entering `try/finally`, so partial setup failure could leak disposable
+  resources.
+- Conditions before integration: define/test state-specific recovery for
+  `dead`/`removing`, and protect fixture setup with cleanup. Then rerun focused
+  lifecycle tests and review the resulting diff. No implementation was changed
+  during Review; no push, merge, deployment or PR publication occurred.
