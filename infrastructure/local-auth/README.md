@@ -69,6 +69,11 @@ interpolation. Before shutdown, container labels must match this worktree and
 profile; network labels must match this project's known networks. A foreign or
 ambiguous identity stops recovery before any removal. Build, startup and smoke
 continue to require the full valid configuration.
+Recovery handles `paused` containers by unpausing before stop, removes stable
+`created`/`exited`/`dead` containers directly, and stops `running`/`restarting`
+containers before removal. It refuses a `removing` container and asks the operator
+to retry after Docker finishes the concurrent removal, so it never reports partial
+cleanup as success.
 
 Run the committed helper regressions without Docker:
 

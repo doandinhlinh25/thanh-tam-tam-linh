@@ -1,6 +1,7 @@
 # Cook: PR A review fixes — 2026-12-10
 
-Status: **DONE for corrective implementation** at code commit `853a294`.
+Status: **DONE for corrective implementation** at code commits `5c8a494` and
+`00e2a13`.
 Focused Test and re-review remain pending. This does not replace the previous
 Review decision of REQUEST CHANGES.
 
@@ -34,6 +35,8 @@ Local commits, each after its focused verification:
 1. `779edd8` — exclude request data from proxy diagnostics.
 2. `eb25d93` — recover independently of startup configuration.
 3. `853a294` — distinguish gateway route rejection from backend fallback 404.
+4. `5c8a494` — handle Docker container recovery states explicitly.
+5. `00e2a13` — cover every accepted recovery state and protect Docker fixture cleanup.
 
 T0-T5 remain implemented. R1/R2 and S1 have no outstanding implementation work.
 Small necessary additions are a diagnostics helper and tracked regression files;
@@ -79,6 +82,25 @@ The route regression uses a CA-verified synthetic HTTPS server: Kong-shaped
 no-route responses pass, while generic backend 404s and even no-route text with
 an upstream-latency header fail immediately. This test validates the smoke's
 assertions; the separate actual-profile smoke validates Kong routing.
+
+## Follow-up for review conditions
+
+The lifecycle conditions from the corrective Review were implemented and verified:
+
+- `running`/`restarting` containers are stopped then removed; `paused` containers
+  are unpaused, stopped and removed; `created`/`exited` containers are removed
+  directly; `dead` containers use `docker rm --force`; `removing` containers stop
+  recovery before logs or mutation and request a retry after Docker finishes.
+- The focused lifecycle test covers all seven accepted states and the real Docker
+  fixture now pauses its owned container before recovery. Setup cleanup tracks each
+  successfully created network and volume, so partial setup failures do not leak
+  resources.
+- `LOCAL_AUTH_TEST_WEB_IMAGE=thanh-tam-auth-local-e7123c9e-web:latest node --test
+  --test-concurrency=1 infrastructure/local-auth/test/lifecycle.test.mjs` passed
+  **20/20**, with Docker enabled and zero skips.
+
+The implementation and focused verification are complete. Formal `$test` and the
+independent `$review` re-run remain separate next stages.
 
 ## Failure found and corrected during Cook
 

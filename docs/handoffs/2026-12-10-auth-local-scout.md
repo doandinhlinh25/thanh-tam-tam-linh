@@ -144,3 +144,15 @@
   `dead`/`removing`, and protect fixture setup with cleanup. Then rerun focused
   lifecycle tests and review the resulting diff. No implementation was changed
   during Review; no push, merge, deployment or PR publication occurred.
+
+### Corrective Cook follow-up — 2026-12-10 — Codex
+
+- Status: **DONE for the Review conditions** at `5c8a494` and `00e2a13`.
+- Recovery now handles `running`/`restarting`, `paused`, `created`/`exited`, and
+  `dead` with state-specific Docker operations; `removing` is rejected before
+  logs or mutation and asks for a retry after the concurrent removal completes.
+- The real Docker fixture pauses its owned container, and setup cleanup removes
+  only resources whose creation succeeded. The focused lifecycle suite passed
+  **20/20** with Docker enabled and zero skips.
+- README, source and regression tests are committed. Formal `$test` and the
+  independent `$review` re-run are still pending; no push or PR was created.
