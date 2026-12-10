@@ -71,7 +71,9 @@ export async function smoke(env) {
       ["POST", "/api/admin/account/login"]
     ]) {
       const result = await probe(path, method);
-      verify(`${method} ${path} has no public Kong route`, result.status === 404 && typeof result.json?.message === "string" && noCookie(result));
+      verify(`${method} ${path} has no public Kong route`, result.status === 404 &&
+        result.json?.message === "no Route matched with those values" &&
+        result.headers["x-kong-upstream-latency"] === undefined && noCookie(result));
     }
     result = "PASS";
     console.log("PR A smoke passed; live login/signup/MFA journeys remain PR B/C.");
