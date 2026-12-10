@@ -127,6 +127,8 @@ async function recover(command) {
   if (command === "status") {
     summary = containers.map(item => `${item.labels["com.docker.compose.service"]}: ${item.state}${item.health ? ` (${item.health})` : ""}\n`).join("") || "No containers for the local Auth project.\n";
   } else {
+    if (containers.some(item => item.state === "removing"))
+      throw new Error("A local Auth container is already being removed; retry down after Docker finishes");
     let logs = "";
     for (const item of containers) {
       logs += await run("docker", ["logs", "--tail", "200", item.id], { quiet: true, formatLine: requestLogLine, timeout: 30000 })
@@ -134,11 +136,18 @@ async function recover(command) {
     }
     await writeFile(evidencePath(env, "runtime"), logs, { mode: 0o600 })
       .catch(() => console.error("Could not save runtime evidence; continuing project-scoped shutdown"));
-    if (containers.length) {
-      const ids = containers.map(item => item.id);
-      await run("docker", ["stop", "--time", "10", ...ids], { quiet: true, timeout: 30000 + 10000 * ids.length });
-      await run("docker", ["rm", ...ids], { quiet: true, timeout: 30000 });
-    }
+    const active = containers.filter(item => ["restarting", "running"].includes(item.state));
+    const paused = containers.filter(item => item.state === "paused");
+    const removable = containers.filter(item => ["created", "exited"].includes(item.state));
+    const dead = containers.filter(item => item.state === "dead");
+    for (const item of paused)
+      await run("docker", ["unpause", item.id], { quiet: true, timeout: 30000 });
+    const stoppable = [...active, ...paused];
+    if (stoppable.length)
+      await run("docker", ["stop", "--time", "10", ...stoppable.map(item => item.id)], { quiet: true, timeout: 30000 + 10000 * stoppable.length });
+    const removableIds = [...stoppable, ...removable].map(item => item.id);
+    if (removableIds.length) await run("docker", ["rm", ...removableIds], { quiet: true, timeout: 30000 });
+    if (dead.length) await run("docker", ["rm", "--force", ...dead.map(item => item.id)], { quiet: true, timeout: 30000 });
     if (networks.length) await run("docker", ["network", "rm", ...networks.map(item => item.id)], { quiet: true, timeout: 30000 });
     summary = `Removed ${containers.length} project containers and ${networks.length} project networks; volumes retained.\n`;
   }
