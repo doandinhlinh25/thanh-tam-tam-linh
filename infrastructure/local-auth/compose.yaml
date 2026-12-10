@@ -133,6 +133,7 @@ services:
     networks:
       edge:
         ipv4_address: ${WEB_INTERNAL_IP:?Run local-auth init}
+      browser: {}
     healthcheck:
       test: [CMD, curl, --fail, --silent, --show-error, --cacert, /run/tls/ca.pem, --resolve, 'localhost:443:127.0.0.1', 'https://localhost/healthz']
       interval: 5s
@@ -141,6 +142,8 @@ services:
       start_period: 10s
 
 networks:
+  # Only web joins this bridge so Docker can publish its loopback HTTPS port.
+  browser: {}
   edge:
     internal: true
     ipam:

@@ -11,6 +11,7 @@ const envFile = join(runtimeRoot, "local.env");
 const composeFile = join(root, "infrastructure/local-auth/compose.yaml");
 const buildOrder = ["auth-service", "kong", "web"];
 const secret = (bytes = 32) => randomBytes(bytes).toString("hex");
+const evidencePath = (env, step) => join(env.LOCAL_AUTH_DATA, `${step}-${Date.now()}.log`);
 
 // Redact complete lines so a value split between output chunks cannot leak.
 function redact(output, env) {
@@ -119,11 +120,16 @@ async function init() {
 
 async function check() {
   const env = await loadRuntime();
+  const production = await readFile(join(root, "infrastructure/gateway/kong/kong.yml"), "utf8");
+  const section = production.split("\n  - name: auth-service\n")[1]?.split("\n  - name: ")[0];
+  const local = await readFile(join(root, "infrastructure/local-auth/kong.yml"), "utf8");
+  const expected = '_format_version: "3.0"\n_transform: true\n\nservices:\n  - name: auth-service\n' + (section || "").trimEnd() + "\n";
+  if (!section || local !== expected) throw new Error("Local Auth routes drifted from the checked-out main contract; reconcile before starting");
   await run("docker", [...composeArgs(env), "config", "--quiet"], { env });
   for (const host of ["localhost", "kong"]) await run("openssl", ["verify", "-CAfile", join(env.LOCAL_AUTH_DATA, "ca.pem"),
     "-verify_hostname", host, join(env.LOCAL_AUTH_DATA, "cert.pem")], { quiet: true });
   await run("openssl", ["x509", "-in", join(env.LOCAL_AUTH_DATA, "cert.pem"), "-noout", "-checkend", "0"], { quiet: true });
-  console.log("Local Auth configuration and TLS checks passed.");
+  console.log("Local Auth configuration, exact routes and TLS checks passed.");
   return env;
 }
 
@@ -137,7 +143,7 @@ async function main() {
       const log = join(env.LOCAL_AUTH_DATA, "build-order.log");
       await appendFile(log, `${new Date().toISOString()} START ${service}\n`, { mode: 0o600 });
       try {
-        await run("docker", [...composeArgs(env), "build", service], { env, evidence: join(env.LOCAL_AUTH_DATA, `build-${service}.log`) });
+        await run("docker", [...composeArgs(env), "build", service], { env, evidence: evidencePath(env, `build-${service}`) });
         await appendFile(log, `${new Date().toISOString()} PASS ${service}\n`);
       } catch (error) {
         await appendFile(log, `${new Date().toISOString()} FAIL ${service}\n`);
@@ -149,10 +155,30 @@ async function main() {
   if (extra.length) throw new Error("This command does not accept additional arguments");
   if (command === "init") return init();
   if (command === "check") return check();
-  if (command !== "status" && command !== "down") throw new Error("Use init, check, build [service], status or down");
+  if (command === "up") {
+    const env = await check();
+    // Pull only the pinned database image. Application images must already exist.
+    await run("docker", [...composeArgs(env), "pull", "--policy", "missing", "mongo"], { env, evidence: evidencePath(env, "pull") });
+    await run("docker", [...composeArgs(env), "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "240"], { env, evidence: evidencePath(env, "up"), timeout: 300000 });
+    console.log(`Local Auth is ready at ${env.AUTH_ORIGIN}.`);
+    return;
+  }
+  if (command === "smoke") {
+    const env = await check();
+    const { smoke } = await import("./smoke.mjs");
+    return smoke(env);
+  }
+  if (command !== "status" && command !== "down") throw new Error("Use init, check, build [service], up, status, smoke or down");
   // status/down remain available when a certificate has expired or config is incomplete.
   const env = await loadRuntime();
-  await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], { env });
+  if (command === "down") {
+    await run("docker", [...composeArgs(env), "logs", "--no-color", "--tail", "200"], {
+      env, quiet: true, evidence: evidencePath(env, "runtime")
+    }).catch(() => console.error("Could not capture logs; continuing project-scoped shutdown"));
+  }
+  await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], {
+    env, evidence: evidencePath(env, command)
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)

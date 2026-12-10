@@ -27,13 +27,20 @@ MFA keys, and local TLS material under the already ignored `.test-data/local-aut
 The host directory is private (`0700`), and the environment file is `0600`.
 Initialization refuses to replace existing credentials. Do not print Compose's
 resolved configuration, commit this directory or copy these values into a Vite
-environment file. Build logs and command evidence stay in this ignored directory.
+environment file. Build logs and command evidence stay in this ignored directory;
+each attempt gets a timestamp so retries retain earlier failure evidence.
+The read-only leaf-key mount is `0644` for the non-root Kong process; the enclosing
+host directory remains `0700`, and the CA signing key remains `0600` and unmounted.
+`check` compares local Auth routes with the checked-out production declaration and
+rejects drift. `up` pulls only the pinned Mongo image if it is missing.
 
 Only `https://localhost:3043` is published, bound to IPv4 loopback. Auth, MongoDB
 and Kong have no host ports. Auth uses production cookie settings, trusts only
 the Kong peer `/32`, and keeps registration disabled. Separate internal edge and
 database networks exclude the unrelated platform services. The browser uses
 same-origin `/api`; the web proxy verifies Kong's certificate with the local CA.
+Only web also joins a host-facing bridge: Docker cannot publish a port from a
+container attached exclusively to internal networks. The port remains loopback-only.
 
 The local CA is not installed in the OS/browser automatically. For a host probe,
 use the CA file printed by `init` with `curl --cacert <ca-file>`; `smoke` loads it
