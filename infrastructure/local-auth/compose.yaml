@@ -38,6 +38,78 @@ services:
     networks: [database]
     restart: "no"
 
+  auth-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/auth-service"
+    depends_on:
+      mongo-init: {condition: service_completed_successfully}
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      MONGODB_URI: mongodb://${AUTH_MONGO_USERNAME}:${AUTH_MONGO_PASSWORD}@mongo:27017/auth_local?authSource=auth_local&replicaSet=local-auth-rs
+      JWT_SECRET: ${JWT_SECRET:?Run local-auth init}
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN:?Run local-auth init}
+      AUTH_MFA_ENCRYPTION_KEY: ${AUTH_MFA_ENCRYPTION_KEY:?Run local-auth init}
+      AUTH_MFA_KEY_ID: local-auth-v1
+      AUTH_MFA_ISSUER: Thanh Tam Local Auth
+      ALLOWED_ORIGINS: ${AUTH_ORIGIN:?Run local-auth init}
+      APP_URL: ${AUTH_ORIGIN:?Run local-auth init}
+      AUTH_REGISTRATION_ENABLED: "false"
+      AUTH_TRUSTED_PROXY_CIDRS: ${AUTH_TRUSTED_PROXY_CIDRS:?Run local-auth init}
+      SUPER_ADMIN_ID: ${SUPER_ADMIN_ID:?Run local-auth init}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:?Run local-auth init}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:?Run local-auth init}
+    networks:
+      edge:
+        ipv4_address: ${AUTH_INTERNAL_IP:?Run local-auth init}
+      database: {}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  kong:
+    build:
+      context: ../gateway/kong
+      args:
+        KONG_BASE_IMAGE: ${KONG_IMAGE:?Run local-auth init}
+    depends_on:
+      auth-service: {condition: service_healthy}
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_PLUGINS: bundled,opa-authorizer
+      KONG_ROUTER_FLAVOR: traditional_compatible
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ADMIN_LISTEN: 127.0.0.1:8001
+      KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
+      KONG_SSL_CERT: /etc/kong/tls/cert.pem
+      KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
+      KONG_TRUSTED_IPS: ""
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_ADMIN_ACCESS_LOG: "off"
+    volumes:
+      - ./kong.yml:/etc/kong/kong.yml:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/cert.pem:/etc/kong/tls/cert.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/key.pem:/etc/kong/tls/key.pem:ro
+    networks:
+      edge:
+        ipv4_address: ${KONG_INTERNAL_IP:?Run local-auth init}
+    healthcheck:
+      test: [CMD, kong, health]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
 networks:
   edge:
     internal: true
