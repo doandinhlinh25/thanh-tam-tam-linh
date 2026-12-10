@@ -21,6 +21,7 @@ This skill is **read-only** for implementation code. Do not fix anything during 
 
 1. **Scope.** Compare the changed files against the plan. Flag unplanned changes, dead code, debug leftovers, duplicated logic, and stray formatting churn.
 2. **Correctness.** Check each acceptance criterion against the code, not against the reports.
+   For workspace governance, inspect the task Resource Inventory, ownership and shared use, backup manifest/recovery evidence when applicable, CLEANUP readiness, resource-specific destructive approvals, and CLOSED criteria. REVIEW PASS never authorizes integration, push, or deletion.
 3. **Risk areas.** Review these where they apply:
    - Authorization boundaries and tenant isolation (see `docs/architecture/`)
    - Input validation and error handling

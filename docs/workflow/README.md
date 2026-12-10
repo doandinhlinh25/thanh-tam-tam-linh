@@ -1,6 +1,6 @@
 # Project skills workflow
 
-Six Codex skills under [`.agents/skills/`](../../.agents/skills/README.md) split work into stages. Each stage has one job, writes its artifact to `docs/`, and stops for the user to choose the next step.
+Six Codex skills under [`.agents/skills/`](../../.agents/skills/README.md) define the authorized work stages. Each stage has one job, writes its artifact to `docs/`, and stops for the user to choose the next step. CLEANUP is the seventh lifecycle stage, described below; it does not grant permission to delete.
 
 ```text
  $scout ──► $brainstorm ──► $plan ──► $cook ──► $test ──► $review
@@ -9,7 +9,7 @@ Six Codex skills under [`.agents/skills/`](../../.agents/skills/README.md) split
     └─ stale ────┘─────────────────┘      └─────────┴──────────┘
                                                                │ APPROVE
                                                                ▼
-                                          accepted → commit/PR only if authorized
+                               accepted → authorized integration/verify → CLEANUP → CLOSED
 ```
 
 | Skill | Writes code? | Main artifact | Gate before the next stage |
@@ -73,3 +73,19 @@ The following always require explicit user authorization:
 - Substantial scope expansion
 
 Never put secrets in reports or handoffs.
+
+## CLEANUP lifecycle stage
+
+The six work stages above and their user approval gates remain unchanged. After REVIEW, perform integration, merge, push, and VERIFY only when required by the task and explicitly authorized. REVIEW PASS grants none of those permissions. Then run CLEANUP before marking the task CLOSED.
+
+CLEANUP has three steps:
+
+1. **CLEANUP-ASSESS:** inventory task-owned resources; verify ownership, Git state (including staged, unstaged, untracked and ignored files, unintegrated commits and ancestry), shared usage, recovery options, and relevant remote evidence. Classify each resource and propose handling.
+2. **CLEANUP-APPROVAL:** present exact resource identifiers/paths, owner, evidence, proposed operation and recovery method. Destructive operations require explicit approval for the specific resource and operation. No earlier stage approval grants deletion permission.
+3. **CLEANUP-EXECUTE-VERIFY:** recheck state immediately before acting; perform only the approved operation; stop and reassess if the resource changed; verify the result and update the task handoff.
+
+Resource states: `KEEP`, `ARCHIVE`, `DELETE_CANDIDATE`, `DELETE_APPROVED`, `DELETED_VERIFIED`, `SHARED_IN_USE`, `OWNERSHIP_UNVERIFIED`, `BLOCKED`. Cleanup states: `CLEANUP_PENDING`, `CLEANUP_PLAN_DRAFT`, `CLEANUP_AWAITING_APPROVAL`, `CLEANUP_APPROVED`, `CLEANUP_PARTIAL`, `CLEANUP_BLOCKED`, `CLEANUP_PASS`. Retention expiry triggers review, never automatic deletion. A task with no created resources records that assessment in its handoff. Tasks without merge/push use their approved task-specific end condition; canceled tasks require a separate approved preservation/handling decision.
+
+Mark `CLOSED` only after the work is accepted, required authorized integration/verification is complete, resources are inventoried and assessed, retained resources have an owner/purpose/retention condition, approved deletions are verified, handoffs are accepted, and no in-scope blocker remains. Do not report `CLOSED` while CLEANUP is blocked.
+
+New worktrees, backups, generated test data, test artifacts, and temporary directories must use the approved centralized workspace root. Do not create them if that root is not configured/approved; request an approved location or exception. Existing resources are not moved or deleted retroactively; G02 owns their inventory and handling proposal.

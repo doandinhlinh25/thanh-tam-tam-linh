@@ -18,7 +18,7 @@ These skills are scoped to this repository. The [discovery report](../../docs/en
 
 ## General workflow skills
 
-These six stage skills apply to any task in the repository: backend, infrastructure, docs, or frontend. The [workflow guide](../../docs/workflow/README.md) has the diagram, artifact paths, and templates. For frontend features, `frontend-feature-workflow` still defines the stage content. Its BA and Analyze stages correspond to `brainstorm`, and `review` follows its Test stage.
+These six work-stage skills apply to any task in the repository: backend, infrastructure, docs, or frontend. CLEANUP is the seventh lifecycle stage and is governed by the [workflow guide](../../docs/workflow/README.md); it is not permission to delete. The workflow guide has the diagram, artifact paths, templates, and CLEANUP procedure. For frontend features, `frontend-feature-workflow` still defines the stage content. Its BA and Analyze stages correspond to `brainstorm`, and `review` follows its Test stage.
 
 | Skill | Use when |
 | --- | --- |

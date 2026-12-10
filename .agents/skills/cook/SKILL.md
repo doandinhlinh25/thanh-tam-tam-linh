@@ -23,6 +23,7 @@ If no approved plan exists for a substantial change, stop and recommend `$plan`.
 2. Inspect existing tracked, staged, and untracked changes in the files you will edit (`git diff -- <path>`). Build on them. Never discard, reset, stash, overwrite, or revert them without explicit authorization.
 3. Branch policy: follow the plan's policy. For frontend features, use `frontend-git-flow`. Never switch branches in a dirty worktree when that would carry or mix someone else's changes. If the required branch cannot be established safely, stop and ask.
 4. Parallel work: edit only the files your coordination row owns. Re-read the coordination record before you touch a shared file. Never assume another worktree's changes are present here.
+5. Before creating a resource, inspect existing resources and worktrees for safe reuse, verify ownership, and register it in the task handoff/coordination record. Prefer Git worktree over clone/copy. Use only the approved centralized workspace root. Avoid redundant backups; assess recovery and record required manifests. Preserve other tasks' files, untracked data, branches, and services.
 
 ## Implementation
 
@@ -35,6 +36,8 @@ If no approved plan exists for a substantial change, stop and recommend `$plan`.
 ## Approval-gated operations
 
 Do not do any of the following without explicit authorization for this task: commit, push, merge, rewrite history, deploy, publish, run destructive data operations, or add a paid service or external dependency.
+
+Do not delete or move resources during implementation unless the exact operation and resource have separate approval. Earlier stage approval does not authorize cleanup. Follow repository workspace governance and the task handoff inventory.
 
 ## Output
 

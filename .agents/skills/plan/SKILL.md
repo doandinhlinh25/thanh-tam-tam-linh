@@ -30,6 +30,7 @@ If no direction has been approved and design choices remain open, stop and recom
 7. **Parallelism.** Mark which tasks can run in parallel and which files they share. If more than one agent will work on the task, create `docs/handoffs/<task-id>-coordination.md` from [the coordination template](../../../docs/workflow/templates/coordination.md), giving each agent exclusive ownership of its files.
 8. Name the specialist skills that `$cook` must open, for example `frontend-ui-engineering` or `frontend-api-integration`, and the branch policy. For frontend work, the policy is `frontend-git-flow`.
 9. Give the rollback or recovery steps.
+10. Inventory proposed worktrees, backups, generated test data, artifacts, and temporary directories: task ID, owner, purpose, approved workspace path, source, branch/baseline, reuse check, sharing, retention, and CLEANUP condition. Do not plan new resources until an approved centralized root is configured. Follow the repository governance for backup manifests and resource states.
 
 ## Approval gate
 
