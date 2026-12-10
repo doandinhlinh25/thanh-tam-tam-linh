@@ -67,3 +67,17 @@
 - Cleanup: only task containers/networks removed; Mongo volume, credentials, certificates and ignored sanitized evidence retained. Other worktrees/untracked files preserved.
 - Limits: no successful login/signup/MFA, browser trust or formal Test/Review claim; root/FE unit suites not run in Cook. Existing dependency audit warnings are recorded without upgrading dependencies.
 - Outstanding approved implementation tasks: none. Recommended next stage: `$test` for PR A; PR B/C remain separate.
+
+### Test — 2026-12-10 — Codex
+
+- Status: **PASS for PR A** at `a6752580f3c31758bd3799f77d49e9eca1c48347`; all 10 criteria in plan section 10 have evidence. Review remains pending.
+- Report: `docs/reports/2026-12-10/2026-12-10-auth-local-test.md`.
+- Actual diff, clean Git state, commit file lists, manifests, profile scripts/template and production route inputs were inspected. Remote main still returned `f892dff`. No product source, contract, dependency version or safeguard was changed during Test.
+- Root: build/typecheck pass; `npm test` passes 94 tests with no skips, including the actual Mongo standalone rejection case missing from Cook evidence.
+- FE: typecheck/build pass; 221 unit/component tests, 14 Auth browser fixtures, 7 demo/disabled browser checks, 8 Docker/Vite/Nginx deployment checks and 2 synthetic artifact checks pass.
+- Profile: fresh-init/anti-overwrite/private modes, route/trust/cert validation, sequential build/fail-stop/redaction, stopped-runtime failure, retained-volume startup, 16 live anonymous/gate checks, expanded route/Origin/DB-role checks, 9 invalid-config startups, exact-template TLS/header checks and cleanup all pass. Auth → Kong → web builds ran one at a time with no OOM.
+- One ignored proxy test helper initially reused its valid default CA for a negative probe; the test input was corrected to the system CA and the full test passed. Both attempt logs remain in ignored evidence; no implementation failure was concealed or fixed by weakening a test.
+- Cleanup verified only task containers/networks were removed, the Mongo volume was retained and original unrelated containers survived. Diff/log/bundle credential scans pass.
+- Limits: no successful profile login/signup/MFA or browser trust installation claimed; browser Auth evidence uses fixtures. No lint script/OPA executable exists for separate checks. The production full-stack gateway fixture was not run.
+- Evidence: `.test-data/local-auth-test-20261210/` and the generated runtime directory; ignored, private and not staged. Test output changes are task documentation only. No push, remote PR, merge, deployment or Review was performed.
+- Recommended next action: `$review` for PR A.

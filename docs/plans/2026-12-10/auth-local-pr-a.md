@@ -136,16 +136,16 @@ PR A deliberately does not claim successful login, signup or MFA. Those checks m
 
 ## 10. Acceptance criteria
 
-- [ ] AC1 Cook starts from clean GitHub main f892dff7be904597916f3c392726dc56b7758ff1.
-- [ ] AC2 Profile contains only Mongo/Auth/Kong/FE with unique runtime data and bounded cleanup.
-- [ ] AC3 Kong exposes only approved Auth operations over HTTPS, retries disabled and current timeouts/trusted-proxy semantics.
-- [ ] AC4 Auth requires replica set, JWT/service values, Origin/App URL and valid MFA encryption; missing prerequisites fail.
-- [ ] AC5 Registration defaults closed and smoke proves REGISTRATION_DISABLED without cookie.
-- [ ] AC6 FE is built with real Auth enabled and uses same-origin /api to Kong; no direct Auth URL or secret bundled.
-- [ ] AC7 Local HTTPS edge and Kong upstream are CA-verified and preserve cookie/Origin/CSRF.
-- [ ] AC8 Static/config/anonymous smoke passes and evidence has no secrets, cookies, JWTs or keys.
-- [ ] AC9 Each PR A checkpoint is a focused commit with its named check before the next checkpoint.
-- [ ] AC10 Reports distinguish PR A PASS from PR B/C blocked live journeys; no login/MFA/signup success is claimed here.
+- [x] AC1 Cook starts from clean GitHub main f892dff7be904597916f3c392726dc56b7758ff1.
+- [x] AC2 Profile contains only Mongo/Auth/Kong/FE with unique runtime data and bounded cleanup.
+- [x] AC3 Kong exposes only approved Auth operations over HTTPS, retries disabled and current timeouts/trusted-proxy semantics.
+- [x] AC4 Auth requires replica set, JWT/service values, Origin/App URL and valid MFA encryption; missing prerequisites fail.
+- [x] AC5 Registration defaults closed and smoke proves REGISTRATION_DISABLED without cookie.
+- [x] AC6 FE is built with real Auth enabled and uses same-origin /api to Kong; no direct Auth URL or secret bundled.
+- [x] AC7 Local HTTPS edge and Kong upstream are CA-verified and preserve cookie/Origin/CSRF.
+- [x] AC8 Static/config/anonymous smoke passes and evidence has no secrets, cookies, JWTs or keys.
+- [x] AC9 Each PR A checkpoint is a focused commit with its named check before the next checkpoint.
+- [x] AC10 Reports distinguish PR A PASS from PR B/C blocked live journeys; no login/MFA/signup success is claimed here.
 
 ## 11. Rollback or recovery
 
@@ -161,7 +161,7 @@ PR A deliberately does not claim successful login, signup or MFA. Those checks m
 - [x] Plan approved with date and approver.
 - [x] Clean worktree created from verified remote main.
 - [x] T1-T5 implemented or explicitly deferred.
-- [ ] PR A checks recorded by test.
+- [x] PR A checks recorded by test.
 - [x] No secrets/generated/unrelated files staged.
 - [ ] Review decision recorded.
 - [ ] Handoff updated with Cook/Test/Review.
@@ -180,3 +180,12 @@ Task containers/networks were removed and the Mongo volume was retained.
 See `docs/reports/2026-12-10/2026-12-10-auth-local-cook.md` and the Cook section in
 the handoff for actual checks, failures/corrections and limitations. Formal Test
 and Review, remote PR publication and PR B/C work have not started.
+
+## 14. Test handoff — 2026-12-10
+
+Test at `a6752580f3c31758bd3799f77d49e9eca1c48347` is **PASS for PR A**.
+All criteria in section 10 map to evidence in
+`docs/reports/2026-12-10/2026-12-10-auth-local-test.md`. Root and FE checks,
+sequential image builds, actual anonymous/gate runtime smoke, invalid configuration,
+TLS/header boundaries and project-scoped cleanup passed. Test changed task
+documentation only. Review and PR B/C live journeys remain pending.
