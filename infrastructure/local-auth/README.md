@@ -29,6 +29,10 @@ Initialization refuses to replace existing credentials. Do not print Compose's
 resolved configuration, commit this directory or copy these values into a Vite
 environment file. Build logs and command evidence stay in this ignored directory;
 each attempt gets a timestamp so retries retain earlier failure evidence.
+Proxy logs contain only HTTP method, status and duration. Request-bearing Nginx
+and Kong error logs are discarded in this local profile. The runtime evidence
+exporter accepts only those fixed counters and drops all other container output;
+it does not copy arbitrary error messages, paths, queries, headers or bodies.
 The read-only leaf-key mount is `0644` for the non-root Kong process; the enclosing
 host directory remains `0700`, and the CA signing key remains `0600` and unmounted.
 `check` compares local Auth routes with the checked-out production declaration and
@@ -59,3 +63,14 @@ retains its Mongo volume, credentials, certificates, images and logs. There is n
 volume-destruction command, global prune or cleanup of another project. If startup
 fails, use `status`, inspect the sanitized command evidence and run `down` before
 retrying. Never delete credentials while their Mongo volume is retained.
+
+Run the committed helper regressions without Docker:
+
+```sh
+node --test --test-concurrency=1 infrastructure/local-auth/test/*.test.mjs
+```
+
+Set `LOCAL_AUTH_TEST_WEB_IMAGE` to the already built FE image to also exercise the
+mounted HTTPS template against connection, CA and hostname failures in disposable
+containers. Without that variable, the Docker regression is explicitly skipped.
+These tests do not build images or use a live account.

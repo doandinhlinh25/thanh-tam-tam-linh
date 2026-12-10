@@ -94,9 +94,11 @@ services:
       KONG_REAL_IP_HEADER: X-Forwarded-For
       KONG_REAL_IP_RECURSIVE: "on"
       KONG_NGINX_HTTP_LOG_FORMAT: >-
-        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+        auth_safe 'local_auth_http method=$$request_method status=$$status duration=$$request_time'
       KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_PROXY_ERROR_LOG: /dev/null
       KONG_ADMIN_ACCESS_LOG: "off"
+      KONG_ADMIN_ERROR_LOG: /dev/null
     volumes:
       - ./kong.yml:/etc/kong/kong.yml:ro
       - ${LOCAL_AUTH_DATA:?Run local-auth init}/cert.pem:/etc/kong/tls/cert.pem:ro

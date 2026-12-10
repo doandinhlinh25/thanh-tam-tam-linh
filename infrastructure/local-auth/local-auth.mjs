@@ -4,6 +4,7 @@ import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { requestLogLine } from "./diagnostics.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeRoot = join(root, ".test-data/local-auth");
@@ -23,13 +24,13 @@ function redact(output, env) {
     .replace(/(tokenAdmin=)[^;\s]+/g, "$1[REDACTED]");
 }
 
-async function run(binary, args, { env = {}, quiet = false, evidence, timeout = 900000 } = {}) {
+async function run(binary, args, { env = {}, quiet = false, evidence, formatLine, timeout = 900000 } = {}) {
   let output = "";
   const consume = (pipe) => {
     let pending = "";
     pipe.setEncoding("utf8");
     const flush = (line) => {
-      const safe = redact(line, env);
+      const safe = formatLine ? formatLine(line) : redact(line, env);
       if (!quiet) process.stdout.write(safe);
       output = (output + safe).slice(-4 * 1024 * 1024);
     };
@@ -54,6 +55,7 @@ async function run(binary, args, { env = {}, quiet = false, evidence, timeout = 
   });
   if (evidence) await writeFile(evidence, output, { mode: 0o600 });
   if (code !== 0) throw new Error(`${binary} command failed (exit ${code}); later steps were not started`);
+  return output;
 }
 
 /** Read only this worktree's generated environment; never print resolved values. */
@@ -173,7 +175,7 @@ async function main() {
   const env = await loadRuntime();
   if (command === "down") {
     await run("docker", [...composeArgs(env), "logs", "--no-color", "--tail", "200"], {
-      env, quiet: true, evidence: evidencePath(env, "runtime")
+      env, quiet: true, formatLine: requestLogLine, evidence: evidencePath(env, "runtime")
     }).catch(() => console.error("Could not capture logs; continuing project-scoped shutdown"));
   }
   await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], {
