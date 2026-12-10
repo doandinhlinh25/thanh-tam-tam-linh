@@ -110,6 +110,36 @@ services:
       timeout: 5s
       retries: 40
 
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+      args:
+        VITE_REAL_AUTH_ENABLED: "true"
+        VITE_PUBLIC_API_BASE_URL: ""
+    depends_on:
+      kong: {condition: service_healthy}
+    environment:
+      GATEWAY_UPSTREAM: https://kong:8443
+      GATEWAY_TLS_SERVER_NAME: kong
+      GATEWAY_TLS_CA_FILE: /run/tls/ca.pem
+    volumes:
+      - ./web/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/ca.pem:/run/tls/ca.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/cert.pem:/run/tls/cert.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/key.pem:/run/tls/key.pem:ro
+    ports:
+      - "127.0.0.1:${WEB_PORT:?Run local-auth init}:443"
+    networks:
+      edge:
+        ipv4_address: ${WEB_INTERNAL_IP:?Run local-auth init}
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --show-error, --cacert, /run/tls/ca.pem, --resolve, 'localhost:443:127.0.0.1', 'https://localhost/healthz']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
 networks:
   edge:
     internal: true

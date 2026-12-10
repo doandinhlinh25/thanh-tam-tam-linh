@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,6 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeRoot = join(root, ".test-data/local-auth");
 const envFile = join(runtimeRoot, "local.env");
 const composeFile = join(root, "infrastructure/local-auth/compose.yaml");
+const buildOrder = ["auth-service", "kong", "web"];
 const secret = (bytes = 32) => randomBytes(bytes).toString("hex");
 
 // Redact complete lines so a value split between output chunks cannot leak.
@@ -128,10 +129,27 @@ async function check() {
 
 async function main() {
   const [command = "status", ...extra] = process.argv.slice(2);
+  if (command === "build") {
+    if (extra.length > 1 || (extra.length && !buildOrder.includes(extra[0]))) throw new Error("Use build [auth-service|kong|web]");
+    const env = await check();
+    for (const service of extra.length ? extra : buildOrder) {
+      console.log(`Building ${service} only (Compose parallelism 1).`);
+      const log = join(env.LOCAL_AUTH_DATA, "build-order.log");
+      await appendFile(log, `${new Date().toISOString()} START ${service}\n`, { mode: 0o600 });
+      try {
+        await run("docker", [...composeArgs(env), "build", service], { env, evidence: join(env.LOCAL_AUTH_DATA, `build-${service}.log`) });
+        await appendFile(log, `${new Date().toISOString()} PASS ${service}\n`);
+      } catch (error) {
+        await appendFile(log, `${new Date().toISOString()} FAIL ${service}\n`);
+        throw error;
+      }
+    }
+    return;
+  }
   if (extra.length) throw new Error("This command does not accept additional arguments");
   if (command === "init") return init();
   if (command === "check") return check();
-  if (command !== "status" && command !== "down") throw new Error("Use init, check, status or down");
+  if (command !== "status" && command !== "down") throw new Error("Use init, check, build [service], status or down");
   // status/down remain available when a certificate has expired or config is incomplete.
   const env = await loadRuntime();
   await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], { env });
