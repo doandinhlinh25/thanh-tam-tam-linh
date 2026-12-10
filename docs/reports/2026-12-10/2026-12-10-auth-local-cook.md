@@ -60,7 +60,7 @@ labels, never resolved environments, credentials or bodies.
 | Disposable Auth startup checks with networking disabled | PASS — six missing values (tenant token, JWT secret, allowed origins, app URL, MFA key, Mongo URI) and a malformed MFA key each produce Auth's configuration rejection and exit 1 |
 | `local-auth down`; project-filtered container/network/volume inspection | PASS — task containers/networks removed; Mongo volume retained |
 | Diff/evidence scan against generated secret values/private-key marker | PASS — no generated credentials or private keys in the diff or recorded log/JSON evidence |
-| `git diff --check` and scoped staging | PASS at each commit checkpoint |
+| `git diff --check` and scoped staging | PASS for implementation; the documentation checkpoint had trailing blank lines, corrected in a follow-up commit |
 
 The 16 smoke assertions cover HTTPS edge health, served FE entry, anonymous me
 and csrf without cookies, preserved allowed-Origin/CORS headers, closed signup
@@ -85,6 +85,10 @@ No valid login, MFA completion or signup was attempted.
    The inspection was corrected to that verified prefix; application code was not
    changed. The subsequent bundle, database and build-order checks passed.
 
+5. The documentation checkpoint reported two extra blank lines at EOF. They were
+   committed before that failure was acted on. A separate formatting correction
+   preserves history; the final staged/diff/secret checks were rerun before it.
+
 ## Small deviations
 
 - Added the web-only `browser` bridge because a host HTTPS binding needs a
@@ -107,7 +111,7 @@ No valid login, MFA completion or signup was attempted.
 | `625f45d` | Existing FE image, HTTPS edge and sequential build command |
 | `6545f48` | Anonymous/gate smoke, bounded lifecycle, network correction and evidence |
 
-The documentation handoff is a separate final commit. Generated state and unrelated
+The documentation handoff (`2e47c75`) and its formatting correction are separate commits. Generated state and unrelated
 root files are excluded from every commit.
 
 ## Limitations and next stage

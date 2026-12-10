@@ -180,4 +180,3 @@ Task containers/networks were removed and the Mongo volume was retained.
 See `docs/reports/2026-12-10/2026-12-10-auth-local-cook.md` and the Cook section in
 the handoff for actual checks, failures/corrections and limitations. Formal Test
 and Review, remote PR publication and PR B/C work have not started.
-
