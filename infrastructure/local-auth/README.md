@@ -63,6 +63,12 @@ retains its Mongo volume, credentials, certificates, images and logs. There is n
 volume-destruction command, global prune or cleanup of another project. If startup
 fails, use `status`, inspect the sanitized command evidence and run `down` before
 retrying. Never delete credentials while their Mongo volume is retained.
+`status` and `down` read only the generated project identity, independently of
+startup secrets, Origin/port/trust values, certificate validity and Compose
+interpolation. Before shutdown, container labels must match this worktree and
+profile; network labels must match this project's known networks. A foreign or
+ambiguous identity stops recovery before any removal. Build, startup and smoke
+continue to require the full valid configuration.
 
 Run the committed helper regressions without Docker:
 
@@ -71,6 +77,8 @@ node --test --test-concurrency=1 infrastructure/local-auth/test/*.test.mjs
 ```
 
 Set `LOCAL_AUTH_TEST_WEB_IMAGE` to the already built FE image to also exercise the
-mounted HTTPS template against connection, CA and hostname failures in disposable
-containers. Without that variable, the Docker regression is explicitly skipped.
-These tests do not build images or use a live account.
+mounted HTTPS template against connection, CA and hostname failures, plus recovery
+with invalid startup configuration and unrelated Docker resources. Without that
+variable, Docker regressions are explicitly skipped. Tests build no images and
+use no live account. Only disposable fixtures created by each test are removed;
+the generated profile's Mongo volume and credentials are never test cleanup targets.

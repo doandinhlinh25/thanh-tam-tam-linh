@@ -78,6 +78,75 @@ export async function loadRuntime() {
 const composeArgs = (env) => ["compose", "--parallel", "1", "--project-name", env.LOCAL_AUTH_PROJECT,
   "--env-file", envFile, "-f", composeFile];
 
+// Recovery needs only the stable project identity, never startup settings or Compose interpolation.
+async function loadProjectIdentity() {
+  const entries = (await readFile(envFile, "utf8")).split(/\r?\n/).filter(line => line.startsWith("LOCAL_AUTH_PROJECT="));
+  const project = entries[0]?.slice("LOCAL_AUTH_PROJECT=".length);
+  if (entries.length !== 1 || !/^thanh-tam-auth-local-[a-f0-9]{8}$/.test(project || ""))
+    throw new Error("Recovery requires exactly one valid local project identity");
+  return { LOCAL_AUTH_PROJECT: project, LOCAL_AUTH_DATA: join(runtimeRoot, project) };
+}
+
+async function projectResources(env, kind) {
+  const filter = `label=com.docker.compose.project=${env.LOCAL_AUTH_PROJECT}`;
+  const listing = kind === "container" ? ["ps", "--all", "--quiet", "--no-trunc"] : ["network", "ls", "--quiet", "--no-trunc"];
+  const output = await run("docker", [...listing, "--filter", filter], { quiet: true, timeout: 30000 });
+  const ids = output.trim() ? output.trim().split(/\s+/) : [];
+  if (!ids.every(id => /^[a-f0-9]{64}$/.test(id))) throw new Error("Unexpected Docker resource identity; refusing recovery");
+  if (!ids.length) return [];
+  const fields = kind === "container"
+    ? '"labels":{{json .Config.Labels}},"state":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}}'
+    : '"labels":{{json .Labels}}';
+  const inspected = await run("docker", [kind, "inspect", "--format", `{"id":{{json .Id}},${fields}}`, ...ids], { quiet: true, timeout: 30000 });
+  const resources = inspected.trim().split("\n").map(line => JSON.parse(line));
+  if (resources.length !== ids.length) throw new Error("Incomplete Docker ownership check; refusing recovery");
+  for (const [index, resource] of resources.entries()) {
+    const labels = resource.labels || {};
+    if (resource.id !== ids[index] || labels["com.docker.compose.project"] !== env.LOCAL_AUTH_PROJECT)
+      throw new Error("Docker project ownership mismatch; refusing recovery");
+    if (kind === "container") {
+      if (labels["com.docker.compose.project.working_dir"] !== dirname(composeFile) ||
+          labels["com.docker.compose.project.config_files"] !== composeFile ||
+          !["mongo", "mongo-init", ...buildOrder].includes(labels["com.docker.compose.service"]))
+        throw new Error("Container belongs to another worktree or profile; refusing recovery");
+      if (!["created", "restarting", "running", "removing", "paused", "exited", "dead"].includes(resource.state) ||
+          ![null, "starting", "healthy", "unhealthy"].includes(resource.health))
+        throw new Error("Unexpected container status; refusing recovery");
+    } else if (!["database", "edge", "browser"].includes(labels["com.docker.compose.network"])) {
+      throw new Error("Network belongs to another profile; refusing recovery");
+    }
+  }
+  return resources;
+}
+
+async function recover(command) {
+  const env = await loadProjectIdentity();
+  const containers = await projectResources(env, "container");
+  const networks = command === "down" ? await projectResources(env, "network") : [];
+  let summary;
+  if (command === "status") {
+    summary = containers.map(item => `${item.labels["com.docker.compose.service"]}: ${item.state}${item.health ? ` (${item.health})` : ""}\n`).join("") || "No containers for the local Auth project.\n";
+  } else {
+    let logs = "";
+    for (const item of containers) {
+      logs += await run("docker", ["logs", "--tail", "200", item.id], { quiet: true, formatLine: requestLogLine, timeout: 30000 })
+        .catch(() => { console.error("Could not capture container logs; continuing project-scoped shutdown"); return ""; });
+    }
+    await writeFile(evidencePath(env, "runtime"), logs, { mode: 0o600 })
+      .catch(() => console.error("Could not save runtime evidence; continuing project-scoped shutdown"));
+    if (containers.length) {
+      const ids = containers.map(item => item.id);
+      await run("docker", ["stop", "--time", "10", ...ids], { quiet: true, timeout: 30000 + 10000 * ids.length });
+      await run("docker", ["rm", ...ids], { quiet: true, timeout: 30000 });
+    }
+    if (networks.length) await run("docker", ["network", "rm", ...networks.map(item => item.id)], { quiet: true, timeout: 30000 });
+    summary = `Removed ${containers.length} project containers and ${networks.length} project networks; volumes retained.\n`;
+  }
+  process.stdout.write(summary);
+  await writeFile(evidencePath(env, command), summary, { mode: 0o600 })
+    .catch(() => console.error("Could not save lifecycle evidence; Docker operation completed"));
+}
+
 async function generateCertificates(dataDir) {
   const caKey = join(dataDir, "ca-key.pem");
   const ca = join(dataDir, "ca.pem");
@@ -171,16 +240,7 @@ async function main() {
     return smoke(env);
   }
   if (command !== "status" && command !== "down") throw new Error("Use init, check, build [service], up, status, smoke or down");
-  // status/down remain available when a certificate has expired or config is incomplete.
-  const env = await loadRuntime();
-  if (command === "down") {
-    await run("docker", [...composeArgs(env), "logs", "--no-color", "--tail", "200"], {
-      env, quiet: true, formatLine: requestLogLine, evidence: evidencePath(env, "runtime")
-    }).catch(() => console.error("Could not capture logs; continuing project-scoped shutdown"));
-  }
-  await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], {
-    env, evidence: evidencePath(env, command)
-  });
+  return recover(command);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
