@@ -77,6 +77,50 @@ test("recovery is idempotent when no containers or networks remain", async t => 
   assert(!(await fake.calls()).some(args => args[0] === "stop" || args.includes("rm")));
 });
 
+test("recovery handles container states explicitly and refuses a concurrent removal", async t => {
+  for (const state of ["running", "restarting", "paused", "created", "exited", "dead", "removing"]) {
+    await t.test(state, async t => {
+      const fixture = await runtimeFixture(t);
+      const fake = await fakeDocker(fixture, {
+        containers: [{ id: "a".repeat(64), labels: fakeLabels(fixture, "web"), state, health: null }]
+      });
+      const result = await command(process.execPath, [fixture.script, "down"], { env: fake.env });
+      const calls = await fake.calls();
+      if (["running", "restarting"].includes(state)) {
+        assert.equal(result.code, 0, result.output);
+        assert(calls.some(args => args[0] === "stop" && args.includes(fake.container)));
+        assert(calls.some(args => args[0] === "rm" && args.includes(fake.container) && !args.includes("--force")));
+      } else if (state === "paused") {
+        assert.equal(result.code, 0, result.output);
+        assert(calls.some(args => args[0] === "unpause" && args.includes(fake.container)));
+        assert(calls.some(args => args[0] === "stop" && args.includes(fake.container)));
+        assert(calls.some(args => args[0] === "rm" && args.includes(fake.container) && !args.includes("--force")));
+      } else if (["created", "exited"].includes(state)) {
+        assert.equal(result.code, 0, result.output);
+        assert(!calls.some(args => args[0] === "stop" || args[0] === "unpause"));
+        assert(calls.some(args => args[0] === "rm" && args.includes(fake.container) && !args.includes("--force")));
+      } else if (state === "dead") {
+        assert.equal(result.code, 0, result.output);
+        assert(!calls.some(args => args[0] === "stop"));
+        assert(calls.some(args => args[0] === "rm" && args.includes(fake.container) && args.includes("--force")));
+      } else {
+        assert.notEqual(result.code, 0);
+        assert.match(result.output, /already being removed/);
+        assert(!calls.some(args => ["logs", "stop", "unpause", "rm"].includes(args[0])));
+      }
+    });
+  }
+});
+
+function fakeLabels(fixture, service) {
+  return {
+    "com.docker.compose.project": fixture.project,
+    "com.docker.compose.project.working_dir": fixture.target,
+    "com.docker.compose.project.config_files": join(fixture.target, "compose.yaml"),
+    "com.docker.compose.service": service
+  };
+}
+
 const image = process.env.LOCAL_AUTH_TEST_WEB_IMAGE;
 test("real Docker recovery with broken config removes only owned containers/networks and retains volumes", {
   skip: image ? false : "Set LOCAL_AUTH_TEST_WEB_IMAGE to an existing FE image for Docker recovery regression",
@@ -86,15 +130,19 @@ test("real Docker recovery with broken config removes only owned containers/netw
   const project = `thanh-tam-auth-local-${randomBytes(4).toString("hex")}`;
   const other = `local-auth-unrelated-${randomBytes(4).toString("hex")}`;
   const volume = `${project}-regression-volume`;
-  const ownedNetwork = await docker(["network", "create", "--label", `com.docker.compose.project=${project}`,
-    "--label", "com.docker.compose.network=edge", `${project}-edge`]);
-  const otherNetwork = await docker(["network", "create", "--label", `com.docker.compose.project=${other}`, `${other}-edge`]);
-  await docker(["volume", "create", "--label", `com.docker.compose.project=${project}`, volume]);
+  let ownedNetwork;
+  let otherNetwork;
+  let volumeCreated = false;
   const start = labels => docker(["run", "-d", "--no-healthcheck", "--memory", "32m", "--cpus", "0.25", ...labels,
     "--entrypoint", "sh", image, "-c", "trap 'exit 0' TERM; while :; do sleep 1; done"]);
   let owned;
   let unrelated;
   try {
+    ownedNetwork = await docker(["network", "create", "--label", `com.docker.compose.project=${project}`,
+      "--label", "com.docker.compose.network=edge", `${project}-edge`]);
+    otherNetwork = await docker(["network", "create", "--label", `com.docker.compose.project=${other}`, `${other}-edge`]);
+    await docker(["volume", "create", "--label", `com.docker.compose.project=${project}`, volume]);
+    volumeCreated = true;
     owned = await start(["--network", ownedNetwork, "--mount", `type=volume,src=${volume},dst=/retained`,
       "--label", `com.docker.compose.project=${project}`, "--label", "com.docker.compose.service=web",
       "--label", `com.docker.compose.project.working_dir=${fixture.target}`,
@@ -102,11 +150,12 @@ test("real Docker recovery with broken config removes only owned containers/netw
     unrelated = await start(["--network", otherNetwork, "--label", `com.docker.compose.project=${other}`]);
     const marker = "retained-local-auth-fixture";
     await docker(["exec", owned, "sh", "-c", "printf '%s' retained-local-auth-fixture > /retained/marker"]);
+    await docker(["pause", owned]);
     // Only stable project identity remains; credentials, trust, Origin and Compose are unavailable.
     await writeFile(fixture.envFile, `LOCAL_AUTH_PROJECT=${project}\nJWT_SECRET=\nAUTH_TRUSTED_PROXY_CIDRS=invalid\nAUTH_ORIGIN=invalid\n`);
     const status = await command(process.execPath, [fixture.script, "status"]);
     assert.equal(status.code, 0, status.output);
-    assert.match(status.output, /web: running/);
+    assert.match(status.output, /web: paused/);
     for (const action of ["down", "down"]) {
       const result = await command(process.execPath, [fixture.script, action]);
       assert.equal(result.code, 0, result.output);
@@ -122,9 +171,9 @@ test("real Docker recovery with broken config removes only owned containers/netw
   } finally {
     // Delete only disposable resources created above, never any pre-existing volume/data.
     if (owned) await command("docker", ["rm", "-f", owned]);
-    if (unrelated) await docker(["rm", "-f", unrelated]);
-    await command("docker", ["network", "rm", ownedNetwork]);
-    await docker(["network", "rm", otherNetwork]);
-    await docker(["volume", "rm", volume]);
+    if (unrelated) await command("docker", ["rm", "-f", unrelated]);
+    if (ownedNetwork) await command("docker", ["network", "rm", ownedNetwork]);
+    if (otherNetwork) await command("docker", ["network", "rm", otherNetwork]);
+    if (volumeCreated) await command("docker", ["volume", "rm", volume]);
   }
 });

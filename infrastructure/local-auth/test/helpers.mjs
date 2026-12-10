@@ -86,7 +86,7 @@ else if (args[0] === "logs") {
  process.stdout.write('request: "GET /api/v1/auth/me?token=unknown-private-marker HTTP/1.1"\\n');
  process.stderr.write('referrer: https://localhost/?secret=unknown-private-marker\\n');
  process.stdout.write('local_auth_http method=GET status=502 duration=0.001\\n');
-} else if (!["stop", "rm"].includes(args[0]) && !(args[0] === "network" && args[1] === "rm")) process.exitCode = 1;
+} else if (!["stop", "unpause", "rm"].includes(args[0]) && !(args[0] === "network" && args[1] === "rm")) process.exitCode = 1;
 `, { mode: 0o700 });
   return {
     container, network, composeLabels,
