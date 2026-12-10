@@ -1,0 +1,141 @@
+import { spawn } from "node:child_process";
+import { randomBytes, randomInt } from "node:crypto";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const runtimeRoot = join(root, ".test-data/local-auth");
+const envFile = join(runtimeRoot, "local.env");
+const composeFile = join(root, "infrastructure/local-auth/compose.yaml");
+const secret = (bytes = 32) => randomBytes(bytes).toString("hex");
+
+// Redact complete lines so a value split between output chunks cannot leak.
+function redact(output, env) {
+  let safe = output;
+  for (const [key, value] of Object.entries(env)) {
+    if (/PASSWORD|SECRET|TOKEN|KEY|USERNAME/.test(key) && value) safe = safe.split(value).join("[REDACTED]");
+  }
+  return safe.replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[JWT]")
+    .replace(/(tokenAdmin=)[^;\s]+/g, "$1[REDACTED]");
+}
+
+async function run(binary, args, { env = {}, quiet = false, evidence, timeout = 900000 } = {}) {
+  let output = "";
+  const consume = (pipe) => {
+    let pending = "";
+    pipe.setEncoding("utf8");
+    const flush = (line) => {
+      const safe = redact(line, env);
+      if (!quiet) process.stdout.write(safe);
+      output = (output + safe).slice(-4 * 1024 * 1024);
+    };
+    pipe.on("data", chunk => {
+      pending += chunk;
+      const lines = pending.split(/(?<=\n)/);
+      pending = lines.pop();
+      for (const line of lines) flush(line);
+      if (pending.length > 262144) pending = "[oversized output omitted]\n";
+    });
+    pipe.on("end", () => { if (pending) flush(pending); });
+  };
+  const code = await new Promise((done, reject) => {
+    const child = spawn(binary, args, {
+      cwd: root, env: { ...process.env, ...env, COMPOSE_PARALLEL_LIMIT: "1", COMPOSE_BAKE: "false" },
+      stdio: ["ignore", "pipe", "pipe"], timeout
+    });
+    consume(child.stdout);
+    consume(child.stderr);
+    child.once("error", () => reject(new Error(`${binary} is unavailable or could not start`)));
+    child.once("close", status => done(status ?? 1));
+  });
+  if (evidence) await writeFile(evidence, output, { mode: 0o600 });
+  if (code !== 0) throw new Error(`${binary} command failed (exit ${code}); later steps were not started`);
+}
+
+/** Read only this worktree's generated environment; never print resolved values. */
+export async function loadRuntime() {
+  if (!existsSync(envFile)) throw new Error("Run node infrastructure/local-auth/local-auth.mjs init first");
+  const env = Object.fromEntries((await readFile(envFile, "utf8")).trim().split("\n").map(line => {
+    const separator = line.indexOf("=");
+    if (separator < 1) throw new Error("Invalid local runtime environment");
+    return [line.slice(0, separator), line.slice(separator + 1)];
+  }));
+  if (!/^thanh-tam-auth-local-[a-f0-9]{8}$/.test(env.LOCAL_AUTH_PROJECT || "")) throw new Error("Invalid local project name");
+  const dataDir = join(runtimeRoot, env.LOCAL_AUTH_PROJECT);
+  if (env.LOCAL_AUTH_DATA !== dataDir) throw new Error("TLS data must stay inside this worktree's private runtime directory");
+  if (env.AUTH_ORIGIN !== `https://localhost:${env.WEB_PORT}` || !/^\d{4,5}$/.test(env.WEB_PORT) || Number(env.WEB_PORT) < 1024 || Number(env.WEB_PORT) > 65535)
+    throw new Error("Local Auth requires an HTTPS localhost origin and a valid unprivileged port");
+  if (env.AUTH_TRUSTED_PROXY_CIDRS !== `${env.KONG_INTERNAL_IP}/32`) throw new Error("Auth must trust only the exact Kong peer /32");
+  return env;
+}
+
+const composeArgs = (env) => ["compose", "--parallel", "1", "--project-name", env.LOCAL_AUTH_PROJECT,
+  "--env-file", envFile, "-f", composeFile];
+
+async function generateCertificates(dataDir) {
+  const caKey = join(dataDir, "ca-key.pem");
+  const ca = join(dataDir, "ca.pem");
+  const key = join(dataDir, "key.pem");
+  const cert = join(dataDir, "cert.pem");
+  await run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30",
+    "-keyout", caKey, "-out", ca, "-subj", "/CN=Local Auth Development CA",
+    "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"], { quiet: true });
+  await run("openssl", ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+    "-out", join(dataDir, "server.csr"), "-subj", "/CN=localhost"], { quiet: true });
+  const extensions = join(dataDir, "server.ext");
+  await writeFile(extensions, "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:kong,IP:127.0.0.1\n", { mode: 0o600 });
+  await run("openssl", ["x509", "-req", "-in", join(dataDir, "server.csr"), "-CA", ca,
+    "-CAkey", caKey, "-CAcreateserial", "-out", cert, "-days", "7", "-sha256", "-extfile", extensions], { quiet: true });
+  await chmod(caKey, 0o600);
+  // Parent is 0700; only these individual read-only mounts are shared with container users.
+  for (const file of [ca, key, cert]) await chmod(file, 0o644);
+}
+
+async function init() {
+  await mkdir(runtimeRoot, { recursive: true, mode: 0o700 });
+  if (existsSync(envFile)) throw new Error("Runtime already initialized; credentials will not be overwritten");
+  const project = `thanh-tam-auth-local-${secret(4)}`;
+  const dataDir = join(runtimeRoot, project);
+  await mkdir(dataDir, { mode: 0o700 });
+  const prefix = `172.${randomInt(28, 32)}.${randomInt(20, 240)}`;
+  const env = {
+    LOCAL_AUTH_PROJECT: project, LOCAL_AUTH_DATA: dataDir,
+    MONGO_USERNAME: `bootstrap_${secret(6)}`, MONGO_PASSWORD: secret(), MONGO_REPLICA_KEY: secret(),
+    AUTH_MONGO_USERNAME: `auth_${secret(6)}`, AUTH_MONGO_PASSWORD: secret(),
+    JWT_SECRET: secret(), AUTH_TENANT_TOKEN: secret(), AUTH_MFA_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+    SUPER_ADMIN_ID: secret(12), SUPER_ADMIN_EMAIL: "superadmin@local.example.com", SUPER_ADMIN_PASSWORD: secret(24),
+    EDGE_SUBNET: `${prefix}.0/24`, KONG_INTERNAL_IP: `${prefix}.2`, AUTH_INTERNAL_IP: `${prefix}.3`, WEB_INTERNAL_IP: `${prefix}.4`,
+    AUTH_TRUSTED_PROXY_CIDRS: `${prefix}.2/32`, AUTH_ORIGIN: "https://localhost:3043", WEB_PORT: "3043",
+    KONG_IMAGE: "kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c"
+  };
+  await generateCertificates(dataDir);
+  await writeFile(envFile, Object.entries(env).map(([key, value]) => `${key}=${value}`).join("\n") + "\n", { mode: 0o600, flag: "wx" });
+  console.log("Local Auth initialized; credentials remain in the ignored private runtime directory.");
+  console.log(`Local CA: ${join(dataDir, "ca.pem")}`);
+}
+
+async function check() {
+  const env = await loadRuntime();
+  await run("docker", [...composeArgs(env), "config", "--quiet"], { env });
+  for (const host of ["localhost", "kong"]) await run("openssl", ["verify", "-CAfile", join(env.LOCAL_AUTH_DATA, "ca.pem"),
+    "-verify_hostname", host, join(env.LOCAL_AUTH_DATA, "cert.pem")], { quiet: true });
+  await run("openssl", ["x509", "-in", join(env.LOCAL_AUTH_DATA, "cert.pem"), "-noout", "-checkend", "0"], { quiet: true });
+  console.log("Local Auth configuration and TLS checks passed.");
+  return env;
+}
+
+async function main() {
+  const [command = "status", ...extra] = process.argv.slice(2);
+  if (extra.length) throw new Error("This command does not accept additional arguments");
+  if (command === "init") return init();
+  if (command === "check") return check();
+  if (command !== "status" && command !== "down") throw new Error("Use init, check, status or down");
+  // status/down remain available when a certificate has expired or config is incomplete.
+  const env = await loadRuntime();
+  await run("docker", [...composeArgs(env), ...(command === "status" ? ["ps", "-a"] : ["down", "--timeout", "10"])], { env });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  main().catch(error => { console.error(error.message); process.exitCode = 1; });
