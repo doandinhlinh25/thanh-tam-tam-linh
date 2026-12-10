@@ -93,3 +93,16 @@
 - Fresh checks: remote SHA remains `f892dff`; diff check and local-auth check pass; 9 gateway config tests pass. Synthetic error-log and invalid-config shutdown probes confirm R1/R2. No real credentials were used or exposed in those probes.
 - Only the review report and handoff are written in this stage. No plan/source/test/config fix, remote PR, push, merge or deployment was performed. Disposable probe container removed; no task containers/networks left; volume and user work preserved.
 - Next action: `$cook` to fix R1/R2, then focused Test and Review. Prior Test PASS covers its executed cases and does not override these review findings.
+
+### Corrective Cook — 2026-12-10 — Codex
+
+- Status: **DONE for R1/R2 implementation**, including S1; focused Test/re-review pending.
+- Report: `docs/reports/2026-12-10/2026-12-10-auth-local-review-fixes-cook.md`.
+- Commits: `779edd8` fixed request-bearing proxy logs and allowlisted runtime evidence; `eb25d93` made status/down independent of startup settings with Docker ownership checks and volume retention; `853a294` strengthened gateway no-route smoke and retained its regression.
+- Retained 16 helper regressions pass with Docker enabled and no skips: raw log privacy on connection/TLS failures, unknown-secret export filtering, invalid-config recovery, foreign-resource rejection, data/volume retention, repeated shutdown and distinguishing backend 404s from Kong rejection.
+- Actual profile up/status/16 smoke assertions/down pass with existing images; five containers and three networks removed, Mongo volume retained. No image rebuild/OOM.
+- Root `npm test` passes its build and all 94 tests; `npm run typecheck`, syntax/config/TLS/route and diff checks pass. Main still `f892dff`.
+- One newly implemented Docker inspect-template error on healthcheck-free mongo-init was found, fixed and covered by the real Docker regression before commit. Full details and honest limits are in the report.
+- Plan mapping: T4/T5; diagnostics helper and tracked tests are narrow additions for R1/R2/S1. AC2/AC8 await focused Test/Review; the earlier Review REQUEST CHANGES remains historical and has not been relabeled.
+- All approved corrective implementation is complete. No application/contract/dependency changes, remote mutation, deployment or PR B/C journey. User data, unrelated worktrees and runtime volumes preserved.
+- Next stage: `$test`, then `$review`.

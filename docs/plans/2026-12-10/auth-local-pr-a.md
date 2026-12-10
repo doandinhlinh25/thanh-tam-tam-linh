@@ -77,6 +77,8 @@ Each checkpoint must have a scoped file list, a check, no secrets and no generat
 | infrastructure/local-auth/web/default.conf.template | Add local HTTPS FE proxy template | T4 |
 | infrastructure/local-auth/local-auth.mjs | Add init, check, sequential build, up, status, smoke and down | T1-T5 |
 | infrastructure/local-auth/smoke.mjs | Add CA-verified anonymous/gate/route smoke | T5 |
+| infrastructure/local-auth/diagnostics.mjs | Keep only fixed HTTP counters in runtime evidence (R1) | T5 / AC8 |
+| infrastructure/local-auth/test/*.test.mjs, test/helpers.mjs | Retain R1/R2 and gateway rejection regressions | T5 / AC2, AC8 |
 | infrastructure/local-auth/README.md | Document commands, security and evidence boundary | T1-T5 |
 | docs/handoffs/2026-12-10-auth-local-scout.md | Append Plan status and later stage log | Plan close |
 
@@ -137,13 +139,13 @@ PR A deliberately does not claim successful login, signup or MFA. Those checks m
 ## 10. Acceptance criteria
 
 - [x] AC1 Cook starts from clean GitHub main f892dff7be904597916f3c392726dc56b7758ff1.
-- [x] AC2 Profile contains only Mongo/Auth/Kong/FE with unique runtime data and bounded cleanup.
+- [ ] AC2 Profile contains only Mongo/Auth/Kong/FE with unique runtime data and bounded cleanup. R2 fixed in Cook; focused Test/Review pending.
 - [x] AC3 Kong exposes only approved Auth operations over HTTPS, retries disabled and current timeouts/trusted-proxy semantics.
 - [x] AC4 Auth requires replica set, JWT/service values, Origin/App URL and valid MFA encryption; missing prerequisites fail.
 - [x] AC5 Registration defaults closed and smoke proves REGISTRATION_DISABLED without cookie.
 - [x] AC6 FE is built with real Auth enabled and uses same-origin /api to Kong; no direct Auth URL or secret bundled.
 - [x] AC7 Local HTTPS edge and Kong upstream are CA-verified and preserve cookie/Origin/CSRF.
-- [x] AC8 Static/config/anonymous smoke passes and evidence has no secrets, cookies, JWTs or keys.
+- [ ] AC8 Static/config/anonymous smoke passes and evidence has no secrets, cookies, JWTs or keys. R1 fixed in Cook; focused Test/Review pending.
 - [x] AC9 Each PR A checkpoint is a focused commit with its named check before the next checkpoint.
 - [x] AC10 Reports distinguish PR A PASS from PR B/C blocked live journeys; no login/MFA/signup success is claimed here.
 
@@ -163,8 +165,8 @@ PR A deliberately does not claim successful login, signup or MFA. Those checks m
 - [x] T1-T5 implemented or explicitly deferred.
 - [x] PR A checks recorded by test.
 - [x] No secrets/generated/unrelated files staged.
-- [ ] Review decision recorded.
-- [ ] Handoff updated with Cook/Test/Review.
+- [x] Review decision recorded — REQUEST CHANGES; fixes await focused Test and re-review.
+- [x] Handoff updated with Cook/Test/Review and corrective Cook.
 - [x] PR B/C remain separate follow-up plans.
 
 ## 13. Cook handoff — 2026-12-10
@@ -189,3 +191,22 @@ All criteria in section 10 map to evidence in
 sequential image builds, actual anonymous/gate runtime smoke, invalid configuration,
 TLS/header boundaries and project-scoped cleanup passed. Test changed task
 documentation only. Review and PR B/C live journeys remain pending.
+
+## 15. Review and corrective Cook — 2026-12-10
+
+Review at `446e3d5` requested changes for R1 (request data in proxy error logs)
+and R2 (recovery depends on valid startup settings). The user authorized corrective
+Cook. Commits `779edd8`, `eb25d93` and `853a294` implement R1/R2 and the narrow S1
+gateway rejection regression within T4/T5. No application, contract, dependency
+or production gateway file changed.
+
+Cook verification at `853a294`: 16 retained helper/Docker regressions and 94 root
+tests pass, including the root build; typecheck and the 16 live anonymous/gate
+smoke checks pass. Task containers/networks were removed and Mongo data retained.
+One newly implemented inspect-template failure on healthcheck-free `mongo-init`
+was fixed and included in Docker regression coverage. No image rebuild was needed.
+
+See `docs/reports/2026-12-10/2026-12-10-auth-local-review-fixes-cook.md` for the
+actual commands, limitations and next checks. AC2/AC8 remain unchecked until the
+focused Test/Review stages verify these fixes; earlier PASS and REQUEST CHANGES
+reports are preserved as historical results. PR B/C remain separate.
