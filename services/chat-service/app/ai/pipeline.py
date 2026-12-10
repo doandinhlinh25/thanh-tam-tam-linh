@@ -23,6 +23,7 @@ from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.auth_actor_delegation.errors import ActorDelegationException
 from app.integrations.auth_actor_delegation.lifecycle import run_with_delegation
+from app.observability import metrics
 from app.services.errors import ProviderInvalidResponseError
 
 
@@ -144,9 +145,14 @@ class AIPipeline:
         async def retrieve(reference):
             return await self.retrieval_client.retrieve(request, reference)
 
-        batch = await run_with_delegation(
-            delegation_context, self.auth_delegation_client, retrieve
-        )
+        # The retrieval step includes the actor delegation issue/revoke round trip.
+        retrieval_started = time.perf_counter()
+        try:
+            batch = await run_with_delegation(
+                delegation_context, self.auth_delegation_client, retrieve
+            )
+        finally:
+            metrics.observe_step("retrieval", time.perf_counter() - retrieval_started)
         provenance = RetrievalProvenance(
             batch.pipeline_variant,
             batch.retriever_version,
@@ -184,15 +190,19 @@ class AIPipeline:
             .replace("{{ question }}", user_query)
             .replace("{{question}}", user_query)
         )
-        response = await self.llm_provider.generate(
-            LLMRequest(
-                messages=[
-                    LLMMessage(role="system", content=system),
-                    LLMMessage(role="user", content=prompt),
-                ],
-                temperature=0.1,
+        llm_started = time.perf_counter()
+        try:
+            response = await self.llm_provider.generate(
+                LLMRequest(
+                    messages=[
+                        LLMMessage(role="system", content=system),
+                        LLMMessage(role="user", content=prompt),
+                    ],
+                    temperature=0.1,
+                )
             )
-        )
+        finally:
+            metrics.observe_step("llm", time.perf_counter() - llm_started)
         raw = (
             response.content
             if hasattr(response, "content")

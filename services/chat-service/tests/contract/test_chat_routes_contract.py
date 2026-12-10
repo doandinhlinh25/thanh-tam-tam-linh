@@ -150,3 +150,18 @@ def test_personal_chat_is_preserved_as_fail_closed_and_legacy_feedback_matches_r
         "comment",
         "reason",
     }
+
+
+def test_quota_429_documents_the_runtime_error_code_and_retry_after():
+    from app.core.exceptions import QuotaExceededException
+
+    too_many = contract["components"]["responses"]["TooManyRequests"]
+    assert QuotaExceededException.status_code == 429
+    assert QuotaExceededException.error_code in too_many["description"]
+    assert "Retry-After" in too_many["headers"]
+    example = too_many["content"]["application/json"]["example"]
+    assert example["successful"] is False and example["data"] is None
+    assert example["error"]["errorCode"] == QuotaExceededException.error_code
+    assert set(example["error"]) >= {"errorCode", "errorMessage", "fieldErrors"}
+    chat = contract["paths"]["/courses/{courseId}/chat"]["post"]["responses"]
+    assert chat["429"]["$ref"].endswith("/TooManyRequests")

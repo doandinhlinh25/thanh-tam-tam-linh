@@ -661,7 +661,10 @@ components:
           schema:
             $ref: './common.yaml#/components/schemas/ApiFailureResponse'
     TooManyRequests:
-      description: Tenant or user quota was exceeded.
+      description: |
+        Tenant or user quota was exceeded. A tenant whose daily chat quota is
+        spent receives errorCode CHAT_QUOTA_EXCEEDED before retrieval or the
+        LLM is called; Retry-After carries the seconds until the next UTC day.
       headers:
         Retry-After:
           description: Optional number of seconds before retrying.
@@ -672,6 +675,13 @@ components:
         application/json:
           schema:
             $ref: './common.yaml#/components/schemas/ApiFailureResponse'
+          example:
+            successful: false
+            data: null
+            error:
+              errorCode: CHAT_QUOTA_EXCEEDED
+              errorMessage: Tenant chat quota exceeded.
+              fieldErrors: {}
     InternalServerError:
       description: Unexpected internal error. Do not return provider secrets or prompt contents.
       content:

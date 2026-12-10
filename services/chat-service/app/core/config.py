@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Per-tenant chat requests per UTC day; 0 disables enforcement.
     # Usage is always recorded in tt_chat_db.model_usage.
     CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
+
+    # Readiness: ping MongoDB (bounded and cached). Set READINESS_CHECK_MONGODB
+    # to false only as an emergency switch to restore config-only readiness.
+    READINESS_CHECK_MONGODB: bool = True
+    READINESS_MONGO_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=10)
+    READINESS_CACHE_SECONDS: float = Field(default=5.0, ge=0, le=60)
     LLM_PROVIDER: str = "openai"
     OPENAI_API_KEY: str = "sk-placeholder"
     OPENAI_MODEL: str = "gpt-4o"
