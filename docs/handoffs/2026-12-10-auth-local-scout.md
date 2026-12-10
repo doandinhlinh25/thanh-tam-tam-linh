@@ -106,3 +106,16 @@
 - Plan mapping: T4/T5; diagnostics helper and tracked tests are narrow additions for R1/R2/S1. AC2/AC8 await focused Test/Review; the earlier Review REQUEST CHANGES remains historical and has not been relabeled.
 - All approved corrective implementation is complete. No application/contract/dependency changes, remote mutation, deployment or PR B/C journey. User data, unrelated worktrees and runtime volumes preserved.
 - Next stage: `$test`, then `$review`.
+
+### Corrective Test — 2026-12-10 — Codex
+
+- Status: **PASS** for PR A and R1/R2/S1 corrective scope; independent re-review pending.
+- Report: `docs/reports/2026-12-10/2026-12-10-auth-local-review-fixes-test.md`.
+- Tested commit: `0dd5d17`; remote main remains `f892dff7be904597916f3c392726dc56b7758ff1`.
+- Actual diff and clean status were inspected. Root `npm test` passed build plus 94 tests; root typecheck passed. FE typecheck, 221 unit tests, build, 8 deployment tests, 14 Auth fixture browser tests, 7 demo/disabled browser tests and 2 artifact tests passed.
+- Local-auth committed regressions passed 16/16 with Docker enabled and no skips. Actual profile passed up/status/16 smoke/boundaries/runtime/image checks, invalid prerequisite checks, and recovery with Auth stopped plus invalid JWT/trust/Origin/port/data path. Kong returned bounded 504; log/evidence markers were absent; task containers/networks were removed and Mongo volume retained.
+- One probe expectation initially excluded valid Kong 504; it was recorded as a harness failure, corrected to accept 502/503/504, and the complete sequence passed. Cook's missing optional health field was also rerun successfully.
+- Acceptance mapping: AC1–AC10 PASS. AC2 and AC8 are now checked in the plan; Review's earlier REQUEST CHANGES remains historical pending re-review.
+- OPA standalone test is blocked because `opa` is not installed; OPA is unchanged and root gateway checks passed. No lint script exists. Live successful login/signup/MFA and browser CA installation remain outside PR A.
+- No product source, API contract, dependency, production gateway, push, merge, deployment or user-data cleanup occurred.
+- Next stage: `$review`.
