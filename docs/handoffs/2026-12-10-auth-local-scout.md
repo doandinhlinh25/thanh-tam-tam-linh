@@ -156,3 +156,24 @@
   **20/20** with Docker enabled and zero skips.
 - README, source and regression tests are committed. Formal `$test` and the
   independent `$review` re-run are still pending; no push or PR was created.
+
+### Final Test — 2026-12-11 — Codex
+
+- Status: **PASS** for PR A and the lifecycle-condition follow-up at HEAD
+  `a472326`. Report: `docs/reports/2026-12-11/2026-12-11-auth-local-test.md`.
+- Local-auth regressions passed **24/24** with Docker enabled and zero skips;
+  root build/typecheck/test passed; FE typecheck, 221 unit tests, production
+  build, 8 gateway deployment tests, 14 Auth browser tests, 7 demo/disabled
+  browser tests and 2 artifact tests passed.
+- OPA policy tests passed **1/1** in the pinned OPA container because the host
+  executable is unavailable. No lint script exists. Real login/signup/MFA and
+  browser CA installation remain outside PR A.
+- Actual local-auth `up → status → down → status` passed: all services became
+  healthy, cleanup removed 5 project containers and 3 project networks, and the
+  Mongo volume was retained. The tool session restarted during `up`, but a fresh
+  status check verified completion before cleanup; this is recorded as a session
+  interruption, not a test failure.
+- Remote `main` is `a5002d2`; its new chat-observability files are disjoint from
+  this PR A diff. No rebase, push, merge or PR creation occurred.
+- Next stage: independent `$review` of HEAD `a472326`. Do not push or open the PR
+  until that review completes.
