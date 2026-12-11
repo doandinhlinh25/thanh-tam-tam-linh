@@ -1,0 +1,122 @@
+name: thanh-tam-data-d03-it
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: document_d03_it
+      POSTGRES_USER: document
+      POSTGRES_PASSWORD: ${D03_POSTGRES_PASSWORD:?Set sandbox password}
+    ports: ["127.0.0.1:${D03_POSTGRES_PORT:?Set sandbox port}:5432"]
+    volumes:
+      - postgres-d03-data:/var/lib/postgresql/data
+      - ../../services/document-service/database/migrations/001_document_upload.sql:/docker-entrypoint-initdb.d/001_document_upload.sql:ro
+    networks: [d03]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U document -d document_d03_it"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7.4-alpine
+    depends_on:
+      redis-acl-init: { condition: service_completed_successfully }
+    command: ["redis-server", "--appendonly", "yes", "--aclfile", "/data/d03-users.acl"]
+    environment:
+      REDISCLI_AUTH: ${D03_REDIS_WORKER_PASSWORD:?Set worker password}
+    ports: ["127.0.0.1:${D03_REDIS_PORT:?Set sandbox port}:6379"]
+    volumes: [redis-d03-data:/data]
+    networks: [d03]
+    healthcheck:
+      test: ["CMD", "redis-cli", "--user", "d03-worker", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis-acl-init:
+    image: redis:7.4-alpine
+    entrypoint: ["/bin/sh", "/bootstrap/d03-redis-acl-init.sh"]
+    environment:
+      D03_REDIS_PRODUCER_PASSWORD: ${D03_REDIS_PRODUCER_PASSWORD:?Set producer password}
+      D03_REDIS_WORKER_PASSWORD: ${D03_REDIS_WORKER_PASSWORD:?Set worker password}
+      D03_REDIS_SECURITY_PASSWORD: ${D03_REDIS_SECURITY_PASSWORD:?Set security password}
+      D03_REDIS_ADMIN_PASSWORD: ${D03_REDIS_ADMIN_PASSWORD:?Set admin password}
+    volumes:
+      - redis-d03-data:/data
+      - ./d03-redis-acl-init.sh:/bootstrap/d03-redis-acl-init.sh:ro
+    networks: [d03]
+    restart: "no"
+
+  s3:
+    build:
+      context: ../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${D03_S3_ACCESS_KEY:?Set sandbox key}
+      MINIO_ROOT_PASSWORD: ${D03_S3_SECRET_KEY:?Set sandbox secret}
+    ports:
+      - "127.0.0.1:${D03_S3_PORT:?Set sandbox port}:9000"
+      - "127.0.0.1:${D03_S3_CONSOLE_PORT:?Set sandbox port}:9001"
+    volumes: [s3-d03-data:/data]
+    networks: [d03]
+
+  s3-init:
+    build:
+      context: ../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: mc
+    depends_on:
+      s3: { condition: service_started }
+    environment:
+      S3_ACCESS_KEY: ${D03_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${D03_S3_SECRET_KEY}
+      DOCUMENT_S3_BUCKET: document-d03-private
+    entrypoint: ["/bin/sh", "/bootstrap/s3-init.sh"]
+    volumes:
+      - ./s3-init.sh:/bootstrap/s3-init.sh:ro
+    networks: [d03]
+    restart: "no"
+
+  document:
+    build:
+      context: ../..
+      dockerfile: services/document-service/Dockerfile
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      s3-init: { condition: service_completed_successfully }
+    environment:
+      PORT: 8080
+      MAX_UPLOAD_BYTES: 10485760
+      DOCUMENT_JDBC_URL: jdbc:postgresql://postgres:5432/document_d03_it
+      DOCUMENT_DATABASE_USERNAME: document
+      DOCUMENT_DATABASE_PASSWORD: ${D03_POSTGRES_PASSWORD}
+      DOCUMENT_REDIS_URL: redis://d03-worker:${D03_REDIS_WORKER_PASSWORD}@redis:6379/0
+      DOCUMENT_REDIS_PRODUCER_URL: redis://d03-producer:${D03_REDIS_PRODUCER_PASSWORD}@redis:6379/0
+      DOCUMENT_S3_BUCKET: document-d03-private
+      DOCUMENT_S3_REGION: us-east-1
+      DOCUMENT_S3_ENDPOINT: http://s3:9000
+      AWS_ACCESS_KEY_ID: ${D03_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${D03_S3_SECRET_KEY}
+      AWS_EC2_METADATA_DISABLED: "true"
+      DOCUMENT_UPLOAD_AUTH_URL: http://127.0.0.1:1/internal/authorization/course
+      DOCUMENT_SERVICE_TOKEN: ${D03_DOCUMENT_SERVICE_TOKEN}
+      DOCUMENT_AUTH_TIMEOUT_MS: 5000
+      DOCUMENT_WORKER_POLL_MS: 250
+      DOCUMENT_WORKER_CLAIM_IDLE_MS: ${D03_WORKER_CLAIM_IDLE_MS:-1000}
+      DOCUMENT_WORKER_MAX_ATTEMPTS: 5
+      DOCUMENT_WORKER_PENDING_SCAN_LIMIT: 32
+      DOCUMENT_WORKER_QUARANTINE_STREAM: document-extraction-security-quarantine
+    ports: ["127.0.0.1:${D03_DOCUMENT_PORT:?Set sandbox port}:8080"]
+    networks: [d03]
+
+networks:
+  d03: {}
+
+volumes:
+  postgres-d03-data: {}
+  redis-d03-data: {}
+  s3-d03-data: {}

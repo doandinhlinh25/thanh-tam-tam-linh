@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import java.io.IOException;
@@ -30,6 +31,16 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     public S3DocumentObjectStoreImpl(S3Client client, @Value("${document.s3.bucket}") String bucket) {
         this.client = client;
         this.bucket = bucket;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public byte[] get(String key) {
+        try {
+            return client.getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key).build()).asByteArray();
+        } catch (RuntimeException error) {
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+        }
     }
 
     /** {@inheritDoc} */
