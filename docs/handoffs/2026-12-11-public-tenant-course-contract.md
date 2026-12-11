@@ -265,3 +265,33 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
 - Scope chỉ R1/R2; S1 Low suggestion giữ nguyên. Gateway HTTPS/browser/FE,
   cross-language/full operations và remote CI không được suy PASS. Next: `$test`
   và `$review` fixed HEAD khi user gọi; PR 2B vẫn riêng.
+
+### Test follow-up R1/R2 — 2026-12-11 — Codex
+
+- User gọi `$test` sau hai fix. Overall **PASS trong scope PR 2A**, tested HEAD
+  `d2f1c58`, gồm R1 `8286740` và R2 `61be2ec`. Xem
+  [Test follow-up report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review-fixes-test.md)
+  cho commands/results, mapping AC1–AC12 và limits. Review reassessment còn pending.
+- Initial working/staged/untracked inventory clean. Actual base/fix diff đã đọc,
+  GitHub main vẫn `a5002d2`, đúng ancestor/base. Không sửa production/test code,
+  main worktree cũ hoặc unrelated work; chỉ ghi report/handoff/Plan status.
+- Final `npm test` tại HEAD này **129/129 PASS**, fail/skip/cancelled 0. Build các
+  Node workspaces tuần tự; root typecheck PASS. Existing Tenant internal **5/5**
+  và targeted Node dashboard/reporting **4/4 PASS**. Public unit 7/Mongo 9/real HTTP 15
+  đã nằm trong tổng 129, không cộng trùng các lần chạy.
+- R1 regressions pass với node:http không che lỗi bằng fetch no-cache: cả bốn
+  reads GET 200/envelope/HEAD 200, matching/nonmatching/wildcard validators, cả hai
+  Auth checks, anonymous 401/scoped 404; date-validator/legacy behavior giữ đúng.
+- R2 regression pass qua Mongo thật: NUL đơn/embedded name/code, literal backslash,
+  escaped regex, nonmatches, status/ACL. Không còn 503 giả ở những ca này; dữ liệu
+  fixture được dọn và count của ordinary reads trở về đúng.
+- Exact CI scope/Bash/default-rejection/tee checks, diff whitespace, 29 local task/
+  runtime links và owned fixture cleanup đều pass. Không còn public tempdirs hoặc
+  Auth/Tenant fixture PIDs. Không required failure, nên không cần baseline failure
+  comparison hay tạo scratch worktree.
+- Limits giữ rõ: S1 optional test-strength suggestion chưa xử lý; failpoint này
+  khoảng 1.01s không phải hard 150ms/SLA; no load/atomic cross-service guarantee.
+  OPA CLI thiếu, Node không có lint script; FE/Kong HTTPS/full cross-language và
+  remote Node 22 CI chưa chạy, không claim PASS. Không push/PR/merge/deploy.
+- Next: `$review` fixed HEAD khi user gọi; Test này không tự thay Review
+  REQUEST CHANGES trước thành APPROVE. PR 2B/gateway activation vẫn riêng.

@@ -476,3 +476,11 @@ literal NUL search. Không đổi design/scope. Final implementation checks:
 Đây là Cook checkpoint; Test/Review cần reassess fixed HEAD. Các results/checkboxes
 trước vẫn là record tại thời điểm chạy; không dùng chúng để ghi Review APPROVE.
 S1 Low suggestion và PR 2B/gateway gate giữ riêng.
+
+Test follow-up — 2026-12-11: verified fixed HEAD `d2f1c58`; root `npm test`
+PASS 129/129 (fail/skip 0), root typecheck PASS, Tenant internal 5/5 và targeted Node
+operations 4/4 PASS. R1/R2 regressions và AC1–AC12 PASS trong scope 2A; xem
+[current Test evidence](../../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review-fixes-test.md).
+Không sửa implementation/test trong pha này. Review reassessment vẫn pending,
+S1 optional timing-test suggestion và gateway/FE/remote CI limits giữ nguyên;
+Test PASS không tự thay thế quyết định Review trước.
