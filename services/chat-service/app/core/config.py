@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
     CHAT_REPORTING_TOKEN: SecretStr = SecretStr("")
     FEEDBACK_REVIEW_ENABLED: bool = False
+    EVALUATION_MANAGEMENT_ENABLED: bool = False
+    EVALUATION_DAILY_CASE_LIMIT: int = Field(default=100, ge=1, le=10000)
     TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
