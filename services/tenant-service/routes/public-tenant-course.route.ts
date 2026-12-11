@@ -20,6 +20,8 @@ export function createPublicTenantCourseRouter(handler: RequestHandler, origins:
   const operation = Router({ strict: true, caseSensitive: true });
   operation.use(...publicReadHeaders(origins));
   operation.use((req, res, next) => {
+    // cors() falls through for a disallowed origin; preflight must still never read identity/data.
+    if (req.method === "OPTIONS") { res.status(204).end(); return; }
     if (!PUBLIC_READ.methods.includes(req.method as "GET")) {
       res.setHeader("Allow", PUBLIC_READ.allow);
       next(new PublicReadError("METHOD_NOT_ALLOWED"));

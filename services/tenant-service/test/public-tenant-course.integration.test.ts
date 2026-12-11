@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import express from "express";
 import mongoose from "mongoose";
@@ -47,9 +47,9 @@ before(async () => {
   await mkdir(root, { recursive: true });
   directory = await mkdtemp(join(root, "public-tenant-db-"));
   mongo = await MongoMemoryReplSet.create({ binary: { version: "7.0.24" },
-    instanceOpts: [{ dbPath: directory, args: ["--wiredTigerCacheSizeGB", "0.25"] }],
+    instanceOpts: [{ dbPath: directory, args: ["--wiredTigerCacheSizeGB", "0.25", "--setParameter", "enableTestCommands=1"] }],
     replSet: { count: 1, storageEngine: "wiredTiger" } });
-  await mongoose.connect(mongo.getUri("public_tenant_test"));
+  await mongoose.connect(mongo.getUri("public_tenant_test"), { monitorCommands: true });
   await Promise.all([Tenant.init(), Membership.init(), Course.init(), CourseEnrollment.init(), LecturerAssignment.init()]);
   await Tenant.create([{ _id: tenant, name: "A", code: "a" }, { _id: hidden, name: "Hidden", code: "hidden", status: "suspended" }]);
   await Membership.create([{ tenantId: tenant, userId: actor, role: "student" }, { tenantId: hidden, userId: actor, role: "tenant_owner" }]);
@@ -137,4 +137,115 @@ test("course search/status intersect rights and totals/order are calculated befo
     assert.equal((await query("page=100&limit=1", roles.tenant_owner)).rows.length, 0);
     await assert.rejects(PublicTenantCourseRepository.read(parsePublicReadRequest("courseDetail", "/", [String(hidden), String(courses.active)]), String(actor), budget), { code: "RESOURCE_NOT_FOUND" });
   } finally { budget.close(); }
+});
+
+test("a fresh final snapshot removes revoked tenant rows and recalculates total", async () => {
+  let snapshots = 0;
+  const racing = new PublicTenantCourseService(authDouble, async (...args) => {
+    const result = await PublicTenantCourseRepository.read(...args);
+    if (++snapshots === 1) await Membership.updateOne({ tenantId: tenant, userId: actor }, { status: "revoked" });
+    return result;
+  });
+  const budget = new PublicReadBudget();
+  try {
+    const result = await racing.read("fixture=only", budget, () => parsePublicReadRequest("tenantList", "/", []));
+    assert.deepEqual(result, { tenants: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } });
+    assert.equal(snapshots, 2);
+  } finally {
+    budget.close();
+    await Membership.updateOne({ tenantId: tenant, userId: actor }, { status: "active" });
+  }
+});
+
+test("final scoped reads reject membership, role, assignment, enrollment and course changes during request", async () => {
+  const changes = [
+    { actor: roles.student, change: () => Membership.updateOne({ tenantId: tenant, userId: actor }, { status: "inactive" }),
+      restore: () => Membership.updateOne({ tenantId: tenant, userId: actor }, { status: "active" }) },
+    { actor: roles.student, change: () => CourseEnrollment.updateOne({ courseId: courses.active, userId: actor }, { status: "dropped" }),
+      restore: () => CourseEnrollment.updateOne({ courseId: courses.active, userId: actor }, { status: "active" }) },
+    { actor: roles.student, change: () => Course.updateOne({ _id: courses.active }, { status: "draft" }),
+      restore: () => Course.updateOne({ _id: courses.active }, { status: "active" }) },
+    { actor: roles.lecturer, change: () => LecturerAssignment.deleteOne({ courseId: courses.active, userId: roles.lecturer }),
+      restore: () => LecturerAssignment.create({ tenantId: tenant, courseId: courses.active, userId: roles.lecturer }) },
+    { actor: roles.tenant_owner, change: () => Membership.updateOne({ tenantId: tenant, userId: roles.tenant_owner }, { role: "student" }),
+      restore: () => Membership.updateOne({ tenantId: tenant, userId: roles.tenant_owner }, { role: "tenant_owner" }) }
+  ];
+  for (const scenario of changes) {
+    let count = 0;
+    const racing = new PublicTenantCourseService(async () => ({ ...identity, id: String(scenario.actor) }), async (...args) => {
+      const result = await PublicTenantCourseRepository.read(...args);
+      if (++count === 1) await scenario.change();
+      return result;
+    });
+    const budget = new PublicReadBudget();
+    try {
+      await assert.rejects(racing.read("fixture=only", budget, () => parsePublicReadRequest("courseDetail", "/", [String(tenant), String(courses.active)])), { code: "RESOURCE_NOT_FOUND" });
+    } finally { budget.close(); await scenario.restore(); }
+  }
+});
+
+test("final Auth invalidation, changed actor and dependency failure never return initial data", async () => {
+  for (const mode of ["revoke", "identity-change", "outage"] as const) {
+    let count = 0;
+    const racing = new PublicTenantCourseService(async () => {
+      if (++count === 1) return identity;
+      if (mode === "revoke") throw new ServiceError("secret", 401, "SESSION_INVALID");
+      if (mode === "outage") throw new ServiceError("secret", 503, "AUTH_SERVICE_UNAVAILABLE");
+      return { ...identity, id: String(new mongoose.Types.ObjectId()) };
+    });
+    const budget = new PublicReadBudget();
+    try {
+      await assert.rejects(racing.read("fixture=only", budget, () => parsePublicReadRequest("tenantList", "/", [])), (error: unknown) => {
+        const code = mode === "revoke" ? "SESSION_INVALID" : mode === "identity-change" ? "AUTH_RESPONSE_INVALID" : "AUTH_SERVICE_UNAVAILABLE";
+        return mode === "identity-change" ? (error as any).code === code : (error as any).reasonCode === code;
+      });
+    } finally { budget.close(); }
+  }
+});
+
+test("Mongo operation timeouts abort real delayed aggregate rather than returning empty success", async () => {
+  const budget = new PublicReadBudget(150);
+  const started = Date.now();
+  try {
+    await mongoose.connection.db!.admin().command({ configureFailPoint: "failCommand", mode: { times: 1 },
+      data: { failCommands: ["aggregate"], blockConnection: true, blockTimeMS: 1000 } });
+    await assert.rejects(PublicTenantCourseRepository.read(parsePublicReadRequest("tenantList", "/", []), String(actor), budget), { code: "DEPENDENCY_UNAVAILABLE" });
+    assert.ok(Date.now() - started < 2500, "driver must bound and settle the request");
+  } finally {
+    budget.close();
+    await mongoose.connection.db!.admin().command({ configureFailPoint: "failCommand", mode: "off" });
+  }
+  assert.equal((await read("tenantList")).total, 1, "subsequent reads remain usable");
+});
+
+test("bounded course query explains a larger fixture without a client-side membership ID scan", async () => {
+  const collection = mongoose.connection.db!.collection(Course.collection.collectionName);
+  const batch = Array.from({ length: 300 }, (_, index) => ({ tenantId: tenant, code: "BATCH-" + index,
+    name: "Batch", status: "active", deleted: false, description: "", createdAt: new Date(), updatedAt: new Date() }));
+  const created = await collection.insertMany(batch);
+  const commands: any[] = [];
+  const capture = (event: any) => { if (event.commandName === "aggregate") commands.push(event.command); };
+  const client = mongoose.connection.getClient();
+  client.on("commandStarted", capture);
+  const budget = new PublicReadBudget();
+  try {
+    const result = await PublicTenantCourseRepository.read(parsePublicReadRequest("courseList", "/?limit=2", [String(tenant)]), String(roles.tenant_owner), budget);
+    assert.equal(result.total, 304); assert.equal(result.rows.length, 2);
+    assert.equal(commands.length, 2, "context plus one rows/count query, independent of course count");
+    assert.equal(commands[0].readConcern.level, "snapshot");
+    assert.ok(commands.every((command) => command.maxTimeMS > 0));
+    const command = commands.find((value) => value.aggregate === Course.collection.collectionName)!;
+    const explain = await mongoose.connection.db!.command({ explain: {
+      aggregate: command.aggregate, pipeline: command.pipeline, cursor: {}, maxTimeMS: 3000, allowDiskUse: false
+    }, verbosity: "executionStats" });
+    const stats = explain.stages?.find((stage: any) => stage.$cursor)?.$cursor?.executionStats || explain.executionStats;
+    assert.ok(stats && Number.isSafeInteger(stats.totalDocsExamined));
+    await writeFile(join(directory!, "query-evidence.json"), JSON.stringify({ fixtureCourses: 304,
+      returned: result.rows.length, docsExamined: stats.totalDocsExamined, executionTimeMillis: stats.executionTimeMillis,
+      stages: command.pipeline.map((stage: object) => Object.keys(stage)[0]), aggregateCalls: commands.length }));
+    console.log("Query fixture: 304 courses, 2 rows, 2 aggregate calls; docs examined " + stats.totalDocsExamined + "; no latency SLA claimed");
+  } finally {
+    client.off("commandStarted", capture); budget.close();
+    await collection.deleteMany({ _id: { $in: Object.values(created.insertedIds) } });
+  }
 });

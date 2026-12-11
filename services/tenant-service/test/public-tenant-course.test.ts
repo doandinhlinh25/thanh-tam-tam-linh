@@ -75,6 +75,7 @@ test("public router isolates errors/CORS/HEAD/methods from existing routes", asy
     assert.equal(options.headers.get("set-cookie"), null);
     const badOrigin = await fetch(base + "/api/v1/tenants", { method: "OPTIONS", headers: { Origin: "https://evil.example" } });
     assert.equal(badOrigin.headers.get("access-control-allow-origin"), null);
+    assert.equal(badOrigin.status, 204); assert.equal(calls, before);
     const failed = await fetch(base + "/api/v1/tenants", { headers: { "x-fault": "true" } });
     assert.equal(failed.status, 500); assert.equal(failed.headers.get("cache-control"), "no-store");
     assert.ok(!(await failed.text()).includes("secret"));
