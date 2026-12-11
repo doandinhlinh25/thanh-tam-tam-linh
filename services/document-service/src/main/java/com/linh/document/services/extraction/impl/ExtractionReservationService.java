@@ -177,6 +177,7 @@ public class ExtractionReservationService {
             if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");
             Document eligible = new Document(identity).append("commitPhase", new Document("$ne", "PREPARED"))
                     .append("attemptCount", new Document("$lt", maxAttempts))
+                    .append("preparedAttemptId", new Document("$in", java.util.Arrays.asList(null, reservationId)))
                     .append("reservationId", new Document("$ne", reservationId))
                     .append("$or", List.of(new Document("state", "REGISTERED"),
                             new Document("state", "RETRY_WAIT").append("$expr", new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))),
@@ -204,6 +205,16 @@ public class ExtractionReservationService {
                     eligible, List.of(new Document("$set", fields)),
                     new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
             if (reserved == null) return null;
+            if (reservationId.equals(reserved.getString("preparedAttemptId"))) {
+                Query prepared = Query.query(Criteria.where("_id").is(reservationId).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version).and("jobId").is(job)
+                        .and("authority").is("D03_REGISTERED").and("status").is("PREPARED"));
+                if (mongo.updateFirst(prepared, new Update().set("status", "PROCESSING")
+                        .set("ownerId", owner).set("fencingToken", reserved.get("fencingToken")),
+                        "ingestion_attempts").getMatchedCount() != 1) {
+                    throw new IllegalStateException("Prepared attempt requires reconciliation");
+                }
+            }
             Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
                     .and("documentVersion").is(version).and("status").in("QUEUED", "PROCESSING"));
             if (mongo.updateFirst(doc, new Update().set("status", "PROCESSING").inc("extractionRevision", 1),
