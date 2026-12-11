@@ -1,7 +1,7 @@
 import { AuthClient } from "../helpers/auth.helper";
 import { PublicReadBudget } from "../helpers/public-tenant-course.helper";
 import { PublicReadRequest } from "../dto/request/public-tenant-course.request";
-import { PublicReadResult, tenantSummary } from "../dto/response/public-tenant-course.response";
+import { PublicReadResult, tenantSummary, courseSummary } from "../dto/response/public-tenant-course.response";
 import { PublicReadError } from "../exceptions/public-tenant-course.exception";
 import { PUBLIC_READ } from "../configs/public-tenant-course.config";
 import { PublicTenantCourseRepository } from "../repositories/public-tenant-course.repository";
@@ -25,6 +25,8 @@ export class PublicTenantCourseService {
     const pagination = { page: input.page, limit: input.limit, total: snapshot.total, totalPages: Math.ceil(snapshot.total / input.limit) };
     if (input.operation === "tenantList") return { tenants: snapshot.rows.map(tenantSummary), pagination };
     if (input.operation === "tenantDetail") return { tenant: tenantSummary(snapshot.rows[0]) };
+    if (input.operation === "courseList") return { courses: snapshot.rows.map(courseSummary), pagination };
+    if (input.operation === "courseDetail") return { course: courseSummary(snapshot.rows[0]) };
     throw new PublicReadError("RESOURCE_NOT_FOUND");
   }
 }

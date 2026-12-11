@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 import Tenant from "../models/tenant.model";
 import Membership from "../models/tenant-membership.model";
+import Course from "../models/course.model";
+import LecturerAssignment from "../models/lecturer-assignment.model";
+import CourseEnrollment from "../models/course-enrollment.model";
+import { escapeRegex } from "../helpers/tenant.helper";
 import { PUBLIC_READ } from "../configs/public-tenant-course.config";
 import { PublicReadRequest } from "../dto/request/public-tenant-course.request";
 import { PublicReadError } from "../exceptions/public-tenant-course.exception";
@@ -28,6 +32,27 @@ function paginated(pipeline: Record<string, unknown>[], input: PublicReadRequest
   } }];
 }
 
+function coursePipeline(input: PublicReadRequest, actorId: string, role: string): Record<string, unknown>[] {
+  const pipeline: Record<string, unknown>[] = [{ $match: {
+    tenantId: new mongoose.Types.ObjectId(input.tenantId), deleted: false,
+    ...(input.courseId ? { _id: new mongoose.Types.ObjectId(input.courseId) } : {}),
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.search ? { $or: [{ name: new RegExp(escapeRegex(input.search), "i") }, { code: new RegExp(escapeRegex(input.search), "i") }] } : {})
+  } }];
+  if (!PUBLIC_READ.managers.includes(role as "tenant_owner")) {
+    pipeline.push({ $match: { status: "active" } }, { $lookup: {
+      from: role === "lecturer" ? LecturerAssignment.collection.collectionName : CourseEnrollment.collection.collectionName,
+      let: { course: "$_id" }, pipeline: [
+        { $match: { tenantId: new mongoose.Types.ObjectId(input.tenantId), userId: new mongoose.Types.ObjectId(actorId),
+          ...(role === "student" ? { status: "active" } : {}), $expr: { $eq: ["$courseId", "$$course"] } } },
+        { $project: { _id: 1 } }, { $limit: 1 }
+      ], as: "access" }
+    }, { $match: { "access.0": { $exists: true } } });
+  }
+  pipeline.push({ $project: { ...metadata, tenantId: 1 } });
+  return pipeline;
+}
+
 /** Read-only, bounded snapshots of the Tenant-owned data. Never touches Auth DB. */
 export class PublicTenantCourseRepository {
   /**
@@ -43,15 +68,23 @@ export class PublicTenantCourseRepository {
     try {
       return await session.withTransaction(async () => {
         const pipeline = tenantPipeline(actorId, input.tenantId);
-        const cursor = db.collection(Tenant.collection.collectionName).aggregate(
-          input.operation === "tenantList" ? paginated(pipeline, input) : [...pipeline, { $limit: 1 }],
-          { session, signal: budget.signal, maxTimeMS: budget.remaining(), allowDiskUse: false });
-        let records;
-        try { records = await cursor.toArray(); } finally { await cursor.close(); }
-        budget.remaining();
+        const aggregate = async (collection: string, stages: Record<string, unknown>[]) => {
+          const cursor = db.collection(collection).aggregate(stages,
+            { session, signal: budget.signal, maxTimeMS: budget.remaining(), allowDiskUse: false });
+          try { return await cursor.toArray(); } finally { await cursor.close(); }
+        };
+        const records = await aggregate(Tenant.collection.collectionName,
+          input.operation === "tenantList" ? paginated(pipeline, input) : [...pipeline, { $limit: 1 }]);
         if (input.operation === "tenantList") return { rows: records[0]?.rows || [], total: records[0]?.total[0]?.value || 0 };
         if (!records.length) throw new PublicReadError("RESOURCE_NOT_FOUND");
-        return { rows: records, total: records.length };
+        if (input.operation === "tenantDetail") return { rows: records, total: records.length };
+        const courses = coursePipeline(input, actorId, records[0].role);
+        const result = await aggregate(Course.collection.collectionName,
+          input.operation === "courseList" ? paginated(courses, input) : [...courses, { $limit: 1 }]);
+        budget.remaining();
+        if (input.operation === "courseList") return { rows: result[0]?.rows || [], total: result[0]?.total[0]?.value || 0 };
+        if (!result.length) throw new PublicReadError("RESOURCE_NOT_FOUND");
+        return { rows: result, total: result.length };
       }, { readConcern: { level: "snapshot" }, readPreference: "primary", timeoutMS: budget.remaining() });
     } catch (error) {
       if (error instanceof PublicReadError) throw error;
