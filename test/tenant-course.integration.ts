@@ -258,6 +258,39 @@ test("strict input/auth ordering, filter intersection and denied scope responses
   assert.deepEqual(missing.body, denied.body); failure(denied, 404, "RESOURCE_NOT_FOUND");
 });
 
+test("literal course search handles NUL alone, embedded text and escaped metacharacters on real Mongo", async () => {
+  const courses = tenantDb!.collection("courses");
+  const nul = new mongoose.Types.ObjectId(), escaped = new mongoose.Types.ObjectId();
+  const now = new Date();
+  await courses.insertMany([
+    { _id: nul, tenantId: tenantA, code: "NUL-CODE\u0000.END", name: "Literal\u0000[CS]", description: "",
+      status: "active", deleted: false, createdAt: now, updatedAt: now },
+    { _id: escaped, tenantId: tenantA, code: "ESCAPE-CODE", name: "Literal\\x00[CS]", description: "",
+      status: "active", deleted: false, createdAt: now, updatedAt: now }
+  ]);
+  try {
+    for (const scenario of [
+      { search: "\u0000", id: nul }, { search: "Literal\u0000[CS]", id: nul }, { search: "NUL-CODE\u0000.END", id: nul },
+      { search: "Literal\\x00[CS]", id: escaped }, { search: ".*\u0000" }, { search: "missing\u0000text" }
+    ]) {
+      const target = path("courses") + "?search=" + encodeURIComponent(scenario.search);
+      const result = await request(tenantUrl, target, "owner");
+      assert.equal(result.status, 200); assertResponse(result.body, "CourseList");
+      assert.equal(result.body.data.pagination.total, scenario.id ? 1 : 0);
+      assert.deepEqual(result.body.data.courses.map((course: any) => course.id), scenario.id ? [String(scenario.id)] : []);
+      const hidden = await request(tenantUrl, target, "student");
+      assert.equal(hidden.status, 200); assertResponse(hidden.body, "CourseList");
+      assert.equal(hidden.body.data.pagination.total, 0);
+    }
+    const status = await request(tenantUrl, path("courses") + "?search=%00&status=archived", "owner");
+    assert.equal(status.status, 200); assertResponse(status.body, "CourseList"); assert.equal(status.body.data.pagination.total, 0);
+    failure(await request(tenantUrl, path("courses") + "?search=%00"), 401, "SESSION_INVALID");
+    failure(await request(tenantUrl, path("courses") + "?search=%00", "outsider"), 404, "RESOURCE_NOT_FOUND");
+  } finally { await courses.deleteMany({ _id: { $in: [nul, escaped] } }); }
+  const recovered = await request(tenantUrl, path("courses"), "owner");
+  assert.equal(recovered.status, 200); assert.equal(recovered.body.data.pagination.total, 4);
+});
+
 test("HEAD/OPTIONS/no-store and direct unsupported method/body remain isolated from legacy APIs", async () => {
   const head = await request(tenantUrl, path("course"), "student", "HEAD");
   assert.equal(head.status, 200); assert.equal(head.raw, ""); assert.equal(head.headers.get("cache-control"), "no-store");

@@ -33,11 +33,13 @@ function paginated(pipeline: Record<string, unknown>[], input: PublicReadRequest
 }
 
 function coursePipeline(input: PublicReadRequest, actorId: string, role: string): Record<string, unknown>[] {
+  // BSON regex patterns cannot contain NUL bytes; a hex escape keeps the search literal.
+  const search = input.search ? new RegExp(escapeRegex(input.search).replace(/\0/g, "\\x00"), "i") : undefined;
   const pipeline: Record<string, unknown>[] = [{ $match: {
     tenantId: new mongoose.Types.ObjectId(input.tenantId), deleted: false,
     ...(input.courseId ? { _id: new mongoose.Types.ObjectId(input.courseId) } : {}),
     ...(input.status ? { status: input.status } : {}),
-    ...(input.search ? { $or: [{ name: new RegExp(escapeRegex(input.search), "i") }, { code: new RegExp(escapeRegex(input.search), "i") }] } : {})
+    ...(search ? { $or: [{ name: search }, { code: search }] } : {})
   } }];
   if (!PUBLIC_READ.managers.includes(role as "tenant_owner")) {
     pipeline.push({ $match: { status: "active" } }, { $lookup: {
