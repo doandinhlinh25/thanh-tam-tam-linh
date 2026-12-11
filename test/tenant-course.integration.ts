@@ -91,6 +91,28 @@ async function request(base: string, path: string, name?: string, method = "GET"
   const raw = await response.text();
   return { status: response.status, body: raw ? JSON.parse(raw) : null, headers: response.headers, raw };
 }
+// node:http preserves cache validators without fetch adding Cache-Control: no-cache.
+async function conditionalRead(target: string, name: string | undefined, method: string, extra: Record<string, string>) {
+  return new Promise<Awaited<ReturnType<typeof request>>>((done, reject) => {
+    const request = httpRequest(tenantUrl + target, { method, headers: {
+      Origin: origin, ...(name ? { Cookie: sessions[name].cookie } : {}), ...extra
+    }, signal: AbortSignal.timeout(12000) }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("error", reject);
+      response.on("end", () => {
+        try {
+          const raw = Buffer.concat(chunks).toString();
+          const headers = new Headers();
+          for (let index = 0; index < response.rawHeaders.length; index += 2)
+            headers.append(response.rawHeaders[index], response.rawHeaders[index + 1]);
+          done({ status: response.statusCode!, body: raw ? JSON.parse(raw) : null, headers, raw });
+        } catch (error) { reject(error); }
+      });
+    });
+    request.on("error", reject); request.end();
+  });
+}
 async function login(name: string) {
   const response = await request(authUrl, "/api/v1/auth/login", undefined, "POST", { email: name + "@example.com", password });
   assert.equal(response.status, 200, "real Auth login must succeed");
@@ -295,6 +317,37 @@ test("all four operations enforce GET-equivalent HEAD errors and preflight avoid
     await admin.command({ configureFailPoint: "failCommand", mode: "off" });
   }
   assert.equal((await request(tenantUrl, path("course"), "student")).status, 200);
+});
+
+test("conditional validators preserve authenticated envelopes and HEAD status on all four reads", async () => {
+  const operations = [["/api/v1/tenants", "TenantList"], [path("tenant"), "TenantDetail"],
+    [path("courses"), "CourseList"], [path("course"), "CourseDetail"]];
+  for (const [target, schema] of operations) {
+    const initial = await conditionalRead(target, "student", "GET", {});
+    assert.equal(initial.status, 200); assertResponse(initial.body, schema);
+    assert.ok(initial.headers.get("etag"));
+    for (const validator of [initial.headers.get("etag")!, '"nonmatching-fixture"', "*"]) {
+      const headers = { "If-None-Match": validator };
+      const before = introspections;
+      const get = await conditionalRead(target, "student", "GET", headers);
+      assert.equal(get.status, 200); assertResponse(get.body, schema); assert.deepEqual(get.body, initial.body);
+      const head = await conditionalRead(target, "student", "HEAD", headers);
+      assert.equal(head.status, 200); assert.equal(head.raw, "");
+      assert.equal(introspections - before, 4, "both requests must still verify Auth twice");
+      for (const response of [get, head]) {
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.equal(response.headers.get("set-cookie"), null);
+      }
+      failure(await conditionalRead(target, undefined, "GET", headers), 401, "SESSION_INVALID");
+      const anonymousHead = await conditionalRead(target, undefined, "HEAD", headers);
+      assert.equal(anonymousHead.status, 401); assert.equal(anonymousHead.raw, "");
+      if (schema !== "TenantList") {
+        failure(await conditionalRead(target, "outsider", "GET", headers), 404, "RESOURCE_NOT_FOUND");
+        const deniedHead = await conditionalRead(target, "outsider", "HEAD", headers);
+        assert.equal(deniedHead.status, 404); assert.equal(deniedHead.raw, "");
+      }
+    }
+  }
 });
 
 test("dependency credential, invalid body, disconnect and body timeout are never SESSION_INVALID", async () => {

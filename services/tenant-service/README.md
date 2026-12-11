@@ -70,6 +70,8 @@ HEAD áp dụng cùng session/ACL/status/headers như GET, không body. OPTIONS 
 không introspect/query DB; origin cấu hình mới nhận credentialed CORS cho
 GET/HEAD/OPTIONS. Các response này có `Cache-Control: no-store`, không Set-Cookie.
 Router chỉ nhận đúng bốn shapes, không chặn dashboard, admin hay internal routes.
+Các reads mới bỏ qua `If-None-Match` và `If-Modified-Since`: verified success vẫn
+trả 200 (GET có shared envelope, HEAD không body), không dùng implicit 304.
 
 Mỗi request đọc snapshot Tenant, kiểm Auth lần nữa rồi đọc snapshot mới toàn bộ
 rows/count trước trả. Session/actor binding phải giữ nguyên. Không có transaction

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import express from "express";
 import { createPublicTenantCourseRouter } from "../routes/public-tenant-course.route";
 import { parsePublicReadRequest } from "../dto/request/public-tenant-course.request";
@@ -118,4 +119,31 @@ test("public router isolates errors/CORS/HEAD/methods from existing routes", asy
     const malformed = await fetch(base + "/api/v1/tenants/%ZZ");
     assert.equal(malformed.status, 400);
   } finally { await new Promise<void>((done) => server.close(() => done())); }
+});
+
+test("public reads ignore date validators while legacy responses retain conditional semantics", async () => {
+  const app = express();
+  const lastModified = "Fri, 11 Dec 2026 00:00:00 GMT";
+  app.use(createPublicTenantCourseRouter((_req, res) => {
+    res.setHeader("Last-Modified", lastModified);
+    res.json({ successful: true, data: {}, error: null });
+  }, []));
+  app.get("/legacy", (_req, res) => { res.setHeader("Last-Modified", lastModified); res.json({ code: "legacy" }); });
+  const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const read = (target: string, headers: Record<string, string>) => new Promise<{ status: number; raw: string }>((done, reject) => {
+    const request = httpRequest(base + target, { headers, signal: AbortSignal.timeout(5000) }, (response) => {
+      let raw = ""; response.on("data", (part) => { raw += part; }); response.on("error", reject);
+      response.on("end", () => done({ status: response.statusCode!, raw }));
+    });
+    request.on("error", reject); request.end();
+  });
+  const validators: Record<string, string>[] = [{ "If-Modified-Since": lastModified }, { "If-None-Match": "*" }];
+  try {
+    for (const headers of validators) {
+      const current = await read("/api/v1/tenants", headers);
+      assert.equal(current.status, 200); assert.equal(JSON.parse(current.raw).successful, true);
+      assert.deepEqual(await read("/legacy", headers), { status: 304, raw: "" });
+    }
+  } finally { server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done())); }
 });

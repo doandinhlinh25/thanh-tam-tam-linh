@@ -9,6 +9,8 @@ info:
     Each request checks Auth again and reads a fresh Tenant snapshot before reply.
     No atomic transaction spans Auth and Tenant; revocation after the final check
     cannot retract a response. The next request always checks current rights.
+    No-store reads ignore If-None-Match and If-Modified-Since cache validators;
+    verified successful GET/HEAD responses retain status 200, never implicit 304.
     No Chat/upload capability, enrollment mutation or count metric is granted.
 servers:
   - url: /
