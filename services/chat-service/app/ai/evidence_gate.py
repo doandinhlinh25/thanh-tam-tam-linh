@@ -1,11 +1,13 @@
 """Evidence gate ensuring retrieved chunks satisfy relevance threshold."""
-from typing import List, Any
+
+from typing import Any
 
 
 class EvidenceGate:
     """Evaluates and filters retrieved evidence against minimum confidence thresholds."""
 
-    def __init__(self, min_confidence: float = 0.65):
+    def __init__(self, min_confidence: float | None = None):
+        # Canonical Retrieval scores have no approved scale or direction.
         self.min_confidence = min_confidence
 
     def _extract_score(self, ev: Any) -> float:
@@ -36,10 +38,10 @@ class EvidenceGate:
         """Return True if sufficient evidence exists to answer safely."""
         if not evidence_list:
             return False
-        return any(ev is not None and self._extract_score(ev) >= self.min_confidence for ev in evidence_list)
+        return any(ev is not None for ev in evidence_list)
 
     def filter_evidence(self, evidence_list: list) -> list:
         """Filter and return only evidence chunks meeting or exceeding the confidence threshold."""
         if not evidence_list:
             return []
-        return [ev for ev in evidence_list if ev is not None and self._extract_score(ev) >= self.min_confidence]
+        return [ev for ev in evidence_list if ev is not None]

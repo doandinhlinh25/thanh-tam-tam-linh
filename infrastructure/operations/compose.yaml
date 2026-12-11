@@ -1,0 +1,19 @@
+# Optional deployment attachment; all credentials remain in service .env files outside Git.
+services:
+  chat-service:
+    build:
+      context: ../../services/chat-service
+      dockerfile: Dockerfile
+    env_file: [../../services/chat-service/.env]
+    networks: [saas-gateway]
+  document-service:
+    build:
+      context: ../..
+      dockerfile: services/document-service/Dockerfile
+    env_file: [../../services/document-service/.env]
+    environment:
+      PORT: 8080
+    networks: [saas-gateway]
+networks:
+  saas-gateway:
+    external: true

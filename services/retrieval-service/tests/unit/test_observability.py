@@ -13,10 +13,13 @@ from app.observability.tracing import create_tracing_runtime
 
 TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 TOKEN = "local-test-chat-to-retrieval-token-0001"
+ACTOR_PROOF = "ad1_" + "A" * 43
 
 
 @pytest.mark.asyncio
-async def test_internal_metrics_count_bounded_http_auth_actor_and_body_events(monkeypatch):
+async def test_internal_metrics_count_bounded_http_auth_actor_and_body_events(
+    monkeypatch, valid_request, service_headers
+):
     monkeypatch.setenv("RETRIEVAL_MAX_REQUEST_BODY_BYTES", "4096")
     get_settings.cache_clear()
     app = create_app()
@@ -28,19 +31,16 @@ async def test_internal_metrics_count_bounded_http_auth_actor_and_body_events(mo
             assert (await client.get("/health/ready")).status_code == 503
         unauthenticated = await client.post("/internal/v1/retrieval/search", json={})
         assert unauthenticated.status_code == 401
+        missing_proof = await client.post(
+            "/internal/v1/retrieval/search",
+            json=valid_request,
+            headers=service_headers,
+        )
+        assert missing_proof.status_code == 403
         actor_unavailable = await client.post(
             "/internal/v1/retrieval/search",
-            json={
-                "request_id": "req-test",
-                "scope": "course_only",
-                "tenant_id": "tenant-test",
-                "course_id": "course-test",
-                "actor_user_id": "user-test",
-                "action": "chat:ask",
-                "query": "synthetic query",
-                "pipeline_variant": "A",
-            },
-            headers={"Authorization": f"Bearer {TOKEN}"},
+            json=valid_request,
+            headers={**service_headers, "X-Actor-Delegation": ACTOR_PROOF},
         )
         assert actor_unavailable.status_code == 503
         oversized = await client.post(
@@ -65,7 +65,7 @@ async def test_internal_metrics_count_bounded_http_auth_actor_and_body_events(mo
         if 'route="/internal/v1/retrieval/search"' in line
         and line.startswith("retrieval_http_requests_total")
     ]
-    assert any('status_class="4xx"} 1.0' in line for line in search_lines)
+    assert any('status_class="4xx"} 2.0' in line for line in search_lines)
     assert any('status_class="5xx"} 1.0' in line for line in search_lines)
     assert any('route="unmatched",status_class="4xx"} 1.0' in line for line in metric_lines)
     actor_lines = [
@@ -84,9 +84,10 @@ async def test_internal_metrics_count_bounded_http_auth_actor_and_body_events(mo
         'retrieval_request_body_rejected_total{error_code="REQUEST_BODY_TOO_LARGE"} 1.0' == line
         for line in metric_lines
     )
-    assert "tenant-test" not in exposition
-    assert "user-test" not in exposition
-    assert "synthetic query" not in exposition
+    assert valid_request["tenant_id"] not in exposition
+    assert valid_request["actor_user_id"] not in exposition
+    assert valid_request["query"] not in exposition
+    assert ACTOR_PROOF not in exposition
 
 
 def test_metric_labels_are_bounded_for_unknown_values():
@@ -236,20 +237,12 @@ def test_candidate_histogram_accumulates_cumulative_counts_and_zero_empty_result
 
 
 @pytest.mark.asyncio
-async def test_readiness_and_concurrent_requests_do_not_double_count_actor_failures():
+async def test_readiness_and_concurrent_requests_do_not_double_count_actor_failures(
+    valid_request, service_headers
+):
     import asyncio
 
     app = create_app()
-    body = {
-        "request_id": "req-concurrent",
-        "scope": "course_only",
-        "tenant_id": "tenant-test",
-        "course_id": "course-test",
-        "actor_user_id": "user-test",
-        "action": "chat:ask",
-        "query": "synthetic query",
-        "pipeline_variant": "A",
-    }
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://retrieval.test"
     ) as client:
@@ -258,8 +251,8 @@ async def test_readiness_and_concurrent_requests_do_not_double_count_actor_failu
             *(
                 client.post(
                     "/internal/v1/retrieval/search",
-                    json=body,
-                    headers={"Authorization": f"Bearer {TOKEN}"},
+                    json=valid_request,
+                    headers={**service_headers, "X-Actor-Delegation": ACTOR_PROOF},
                 )
                 for _ in range(5)
             ),
@@ -402,7 +395,7 @@ async def test_only_search_actor_verification_failure_increments_actor_metric(
             await isolated_client.post(
                 "/internal/v1/retrieval/search",
                 json=valid_request,
-                headers=service_headers,
+                headers={**service_headers, "X-Actor-Delegation": ACTOR_PROOF},
             )
         ).status_code == 503
         metrics = await isolated_client.get("/internal/metrics")

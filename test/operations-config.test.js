@@ -1,0 +1,66 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const YAML = require("yaml");
+
+test("operations test pipelines inherit explicit fail-fast bash", () => {
+  const workflow = YAML.parse(readFileSync(".github/workflows/backend-operations.yml", "utf8"));
+  assert.equal(workflow.defaults.run.shell, "bash");
+  for (const job of Object.values(workflow.jobs)) {
+    for (const step of job.steps.filter((step) => step.run?.includes("| tee"))) {
+      assert.equal(step.shell || job.defaults?.run?.shell || workflow.defaults.run.shell, "bash");
+    }
+  }
+});
+
+test("operations gateway exposes only intended HTTPS read/reprocess routes; worker and internal APIs stay private", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const services = kong.services.filter((item) => ["tenant-reporting-service", "chat-reporting-service", "document-operations-service"].includes(item.name));
+  assert.equal(services.length, 3);
+  const matches = (path, method) => services.some((service) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path))));
+  const tenant = "a".repeat(24), course = "b".repeat(24);
+  for (const service of services) {
+    assert.equal(service.retries, 0);
+    assert.equal(service.plugins, undefined); // service itself verifies actor/current Tenant scope
+    for (const route of service.routes) { assert.deepEqual(route.protocols, ["https"]); assert.equal(route.strip_path, false); }
+  }
+  assert.ok(matches(`/api/v1/tenants/${tenant}/dashboard`, "GET"));
+  assert.ok(matches(`/api/v1/tenants/${tenant}/feedback`, "GET"));
+  assert.ok(matches(`/api/v1/tenants/${tenant}/feedback/fb-123`, "GET"));
+  assert.ok(matches(`/api/v1/courses/${course}/documents`, "GET"));
+  assert.ok(matches(`/api/v1/tenants/${tenant}/documents`, "GET"));
+  assert.equal(matches(`/api/v1/tenants/${tenant}/documents`, "POST"), false);
+  assert.equal(matches(`/api/v1/tenants/${tenant}/documents/extra`, "GET"), false);
+  assert.ok(matches(`/api/v1/courses/${course}/documents/document-123/processing`, "GET"));
+  assert.ok(matches(`/api/v1/courses/${course}/documents/document-123/reprocess`, "POST"));
+  for (const path of ["/internal/reporting/summary", "/internal/reporting/authorize", "/internal/management-actors/issue", "/internal/ingestion/jobs/job/claim", `/api/v1/tenants/${tenant}/dashboard/extra`])
+    for (const method of ["GET", "POST", "OPTIONS"]) assert.equal(matches(path, method), false);
+  assert.equal(matches(`/api/v1/tenants/${tenant}/feedback`, "POST"), false);
+});
+
+test("operational migrations are additive and privacy defaults are explicit", async () => {
+  const { operationsIndexes } = await import("../scripts/operations-migrate.mjs");
+  const retry = operationsIndexes.document.ingestion_attempts.find((item) => item.unique);
+  assert.deepEqual(retry.partialFilterExpression, { manual: true });
+  assert.deepEqual(Object.keys(retry.key), ["tenantId", "documentId", "requestedBy", "idempotencyKey"]);
+  assert.ok(operationsIndexes.chat.feedback.some((item) => item.key.reviewVisible === 1));
+  const properties = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
+  assert.match(properties, /document.operations.worker-v2-ready=\$\{DOCUMENT_WORKER_V2_READY:false\}/);
+  assert.match(properties, /document.operations.reprocess-enabled=\$\{DOCUMENT_REPROCESS_ENABLED:false\}/);
+});
+
+test("personal library routes are exact, owner-private and distinct from personal chat and worker APIs", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((item) => item.name === "personal-document-service");
+  assert.equal(service.retries, 0);
+  const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const matches = (path, method) => service.routes.some((route) => route.methods.includes(method) && route.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  assert.ok(matches("/api/v1/personal-documents", "POST"));
+  for (const path of [`/api/v1/personal-documents/${id}`, `/api/v1/personal-documents/${id}/content`, `/api/v1/personal-documents/${id}/processing`]) assert.ok(matches(path, "GET"));
+  assert.ok(matches(`/api/v1/personal-documents/${id}`, "DELETE"));
+  for (const path of ["/api/v1/personal-documents/chat", "/internal/authorization/personal-documents", `/internal/personal-documents/${id}/claim`, `/api/v1/personal-documents/${id}/share`])
+    for (const method of ["GET", "POST", "DELETE"]) assert.equal(matches(path, method), false);
+  const config = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
+  assert.match(config, /document.personal.enabled=\$\{PERSONAL_DOCUMENTS_ENABLED:false\}/);
+  assert.match(config, /document.personal.worker-ready=\$\{PERSONAL_DOCUMENT_WORKER_READY:false\}/);
+});

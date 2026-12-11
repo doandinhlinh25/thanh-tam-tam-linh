@@ -1,5 +1,14 @@
 # Document Service
 
+Actor Delegation support: `IDelegatedCourseAuthorizationGateway` checks Tenant's current `chat:ask`
+authorization using a Document service credential and `X-Actor-Delegation`, never a browser Cookie.
+Enable its bean only with `ACTOR_DELEGATION_ENABLED=true`, configure `DOCUMENT_ACTOR_AUTH_URL` to
+Tenant's `/internal/authorization/actor-delegation`, and reuse the private DOCUMENT_SERVICE_TOKEN.
+Call before search and again before releasing candidates; still enforce actual document ACL/READY/version/deletion.
+Main currently has no vector-search controller/store; this adapter does not add or claim to protect one.
+See [contract/runbook](../../docs/architecture/actor-delegation-v1.md) and
+[JSON examples](../../contracts/examples/actor-delegation.v1.json).
+
 Spring Boot 3.5 / Java 21 implementation of `POST /api/v1/courses/{courseId}/documents` in `contracts/openapi/document.v1.yaml`.
 
 Java packages under `com.linh.document`:
@@ -48,3 +57,41 @@ From the repository root, run npm run sandbox:init, npm run sandbox:up, then npm
 ## R1 conversion and rollback
 
 Only existing upload persistence changed. See [mapping, cutover and rollback](database/R1-MIGRATION-ROLLBACK.md). The preserved SQL migration is historical rollback material and is not executed by the Mongo runtime. Docker integration and operational cutover require separate verification; unit tests do not prove a complete upload stack.
+
+## Document operations v1
+
+Added scoped list/detail/processing and durable manual reprocess acceptance.
+DOCUMENT_OPERATIONS_ENABLED, DOCUMENT_REPROCESS_ENABLED and
+DOCUMENT_WORKER_V2_READY all default false. Apply the additive operations indexes
+before enabling retry. Configure the Tenant reporting authorization URL, service,
+reporting and worker credentials, and allowed origins outside Git.
+
+Retry preserves content version and creates a new fenced attempt/outbox/audit;
+HTTP 202 does not mean processing completed. Private worker claim/events require
+leases and committed generation artifacts. A real PDF/vector consumer is still
+an external dependency; keep retry closed until its E2E evidence is available.
+See [operations/migration/recovery guide](../../docs/architecture/backend-operations-v1.md)
+and [OpenAPI](../../contracts/openapi/document-operations.v1.yaml).
+
+Tenant-wide search is available at `GET /api/v1/tenants/{tenantId}/documents`
+with optional courseId/q/status/page/pageSize, matching X-Tenant-Id and current
+read permissions. Lists now include totalPages/hasNextPage/hasPreviousPage.
+See [search/filter/pagination semantics](../../docs/architecture/search-filter-pagination-v1.md).
+
+Processing now includes current job/attempt timing, lease health, specific safe
+failure reasons, dispatch delay information and retry configuration/state hints.
+Completed/failed responses use pollAfterSeconds=0; active work uses 5. Worker
+HEARTBEAT may report a genuine monotonic stage. Retry clears old counts/excerpt
+until new completion; frontend and real worker integration are separate.
+See [document tracking/reprocess guide](../../docs/architecture/document-tracking-reprocess-v1.md).
+
+## Owner-private personal library
+
+`/api/v1/personal-documents` adds owner/tenant-scoped PDF/DOCX upload, list/detail,
+authenticated original content, processing, delete and cleanup status. PDF is
+inline; DOCX is an attachment. Optional courseId is a private label, not sharing.
+No admin bypass or personal RAG integration. Apply additive private indexes before
+PERSONAL_DOCUMENTS_ENABLED; PERSONAL_DOCUMENT_WORKER_READY stays false until a
+compatible private worker/cleanup contract is verified. Real .env secrets stay
+outside Git. See [private library contract/config/recovery](../../docs/architecture/personal-document-library-v1.md)
+and [OpenAPI](../../contracts/openapi/personal-documents.v1.yaml).

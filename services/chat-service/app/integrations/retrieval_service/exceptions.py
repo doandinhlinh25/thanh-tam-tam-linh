@@ -1,6 +1,6 @@
 """Exceptions arising during Retrieval Service communication."""
-from app.core.exceptions import AppBaseException
 
+from app.core.exceptions import AppBaseException
 
 RETRIEVAL_ERROR_MESSAGE = "Retrieval service error"
 RETRIEVAL_UNAVAILABLE_MESSAGE = "Retrieval service unavailable"
@@ -12,48 +12,48 @@ RETRIEVAL_INVALID_RESPONSE_MESSAGE = "Retrieval service returned an invalid resp
 
 
 class RetrievalServiceException(AppBaseException):
-    """Represent a technical retrieval failure without exposing upstream data."""
+    """Base exception for retrieval service interactions."""
+
     status_code = 500
     error_code = "RETRIEVAL_ERROR"
 
 
-class RetrievalServiceUnavailableException(AppBaseException):
-    """Represent an unavailable retrieval dependency."""
-
+class RetrievalServiceUnavailableException(RetrievalServiceException):
     status_code = 503
     error_code = "RETRIEVAL_SERVICE_UNAVAILABLE"
 
 
-class RetrievalTimeoutException(AppBaseException):
-    """Represent a retrieval dependency timeout."""
-
+class RetrievalTimeoutException(RetrievalServiceException):
     status_code = 504
     error_code = "RETRIEVAL_TIMEOUT"
 
 
-class RetrievalClientException(AppBaseException):
-    """Represent a rejected retrieval request."""
-
+class RetrievalClientException(RetrievalServiceException):
     status_code = 400
     error_code = "RETRIEVAL_CLIENT_ERROR"
 
 
-class RetrievalForbiddenException(AppBaseException):
+class RetrievalInvalidResponseException(RetrievalServiceException):
+    """Upstream contract violation without exposing its body."""
+
+    status_code = 502
+    error_code = "RETRIEVAL_INVALID_RESPONSE"
+
+
+class RetrievalForbiddenException(RetrievalServiceException):
     """Represent a retrieval upstream authorization rejection."""
 
     status_code = 403
     error_code = "RETRIEVAL_FORBIDDEN"
 
 
-class RetrievalRateLimitException(AppBaseException):
-    """Represent retrieval upstream throttling."""
+class RetrievalAccessDeniedException(RetrievalForbiddenException):
+    status_code = 403
+    error_code = "COURSE_ACCESS_DENIED"
+
+
+class RetrievalRateLimitException(RetrievalServiceUnavailableException):
+    """Represent retrieval upstream throttling without exposing its response body."""
 
     status_code = 429
     error_code = "RETRIEVAL_RATE_LIMITED"
-
-
-class RetrievalInvalidResponseException(AppBaseException):
-    """Represent a malformed retrieval success response as a technical failure."""
-
-    status_code = 502
-    error_code = "RETRIEVAL_INVALID_RESPONSE"

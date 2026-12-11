@@ -10,10 +10,29 @@ public interface IDocumentObjectStore {
      */
     void put(String key, byte[] content);
 
+    default void putTyped(String key, byte[] content, String mediaType) { put(key, content); }
+
     /**
      * Xóa đối tượng còn lại do các yêu cầu cùng khóa chống trùng cạnh tranh.
      *
      * @param key khóa lưu trữ đối tượng riêng tư
      */
     void remove(String key);
+
+    /** Confirm the original object exists without downloading or exposing it. */
+    default boolean exists(String key) {
+        throw new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Không thể kiểm tra tệp gốc");
+    }
+
+    default byte[] read(String key, int maxBytes) {
+        throw new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Không thể đọc tệp gốc");
+    }
+
+    /** Bounded cleanup of a server-generated private document prefix; false means more work remains. */
+    default boolean removePrefix(String prefix) {
+        throw new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Chưa thể xóa dữ liệu tệp");
+    }
 }

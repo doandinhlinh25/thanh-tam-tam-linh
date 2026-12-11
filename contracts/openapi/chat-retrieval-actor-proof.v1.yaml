@@ -1,0 +1,39 @@
+openapi: 3.1.0
+info:
+  title: Proposed Chat Retrieval Actor Proof Consumer Addendum
+  version: 1.0.0-proposed
+  description: >-
+    PROPOSED / NON-ACTIVE. This addendum records the existing historical
+    Actor Delegation contract's X-Actor-Delegation header as a proposed
+    consumer requirement for the canonical Retrieval search operation. It is
+    not part of the active Retrieval contract and MUST NOT be used for live
+    integration until the Retrieval owner accepts and implements it.
+paths:
+  /internal/v1/retrieval/search:
+    post:
+      summary: Proposed Chat consumer proof requirement (non-active)
+      description: >-
+        Requires Retrieval owner acceptance before activation. The Chat
+        consumer sends the opaque reference issued by Auth using the existing
+        historical Actor Delegation header name. This document does not define
+        a new wire protocol and does not alter the canonical Retrieval OpenAPI.
+      parameters:
+        - in: header
+          name: X-Actor-Delegation
+          required: true
+          schema:
+            type: string
+            pattern: '^ad1_[A-Za-z0-9_-]{43}$'
+          description: >-
+            Existing opaque Actor Delegation reference; never log, persist, or
+            forward to the LLM. Activation depends on Retrieval owner approval.
+      responses:
+        '200':
+          description: Canonical Retrieval success envelope, as defined by
+            retrieval.v1.yaml.
+        '403':
+          description: Delegated tenant/course/action authorization denied.
+        '503':
+          description: Delegated authorization or retrieval dependency unavailable.
+      x-status: proposed-non-active
+      x-owner-acceptance-required: true

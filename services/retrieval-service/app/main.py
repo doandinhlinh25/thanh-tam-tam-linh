@@ -1,17 +1,27 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from time import perf_counter
 
+import httpx
 from fastapi import FastAPI
 
 from app.api.routes.health import router as health_router
 from app.api.routes.observability import router as observability_router
 from app.api.routes.retrieval import router as retrieval_router
+from app.clients.document_provider import DocumentProvider
+from app.clients.tenant_authorization import (
+    TenantAuthorizationConfig,
+    TenantAuthorizationHttpClient,
+)
+from app.clients.tenant_httpx_factory import create_tenant_httpx_client
 from app.core.actor_context import ActorContextVerifier, UnavailableActorContextVerifier
+from app.core.actor_delegation import ServiceBearerCredential
 from app.core.config import get_settings
+from app.core.delegated_actor_context import ActorVerificationPolicy
 from app.core.errors import register_error_handlers
+from app.core.tenant_actor_verifier import TenantActorContextVerifier
 from app.middleware.body_limit import RequestBodyLimitMiddleware
 from app.middleware.observability import RequestObservabilityMiddleware
 from app.middleware.request_logging import RequestLoggingMiddleware
@@ -21,17 +31,53 @@ from app.observability.tracing import (
     CleanupStatus,
     create_tracing_runtime,
 )
+from app.retrieval.service import RetrievalService
+
+CleanupResource = tuple[str, Callable[[], Awaitable[object]]]
+
+
+async def _attempt_cleanup(
+    resources: list[CleanupResource], timeout_seconds: float
+) -> tuple[list[tuple[str, BaseException]], asyncio.CancelledError | None, object | None]:
+    """Attempt every bounded resource close and return failures without hiding them."""
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
+    errors: list[tuple[str, BaseException]] = []
+    cancellation: asyncio.CancelledError | None = None
+    tracing_outcome: object | None = None
+    per_resource_budget = timeout_seconds / max(1, len(resources))
+    for name, operation in resources:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            errors.append((name, TimeoutError("cleanup budget exhausted")))
+            continue
+        try:
+            async with asyncio.timeout(min(remaining, per_resource_budget)):
+                result = await operation()
+            if name == "tracing runtime":
+                tracing_outcome = result
+        except asyncio.CancelledError as exc:
+            cancellation = cancellation or exc
+            errors.append((name, exc))
+        except Exception as exc:  # noqa: BLE001 - keep attempting owned cleanup.
+            errors.append((name, exc))
+    return errors, cancellation, tracing_outcome
 
 
 def create_app(
     actor_context_verifier: ActorContextVerifier | None = None,
+    document_provider: DocumentProvider | None = None,
 ) -> FastAPI:
     resolved_settings = get_settings()
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
+    initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
+    initial_service = (
+        RetrievalService(document_provider, metrics) if document_provider is not None else None
+    )
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+        tenant_client: httpx.AsyncClient | None = None
         startup_started_at = perf_counter()
         log_lifecycle_event(
             "application_startup_started",
@@ -39,7 +85,46 @@ def create_app(
             telemetry_mode="otlp" if tracing.enabled else "disabled",
         )
         try:
-            # No external resources are currently initialized during application startup.
+            tenant_configuration_available = all(
+                (
+                    resolved_settings.tenant_base_url,
+                    resolved_settings.retrieval_to_tenant_token,
+                )
+            )
+            if actor_context_verifier is None and tenant_configuration_available:
+                tenant_config = TenantAuthorizationConfig(
+                    base_url=resolved_settings.tenant_base_url or "",
+                    service_credential=ServiceBearerCredential(
+                        resolved_settings.retrieval_to_tenant_token.get_secret_value()
+                    ),
+                    connect_timeout=resolved_settings.tenant_connect_timeout_seconds,
+                    read_timeout=resolved_settings.tenant_read_timeout_seconds,
+                    write_timeout=resolved_settings.tenant_write_timeout_seconds,
+                    pool_timeout=resolved_settings.tenant_pool_timeout_seconds,
+                    total_timeout=resolved_settings.retrieval_tenant_phase_timeout_seconds,
+                    max_response_bytes=resolved_settings.tenant_max_response_bytes,
+                    max_connections=resolved_settings.tenant_max_connections,
+                    max_keepalive_connections=resolved_settings.tenant_max_keepalive_connections,
+                    max_checked_at_age=resolved_settings.tenant_max_checked_at_age_seconds,
+                    max_future_clock_skew=resolved_settings.tenant_max_future_clock_skew_seconds,
+                )
+                tenant_client = create_tenant_httpx_client(tenant_config)
+                tenant_gateway = TenantAuthorizationHttpClient(tenant_config, client=tenant_client)
+                _application.state.actor_context_verifier = TenantActorContextVerifier(
+                    tenant_gateway,
+                    policy=ActorVerificationPolicy(
+                        max_checked_at_age=resolved_settings.tenant_max_checked_at_age_seconds,
+                        max_future_clock_skew=resolved_settings.tenant_max_future_clock_skew_seconds,
+                    ),
+                )
+            # URL and bearer presence cannot establish the provisional Document
+            # adapter's canonical contract, ACL-before-top-K behavior, or index state.
+            # Keep the default production runtime unavailable until that owner-backed
+            # provider capability exists. Explicit provider injection is reserved for
+            # isolated tests and approved embeddings.
+            _application.state.runtime_configured = (
+                actor_context_verifier is not None and document_provider is not None
+            )
             startup_duration_ms = max(0.0, (perf_counter() - startup_started_at) * 1_000)
             log_lifecycle_event(
                 "application_startup_completed",
@@ -47,7 +132,7 @@ def create_app(
                 outcome="completed",
                 telemetry_mode="otlp" if tracing.enabled else "disabled",
             )
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as primary:
             log_lifecycle_event(
                 "application_startup_failed",
                 level=logging.WARNING,
@@ -57,8 +142,19 @@ def create_app(
                 reason_code="lifespan_startup_cancelled",
                 cleanup_status=CleanupStatus.UNKNOWN.value,
             )
+            resources: list[CleanupResource] = []
+            if tenant_client is not None:
+                resources.append(("Tenant client", tenant_client.aclose))
+            resources.append(("tracing runtime", tracing.shutdown))
+            errors, _cleanup_cancellation, _outcome = await _attempt_cleanup(
+                resources,
+                resolved_settings.retrieval_http_graceful_shutdown_seconds
+                + resolved_settings.telemetry_cleanup_budget_seconds,
+            )
+            for resource, error in errors:
+                primary.add_note(f"{resource} startup cleanup failed: {type(error).__name__}")
             raise
-        except Exception:
+        except Exception as primary:
             log_lifecycle_event(
                 "application_startup_failed",
                 level=logging.ERROR,
@@ -68,17 +164,33 @@ def create_app(
                 reason_code="lifespan_startup_failed",
                 cleanup_status=CleanupStatus.INCOMPLETE.value,
             )
+            resources: list[CleanupResource] = []
+            if tenant_client is not None:
+                resources.append(("Tenant client", tenant_client.aclose))
+            resources.append(("tracing runtime", tracing.shutdown))
+            errors, cleanup_cancellation, _outcome = await _attempt_cleanup(
+                resources,
+                resolved_settings.retrieval_http_graceful_shutdown_seconds
+                + resolved_settings.telemetry_cleanup_budget_seconds,
+            )
+            for resource, error in errors:
+                primary.add_note(f"{resource} startup cleanup failed: {type(error).__name__}")
+            if cleanup_cancellation is not None:
+                primary.add_note("Startup cleanup observed cancellation.")
             raise
 
         shutdown_cancelled = False
         lifespan_exit_failed = False
+        shutdown_primary: BaseException | None = None
         try:
             yield
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
             shutdown_cancelled = True
+            shutdown_primary = exc
             raise
-        except Exception:
+        except BaseException as exc:
             lifespan_exit_failed = True
+            shutdown_primary = exc
             raise
         finally:
             shutdown_started_at = perf_counter()
@@ -87,9 +199,16 @@ def create_app(
                 outcome="started",
                 telemetry_mode="otlp" if tracing.enabled else "disabled",
             )
-            try:
-                telemetry_outcome = await tracing.shutdown()
-            except asyncio.CancelledError:
+            resources: list[CleanupResource] = []
+            if tenant_client is not None:
+                resources.append(("Tenant client", tenant_client.aclose))
+            resources.append(("tracing runtime", tracing.shutdown))
+            errors, cleanup_cancellation, raw_telemetry_outcome = await _attempt_cleanup(
+                resources,
+                resolved_settings.retrieval_http_graceful_shutdown_seconds
+                + resolved_settings.telemetry_cleanup_budget_seconds,
+            )
+            if cleanup_cancellation is not None and shutdown_primary is None:
                 log_lifecycle_event(
                     "application_shutdown_cancelled",
                     level=logging.WARNING,
@@ -99,8 +218,14 @@ def create_app(
                     reason_code="cleanup_cancelled",
                     cleanup_status=CleanupStatus.UNKNOWN.value,
                 )
-                raise
-            except Exception:
+                cleanup_cancellation.add_note("Cancellation occurred during bounded cleanup.")
+                for resource, error in errors:
+                    if error is not cleanup_cancellation:
+                        cleanup_cancellation.add_note(
+                            f"{resource} cleanup also failed: {type(error).__name__}"
+                        )
+                raise cleanup_cancellation
+            if errors:
                 log_lifecycle_event(
                     "application_shutdown_failed",
                     level=logging.ERROR,
@@ -110,16 +235,54 @@ def create_app(
                     reason_code="lifespan_cleanup_failed",
                     cleanup_status=CleanupStatus.INCOMPLETE.value,
                 )
-                raise
+                if shutdown_primary is not None:
+                    for resource, error in errors:
+                        shutdown_primary.add_note(
+                            f"{resource} cleanup also failed: {type(error).__name__}"
+                        )
+                else:
+                    first_error = errors[0][1]
+                    for resource, error in errors[1:]:
+                        first_error.add_note(
+                            f"{resource} cleanup also failed: {type(error).__name__}"
+                        )
+                    raise first_error
+            if raw_telemetry_outcome is None:
+                telemetry_outcome = None
+            else:
+                telemetry_outcome = raw_telemetry_outcome
 
-            cleanup_status = telemetry_outcome.cleanup_status
+            if shutdown_primary is None and telemetry_outcome is None:
+                log_lifecycle_event(
+                    "application_shutdown_failed",
+                    level=logging.ERROR,
+                    duration_ms=max(0.0, (perf_counter() - shutdown_started_at) * 1_000),
+                    outcome="failed",
+                    telemetry_mode="otlp" if tracing.enabled else "disabled",
+                    reason_code="lifespan_cleanup_failed",
+                    cleanup_status=CleanupStatus.INCOMPLETE.value,
+                )
+                raise RuntimeError("Retrieval cleanup completed without tracing outcome")
+
+            cleanup_status = (
+                telemetry_outcome.cleanup_status
+                if telemetry_outcome is not None
+                else CleanupStatus.UNKNOWN
+            )
+            telemetry_mode = (
+                telemetry_outcome.mode
+                if telemetry_outcome is not None
+                else "otlp"
+                if tracing.enabled
+                else "disabled"
+            )
             if shutdown_cancelled:
                 log_lifecycle_event(
                     "application_shutdown_cancelled",
                     level=logging.WARNING,
                     duration_ms=max(0.0, (perf_counter() - shutdown_started_at) * 1_000),
                     outcome="cancelled",
-                    telemetry_mode=telemetry_outcome.mode,
+                    telemetry_mode=telemetry_mode,
                     cleanup_status=cleanup_status.value,
                 )
             elif lifespan_exit_failed:
@@ -128,7 +291,7 @@ def create_app(
                     level=logging.ERROR,
                     duration_ms=max(0.0, (perf_counter() - shutdown_started_at) * 1_000),
                     outcome="failed",
-                    telemetry_mode=telemetry_outcome.mode,
+                    telemetry_mode=telemetry_mode,
                     reason_code="lifespan_exit_failed",
                     cleanup_status=cleanup_status.value,
                 )
@@ -152,8 +315,10 @@ def create_app(
     application.state.settings = resolved_settings
     application.state.metrics = metrics
     application.state.tracing = tracing
-    application.state.actor_context_verifier = (
-        actor_context_verifier or UnavailableActorContextVerifier()
+    application.state.actor_context_verifier = initial_verifier
+    application.state.retrieval_service = initial_service
+    application.state.runtime_configured = (
+        actor_context_verifier is not None and document_provider is not None
     )
 
     application.add_middleware(

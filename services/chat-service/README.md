@@ -9,14 +9,17 @@ Chat & RAG Service với cơ chế thẩm định bằng chứng (evidence gate)
 - `app/core/`: Cấu hình, logging, exceptions, security, constants.
 - `app/domain/`: Entities, Value Objects, Enums, Repositories interfaces theo DDD.
 - `app/services/`: Application services điều phối nghiệp vụ.
-- `app/repositories/`: Cài đặt repository (PostgreSQL / SQLAlchemy models).
+- `app/repositories/`: Cài đặt MongoDB repositories và document mappings.
 - `app/ai/`: RAG pipeline, context builder, evidence gate, citation validator, prompt templates, LLM adapters.
 - `app/integrations/`: Tích hợp database session/unit of work và HTTP client tới Retrieval Service.
 - `app/evaluation/`: Bộ công cụ đánh giá (faithfulness, citation accuracy, answer relevance) và datasets.
 - `app/observability/`: Metrics, Tracing và Audit logging.
 - `tests/`: Unit tests, integration tests, contract tests và evaluation tests.
 - `scripts/`: Scripts chạy evaluation và seed dữ liệu mẫu.
-- `migrations/`: Alembic database migrations.
+- `scripts/mongodb_migrate.py`: Tạo collections và indexes idempotently.
+- `scripts/postgres_backfill.py`: Backfill dữ liệu chat PostgreSQL cũ (từ JSONL export) sang `tt_chat_db`; mặc định dry-run, có `--apply`/`--compare`.
+
+Vận hành (least-privilege principal `tt_chat_app`, usage/quota, backup/restore, rollback): xem [docs/runbooks/chat-service.md](../../docs/runbooks/chat-service.md).
 
 ## Cài đặt & Chạy ứng dụng
 
@@ -27,9 +30,46 @@ pip install -e ".[dev]"
 # Tạo file .env
 cp .env.example .env
 
-# Chạy migration
-alembic upgrade head
+# Tạo collections và indexes trong MongoDB
+python -m scripts.mongodb_migrate
 
 # Chạy server
 uvicorn app.main:app --reload --port 8000
 ```
+
+Chat Service uses its own MongoDB database (`tt_chat_db`). Local development requires a MongoDB replica set because conversation/message/citation and delete operations use multi-document transactions. Configure `MONGODB_URI` and `MONGODB_DATABASE` through environment variables; production credentials must come from deployment secrets. For repository integration tests on Windows with Docker Desktop, run `docker compose -f tests/integration/mongo-replica-set.compose.yaml up -d --wait`, then initialize the member with `docker compose -f tests/integration/mongo-replica-set.compose.yaml exec mongo mongosh --port 27018 --quiet --file /tmp/mongo-init.js`. Set `MONGODB_TEST_URI=mongodb://localhost:27018/?replicaSet=rs0` for pytest; the fixture verifies that the host connection sees a writable `rs0` primary.
+
+## Consent-aware feedback review
+
+`FEEDBACK_REVIEW_ENABLED` defaults false. Existing submission optionally accepts
+`shareForReview`: true explicitly shares a minimal official-course Q/A snapshot,
+false withdraws it, omitted preserves the prior choice. Legacy/personal/mixed
+feedback is private. Tenant owner/admin and assigned lecturers can read scoped
+list/detail/summary only; authors are pseudonymous. Public review requires the
+session and matching X-Tenant-Id; internal summary requires CHAT_REPORTING_TOKEN
+plus a live management proof. Configure TENANT_SERVICE_URL and CHAT_SERVICE_TOKEN.
+See [privacy, indexes and rollout](../../docs/architecture/backend-operations-v1.md)
+and [Chat OpenAPI](../../contracts/openapi/chat.yaml). Frontend opt-in integration
+has not been added in this backend-only change.
+
+Review search supports an additional `student` pseudonym filter and full
+pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
+require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).
+
+Admin/lecturer review responses now include typed source display/structured
+citations, reason/comment and creation/update/sharing timestamps. Lists and detail
+share the same item DTO; summaries avoid retrieving Q/A items. Scope is rechecked
+and private/withdrawn/personal/changed-course records stay excluded. Opt-in requires
+known official source provenance. See [feedback read contract and privacy guide](../../docs/architecture/feedback-review-v1.md).
+
+Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
+message, scoped to the same owner, tenant and conversation. Timestamps are never
+used to infer the related question. Legacy answers without that link still accept
+private ratings, but cannot be shared. Old snapshots without version 2 are excluded
+from lists, details and summaries until the owner explicitly shares a verifiable
+turn again; deploying this change does not backfill guesses or automatically opt in.
+Student labels are stable SHA-256 pseudonyms of the complete tenant/owner pair,
+so accounts created in the same second differ and the same owner has different
+labels across tenants. These labels are pseudonymous, not anonymized identities;
+no real name, email or raw owner ID is returned. Previously published labels are
+not reused when rebuilding an explicitly shared snapshot.

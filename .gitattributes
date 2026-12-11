@@ -1,1 +1,5 @@
 infrastructure/sandbox/s3-init.sh text eol=lf
+# The evaluation manifest hashes file bytes; preserve LF on every platform.
+services/retrieval-service/evaluation/datasets/** text eol=lf
+# Chat evaluation dataset manifest also hashes file bytes; preserve LF on every platform.
+services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/** text eol=lf

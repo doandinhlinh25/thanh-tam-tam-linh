@@ -2,6 +2,106 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: personal-document-service
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 30000
+    write_timeout: 30000
+    retries: 0
+    routes:
+      - name: personal-document-list-upload
+        paths: ['~/api/v1/personal-documents$']
+        methods: [GET, POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: personal-document-detail-delete
+        paths: ['~/api/v1/personal-documents/[a-f0-9-]{36}$']
+        methods: [GET, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: personal-document-reads
+        paths: ['~/api/v1/personal-documents/[a-f0-9-]{36}/(content|processing|deletion)$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: tenant-reporting-service
+    host: tenant-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-dashboard
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/dashboard$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: chat-reporting-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: feedback-review
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/(feedback|feedback-summary|feedback/[^/]+)$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: document-operations-service
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-document-search
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/documents$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: document-read-operations
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents(/[^/]+(/processing)?)?$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: document-reprocess
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: auth-service
+    host: auth-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: auth-mutations
+        paths:
+          - '~/api/v1/auth/(register|login|login/2fa|logout)$'
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: auth-session
+        paths:
+          - '~/api/v1/auth/(me|csrf)$'
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+
   - name: identity-public-service
     host: identity-service
     port: 8080

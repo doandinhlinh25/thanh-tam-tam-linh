@@ -9,12 +9,13 @@ import uvicorn
 from app.main import create_app
 
 TOKEN = "local-test-chat-to-retrieval-token-0001"
+PROOF = "ad1_" + "A" * 43
 VALID_REQUEST = {
     "request_id": "network-smoke",
     "scope": "course_only",
-    "tenant_id": "tenant-test",
-    "course_id": "course-test",
-    "actor_user_id": "user-test",
+    "tenant_id": "507f1f77bcf86cd799439011",
+    "course_id": "507f1f77bcf86cd799439012",
+    "actor_user_id": "507f1f77bcf86cd799439013",
     "action": "chat:ask",
     "query": "synthetic",
     "pipeline_variant": "A",
@@ -153,7 +154,10 @@ def test_uvicorn_loopback_duplicate_authorization_is_rejected(uvicorn_server, au
 def test_uvicorn_loopback_single_valid_caller_stays_actor_fail_closed(uvicorn_server):
     response = _post(
         uvicorn_server,
-        [f"Authorization: Bearer {TOKEN}".encode()],
+        [
+            f"Authorization: Bearer {TOKEN}".encode(),
+            f"X-Actor-Delegation: {PROOF}".encode(),
+        ],
         json.dumps(VALID_REQUEST).encode(),
     )
     assert _response_status(response) == 503

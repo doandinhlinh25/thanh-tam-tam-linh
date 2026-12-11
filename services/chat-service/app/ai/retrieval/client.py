@@ -1,122 +1,98 @@
-"""Client for interacting with Retrieval Service."""
-import uuid
-from typing import Optional, Union, List, Any
-import httpx
+"""Canonical-only Retrieval ACL with no legacy wire fallback."""
 
-from app.core.config import get_settings
-from app.domain.value_objects.evidence import Evidence
-from app.ai.retrieval.schemas import SearchRequest, RetrievalRequest
+from types import TracebackType
+from typing import Any, Self
+
 from app.ai.retrieval.mapper import RetrievalMapper
+from app.ai.retrieval.result import RetrievalBatch
+from app.ai.retrieval.schemas import SearchRequest
+from app.core.config import Settings, get_settings
+from app.core.exceptions import ValidationException
+from app.integrations.auth_actor_delegation.context import OpaqueActorDelegation
 from app.integrations.retrieval_service.http_client import RetrievalServiceHttpClient
 
 
 class RetrievalClient:
-    """Retrieval Client communicating with Document Service POST /internal/v1/retrieval/search."""
-
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        http_client: Optional[Union[httpx.AsyncClient, RetrievalServiceHttpClient]] = None,
-        timeout: Optional[float] = None,
+        base_url: str | None = None,
+        http_client: Any | None = None,
+        timeout: float | None = None,
+        service_token: str | None = None,
+        settings: Settings | None = None,
     ):
-        settings = get_settings()
-        self.base_url = (base_url or getattr(settings, "RETRIEVAL_SERVICE_URL", "http://localhost:8001")).rstrip("/")
-        if isinstance(http_client, RetrievalServiceHttpClient):
-            self.service_http_client = http_client
-        else:
-            self.service_http_client = RetrievalServiceHttpClient(
-                base_url=self.base_url,
+        resolved_settings = settings or get_settings()
+        configured_url = base_url or getattr(
+            resolved_settings, "RETRIEVAL_SERVICE_URL", ""
+        )
+        self.service_http_client = (
+            http_client
+            if isinstance(http_client, RetrievalServiceHttpClient)
+            else RetrievalServiceHttpClient(
+                base_url=configured_url,
                 timeout=timeout,
                 client=http_client,
+                service_token=service_token,
+                settings=resolved_settings,
             )
-
-    async def search(
-        self,
-        request: Union[SearchRequest, RetrievalRequest, dict[str, Any]],
-    ) -> List[Evidence]:
-        """Search authorized evidence candidates conforming to Document Service contract."""
-        payload = self._build_search_payload(request)
-        response_data = await self.service_http_client.post_search(payload)
-        return RetrievalMapper.to_domain(response_data)
+        )
 
     async def retrieve(
         self,
-        request: Union[SearchRequest, RetrievalRequest, dict[str, Any]],
-    ) -> List[Evidence]:
-        """Retrieve evidence candidates for RAG pipeline (primary interface)."""
-        return await self.search(request)
+        request: SearchRequest | dict[str, Any],
+        reference: OpaqueActorDelegation,
+    ) -> RetrievalBatch:
+        payload = self._build_search_payload(request)
+        response = await self.service_http_client.post_search(payload, reference)
+        batch = RetrievalMapper.to_batch(
+            response,
+            expected_request_id=payload["request_id"],
+            expected_final_k=payload["final_k"],
+        )
+        return batch
+
+    async def search(
+        self,
+        request: SearchRequest | dict[str, Any],
+        reference: OpaqueActorDelegation,
+    ) -> RetrievalBatch:
+        return await self.retrieve(request, reference)
 
     def _build_search_payload(
-        self, request: Union[SearchRequest, RetrievalRequest, dict[str, Any]]
+        self, request: SearchRequest | dict[str, Any]
     ) -> dict[str, Any]:
-        """Format request into structured SearchRequest adhering strictly to OpenAPI contract."""
         if isinstance(request, SearchRequest):
-            return request.to_payload()
-
-        if isinstance(request, dict):
-            req_id = (
-                request.get("requestId")
-                or request.get("request_id")
-                or f"req-{uuid.uuid4().hex[:12]}"
+            policy = request.model_copy(
+                update={
+                    "scope": "course_only",
+                    "action": "chat:ask",
+                    "candidate_k": 20,
+                    "final_k": 8,
+                    "pipeline_variant": "A",
+                }
             )
-            tenant_id = str(request.get("tenantId") or request.get("tenant_id") or "")
-            course_id = str(request.get("courseId") or request.get("course_id") or "")
-            actor_user_id = str(
-                request.get("actorUserId")
-                or request.get("actor_user_id")
-                or request.get("user_id")
-                or ""
-            )
-            query = str(request.get("query") or "")
+        elif isinstance(request, dict):
             try:
-                candidate_k = max(
-                    1,
-                    int(
-                        request.get("candidateK")
-                        or request.get("candidate_k")
-                        or request.get("top_k")
-                        or 8
-                    ),
-                )
+                policy = SearchRequest.model_validate(request)
             except (ValueError, TypeError):
-                candidate_k = 8
-
-            payload: dict[str, Any] = {
-                "tenantId": tenant_id,
-                "courseId": course_id,
-                "actorUserId": actor_user_id,
-                "query": query,
-                "candidateK": candidate_k,
-                "requestId": req_id,
-            }
-            if "expectedIndexVersion" in request:
-                payload["expectedIndexVersion"] = request["expectedIndexVersion"]
-            elif "expected_index_version" in request:
-                payload["expectedIndexVersion"] = request["expected_index_version"]
-            return payload
-
-        if isinstance(request, RetrievalRequest):
-            return {
-                "tenantId": request.tenant_id,
-                "courseId": request.course_id or "",
-                "actorUserId": request.user_id or "",
-                "query": request.query,
-                "candidateK": max(1, request.top_k),
-                "requestId": f"req-{uuid.uuid4().hex[:12]}",
-            }
-
-        raise ValueError(f"Unsupported request type for RetrievalClient: {type(request)}")
+                raise ValidationException("Retrieval request is invalid.") from None
+        else:
+            raise ValidationException("Retrieval request is invalid.")
+        return policy.to_payload()
 
     async def close(self) -> None:
-        """Close underlying HTTP client."""
         await self.service_http_client.close()
 
     async def aclose(self) -> None:
-        """Alias for close()."""
         await self.close()
 
-    async def __aenter__(self) -> "RetrievalClient":
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         await self.close()

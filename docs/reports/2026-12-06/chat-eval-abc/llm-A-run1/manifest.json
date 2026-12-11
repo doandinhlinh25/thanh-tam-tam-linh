@@ -1,0 +1,60 @@
+{
+  "cases_run": 34,
+  "config": {
+    "max_requests": 60,
+    "max_total_tokens": 100000,
+    "mode": "llm",
+    "rate_limit_retries": 1,
+    "rate_limit_wait_seconds": 30.0,
+    "requests_per_minute": 8,
+    "seed": 42,
+    "split": "all",
+    "variant": "A"
+  },
+  "dataset": {
+    "execution_mode": "synthetic",
+    "fingerprint": "cc3ba7849587dc7425ba81fe387cc5280734b1ef96abad2e47bc9aa0e0dd7ebe",
+    "human_review_status": "pending",
+    "id": "synthetic-chat",
+    "judgment_source": "synthetic_author",
+    "version": "0.1.0"
+  },
+  "generated_at": "2026-12-06T16:08:08.073302+00:00",
+  "git_sha": "3bdb2e2366108cd74891da510a0037fec5753a71",
+  "llm_usage": {
+    "max_requests": 60,
+    "max_total_tokens": 100000,
+    "rate_limit_retries_used": 0,
+    "rate_limited_calls": 0,
+    "requests": 26,
+    "requests_per_minute": 8,
+    "total_tokens": 17996
+  },
+  "pipeline_constants": {
+    "candidate_k": 20,
+    "final_k": 8,
+    "pipeline_variant_sent": "A",
+    "prompt_version": "v1",
+    "temperature": 0.1
+  },
+  "python": "3.13.7",
+  "report_schema": "chat-eval-report-v1",
+  "reranker_version": null,
+  "resumed_case_ids": [],
+  "run_status": "complete",
+  "status_reason": null,
+  "variants": {
+    "A": {
+      "reason": null,
+      "status": "ran"
+    },
+    "B": {
+      "reason": "reranker unavailable: no reranker has been delivered (owner: Người 3)",
+      "status": "not_run"
+    },
+    "C": {
+      "reason": "reranker unavailable: no reranker has been delivered (owner: Người 3)",
+      "status": "not_run"
+    }
+  }
+}

@@ -1,8 +1,19 @@
 """Application configuration loaded from environment variables."""
+
+import math
+import re
 from functools import lru_cache
-from typing import Any, List
-from pydantic import model_validator
+from typing import Any
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_TOKEN68_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
+
+
+def is_token68(value: object) -> bool:
+    return isinstance(value, str) and _TOKEN68_PATTERN.fullmatch(value) is not None
 
 
 class Settings(BaseSettings):
@@ -13,9 +24,18 @@ class Settings(BaseSettings):
     APP_PORT: int = 8000
     LOG_LEVEL: str = "INFO"
 
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/chat_db"
-    DATABASE_SYNC_URL: str = "postgresql://postgres:postgres@localhost:5432/chat_db"
+    MONGODB_URI: str = "mongodb://localhost:27017/?replicaSet=rs0"
+    MONGODB_DATABASE: str = "tt_chat_db"
 
+    # Per-tenant chat requests per UTC day; 0 disables enforcement.
+    # Usage is always recorded in tt_chat_db.model_usage.
+    CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
+
+    # Readiness: ping MongoDB (bounded and cached). Set READINESS_CHECK_MONGODB
+    # to false only as an emergency switch to restore config-only readiness.
+    READINESS_CHECK_MONGODB: bool = True
+    READINESS_MONGO_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=10)
+    READINESS_CACHE_SECONDS: float = Field(default=5.0, ge=0, le=60)
     LLM_PROVIDER: str = "openai"
     OPENAI_API_KEY: str = "sk-placeholder"
     OPENAI_MODEL: str = "gpt-4o"
@@ -33,8 +53,16 @@ class Settings(BaseSettings):
 
     RETRIEVAL_SERVICE_URL: str = "http://localhost:8001"
     RETRIEVAL_TIMEOUT_SECONDS: float = 10.0
+    AUTH_SERVICE_URL: str = ""
+    CHAT_TO_RETRIEVAL_SERVICE_TOKEN: SecretStr = SecretStr("")
 
-    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
+    TENANT_SERVICE_URL: str = ""
+    CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
+    CHAT_REPORTING_TOKEN: SecretStr = SecretStr("")
+    FEEDBACK_REVIEW_ENABLED: bool = False
+    TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
+
+    CORS_ORIGINS: list[str] = ["http://localhost:3000"]
     AUTH_SECRET_KEY: str = "change-me-in-production"
 
     @model_validator(mode="before")
@@ -48,7 +76,9 @@ class Settings(BaseSettings):
         upper = name.upper()
         if upper in type(self).model_fields:
             return getattr(self, upper)
-        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
 
     def __setattr__(self, name: str, value: Any) -> None:
         upper = name.upper()
@@ -56,6 +86,117 @@ class Settings(BaseSettings):
             super().__setattr__(upper, value)
         else:
             super().__setattr__(name, value)
+
+    def validate_chat_authorization(self) -> None:
+        """Validate owned Auth, Tenant, and Retrieval settings plus browser Origins.
+
+        :raises ValueError: If required authorization configuration is absent or unsafe.
+        """
+        tenant_url = self.TENANT_SERVICE_URL.strip()
+        parsed_url = urlsplit(tenant_url)
+        try:
+            _ = parsed_url.port
+        except ValueError:
+            raise ValueError("TENANT_SERVICE_URL must have a valid port") from None
+        if (
+            not tenant_url
+            or parsed_url.scheme not in {"http", "https"}
+            or not parsed_url.hostname
+            or parsed_url.username
+            or parsed_url.password
+            or parsed_url.path not in {"", "/"}
+            or parsed_url.query
+            or parsed_url.fragment
+        ):
+            raise ValueError(
+                "TENANT_SERVICE_URL must be an absolute HTTP(S) service origin"
+            )
+
+        token = self.CHAT_SERVICE_TOKEN.get_secret_value()
+        if len(token) < 32 or not is_token68(token):
+            raise ValueError(
+                "CHAT_SERVICE_TOKEN must be a Bearer token of at least 32 characters"
+            )
+
+        auth_url = self.AUTH_SERVICE_URL.strip()
+        auth_parsed = urlsplit(auth_url)
+        try:
+            _ = auth_parsed.port
+        except ValueError:
+            raise ValueError("AUTH_SERVICE_URL must have a valid port") from None
+        if (
+            not auth_url
+            or auth_parsed.scheme not in {"http", "https"}
+            or not auth_parsed.hostname
+            or auth_parsed.username
+            or auth_parsed.password
+            or auth_parsed.path not in {"", "/"}
+            or auth_parsed.query
+            or auth_parsed.fragment
+        ):
+            raise ValueError(
+                "AUTH_SERVICE_URL must be an absolute HTTP(S) service origin"
+            )
+
+        retrieval_url = self.RETRIEVAL_SERVICE_URL.strip()
+        retrieval_parsed = urlsplit(retrieval_url)
+        try:
+            _ = retrieval_parsed.port
+        except ValueError:
+            raise ValueError("RETRIEVAL_SERVICE_URL must have a valid port") from None
+        if (
+            not retrieval_url
+            or retrieval_parsed.scheme not in {"http", "https"}
+            or not retrieval_parsed.hostname
+            or retrieval_parsed.username
+            or retrieval_parsed.password
+            or retrieval_parsed.path not in {"", "/"}
+            or retrieval_parsed.query
+            or retrieval_parsed.fragment
+        ):
+            raise ValueError(
+                "RETRIEVAL_SERVICE_URL must be an absolute HTTP(S) service origin"
+            )
+        retrieval_token = self.CHAT_TO_RETRIEVAL_SERVICE_TOKEN.get_secret_value()
+        if len(retrieval_token) < 32 or not is_token68(retrieval_token):
+            raise ValueError(
+                "CHAT_TO_RETRIEVAL_SERVICE_TOKEN must be a Bearer token of at least 32 characters"
+            )
+        if retrieval_token == token:
+            raise ValueError(
+                "CHAT_TO_RETRIEVAL_SERVICE_TOKEN must be distinct from CHAT_SERVICE_TOKEN"
+            )
+
+        if (
+            not math.isfinite(self.TENANT_AUTHORIZATION_TIMEOUT_SECONDS)
+            or self.TENANT_AUTHORIZATION_TIMEOUT_SECONDS <= 0
+        ):
+            raise ValueError("TENANT_AUTHORIZATION_TIMEOUT_SECONDS must be positive")
+
+        if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
+            raise ValueError(
+                "CORS_ORIGINS must explicitly list allowed browser Origins"
+            )
+        for origin in self.CORS_ORIGINS:
+            parsed_origin = urlsplit(origin)
+            try:
+                _ = parsed_origin.port
+            except ValueError:
+                raise ValueError(
+                    "CORS_ORIGINS entries must have a valid port"
+                ) from None
+            if (
+                origin != origin.strip()
+                or parsed_origin.scheme not in {"http", "https"}
+                or not parsed_origin.netloc
+                or parsed_origin.path
+                or parsed_origin.query
+                or parsed_origin.fragment
+                or parsed_origin.username
+                or parsed_origin.password
+                or origin == "null"
+            ):
+                raise ValueError("CORS_ORIGINS entries must be exact HTTP(S) Origins")
 
     def is_ready(self) -> bool:
         """Cho biết cấu hình thiết yếu đã được cung cấp hay chưa."""

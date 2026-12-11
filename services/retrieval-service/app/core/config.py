@@ -45,6 +45,21 @@ class Settings(BaseSettings):
     otel_exporter_otlp_traces_endpoint: str | None = None
 
     chat_to_retrieval_service_token: SecretStr | None = None
+    tenant_base_url: str | None = None
+    retrieval_to_tenant_token: SecretStr | None = None
+    tenant_connect_timeout_seconds: float = Field(default=0.5, gt=0, allow_inf_nan=False)
+    tenant_read_timeout_seconds: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    tenant_write_timeout_seconds: float = Field(default=0.5, gt=0, allow_inf_nan=False)
+    tenant_pool_timeout_seconds: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    tenant_max_response_bytes: int = Field(default=16_384, ge=1, le=16_384)
+    tenant_max_connections: int = Field(default=20, ge=1)
+    tenant_max_keepalive_connections: int = Field(default=10, ge=0)
+    tenant_max_checked_at_age_seconds: float = Field(default=30.0, ge=0, allow_inf_nan=False)
+    tenant_max_future_clock_skew_seconds: float = Field(default=2.0, ge=0, allow_inf_nan=False)
+    retrieval_total_timeout_seconds: float = Field(default=9.0, gt=0, le=9.0, allow_inf_nan=False)
+    retrieval_tenant_phase_timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
+    retrieval_document_phase_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    retrieval_prerelease_reserve_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     document_base_url: str | None = None
     retrieval_to_document_token: SecretStr | None = None
 
@@ -105,6 +120,43 @@ class Settings(BaseSettings):
             raise ValueError("service credential must be a valid Bearer token")
         return value
 
+    @field_validator("retrieval_to_tenant_token", mode="before")
+    @classmethod
+    def validate_tenant_service_token(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or len(value) < 32 or not is_token68(value):
+            raise ValueError(
+                "Tenant service credential must be a Bearer token of at least 32 characters"
+            )
+        return value
+
+    @field_validator("tenant_base_url", mode="before")
+    @classmethod
+    def validate_tenant_base_url(cls, value: object) -> object:
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or value != value.strip():
+            raise ValueError("Tenant base URL must be a fixed HTTP(S) origin")
+        try:
+            parsed = urlsplit(value)
+            _ = parsed.port
+        except ValueError as exc:
+            raise ValueError("Tenant base URL must be a fixed HTTP(S) origin") from exc
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or "?" in value
+            or "#" in value
+        ):
+            raise ValueError("Tenant base URL must be a fixed HTTP(S) origin")
+        return value.rstrip("/")
+
     @field_validator("document_base_url", mode="before")
     @classmethod
     def validate_document_base_url(cls, value: object) -> object:
@@ -148,12 +200,42 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_retrieval_limits(self) -> "Settings":
+        credentials = (
+            self.chat_to_retrieval_service_token,
+            self.retrieval_to_tenant_token,
+            self.retrieval_to_document_token,
+        )
+        configured = [
+            credential.get_secret_value() for credential in credentials if credential is not None
+        ]
+        if len(configured) != len(set(configured)):
+            raise ValueError("service credentials for different edges must be distinct")
         if self.retrieval_default_candidate_k > self.retrieval_max_k:
             raise ValueError("default candidate K exceeds configured maximum")
         if self.retrieval_default_final_k > self.retrieval_default_candidate_k:
             raise ValueError("default final K exceeds default candidate K")
         if self.document_max_keepalive_connections > self.document_max_connections:
             raise ValueError("Document keepalive connections exceed maximum connections")
+        if self.tenant_max_keepalive_connections > self.tenant_max_connections:
+            raise ValueError("Tenant keepalive connections exceed maximum connections")
+        if self.retrieval_prerelease_reserve_seconds >= self.retrieval_total_timeout_seconds:
+            raise ValueError("pre-release reserve must be less than the total request budget")
+        if (
+            self.retrieval_document_phase_timeout_seconds
+            + self.retrieval_prerelease_reserve_seconds
+            > self.retrieval_total_timeout_seconds
+        ):
+            raise ValueError(
+                "Document phase and pre-release reserve exceed the total request budget"
+            )
+        if (
+            self.retrieval_tenant_phase_timeout_seconds
+            + self.retrieval_document_phase_timeout_seconds
+            + self.retrieval_prerelease_reserve_seconds
+            + 1.0
+            > self.retrieval_total_timeout_seconds
+        ):
+            raise ValueError("phase budgets exceed the total request budget")
         if (
             self.retrieval_container_stop_grace_seconds is not None
             and self.retrieval_container_stop_grace_seconds

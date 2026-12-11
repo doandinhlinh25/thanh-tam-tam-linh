@@ -20,3 +20,29 @@ Thành viên và lời mời đang chờ còn hạn được kiểm tra theo max
 Auth nằm trong services/auth-service của cùng repository. Cài dependencies và build cả project từ thư mục gốc; không cần ghép nhánh để chạy hai service.
 
 .env là file riêng tư, đã được gitignore. Chỉ .env.example được commit.
+
+## Cookie-free actor checks
+
+`POST /internal/authorization/actor-delegation` nhận service bearer Retrieval/Document,
+`X-Actor-Delegation` và body tenantId/courseId/action=chat:ask; không cần hoặc forward Cookie.
+Actor lấy từ Auth, audience từ credential caller, sau đó dùng nguyên CourseService.canAccessCourse.
+Mỗi lần kiểm tra đọc lại quyền hiện tại; không cache kết quả cho phép và không cấp quyền từ userId/header.
+Bật ACTOR_DELEGATION_ENABLED và cung cấp RETRIEVAL_SERVICE_TOKEN riêng; bốn service credentials phải khác nhau.
+Xem [ma trận credential/errors và hướng dẫn tích hợp](../../docs/architecture/actor-delegation-v1.md),
+[OpenAPI](../../contracts/openapi/actor-delegation.v1.yaml) và [JSON mẫu](../../contracts/examples/actor-delegation.v1.json).
+
+## Scoped dashboard and reporting
+
+`DASHBOARD_ENABLED` defaults closed. Dashboard composes Document/Chat APIs using
+short-lived management proofs and current Tenant/CourseService permissions;
+partial responses contain unavailable/null sections. Internal reporting checks
+never trust browser actor IDs. Configure the Auth/Chat/Document URLs and separate
+credentials documented in the [operations guide](../../docs/architecture/backend-operations-v1.md).
+Contracts: [dashboard](../../contracts/openapi/dashboard.v1.yaml) and
+[reporting authorization](../../contracts/openapi/reporting-authorization.v1.yaml).
+
+Document-only `POST /internal/authorization/personal-documents` resolves verified
+user/active selected tenant for the private library. Optional courseId uses current
+course:read for a label; it never shares the owner's file. Existing Chat context
+credential policy is unchanged. See [private library contract](../../contracts/openapi/personal-documents.v1.yaml)
+and [privacy/identity guide](../../docs/architecture/personal-document-library-v1.md).

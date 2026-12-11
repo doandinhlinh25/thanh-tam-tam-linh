@@ -1,16 +1,21 @@
+from datetime import UTC, datetime, timedelta
+from inspect import signature
 from pathlib import Path
+from typing import get_type_hints
 
 import httpx
 import pytest
 import yaml
 from pydantic import ValidationError
 
+from app.clients.document_client import DocumentHttpClient
+from app.clients.document_provider import DocumentProvider
 from app.clients.document_schemas import (
     DocumentSearchInput,
     DocumentSearchRequest,
     DocumentSearchSuccessEnvelope,
 )
-from app.core.actor_context import VerifiedActorContext
+from app.core.delegated_actor_context import DelegatedVerifiedActorContext
 from app.main import create_app
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -18,6 +23,20 @@ PROVIDER_DOC = (
     REPOSITORY_ROOT / "services/retrieval-service/docs/document-provider-contract-provisional.md"
 )
 DOCUMENT_CONTRACT = REPOSITORY_ROOT / "contracts/openapi/document.v1.yaml"
+
+
+def test_document_provider_protocol_matches_concrete_adapter_signature():
+    protocol_signature = signature(DocumentProvider.search)
+    adapter_signature = signature(DocumentHttpClient.search)
+
+    assert [
+        (parameter.name, parameter.kind, parameter.default)
+        for parameter in protocol_signature.parameters.values()
+    ] == [
+        (parameter.name, parameter.kind, parameter.default)
+        for parameter in adapter_signature.parameters.values()
+    ]
+    assert get_type_hints(DocumentProvider.search) == get_type_hints(DocumentHttpClient.search)
 
 
 def test_provider_consumer_contract_is_explicitly_provisional_and_non_competing():
@@ -120,12 +139,18 @@ class VerifiedTestActor:
     def is_available(self):
         return True
 
-    async def verify(self, claims):
-        return VerifiedActorContext(
-            tenant_id=claims.tenant_id,
-            course_id=claims.course_id,
-            actor_user_id=claims.actor_user_id,
-            action=claims.action,
+    async def verify(self, requested, _transport, *, deadline):
+        now = datetime.now(UTC)
+        return DelegatedVerifiedActorContext(
+            request_id=requested.request_id,
+            tenant_id=requested.tenant_id,
+            course_id=requested.course_id,
+            actor_user_id=requested.actor_user_id,
+            action=requested.action,
+            scope=requested.scope,
+            audience="retrieval",
+            checked_at=now,
+            expires_at=now + timedelta(minutes=1),
         )
 
 
@@ -140,7 +165,7 @@ async def test_document_adapter_is_not_wired_into_production_search_route(
         response = await client.post(
             "/internal/v1/retrieval/search",
             json=valid_request,
-            headers=service_headers,
+            headers={**service_headers, "X-Actor-Delegation": "ad1_" + "A" * 43},
         )
 
     assert response.status_code == 503

@@ -1,6 +1,13 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from .delegated_actor_context import (
+    ActorContextVerificationError,
+    DelegatedVerifiedActorContext,
+    DelegationTransportContext,
+    RequestedActorContext,
+    VerificationFailure,
+)
 from .errors import ActorVerificationUnavailableError
 
 
@@ -24,7 +31,13 @@ class ActorContextVerifier(Protocol):
     @property
     def is_available(self) -> bool: ...
 
-    async def verify(self, claims: ActorContextClaims) -> VerifiedActorContext: ...
+    async def verify(
+        self,
+        requested: RequestedActorContext,
+        transport: DelegationTransportContext,
+        *,
+        deadline: float,
+    ) -> DelegatedVerifiedActorContext: ...
 
 
 class UnavailableActorContextVerifier:
@@ -32,5 +45,28 @@ class UnavailableActorContextVerifier:
     def is_available(self) -> bool:
         return False
 
-    async def verify(self, claims: ActorContextClaims) -> VerifiedActorContext:
+    async def verify(
+        self,
+        requested: RequestedActorContext,
+        transport: DelegationTransportContext | None = None,
+        *,
+        deadline: float | None = None,
+    ) -> DelegatedVerifiedActorContext:
         raise ActorVerificationUnavailableError()
+
+
+class MissingProofActorContextVerifier:
+    """Fail closed when the proof-aware verifier is not configured."""
+
+    @property
+    def is_available(self) -> bool:
+        return False
+
+    async def verify(
+        self,
+        requested: RequestedActorContext,
+        transport: DelegationTransportContext | None = None,
+        *,
+        deadline: float | None = None,
+    ) -> DelegatedVerifiedActorContext:
+        raise ActorContextVerificationError(VerificationFailure.MISSING_PROOF)
