@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class ExtractionReservationService {
     private static final int POLICY_MAX_ATTEMPTS = 5;
+    private static final List<Integer> RETRY_DELAY_FACTORS = List.of(1, 3, 6, 12, 12);
+    private static final int MAX_RETRY_DELAY_FACTOR = 12;
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     @Value("${document.extraction.transaction-retries:3}")
@@ -84,6 +86,7 @@ public class ExtractionReservationService {
                 || retryDelayMillis < 0) {
             throw new IllegalArgumentException("Invalid extraction reservation");
         }
+        Math.addExact(leaseMillis, Math.multiplyExact(retryDelayMillis, MAX_RETRY_DELAY_FACTOR));
         if (transactionRetries < 0 || transactionRetryBackoffMs <= 0) {
             throw new IllegalStateException("Invalid transaction retry configuration");
         }
@@ -188,7 +191,7 @@ public class ExtractionReservationService {
                     .append("leaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
                             .append("unit", "millisecond").append("amount", leaseMillis)))
                     .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
-                            .append("unit", "millisecond").append("amount", Math.addExact(leaseMillis, retryDelayMillis))))
+                            .append("unit", "millisecond").append("amount", retryDeadlineAmount(leaseMillis, retryDelayMillis, "$attemptCount"))))
                     .append("reservationHistory", new Document("$concatArrays", List.of(
                             new Document("$ifNull", List.of("$reservationHistory", List.of())),
                             List.of(new Document("reservationId", reservationId).append("ownerId", owner)
@@ -405,17 +408,25 @@ public class ExtractionReservationService {
             String reservationId, long leaseMillis, long retryDelayMillis) {
         if (!valid(tenant, document, version, job, owner, reservationId, leaseMillis, 1)
                 || retryDelayMillis < 0) throw new IllegalArgumentException("Invalid extraction lease");
+        Math.addExact(leaseMillis, Math.multiplyExact(retryDelayMillis, MAX_RETRY_DELAY_FACTOR));
         Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
                 .append("documentVersion", version).append("ownerId", owner).append("reservationId", reservationId)
                 .append("attemptToken", reservationId).append("state", "PROCESSING")
+                .append("attemptCount", new Document("$gte", 1).append("$lte", POLICY_MAX_ATTEMPTS))
                 .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
         Document fields = new Document("leaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
                 .append("unit", "millisecond").append("amount", leaseMillis)))
                 .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
-                        .append("unit", "millisecond").append("amount", Math.addExact(leaseMillis, retryDelayMillis))))
+                        .append("unit", "millisecond").append("amount", retryDeadlineAmount(leaseMillis, retryDelayMillis,
+                                new Document("$subtract", List.of("$attemptCount", 1))))))
                 .append("updatedAt", "$$NOW");
         var result = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(filter,
                 List.of(new Document("$set", fields)));
         return result.wasAcknowledged() && result.getMatchedCount() == 1;
+    }
+
+    private Document retryDeadlineAmount(long leaseMillis, long initialDelay, Object attemptIndex) {
+        Document factor = new Document("$arrayElemAt", List.of(RETRY_DELAY_FACTORS, attemptIndex));
+        return new Document("$add", List.of(leaseMillis, new Document("$multiply", List.of(initialDelay, factor))));
     }
 }

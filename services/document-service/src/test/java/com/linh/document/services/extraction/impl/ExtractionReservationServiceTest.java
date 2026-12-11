@@ -40,6 +40,35 @@ class ExtractionReservationServiceTest {
 
     @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
 
+    @Test void retryDeadlinesAdvanceAndAttemptSixIsNeverGranted() {
+        String id = registeredFixture();
+        long[] expectedDelays = {5000, 15000, 30000, 60000, 60000};
+        Document reservation;
+        for (int index = 0; index < expectedDelays.length; index++) {
+            reservation = service.reserve("t", id, 1, id, "worker", "scheduled-" + id + "-" + index,
+                    60000, 5000, 5).orElseThrow();
+            assertEquals(index + 1, reservation.getInteger("attemptCount"));
+            assertEquals(index + 1L, reservation.getLong("fencingToken"));
+            assertEquals(expectedDelays[index], reservation.getDate("nextEligibleAt").getTime()
+                    - reservation.getDate("leaseUntil").getTime());
+            assertTrue(service.renew("t", id, 1, id, "worker", "scheduled-" + id + "-" + index, 60000, 5000));
+            reservation = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+            assertEquals(expectedDelays[index], reservation.getDate("nextEligibleAt").getTime()
+                    - reservation.getDate("leaseUntil").getTime());
+            assertEquals(index + 1, reservation.getInteger("attemptCount"));
+            assertTrue(service.reserve("t", id, 1, id, "other", "premature-" + id + "-" + index,
+                    60000, 5000, 5).isEmpty());
+            mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", id),
+                    new Document("$set", new Document("leaseUntil", new java.util.Date(0))
+                            .append("nextEligibleAt", new java.util.Date(0))));
+        }
+        assertTrue(service.reserve("t", id, 1, id, "other", "sixth-" + id, 60000, 5000, 5).isEmpty());
+        reservation = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals(5, reservation.getInteger("attemptCount"));
+        assertEquals(5L, reservation.getLong("fencingToken"));
+        assertEquals(5, reservation.getList("reservationHistory", Document.class).size());
+    }
+
     @Test void registeredJobReservesOnceAndReplayKeepsSameBudget() {
         String id = UUID.randomUUID().toString();
         mongo.getCollection("documents").insertOne(new Document("_id", id).append("tenantId", "t")
