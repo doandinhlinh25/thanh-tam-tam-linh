@@ -64,10 +64,6 @@ end
 local function opa_failure(config, reason)
   kong.log.err("OPA authorization request failed: ", reason)
 
-  if config.fail_open then
-    return
-  end
-
   return exit_with_error(config.unavailable_status, "Authorization service unavailable.")
 end
 

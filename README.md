@@ -1,32 +1,58 @@
 # SaaS Platform
 
-Các service trong `services/` chạy bằng Node.js và TypeScript qua npm workspaces.
-Mỗi service có cấu hình build, môi trường và container riêng; `packages/common`
-chứa hợp đồng API kỹ thuật, còn `packages/http` chứa phần HTTP dùng chung.
-Trong từng service, `index.ts` và các thư mục `configs`, `controllers`,
-`helpers`, `interface`, `middlewares`, `models`, `routes`, `services`
-theo bố cục của nhánh `duy-tam`; `dto/request`, `dto/response`,
-`repositories`, `exceptions` giữ ranh giới rõ ràng cho nghiệp vụ.
+Repo dùng nhiều runtime theo service: Auth, Tenant và các skeleton platform
+chạy Node.js/TypeScript qua npm workspaces; Document chạy Spring Boot/Java; Chat
+chạy FastAPI/Python. Mỗi service có cấu hình build, môi trường, container và dữ
+liệu riêng. `packages/common` chứa DTO/formatter kỹ thuật cho Node services;
+`packages/http` chứa phần HTTP dùng chung trong các workspace Node. Quy ước
+`index.ts` cùng các thư mục `controllers`, `services`, `repositories` và DTO chỉ
+áp dụng cho Node services; service Java/Python giữ cấu trúc phù hợp runtime của
+mình.
 
 ## Service boundaries
 
 | Service | Trách nhiệm |
 | --- | --- |
-| `auth-service` | Đăng nhập JWT, Super Admin, tài khoản và khôi phục mật khẩu với MongoDB. |
-| `identity-service` | Khung Identity có sẵn trên main; Auth hiện được triển khai trong auth-service. |
-| `tenant-service` | Tenant, membership và role trong phạm vi tenant. |
-| `billing-service` | Gói thuê bao, hóa đơn và thanh toán. |
-| `notification-service` | Thông báo và trạng thái gửi. |
+| Auth (`auth-service`) | Account, credential và session; hiện có backend MongoDB. `identity-service` còn là skeleton legacy, không phải nguồn danh tính thứ hai. |
+| Tenant (`tenant-service`) | Tenant, membership, course, enrollment, phân công giảng viên và quota; hiện có backend MongoDB. |
+| Document (`document-service`) | Đích kiến trúc sở hữu tài liệu, ingestion, chunks, embeddings và retrieval. Hiện đã có API upload; metadata vẫn ở PostgreSQL, file ở S3-compatible storage và event được gửi vào Redis. Worker và retrieval chưa hoàn chỉnh. |
+| Chat (`chat-service`) | Đích kiến trúc sở hữu conversation, message, citation snapshot và feedback. Hiện có các thành phần Python cho RAG/evidence; route chat khóa an toàn cho đến khi có danh tính và quyền course tin cậy. Persistence hiện dùng PostgreSQL. |
+| Billing (`billing-service`) | Service/database riêng trong thiết kế; `[LATER]`, chưa thuộc MVP. |
+| Notification (`notification-service`) | Service/database riêng trong thiết kế; `[LATER]`, chưa thuộc MVP. |
 
 Mỗi service sở hữu database và migration của mình. Các service trao đổi qua
-API hoặc event contract trong `contracts/openapi`, không chia sẻ entity,
+API contract trong `contracts/openapi` hoặc event contract trong `contracts/events`, không chia sẻ entity,
 repository hay truy cập trực tiếp database của nhau. Auth và Tenant đã có nghiệp vụ MongoDB, JWT, membership/course, invitation và quota.
-Các service còn lại giữ nguyên hiện trạng trên main.
+
+### Kiến trúc đích và hiện trạng
+
+[Tài liệu kiến trúc V4](docs/architecture/document.pdf) là thiết kế mục tiêu,
+không phải bằng chứng rằng toàn bộ kiến trúc đã được triển khai. Trong thiết kế,
+mỗi service có một database logic và runtime principal riêng; có thể đặt các
+database trên cùng một MongoDB cluster nhưng không dùng chung database hoặc
+credential. Document worker thuộc Document Service và dùng cùng database của
+service này, không tạo database nghiệp vụ riêng.
+
+Đích dữ liệu là `tt_auth_db`, `tt_tenant_db`, `tt_document_db` và `tt_chat_db`;
+`tt_billing_db` và `tt_notification_db` chỉ dùng khi bật các service `[LATER]`.
+PDF gốc được lưu ở S3/MinIO private; metadata, chunks và embeddings thuộc
+Document; Redis Streams chỉ là transport cho ingestion events, không phải
+business database. Tenant sở hữu authorization/quota theo tenant và course;
+Document áp dụng ACL trước khi trả evidence cho Chat qua contract nội bộ.
+
+Retrieval mục tiêu chỉ trả tài liệu có quyền hiện hành, trạng thái xử lý `READY`,
+trạng thái xuất bản `PUBLISHED` và version/index đang hoạt động. Trạng thái xử
+lý và trạng thái xuất bản là hai trục riêng. Liên service dùng API/event có
+version, idempotency và bù trừ; không dựa vào transaction xuyên database.
 
 Sổ tay [AI-01](docs/documents/AI01_Handbook_RAG_SaaS_Microservices_Custom_Auth_v2%20%281%29.md)
-mô tả MVP RAG dự kiến và phân biệt phần đã có với phần cần triển khai.
-Frontend, Document/Chat, worker và Python inference giữ nguyên hiện trạng của main.
-Auth sử dụng JWT theo yêu cầu hiện tại; gateway vẫn giữ policy từ chối route bảo vệ cho đến khi được tích hợp.
+mô tả MVP RAG và phân biệt phần đã có với phần cần triển khai. Hiện trạng trong
+repo khác một số phần của thiết kế đích: Document đang lưu metadata trong
+PostgreSQL và mới xử lý upload; Chat dùng PostgreSQL và route course chat hiện
+từ chối yêu cầu khi chưa có trusted authentication/authorization. Chưa có
+Document worker/retrieval hoàn chỉnh hoặc luồng frontend nghiệp vụ nối API.
+Auth hiện dùng JWT; gateway vẫn từ chối route bảo vệ cho đến khi có xác thực và
+policy phù hợp.
 
 ## Phát triển
 

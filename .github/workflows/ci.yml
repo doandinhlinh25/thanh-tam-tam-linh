@@ -1,0 +1,106 @@
+name: Gateway Security CI (P06)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-lua:
+    name: gateway-lua
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pull request snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install pinned LuaJIT package
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_version='2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1'
+          package_file="luajit_${package_version}_amd64.deb"
+          expected_sha256='c7667a3db792eeb16acbac1a9d304e39da2605e5835feaca77e96208e9aa6090'
+
+          test "$(uname -m)" = 'x86_64'
+          sudo apt-get update
+          cd "$RUNNER_TEMP"
+          apt-get download "luajit=${package_version}"
+          printf '%s  %s\n' "$expected_sha256" "$package_file" | sha256sum --check --status
+          sudo apt-get install --yes "./$package_file"
+
+          installed_version="$(dpkg-query --show --showformat='${Version}' luajit)"
+          test "$installed_version" = "$package_version"
+          luajit -v
+
+      - name: Run OPA authorizer handler regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f infrastructure/gateway/kong/plugins/opa-authorizer/tests/handler_spec.lua
+          luajit infrastructure/gateway/kong/plugins/opa-authorizer/tests/handler_spec.lua
+
+  gateway-opa:
+    name: gateway-opa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out pull request snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install and verify pinned OPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          opa_version='1.22.0'
+          opa_path="$RUNNER_TEMP/opa"
+          opa_url="https://github.com/open-policy-agent/opa/releases/download/v${opa_version}/opa_linux_amd64_static"
+          expected_sha256='791790254c598a942eb140959bcec9a47f844535a632fd01d11d870ba2a47047'
+
+          test "$(uname -m)" = 'x86_64'
+          curl --fail --location --silent --show-error --retry 3 --proto '=https' --tlsv1.2 \
+            --output "$opa_path" "$opa_url"
+          printf '%s  %s\n' "$expected_sha256" "$opa_path" | sha256sum --check
+          chmod 0755 "$opa_path"
+          "$opa_path" version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Run OPA policy regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f infrastructure/gateway/opa/policies/authz.rego
+          test -f infrastructure/gateway/opa/policies/authz_test.rego
+          opa test infrastructure/gateway/opa/policies -v
+
+  ci-p06-security:
+    name: ci-p06-security
+    if: ${{ always() }}
+    needs:
+      - gateway-lua
+      - gateway-opa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require both security jobs to succeed
+        env:
+          GATEWAY_LUA_RESULT: ${{ needs.gateway-lua.result }}
+          GATEWAY_OPA_RESULT: ${{ needs.gateway-opa.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'gateway-lua: %s\n' "${GATEWAY_LUA_RESULT:-missing}"
+          printf 'gateway-opa: %s\n' "${GATEWAY_OPA_RESULT:-missing}"
+          test "${GATEWAY_LUA_RESULT:-missing}" = 'success'
+          test "${GATEWAY_OPA_RESULT:-missing}" = 'success'
