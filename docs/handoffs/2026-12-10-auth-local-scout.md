@@ -207,3 +207,29 @@
   Allowed stage writes are the review report and this handoff only. Ready for
   the authorized publication step after saving this checkpoint and refreshing
   remote status.
+
+### Authorized publication — 2026-12-11 — Codex
+
+- User explicitly requested push, PR creation, and preparation of step 2
+  (public Tenant/course contract and gateway routes) from synced GitHub main.
+- Fetched and verified remote main `a5002d2`; pushed `feat/local-auth-runtime`
+  at reviewed `a672033` and opened PR #37:
+  https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/37.
+- GitHub CLI account `ducnm-kimei` could not create the PR (collaborator error);
+  the existing authenticated account `Thanh-xyz` successfully created it.
+- Initial CI: gateway-auth PASS; auth-features failed its dependency-scope
+  allowlist because `infrastructure/local-auth/*` was missing. Added that exact
+  directory pattern, preserving the default rejection. The extracted workflow
+  script passes Bash syntax and the current PR diff.
+- Initial operations CI: 523 Python tests passed, 2 failed and 2 skipped.
+  Failures are `test_cancellation_after_issue_before_retrieval_has_no_retrieval_side_effect`
+  and `test_retrieval_contract_is_pinned_canonical_blob`. Relevant Chat test/code
+  and Retrieval contract paths have no diff against `origin/main`; the remote
+  contract checksum is `9c6c5047e72a59dca52aa644bac7c51bcc646f2c4f3ca828855a20474350233b`
+  while its test expects `9aadee5c8d6630f693f8951875a4d7bb8d9d3c56d43971f7b9d8bd4927cacaf8`.
+  This is existing main content, not a claimed passing CI result; the cancellation
+  failure's cause remains unverified. Logs are ignored local artifacts under
+  `.test-data/ci-publication/operations-48703966804/`.
+- No merge, deployment, history rewrite, or Chat/Retrieval implementation change
+  was performed. Step 2 starts with Scout; its design and implementation require
+  the subsequent workflow stages.
