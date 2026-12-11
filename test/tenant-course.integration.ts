@@ -306,6 +306,56 @@ test("in-flight Tenant/enrollment revocation uses a fresh query after real Auth 
   } finally { beforeFinal = undefined; await tenantDb!.collection("tenant_memberships").updateOne({ tenantId: tenantA, userId: users.student }, { $set: { status: "active" } }); }
 });
 
+test("inactive/deleted tenants and inactive/revoked/deleted or unknown-role memberships disappear from rows and totals", async () => {
+  const tenants = tenantDb!.collection("tenants");
+  const members = tenantDb!.collection("tenant_memberships");
+  const member = { tenantId: tenantA, userId: users.student };
+  const scenarios = [
+    { collection: tenants, selector: { _id: tenantA }, changes: { status: "inactive" }, restore: { status: "active" } },
+    { collection: tenants, selector: { _id: tenantA }, changes: { status: "suspended" }, restore: { status: "active" } },
+    { collection: tenants, selector: { _id: tenantA }, changes: { deleted: true }, restore: { deleted: false } },
+    { collection: members, selector: member, changes: { status: "inactive" }, restore: { status: "active" } },
+    { collection: members, selector: member, changes: { status: "revoked" }, restore: { status: "active" } },
+    { collection: members, selector: member, changes: { deleted: true }, restore: { deleted: false } },
+    { collection: members, selector: member, changes: { role: "unrecognized" }, restore: { role: "student" } }
+  ];
+  for (const scenario of scenarios) {
+    await scenario.collection.updateOne(scenario.selector, { $set: scenario.changes });
+    try {
+      const result = await request(tenantUrl, "/api/v1/tenants", "student");
+      assert.equal(result.status, 200); assertResponse(result.body, "TenantList");
+      assert.equal(result.body.data.pagination.total, 1);
+      assert.deepEqual(result.body.data.tenants.map((item: any) => item.id), [String(tenantB)]);
+      failure(await request(tenantUrl, path("tenant"), "student"), 404, "RESOURCE_NOT_FOUND");
+      failure(await request(tenantUrl, path("courses"), "student"), 404, "RESOURCE_NOT_FOUND");
+    } finally { await scenario.collection.updateOne(scenario.selector, { $set: scenario.restore }); }
+  }
+});
+
+test("real-session reads recheck role, assignment, course status and tenant state changed in flight", async () => {
+  const assignments = tenantDb!.collection("lecturer_assignments");
+  const assignment = { tenantId: tenantA, courseId: courseIds.active, userId: users.lecturer };
+  const manager = { tenantId: tenantA, userId: users.manager };
+  const scenarios = [
+    { name: "manager", change: () => tenantDb!.collection("tenant_memberships").updateOne(manager, { $set: { role: "student" } }),
+      restore: () => tenantDb!.collection("tenant_memberships").updateOne(manager, { $set: { role: "tenant_admin" } }) },
+    { name: "lecturer", change: () => assignments.deleteOne(assignment),
+      restore: () => assignments.insertOne({ ...assignment, assignedBy: users.owner }) },
+    { name: "student", change: () => tenantDb!.collection("courses").updateOne({ _id: courseIds.active }, { $set: { status: "archived" } }),
+      restore: () => tenantDb!.collection("courses").updateOne({ _id: courseIds.active }, { $set: { status: "active" } }) },
+    { name: "owner", change: () => tenantDb!.collection("tenants").updateOne({ _id: tenantA }, { $set: { status: "suspended" } }),
+      restore: () => tenantDb!.collection("tenants").updateOne({ _id: tenantA }, { $set: { status: "active" } }) }
+  ];
+  for (const scenario of scenarios) {
+    introspections = 0; beforeFinal = scenario.change;
+    try {
+      failure(await request(tenantUrl, path("course"), scenario.name), 404, "RESOURCE_NOT_FOUND");
+      failure(await request(tenantUrl, path("course"), scenario.name), 404, "RESOURCE_NOT_FOUND");
+    } finally { beforeFinal = undefined; await scenario.restore(); }
+    assert.equal((await request(tenantUrl, path("course"), scenario.name)).status, 200);
+  }
+});
+
 test("service output never logs session cookies, fixture secrets or account passwords", () => {
   for (const value of [password, key, jwt, ...Object.values(sessions).map((session) => session.cookie)]) assert.ok(!logs.includes(value));
 });
