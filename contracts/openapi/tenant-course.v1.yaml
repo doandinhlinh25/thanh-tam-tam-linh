@@ -1,0 +1,475 @@
+openapi: 3.0.3
+info:
+  title: Public Tenant and Course reads
+  version: 1.0.0
+  description: |
+    Authenticated read boundary owned by Tenant. PR 2A provides direct service
+    handlers; Kong publication and browser integration require PR 2B.
+    Identity comes from live Auth session introspection, never selector headers.
+    Each request checks Auth again and reads a fresh Tenant snapshot before reply.
+    No atomic transaction spans Auth and Tenant; revocation after the final check
+    cannot retract a response. The next request always checks current rights.
+    No Chat/upload capability, enrollment mutation or count metric is granted.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+paths:
+  /api/v1/tenants:
+    get:
+      operationId: listMyTenants
+      summary: listMyTenants
+      description: |
+        Session checked before input validation; no request body accepted.
+        Unknown or duplicate query keys are invalid. Scoped denial and absence
+        both return RESOURCE_NOT_FOUND. Lists filter rights before count/page.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Authorized metadata only
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantList'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Session'}
+        '404': {$ref: '#/components/responses/Scope'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Dependency'}
+    head:
+      operationId: listMyTenantsHead
+      description: Same validation, status, session/ACL and headers as GET, without body.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '401':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '404':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '500':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+    options:
+      operationId: listMyTenantsPreflight
+      security: []
+      description: Configured-origin CORS only; no session lookup, resource data or Set-Cookie.
+      responses:
+        '204':
+          description: No body; allowed origins receive credentialed GET/HEAD/OPTIONS CORS permission.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+  /api/v1/tenants/{tenantId}:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+    get:
+      operationId: readMyTenant
+      summary: readMyTenant
+      description: |
+        Session checked before input validation; no request body accepted.
+        Unknown or duplicate query keys are invalid. Scoped denial and absence
+        both return RESOURCE_NOT_FOUND. Lists filter rights before count/page.
+      responses:
+        '200':
+          description: Authorized metadata only
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TenantDetail'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Session'}
+        '404': {$ref: '#/components/responses/Scope'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Dependency'}
+    head:
+      operationId: readMyTenantHead
+      description: Same validation, status, session/ACL and headers as GET, without body.
+      responses:
+        '200':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '401':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '404':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '500':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+    options:
+      operationId: readMyTenantPreflight
+      security: []
+      description: Configured-origin CORS only; no session lookup, resource data or Set-Cookie.
+      responses:
+        '204':
+          description: No body; allowed origins receive credentialed GET/HEAD/OPTIONS CORS permission.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+  /api/v1/tenants/{tenantId}/courses:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+    get:
+      operationId: listReadableCourses
+      summary: listReadableCourses
+      description: |
+        Session checked before input validation; no request body accepted.
+        Unknown or duplicate query keys are invalid. Scoped denial and absence
+        both return RESOURCE_NOT_FOUND. Lists filter rights before count/page.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/search'
+        - $ref: '#/components/parameters/status'
+      responses:
+        '200':
+          description: Authorized metadata only
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourseList'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Session'}
+        '404': {$ref: '#/components/responses/Scope'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Dependency'}
+    head:
+      operationId: listReadableCoursesHead
+      description: Same validation, status, session/ACL and headers as GET, without body.
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/search'
+        - $ref: '#/components/parameters/status'
+      responses:
+        '200':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '401':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '404':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '500':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+    options:
+      operationId: listReadableCoursesPreflight
+      security: []
+      description: Configured-origin CORS only; no session lookup, resource data or Set-Cookie.
+      responses:
+        '204':
+          description: No body; allowed origins receive credentialed GET/HEAD/OPTIONS CORS permission.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+  /api/v1/tenants/{tenantId}/courses/{courseId}:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+    get:
+      operationId: readCourse
+      summary: readCourse
+      description: |
+        Session checked before input validation; no request body accepted.
+        Unknown or duplicate query keys are invalid. Scoped denial and absence
+        both return RESOURCE_NOT_FOUND. Lists filter rights before count/page.
+      responses:
+        '200':
+          description: Authorized metadata only
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourseDetail'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '401': {$ref: '#/components/responses/Session'}
+        '404': {$ref: '#/components/responses/Scope'}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Dependency'}
+    head:
+      operationId: readCourseHead
+      description: Same validation, status, session/ACL and headers as GET, without body.
+      responses:
+        '200':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '400':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '401':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '404':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '500':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+        '503':
+          description: GET status with no response body
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+    options:
+      operationId: readCoursePreflight
+      security: []
+      description: Configured-origin CORS only; no session lookup, resource data or Set-Cookie.
+      responses:
+        '204':
+          description: No body; allowed origins receive credentialed GET/HEAD/OPTIONS CORS permission.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+  headers:
+    NoStore:
+      schema: {type: string, enum: [no-store]}
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[a-fA-F0-9]{24}$'}
+    courseId:
+      name: courseId
+      in: path
+      required: true
+      schema: {type: string, pattern: '^[a-fA-F0-9]{24}$'}
+    page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}
+    limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    search:
+      name: search
+      in: query
+      description: Trimmed literal case-insensitive name/code search, not a regex. Empty means no filter.
+      schema: {type: string, maxLength: 100}
+    status:
+      name: status
+      in: query
+      description: Intersection with rights; students/lecturers asking draft/archived get an empty result.
+      schema: {type: string, enum: [active, draft, archived]}
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-f0-9]{24}$'
+    Instant:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T.*Z$'
+    TenantSummary:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, description, status, role, createdAt, updatedAt]
+      properties:
+        id: {$ref: '#/components/schemas/ObjectId'}
+        code: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        description: {type: string}
+        status: {type: string, enum: [active]}
+        role: {type: string, enum: [tenant_owner, tenant_admin, lecturer, student]}
+        createdAt: {$ref: '#/components/schemas/Instant'}
+        updatedAt: {$ref: '#/components/schemas/Instant'}
+    CourseSummary:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, code, name, description, status, createdAt, updatedAt]
+      properties:
+        id: {$ref: '#/components/schemas/ObjectId'}
+        tenantId: {$ref: '#/components/schemas/ObjectId'}
+        code: {type: string, minLength: 1}
+        name: {type: string, minLength: 1}
+        description: {type: string}
+        status: {type: string, enum: [active, draft, archived]}
+        createdAt: {$ref: '#/components/schemas/Instant'}
+        updatedAt: {$ref: '#/components/schemas/Instant'}
+    Pagination:
+      type: object
+      additionalProperties: false
+      required: [page, limit, total, totalPages]
+      description: createdAt DESC then id DESC; offset pages are not a snapshot across requests. Beyond-last page is empty 200.
+      properties:
+        page: {type: integer, minimum: 1, maximum: 1000000}
+        limit: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, minimum: 0}
+        totalPages: {type: integer, minimum: 0}
+    Failure:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [false]}
+        data: {nullable: true, enum: [null]}
+        error:
+          type: object
+          additionalProperties: false
+          required: [errorCode, errorMessage, fieldErrors]
+          properties:
+            errorCode:
+              type: string
+              enum: [VALIDATION_FAILED, SESSION_INVALID, RESOURCE_NOT_FOUND, METHOD_NOT_ALLOWED, AUTH_SERVICE_UNAVAILABLE, AUTH_SERVICE_CREDENTIAL_INVALID, AUTH_RESPONSE_INVALID, DEPENDENCY_UNAVAILABLE, INTERNAL_ERROR]
+            errorMessage: {type: string, minLength: 1}
+            fieldErrors: {type: object, additionalProperties: {type: string}}
+    TenantList:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {nullable: true, enum: [null]}
+        data:
+          type: object
+          additionalProperties: false
+          required: [tenants, pagination]
+          properties:
+            tenants:
+              type: array
+              maxItems: 100
+              items: {$ref: '#/components/schemas/TenantSummary'}
+            pagination: {$ref: '#/components/schemas/Pagination'}
+    TenantDetail:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {nullable: true, enum: [null]}
+        data:
+          type: object
+          additionalProperties: false
+          required: [tenant]
+          properties:
+            tenant:
+              $ref: '#/components/schemas/TenantSummary'
+    CourseList:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {nullable: true, enum: [null]}
+        data:
+          type: object
+          additionalProperties: false
+          required: [courses, pagination]
+          properties:
+            courses:
+              type: array
+              maxItems: 100
+              items: {$ref: '#/components/schemas/CourseSummary'}
+            pagination: {$ref: '#/components/schemas/Pagination'}
+    CourseDetail:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {nullable: true, enum: [null]}
+        data:
+          type: object
+          additionalProperties: false
+          required: [course]
+          properties:
+            course:
+              $ref: '#/components/schemas/CourseSummary'
+  responses:
+    Validation:
+      description: VALIDATION_FAILED; no raw input echoed
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+    Session:
+      description: SESSION_INVALID only when missing or verified invalid session
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+    Scope:
+      description: RESOURCE_NOT_FOUND for unavailable or unauthorized tenant/course alike
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+    Internal:
+      description: INTERNAL_ERROR; sanitized
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+    Dependency:
+      description: AUTH_SERVICE_UNAVAILABLE / AUTH_SERVICE_CREDENTIAL_INVALID / AUTH_RESPONSE_INVALID / DEPENDENCY_UNAVAILABLE; never logout
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Failure'}
+x-direct-service-methods:
+  unsupportedStatus: 405
+  errorCode: METHOD_NOT_ALLOWED
+  allow: GET, HEAD, OPTIONS
+  schema: {$ref: '#/components/schemas/Failure'}
+x-gateway-publication: pending-pr-2b

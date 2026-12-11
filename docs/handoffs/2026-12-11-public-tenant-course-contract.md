@@ -1,0 +1,130 @@
+# Handoff: 2026-12-11-public-tenant-course-contract
+
+## Task
+
+- Task ID: `2026-12-11-public-tenant-course-contract`.
+- Original request: “push và tạo PR và bước tiếp theo 2. Chốt public Tenant/course
+  contract và route gateway ... mà nhớ phải sync main github”.
+- Branch / worktree: `feat/public-tenant-course-contract` at
+  `a5002d234f6655d39a2832fe1c40eac4e713825f`,
+  `/home/thanh/Documents/1.Projects/thanh-tam-tam-linh-tenant-course`.
+- Owner: Codex. No parallel agents were started for this task.
+
+## Approved decisions
+
+| Date | Decision | Approved by | Source |
+| --- | --- | --- | --- |
+| 2026-12-11 | Push/open the reviewed local Auth PR, then prepare step 2 using fresh GitHub main | User | Conversation request |
+| 2026-12-11 | Split work into multiple PRs, commit small completed changes, build services sequentially | User | Standing conversation instructions |
+| 2026-12-11 | Chọn hướng A để lập Plan PR 2A: versioned read boundary với Tenant-owned ACL, rồi PR 2B gateway/E2E riêng | User | “$plan cho PR 2A” sau đề xuất A/2A → 2B |
+| 2026-12-11 | Duyệt Plan PR 2A và triển khai Cook, giữ checkpoint commit nhỏ và build tuần tự | User | “xác nhận duyệt plan, $cook” |
+
+Plan PR 2A đã APPROVED; Cook được phép trong scope. Gateway activation vẫn thuộc
+PR 2B. Các stage entries trước đây giữ quyết định tại thời điểm đó.
+
+## Stage log
+
+### Publication / main preparation — 2026-12-11 — Codex
+
+- Status: DONE for push/PR and clean main-based worktree preparation.
+- PR A: https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/37,
+  `feat/local-auth-runtime`, head `770f2b5`.
+- Added the exact local-auth directory pattern to the Auth workflow dependency
+  allowlist after first remote CI rejected its legitimate files. Workflow scope,
+  Node regression and typecheck then passed. Gateway HTTPS CI passed.
+- CI remains BLOCKED: operations repeats two existing Chat Python failures
+  (523 passed, 2 failed, 2 skipped); Maven downloads get HTTP 429 even after a
+  single failed-job rerun. Do not describe the PR as green or merged.
+- Remote main fetched and independently checked by ls-remote: `a5002d2`, including
+  merged Chat observability PR #34. Step 2 uses exactly that commit. Original
+  dirty main and other worktrees are preserved. PR A remains separate/unmerged.
+
+### Scout — 2026-12-11 — Codex
+
+- Status: DONE / NEEDS DECISION for design.
+- Report: `docs/reports/2026-12-11/2026-12-11-public-tenant-course-contract-scout.md`.
+- Inputs: AGENTS, workflow/scout instructions, live main source/contracts/gateway,
+  Tenant/Auth models/middleware/controllers/services, FE source/manifests and
+  direct integration/static gateway tests; prior readiness scout was consulted
+  without copying its stale main snapshot.
+- Main finding: existing `/admin/tenant` reads have session/current membership/
+  course ACL, but no public versioned browsing contract or corresponding Kong
+  routes. Old `/api/tenants` remains OPA-denied. Dashboard is a separate exact
+  versioned route and is not the missing tenant/course selector API.
+- DTO risks: raw Mongo metadata, nonactive tenants in my-tenants list, lecturer
+  assignment details in course detail, optional legacy reasonCode and unstable
+  pagination ties. FE demo Course type/counts are not a production payload.
+- Checks: fresh main/clean worktree/path inventory/route matching verified;
+  optional static suite exit 1 with 12 pass and 1 module-resolution failure
+  because the new worktree has no installed ESM mongoose dependency. No install,
+  build, startup or new public E2E performed in Scout.
+- Step 2 writes: this handoff and Scout report only; no source/config/contract
+  implementation or commit/push for this branch.
+- Open decisions: read-only initial scope; public paths/DTO/envelope;
+  inactive/suspended visibility; machine errors/403 vs 404; pagination/filtering;
+  service-owned exact-route ACL vs OPA integration.
+- Proposal: contract + Tenant reads PR, then gateway + real Tenant HTTPS E2E PR;
+  FE integration after the verified handoff. Proposal not approved.
+- Next skill: `$brainstorm`. Do not start Plan/Cook until the user chooses and
+  approves the required stages. Keep sequential builds and small commits.
+
+### Brainstorm — 2026-12-11 — Codex
+
+- Status: DONE / NEEDS DECISION. User invoked `$brainstorm`; this is not approval
+  of an implementation direction.
+- Record: `docs/reports/2026-12-11/2026-12-11-public-tenant-course-contract-brainstorm.md`.
+- Remote main checked read-only by ls-remote, still `a5002d2`, matching branch
+  HEAD. Existing untracked Scout/handoff preserved; no Git history mutation.
+- Compared A: new versioned read façade with Tenant authorization; B: expose
+  limited legacy reads with exact rewrite and legacy DTO; C: integrate trusted
+  identity/OPA before exposing the APIs.
+- Recommended A, as a proposed P1–P5 package: four authenticated reads under
+  `/api/v1/tenants`, active tenant/current membership only, role-filtered courses,
+  explicit minimal DTOs, shared `ApiResponse`, strict page/filter semantics,
+  uniform 404 for unavailable/forbidden scope, distinct 401 vs dependency 503,
+  exact HTTPS routes with service-owned Auth/Tenant ACL. Legacy OPA remains
+  deny/fail-closed. New route authorization needs an explicit approved ADR.
+- Proposed operations: tenant list/detail, tenant-scoped course list/detail;
+  HEAD has the same enforcement/no body; OPTIONS preflight only. No CRUD/counts/
+  invitations/enrollment/settings/Chat/upload capability is included.
+- Proposed PRs: 2A contract/examples + DTO/validation/error/query/handlers + real
+  direct Auth/Tenant/Mongo tests, then 2B gateway + isolated real HTTPS E2E.
+  Each has small meaningful commit checkpoints and its own Test/Review. Plan
+  2A first; 2B base must include 2A on fresh main or explicitly record stacking.
+- Twelve acceptance criteria cover contract/projection, role/status/membership,
+  spoofing/revocation/races, strict query/pagination, error/outage behavior,
+  regressions, real Kong routing and cleanup/build isolation.
+- Assumptions: minimal metadata/role is enough for first FE selector; no schema
+  change until query evidence requires it; no Document/Chat/FE build for read
+  gateway E2E. No benchmark or atomic cross-service revocation guarantee claimed.
+- Writes: Brainstorm record plus this appended section only. No code/config/
+  OpenAPI/ADR/dependency/test/commit/push/PR changes in this stage.
+- Decision needed from user: approve package A and 2A → 2B, or revise the named
+  design choices. Recommend A and `$plan` for 2A. No Plan/Cook until chosen.
+
+### Plan PR 2A — 2026-12-11 — Codex
+
+- Status: DONE / DRAFT, chờ phê duyệt Plan. User “$plan cho PR 2A” được hiểu là
+  chọn hướng A để lập Plan, không tự coi là approval của Plan chưa được trình.
+- Plan: `docs/plans/2026-12-11/public-tenant-course-pr-2a.md`, đủ 12 sections.
+- Baseline vẫn `a5002d2`; ls-remote GitHub main khớp HEAD; no commits since Scout.
+  Existing Scout/Brainstorm/handoff được giữ. Plan không fetch/merge/create branch.
+- T0–T8: safe main/dependencies preflight; contract/examples/ADR; isolated public
+  HTTP/DTO/error/deadline boundary; tenant reads; course ACL reads; final Auth +
+  fresh snapshot/races; real Auth/Tenant/Mongo suite; npm test/CI wiring; docs.
+- Exact new file list và checkpoint commits trong Plan. Build từng workspace/
+  service và chạy integration suites tuần tự. Một owner, không agent song song.
+- Implementation detail cần duyệt cùng Plan: direct-service unsupported method
+  405/no side effect; new router trước global legacy parser/CORS nhưng chỉ handle
+  exact operation shapes; final session check + whole-query snapshot mới, budget
+  8s, Auth call tối đa 3s, read-only snapshots có timeout thực; no unbounded IDs.
+- Giữ 4 reads/minimal DTO/shared envelope/active-only tenants/role ACL/404 scope
+  denial của A. Legacy/internal/Auth/OPA/gateway/FE source không đổi. No index,
+  migration hoặc dependency mới; return to Plan nếu query evidence yêu cầu.
+- Twelve AC map tới contract/boundary/real DB/real services/CI/regression/diff
+  checks. Brainstorm gateway AC9–11 thuộc 2B, không đánh pass ở 2A. Test schema
+  assertions không bị gọi là full OpenAPI standards validation.
+- Stage writes: Plan mới và handoff này. No code/config/contract/ADR/test/install/
+  build/commit/push/PR changes; application checks chưa chạy trong Plan.
+- Next: user approve Plan và chọn `$cook` PR 2A, hoặc yêu cầu sửa Plan. Chỉ sau
+  approval mới cập nhật Status APPROVED và triển khai. PR 2B cần Plan/gate riêng.
