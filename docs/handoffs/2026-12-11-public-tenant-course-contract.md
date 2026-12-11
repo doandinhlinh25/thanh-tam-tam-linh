@@ -235,3 +235,33 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
 - Next: user gọi `$cook` để sửa R1/R2 thành checkpoint nhỏ, bổ sung regression,
   rồi Test/Review lại; PR 2B/gateway activation giữ riêng. Không cần nới scope
   thiết kế để sửa hai lỗi này.
+
+### Cook follow-up R1/R2 — 2026-12-11 — Codex
+
+- User authorized: “$cook sửa 2 lỗi đi”. Status: DONE implementation và Cook
+  verification; formal Test/Review reassessment pending. Giữ Review/Test trước
+  như historical evidence, không tự đổi quyết định Review thành APPROVE.
+- [Fix report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review-fixes-cook.md)
+  map files → T2/T4/T6/T8 và ghi exact commands/results, trước/sau mỗi fix.
+- Clean starting head `bb601b2`; fetch + ls-remote xác nhận main vẫn `a5002d2`,
+  đúng base. Không sửa main worktree cũ hoặc user work ở worktree khác.
+- R1 commit `8286740`: exact public GET/HEAD bỏ qua If-None-Match và
+  If-Modified-Since, giữ verified status/envelope/no-store. Raw node:http tests
+  xác nhận matching/nonmatching/wildcard ETags trên cả bốn reads, cả hai Auth
+  checks, anonymous 401/scoped 404; date-validator/legacy conditional semantics
+  giữ đúng. README/OpenAPI mô tả hành vi 200 này.
+- R2 commit `61be2ec`: escape NUL thành regex hex literal trong public query,
+  không cấm input hoặc sửa helper legacy. Mongo thật xác minh NUL đơn/embedded
+  trong name/code, literal backslash, regex metacharacters, empty/status/ACL.
+- Cả hai regression fail đúng lỗi trước fix (R1 304≠200, R2 503≠200), rồi pass.
+  Có một build fail do typing fixture headers mới; sửa typed array và build pass
+  trước commit. Không nới production safeguards hoặc đổi expected để che lỗi.
+- Final `npm test` tại `61be2ec` **129/129 PASS**, fail/skip/cancelled 0; public
+  runtime 31 tests đã nằm trong tổng. Root typecheck PASS; Tenant internal 5/5 và
+  targeted Node operations 4/4 PASS. Build/test service chạy tuần tự, không OOM.
+- Exact CI scope/diff checks và owned fixture cleanup pass. Logs ignored tại
+  `.test-data/pr2a-review-fixes/`. Không thêm dependency/schema/index/migration,
+  Auth/OPA/gateway/FE source changes, push/PR/merge/deploy.
+- Scope chỉ R1/R2; S1 Low suggestion giữ nguyên. Gateway HTTPS/browser/FE,
+  cross-language/full operations và remote CI không được suy PASS. Next: `$test`
+  và `$review` fixed HEAD khi user gọi; PR 2B vẫn riêng.

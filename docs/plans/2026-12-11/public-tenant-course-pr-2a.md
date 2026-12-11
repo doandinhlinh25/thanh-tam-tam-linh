@@ -467,3 +467,12 @@ public suite 28/28, typecheck và targeted regressions pass. OPA CLI không có;
 full Java/Python operations/FE/Kong/remote CI chưa chạy, không suy PASS. Deadline
 cleanup/performance/cross-service atomicity có limits rõ trong report. `$review`
 vẫn pending, 2B/gateway/FE live activation chưa được xác minh bởi Test này.
+
+Cook Review follow-up — 2026-12-11: user yêu cầu sửa R1/R2 từ Review
+REQUEST CHANGES. `8286740` sửa conditional GET/HEAD response; `61be2ec` sửa BSON-safe
+literal NUL search. Không đổi design/scope. Final implementation checks:
+`npm test` PASS 129/129, root typecheck PASS, internal 5/5 và targeted operations
+4/4 PASS. Xem [fix evidence](../../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review-fixes-cook.md).
+Đây là Cook checkpoint; Test/Review cần reassess fixed HEAD. Các results/checkboxes
+trước vẫn là record tại thời điểm chạy; không dùng chúng để ghi Review APPROVE.
+S1 Low suggestion và PR 2B/gateway gate giữ riêng.
