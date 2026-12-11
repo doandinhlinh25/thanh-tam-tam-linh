@@ -1,0 +1,276 @@
+package com.linh.document.services.queue.impl;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linh.document.constants.DocumentContract;
+import com.linh.document.repository.ExtractionAttemptsRepository;
+import com.linh.document.repository.ExtractionMessageAuditRepository;
+import com.linh.document.services.extraction.impl.ExtractionReservationService;
+import com.linh.document.services.extraction.impl.PreparedAttemptService;
+import com.linh.document.utils.IngestionJobIds;
+import io.lettuce.core.ClientOptions;
+import java.net.URI;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import org.bson.Document;
+import org.junit.jupiter.api.*;
+import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Kiểm tra publication retry bằng MongoDB và Redis AOF sandbox. */
+class PreparedRetryPublisherTest {
+    private static SimpleMongoClientDatabaseFactory factory;
+    private static MongoTemplate mongo;
+    private static TransactionTemplate transactions;
+    private static LettuceConnectionFactory redisFactory;
+    private static StringRedisTemplate redis;
+    private static PreparedRetryPublisher publisher;
+
+    @BeforeAll static void connect() {
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        String port = System.getenv("P03_REDIS_PORT");
+        Assumptions.assumeTrue(uri != null && port != null, "Dedicated MongoDB and Redis fixtures required");
+        assertEquals("127.0.0.1", URI.create(uri).getHost());
+        assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
+        factory = new SimpleMongoClientDatabaseFactory(uri);
+        mongo = new MongoTemplate(factory);
+        transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+        redisFactory = redisFactory(port);
+        redis = new StringRedisTemplate(redisFactory);
+        redis.afterPropertiesSet();
+        publisher = new PreparedRetryPublisher(mongo, transactions, new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+    }
+
+    @AfterAll static void close() throws Exception {
+        if (redisFactory != null) redisFactory.destroy();
+        if (factory != null) factory.destroy();
+    }
+
+    @Test void publishesPreparedAttemptDurablyAndListenerReservesSameIdentity() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-publisher-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "retry-publisher-" + document;
+        String owner = "worker-" + document;
+        fixture(tenant, document, job, attempt);
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        assertTrue(publisher.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("CONFIRMED", intent.getString("retryPublicationState"));
+        assertEquals(attempt, intent.getString("retryPublicationId"));
+        assertEquals("QUEUED", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals("QUEUED", mongo.getCollection("ingestion_jobs").find(new Document("_id", job)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var records = redis.<String, String>opsForStream().read(Consumer.from(group, owner),
+                StreamReadOptions.empty().count(1).block(Duration.ofSeconds(3)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+        assertNotNull(records);
+        assertEquals(1, records.size());
+        var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
+                new ExtractionReservationService(mongo, transactions), new ObjectMapper(), new ExtractionMessageAuditRepository(mongo));
+        new RedisExtractionStreamListener(worker, group, owner).onMessage(records.get(0));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(attempt, ledger.getString("reservationId"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertFalse(publisher.publish(tenant, document, 1, job, attempt, "claim-again-" + document, 60000, 3000));
+        assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+    }
+
+    @Test void noAofNeverConfirmsOrQueuesRetry() {
+        String port = System.getenv("D03_REDIS_NO_AOF_PORT");
+        Assumptions.assumeTrue(port != null, "Dedicated no-AOF Redis fixture required");
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-noaof-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        fixture(tenant, document, job, attempt);
+        LettuceConnectionFactory noAof = redisFactory(port);
+        try {
+            StringRedisTemplate template = new StringRedisTemplate(noAof);
+            template.afterPropertiesSet();
+            var noAofPublisher = new PreparedRetryPublisher(mongo, transactions,
+                    new RedisIngestionQueueImpl(template, new ObjectMapper()));
+            assertThrows(RuntimeException.class, () -> noAofPublisher.publish(tenant, document, 1, job, attempt,
+                    "claim-" + document, 60000, 1000));
+            Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+            assertEquals("RECONCILIATION_REQUIRED", intent.getString("retryPublicationState"));
+            assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+            assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        } finally { noAof.destroy(); }
+    }
+
+    @Test void expiredClaimCannotConfirmAnAlreadyDurableStreamWrite() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-expired-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "retry-expired-" + document;
+        fixture(tenant, document, job, attempt);
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean durable = (boolean) call.callRealMethod();
+            mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
+                    new Document("$set", new Document("retryLeaseUntil", new java.util.Date(0))));
+            return durable;
+        }).when(queue).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+        var delayed = new PreparedRetryPublisher(mongo, transactions, queue);
+        assertFalse(delayed.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("RECONCILIATION_REQUIRED", intent.getString("retryPublicationState"));
+        assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var records = redis.<String, String>opsForStream().read(Consumer.from(group, "reader"),
+                StreamReadOptions.empty().count(1).block(Duration.ofSeconds(3)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+        assertNotNull(records);
+        assertEquals(1, records.size());
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertFalse(delayed.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
+    }
+
+    @Test void wrongTenantCannotClaimOrPublish() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-tenant-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        fixture(tenant, document, job, attempt);
+        Long before = redis.opsForStream().size(DocumentContract.INGEST_STREAM);
+        assertFalse(publisher.publish("other-" + tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+        assertEquals(before, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertFalse(intent.containsKey("retryPublicationState"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+    }
+
+    @Test void actualRetryPublicationExtractsPdfFromSandbox() throws Exception {
+        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
+        String access = System.getenv("D03_S3_TEST_ACCESS");
+        String secret = System.getenv("D03_S3_TEST_SECRET");
+        Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
+        assertEquals("127.0.0.1", URI.create(endpoint).getHost());
+        var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
+                .region(software.amazon.awssdk.regions.Region.US_EAST_1)
+                .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                        software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(access, secret)))
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder().pathStyleAccessEnabled(true).build()).build();
+        String bucket = "d03-retry-e2e-" + UUID.randomUUID().toString().replace("-", "");
+        s3.createBucket(software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(bucket).build());
+        try {
+            var bytes = new java.io.ByteArrayOutputStream();
+            try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument()) {
+                var page = new org.apache.pdfbox.pdmodel.PDPage();
+                pdf.addPage(page);
+                try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+                    content.beginText();
+                    content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                            org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                    content.newLineAtOffset(40, 700);
+                    content.showText("Synthetic retry extraction");
+                    content.endText();
+                }
+                pdf.save(bytes);
+            }
+            byte[] pdf = bytes.toByteArray();
+            String document = UUID.randomUUID().toString();
+            String tenant = "retry-e2e-" + document;
+            String job = IngestionJobIds.forIdentity(document, 1);
+            String attempt = "attempt-" + document;
+            String group = "retry-e2e-" + document;
+            String owner = "worker-" + document;
+            String key = tenant + "/" + document + "/1.pdf";
+            String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf));
+            fixture(tenant, document, job, attempt);
+            mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set",
+                    new Document("storageKey", key).append("byteSize", pdf.length).append("checksumSha256", digest)));
+            var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
+            storage.put(key, pdf);
+            var configuration = new com.linh.document.configuration.MongoPersistenceConfiguration();
+            var durableTransactions = configuration.documentTransactions(configuration.documentTransactionManager(factory));
+            var documents = new com.linh.document.repository.DocumentsRepository(mongo, durableTransactions);
+            var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+            pages.initializeIndexes();
+            var reservations = new ExtractionReservationService(mongo, durableTransactions);
+            var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo), reservations,
+                    new ObjectMapper(), new ExtractionMessageAuditRepository(mongo));
+            var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
+                    storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
+                    new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, durableTransactions, pages),
+                    1048576, new ExtractionMessageAuditRepository(mongo));
+            String stream = DocumentContract.INGEST_STREAM;
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+            redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+            assertTrue(publisher.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+            var records = redis.<String, String>opsForStream().read(Consumer.from(group, owner),
+                    StreamReadOptions.empty().count(1).block(Duration.ofSeconds(3)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+            assertNotNull(records);
+            assertEquals(1, records.size());
+            new RedisExtractionStreamListener(worker, processor, group, owner).onMessage(records.get(0));
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            Document saved = mongo.getCollection("documents").find(new Document("_id", document)).first();
+            Document page = mongo.getCollection("extracted_pages").find(new Document("documentId", document)).first();
+            assertEquals("EXTRACTED", ledger.getString("state"));
+            assertEquals(attempt, ledger.getString("reservationId"));
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("PROCESSING", saved.getString("status"));
+            assertEquals(1, saved.getInteger("pageCount"));
+            assertEquals(tenant, page.getString("tenantId"));
+            assertEquals(1, page.getInteger("documentVersion"));
+            assertEquals(1, page.getInteger("pageNumber"));
+            assertEquals("Synthetic retry extraction", page.getString("extractedText"));
+            assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+            assertEquals("CONFIRMED", mongo.getCollection("extraction_publication_intents")
+                    .find(new Document("_id", job)).first().getString("retryPublicationState"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(1)).get(key, pdf.length, 1048576);
+        } finally { s3.close(); }
+    }
+
+    private static LettuceConnectionFactory redisFactory(String port) {
+        var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
+        var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
+        var result = new LettuceConnectionFactory(configuration, client);
+        result.setShareNativeConnection(false);
+        result.afterPropertiesSet();
+        return result;
+    }
+
+    private void fixture(String tenant, String document, String job, String attempt) {
+        mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", tenant)
+                .append("documentVersion", 1).append("status", "FAILED"));
+        mongo.getCollection("ingestion_jobs").insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1).append("status", "FAILED"));
+        mongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1).append("registration", "D03_REGISTERED")
+                .append("state", "REGISTERED").append("attemptCount", 0).append("fencingToken", 0L));
+        mongo.getCollection("extraction_publication_intents").insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1).append("state", "CONFIRMED"));
+        assertTrue(new PreparedAttemptService(mongo, transactions).prepare(tenant, document, 1, job, attempt, "actor", "key"));
+        mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set",
+                new Document("status", "RETRY_PENDING").append("currentAttemptId", attempt)));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set",
+                new Document("status", "RETRY_PENDING").append("currentAttemptId", attempt)));
+    }
+}
