@@ -177,3 +177,33 @@
   this PR A diff. No rebase, push, merge or PR creation occurred.
 - Next stage: independent `$review` of HEAD `a472326`. Do not push or open the PR
   until that review completes.
+
+### Final Review — 2026-12-11 — Codex
+
+- Decision: **APPROVE** for PR A at `369962a`; implementation is unchanged from
+  tested `a472326`. Report:
+  `docs/reports/2026-12-11/2026-12-11-auth-local-review.md`.
+- Both previous conditions are closed: all seven accepted container states have
+  explicit recovery/refusal paths and regressions; Docker fixture setup runs
+  within cleanup protection. Injected failures at the second network and volume
+  creation verify cleanup of previously created resources and reproduce its
+  absence in the prior `d895a6f` callback.
+- Fresh Review checks pass: 24 local-auth tests with Docker and zero skips,
+  9 gateway config tests, resolved topology/route checks, actual profile
+  up/status/16 smoke assertions/Kong parse/no-OOM, and down/status. Five project
+  containers and three networks removed; named volume and unrelated containers
+  preserved. Credential scans and sequential build records pass.
+- AC1–AC10 pass. No new defect or unresolved integration condition identified.
+  Full root/FE Test results remain supported by the preceding Test outputs;
+  Review adds fresh actual smoke rather than claiming it ran in the latest Test.
+- Remote main remains `a5002d2` (2 commits beyond baseline), with disjoint Chat
+  changes and no conflicting paths in the supported read-only merge-tree check.
+  Git 2.34.1 rejected the newer `--write-tree` syntax; the supported three-input
+  check passed without altering the branch.
+- This is a same-conversation review with direct code/probe evidence, not a
+  separate human/agent approval. Live login/signup/MFA, browser CA installation
+  and production readiness remain outside PR A.
+- No implementation edit, push, merge, PR creation or deployment occurred.
+  Allowed stage writes are the review report and this handoff only. Ready for
+  the authorized publication step after saving this checkpoint and refreshing
+  remote status.
