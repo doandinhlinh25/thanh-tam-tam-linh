@@ -251,6 +251,52 @@ test("HEAD/OPTIONS/no-store and direct unsupported method/body remain isolated f
   assert.equal(dashboard.status, 403); assert.equal(dashboard.body.reasonCode, "FEATURE_DISABLED");
 });
 
+test("all four operations enforce GET-equivalent HEAD errors and preflight avoids Auth and Mongo", async () => {
+  const paths = ["/api/v1/tenants", path("tenant"), path("courses"), path("course")];
+  for (const target of paths) {
+    const get = await request(tenantUrl, target, "student");
+    const head = await request(tenantUrl, target, "student", "HEAD");
+    assert.equal(get.status, 200); assert.equal(head.status, get.status); assert.equal(head.raw, "");
+    for (const header of ["content-type", "content-length", "cache-control", "referrer-policy", "access-control-allow-origin"])
+      assert.equal(head.headers.get(header), get.headers.get(header), header);
+    for (const scenario of [{ target, name: undefined, status: 401 },
+      { target: target + "?unknown=true", name: "student", status: 400 },
+      ...(target === "/api/v1/tenants" ? [] : [{ target, name: "outsider", status: 404 }])]) {
+      const result = await request(tenantUrl, scenario.target, scenario.name, "HEAD");
+      assert.equal(result.status, scenario.status); assert.equal(result.raw, "");
+      assert.equal(result.headers.get("cache-control"), "no-store"); assert.equal(result.headers.get("set-cookie"), null);
+    }
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const result = await request(tenantUrl, target, "owner", method, { name: "No mutation" });
+      failure(result, 405, "METHOD_NOT_ALLOWED"); assert.equal(result.headers.get("allow"), "GET, HEAD, OPTIONS");
+    }
+  }
+  const admin = tenantDb!.db!.admin();
+  await admin.command({ configureFailPoint: "failCommand", mode: { times: 1 }, data: { failCommands: ["aggregate"], errorCode: 2 } });
+  try {
+    mode = "credential";
+    const before = introspections;
+    for (const target of paths) {
+      const allowed = await request(tenantUrl, target, undefined, "OPTIONS", undefined, { "Access-Control-Request-Method": "GET" });
+      assert.equal(allowed.status, 204); assert.equal(allowed.raw, "");
+      assert.equal(allowed.headers.get("cache-control"), "no-store"); assert.equal(allowed.headers.get("set-cookie"), null);
+      assert.equal(allowed.headers.get("access-control-allow-origin"), origin);
+      assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
+      assert.equal(allowed.headers.get("access-control-allow-methods"), "GET,HEAD,OPTIONS");
+      const denied = await request(tenantUrl, target, undefined, "OPTIONS", undefined, { Origin: "https://evil.test" });
+      assert.equal(denied.status, 204); assert.equal(denied.headers.get("access-control-allow-origin"), null);
+    }
+    assert.equal(introspections, before, "preflight must not call Auth, even while its credential fails");
+    mode = "normal";
+    // The aggregate failure is still pending: preflight did not read the Tenant database either.
+    failure(await request(tenantUrl, "/api/v1/tenants", "student"), 503, "DEPENDENCY_UNAVAILABLE");
+  } finally {
+    mode = "normal";
+    await admin.command({ configureFailPoint: "failCommand", mode: "off" });
+  }
+  assert.equal((await request(tenantUrl, path("course"), "student")).status, 200);
+});
+
 test("dependency credential, invalid body, disconnect and body timeout are never SESSION_INVALID", async () => {
   try {
     for (const [fault, code] of [["credential", "AUTH_SERVICE_CREDENTIAL_INVALID"], ["invalid", "AUTH_RESPONSE_INVALID"],

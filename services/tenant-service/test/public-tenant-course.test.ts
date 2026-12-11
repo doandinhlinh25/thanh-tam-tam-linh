@@ -8,6 +8,8 @@ import { tenantSummary, courseSummary } from "../dto/response/public-tenant-cour
 import { PublicReadError } from "../exceptions/public-tenant-course.exception";
 import { PublicReadBudget, publicReadFailure } from "../helpers/public-tenant-course.helper";
 import { ServiceError } from "../helpers/error.helper";
+import { PublicTenantCourseService } from "../services/public-tenant-course.service";
+import type { AccountIdentity } from "../interfaces/request.interface";
 
 test("raw query validation rejects duplicate, operator, unknown and out-of-bound input", () => {
   for (const query of ["page=0", "page=-1", "page=NaN", "page=1.5", "page=1000001", "limit=101", "limit=0",
@@ -45,6 +47,38 @@ test("error mapping never treats upstream credential/network failures as a user 
   budget.cancel();
   assert.throws(() => budget.remaining(), PublicReadError);
   budget.close();
+});
+
+test("final Auth session/CSRF binding changes cannot return previously read data (adapter doubles)", async () => {
+  const identity: AccountIdentity = { id: "a".repeat(24), email: "fixture@example.com", fullName: "Fixture",
+    platformRole: "user", tokenId: "b".repeat(43), csrfHash: "c".repeat(64) };
+  for (const changed of [{ tokenId: "d".repeat(43) }, { csrfHash: "e".repeat(64) }]) {
+    let authentications = 0, snapshots = 0;
+    const service = new PublicTenantCourseService(async () => ++authentications === 1 ? identity : { ...identity, ...changed },
+      async () => { snapshots++; return { rows: [], total: 0 }; });
+    const budget = new PublicReadBudget();
+    try {
+      await assert.rejects(service.read("fixture=only", budget, () => parsePublicReadRequest("tenantList", "/", [])),
+        { code: "AUTH_RESPONSE_INVALID" });
+      assert.equal(authentications, 2); assert.equal(snapshots, 1);
+    } finally { budget.close(); }
+  }
+});
+
+test("failure of the final snapshot cannot fall back to an initial empty success (adapter doubles)", async () => {
+  const identity: AccountIdentity = { id: "a".repeat(24), email: "fixture@example.com", fullName: "Fixture",
+    platformRole: "user", tokenId: "b".repeat(43), csrfHash: "c".repeat(64) };
+  let snapshots = 0;
+  const service = new PublicTenantCourseService(async () => identity, async () => {
+    if (++snapshots === 2) throw new PublicReadError("DEPENDENCY_UNAVAILABLE");
+    return { rows: [], total: 0 };
+  });
+  const budget = new PublicReadBudget();
+  try {
+    await assert.rejects(service.read("fixture=only", budget, () => parsePublicReadRequest("tenantList", "/", [])),
+      { code: "DEPENDENCY_UNAVAILABLE" });
+    assert.equal(snapshots, 2);
+  } finally { budget.close(); }
 });
 
 test("public router isolates errors/CORS/HEAD/methods from existing routes", async () => {
