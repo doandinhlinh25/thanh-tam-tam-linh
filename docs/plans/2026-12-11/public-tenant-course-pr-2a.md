@@ -437,16 +437,24 @@ nêu cách xem logs sanitized hiện có; không log payload lỗi để debug C
 
 ## 12. Completion checklist
 
-- [ ] User approve Plan, Status APPROVED với ngày/approver và handoff updated.
-- [ ] Fresh-main preflight, user work preserved, no dependency/lockfile surprise.
-- [ ] T0–T8 done hoặc explicit deferral được user duyệt; meaningful checkpoint commits.
-- [ ] Contract/examples/ADR và exact allowed implementation files khớp scope.
+- [x] User approve Plan, Status APPROVED với ngày/approver và handoff updated.
+- [x] Fresh-main preflight, user work preserved, no dependency/lockfile surprise.
+- [x] T0–T8 done; meaningful checkpoint commits, Cook evidence linked below.
+- [x] Contract/examples/ADR và exact allowed implementation files khớp scope.
 - [ ] AC1–AC12 được `$test` map pass/fail/blocked với actual commands/evidence.
 - [ ] `$review` decision recorded, unresolved defects không bị bỏ qua.
-- [ ] README/api-map/handoff/test reports chính xác; 2B/FE pending rõ ràng.
-- [ ] No secrets/generated fixture/user files staged; no schema/index/migration drift.
-- [ ] No gateway/OPA/FE edits, automatic push/PR/merge/deployment.
+- [x] README/api-map/handoff/Cook evidence chính xác; formal Test report pending, 2B/FE pending rõ ràng.
+- [x] No secrets/generated fixture/user files staged; no schema/index/migration drift.
+- [x] No gateway/OPA/FE source edits, automatic push/PR/merge/deployment.
 
 Plan-stage verification: manifests/routes/policy/deadline patterns/CI/file paths
 đã đọc; current git/remote matched; chưa chạy implementation checks, install/build,
 tests hay services. Allowed writes của pha này chỉ bản Plan và handoff.
+
+Cook completion — 2026-12-11: T0–T8 đã triển khai và kiểm tra theo Plan;
+[`Cook report`](../../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md)
+ghi kết quả thực tế và mapping AC1–AC12. Final root `npm test`: 123 pass, 0 fail,
+0 skip; build tuần tự, typecheck và scoped regressions pass. Acceptance checkboxes
+trong section 10 cùng Test/Review checklist ở trên để pha tương ứng xác nhận,
+không tự coi Cook là formal Test/Review sign-off. Gateway/FE activation thuộc 2B
+và các PR sau; chưa push/tạo PR 2A.

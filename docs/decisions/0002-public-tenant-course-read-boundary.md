@@ -1,7 +1,7 @@
 # 0002 — Public Tenant/course read boundary
 
 - Date: 2026-12-11.
-- Status: ACCEPTED design; implementation under PR 2A, gateway pending PR 2B.
+- Status: ACCEPTED; direct-service implementation in PR 2A, gateway pending PR 2B.
 - Approved by: user, “xác nhận duyệt plan, $cook”.
 - Plan: [PR 2A](../plans/2026-12-11/public-tenant-course-pr-2a.md).
 
@@ -22,3 +22,7 @@ Two Auth checks and fresh read snapshots bound stale results within one request;
 no atomic transaction spans the Auth and Tenant databases. Offset pagination is
 deterministic for a fixed dataset, not a snapshot across requests. PR 2A proves
 direct HTTP only. Public Kong HTTPS and frontend integration need later evidence.
+
+The [Cook record](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md)
+maps the implementation to the approved tasks and the direct HTTP checks. This
+ADR records the design decision; it is not a deployment or gateway verification.

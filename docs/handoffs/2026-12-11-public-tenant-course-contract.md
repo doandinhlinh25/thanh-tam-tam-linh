@@ -128,3 +128,48 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
   build/commit/push/PR changes; application checks chưa chạy trong Plan.
 - Next: user approve Plan và chọn `$cook` PR 2A, hoặc yêu cầu sửa Plan. Chỉ sau
   approval mới cập nhật Status APPROVED và triển khai. PR 2B cần Plan/gate riêng.
+
+### Cook PR 2A — 2026-12-11 — Codex
+
+- Status: DONE T0–T8; ready for the Test stage, chưa có formal
+  Test/Review sign-off hoặc remote CI cho PR 2A.
+- Approval: user “xác nhận duyệt plan, $cook”, sau đó “tiếp tục code tiếp”.
+  [Plan](../plans/2026-12-11/public-tenant-course-pr-2a.md) giữ APPROVED;
+  [Cook report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md)
+  ghi file/task mapping, commands/results, limits và acceptance evidence.
+- Safe worktree `feat/public-tenant-course-contract`, base `a5002d2`; fresh
+  fetch/ls-remote khi bắt đầu Cook và remote check khi hoàn tất vẫn cùng main.
+  Original dirty main/user work được giữ. Một owner, không agent song song.
+- Implemented contract/examples/ADR và bốn public GET/HEAD reads, anonymous
+  OPTIONS, shared envelope/minimal DTO, strict query/body/path validation,
+  no-store/CORS/local error boundary. Dashboard/admin/internal routes giữ riêng.
+- Tenant active/current membership; course policy đối chiếu CourseService cho
+  owner/admin/lecturer/student. Scoped deny/missing cùng 404; SESSION_INVALID 401
+  khác dependency 503. Header/query/body không cấp identity hoặc role.
+- Two Auth checks giữ actor/session binding; fresh final Tenant snapshot tính lại
+  rows/count/role. Budget 8s, Auth tối đa 3s/call, bounded Mongo snapshots/cursors.
+  Không có atomic transaction xuyên Auth/Tenant, production latency SLA hoặc index
+  mới. Failpoint 150ms budget/1s server block settles khoảng 1.01s, không chứng
+  minh hard wall 150ms gồm driver cleanup.
+- Real Auth/Tenant/Mongo suite: 12 tests, bao gồm session logout in flight, scope
+  changes, inactive/deleted records, Auth fault proxy, database failpoint và GET
+  JSON/chunked body. Proxy forward real Auth bình thường; doubles chỉ inject fault.
+- Initial real fixture failed login 400 do email `.test`; sửa fixture sang
+  `@example.com`, không nới validator Auth. Final root `npm test` PASS 123/123,
+  fail/skip 0, gồm public unit 4 + Mongo 9 + real HTTP 12. Build các workspace và
+  integration suites tuần tự. Root typecheck PASS; Tenant internal 5/5 và targeted
+  dashboard/reporting 4/4 PASS. Java/Python/full operations/FE/Kong HTTPS không chạy
+  trong Cook 2A, không suy PASS từ các checks Node.
+- CI gọi suite mới qua npm test; exact allowlist cho new files, unknown Tenant
+  paths vẫn reject. Workflow YAML/Bash syntax, positive/negative scope và actual
+  committed diff scope đều pass; explicit bash/tee failure propagation giữ.
+- Explain fixture: 304 courses, 2 rows, 2 aggregate calls, docsExamined 304;
+  không client-side unbounded IDs, không coi fixture là production performance.
+- Checkpoint commits: `aeca8ac` T1, `281dad0` T2, `6d770bc` T3, `77cb29e` T4,
+  `b4252b5` T5, `509dc73` T6, `071ce3d` T7, `531c003` additional T6 acceptance;
+  T8 docs commit follows this record. Fixture PIDs/directories đã dọn sạch.
+- No production source outside approved scope, dependency/lockfile/schema/index
+  migration changes, gateway/OPA/FE edits, push/PR/merge/deploy. README/api-map
+  ghi direct readiness và PR 2B gate. PR #37 history/CI ở trên chưa re-evaluate.
+- Next: `$test` PR 2A, sau đó `$review`; PR 2B cần Plan riêng và exact HTTPS
+  Auth/Tenant/Kong fixture trước FE live activation.
