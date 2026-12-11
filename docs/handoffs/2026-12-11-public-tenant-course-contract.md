@@ -295,3 +295,31 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
   remote Node 22 CI chưa chạy, không claim PASS. Không push/PR/merge/deploy.
 - Next: `$review` fixed HEAD khi user gọi; Test này không tự thay Review
   REQUEST CHANGES trước thành APPROVE. PR 2B/gateway activation vẫn riêng.
+
+### Review follow-up R1/R2 — 2026-12-11 — Codex
+
+- Decision: **APPROVE cho scope PR 2A**, reviewed HEAD `d5a3767`, base/live main
+  `a5002d2`. Xem [current Review report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review-fixes-review.md)
+  cho resolved findings, AC1–AC12, checks và limits. Không có unresolved confirmed
+  Critical/High/Medium; không có acceptance criterion 2A còn thiếu.
+- R1 resolved: ignore cache validators cục bộ ở exact public GET/HEAD; giữ 200/
+  envelope và auth/ACL. R2 resolved: escape NUL sau regex metacharacters thành
+  BSON-safe literal, không cấm input hoặc nới quyền. Legacy/global behavior giữ.
+- Fresh Review checks PASS: contract **4/4**, public unit **7/7**, focused real
+  Auth/Tenant/Mongo R1/R2 **2/2**. Actual Test logs xác nhận root **129/129**,
+  typecheck, internal **5/5**, targeted operations **4/4**; HEAD sau Test chỉ thêm
+  docs, implementation/tests giống nhau. Không suy correctness từ count đơn thuần.
+- AC1–AC12 PASS trong approved scope. S1 vẫn là **Low Suggestion, nonblocking**:
+  timing assertion của delayed-Mongo test có thể chặt hơn; không có current timeout
+  defect được xác nhận và không biến suggestion thành điều kiện approval.
+- Reviewed actual base/fix/current diff và unchanged authorization/error/query/
+  snapshot boundaries. Main/ancestry/scope/CI/diff/fixture cleanup checks pass.
+  No production/test/Plan edits trong Review; chỉ report này và handoff, không
+  tác động main worktree cũ hoặc unrelated work.
+- Approval này supersede REQUEST CHANGES trước cho fixed HEAD, không phải remote
+  CI hoặc production/gateway readiness. Node 22 CI chưa chạy; OPA CLI thiếu;
+  full cross-language/FE/Kong HTTPS không chạy. Performance/deadline và atomicity
+  limits giữ nguyên. PR 2B cần Plan/gateway evidence riêng.
+- Ready to accept implementation PR 2A. Push/open PR khi user yêu cầu riêng rồi
+  đánh giá remote CI; không tự merge/deploy hoặc bật FE/gateway. Local review
+  documentation checkpoint only, no push/PR/merge/deploy trong stage này.
