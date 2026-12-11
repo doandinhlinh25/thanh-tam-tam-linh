@@ -405,18 +405,18 @@ nêu cách xem logs sanitized hiện có; không log payload lỗi để debug C
 
 ## 10. Acceptance criteria
 
-- [ ] AC1: Four GET/HEAD/OPTIONS operations, DTO/query/errors/security/cache and examples/refs được mô tả và khớp direct HTTP; unsupported direct method 405 rõ.
-- [ ] AC2: Success/failure mới dùng shared envelope và explicit DTO allowlists; ID/timestamp đúng; không raw metadata, người khác, counts/quyền giả.
-- [ ] AC3: Tenant list/detail chỉ active tenant/current membership, đúng role từng tenant; account chưa membership nhận empty 200.
-- [ ] AC4: Course reads đúng policy owner/admin/lecturer/student, role/status/filter intersection; platform role không bypass; không cross-tenant/course leak.
-- [ ] AC5: Header/query/body không cấp identity/scope; committed revocation có hiệu lực request kế tiếp; controlled in-flight changes không trả initial stale data/total.
-- [ ] AC6: Query strict và ID validation đúng; page/count/order/search/empty/bounds deterministic; không normalize filter trái yêu cầu.
-- [ ] AC7: SESSION_INVALID 401 khác Auth/DB 503; scoped deny/missing 404 chung; safe 500; dependency failure không fake empty/partial/logout.
-- [ ] AC8: HEAD/CORS/preflight/no-store/body/method behavior đúng và router không chặn dashboard; legacy/internal/Auth semantics giữ bằng regression.
-- [ ] AC9: Query và snapshot/final check bounded, no unbounded IDs/N+1 permission scans ngoài giới hạn, no writes/session/query/process leak; cleanup chỉ tài nguyên fixture.
-- [ ] AC10: Suite mới được chạy bởi npm test/CI với exact scope/default rejection; Node build/typecheck/relevant regressions chạy tuần tự, failures phân loại đúng.
-- [ ] AC11: Cook bắt đầu từ fresh main an toàn; checkpoint commit nhỏ/scope rõ, bảo toàn user work; không push/PR/merge/deploy ngoài yêu cầu riêng.
-- [ ] AC12: ADR/README/api-map/handoff phân biệt direct API readiness với gateway/FE pending, Test/Review có evidence và gate 2B rõ.
+- [x] AC1: Four GET/HEAD/OPTIONS operations, DTO/query/errors/security/cache and examples/refs được mô tả và khớp direct HTTP; unsupported direct method 405 rõ.
+- [x] AC2: Success/failure mới dùng shared envelope và explicit DTO allowlists; ID/timestamp đúng; không raw metadata, người khác, counts/quyền giả.
+- [x] AC3: Tenant list/detail chỉ active tenant/current membership, đúng role từng tenant; account chưa membership nhận empty 200.
+- [x] AC4: Course reads đúng policy owner/admin/lecturer/student, role/status/filter intersection; platform role không bypass; không cross-tenant/course leak.
+- [x] AC5: Header/query/body không cấp identity/scope; committed revocation có hiệu lực request kế tiếp; controlled in-flight changes không trả initial stale data/total.
+- [x] AC6: Query strict và ID validation đúng; page/count/order/search/empty/bounds deterministic; không normalize filter trái yêu cầu.
+- [x] AC7: SESSION_INVALID 401 khác Auth/DB 503; scoped deny/missing 404 chung; safe 500; dependency failure không fake empty/partial/logout.
+- [x] AC8: HEAD/CORS/preflight/no-store/body/method behavior đúng và router không chặn dashboard; legacy/internal/Auth semantics giữ bằng regression.
+- [x] AC9: Query và snapshot/final check bounded, no unbounded IDs/N+1 permission scans ngoài giới hạn, no writes/session/query/process leak; cleanup chỉ tài nguyên fixture.
+- [x] AC10: Suite mới được chạy bởi npm test/CI với exact scope/default rejection; Node build/typecheck/relevant regressions chạy tuần tự, failures phân loại đúng.
+- [x] AC11: Cook bắt đầu từ fresh main an toàn; checkpoint commit nhỏ/scope rõ, bảo toàn user work; không push/PR/merge/deploy ngoài yêu cầu riêng.
+- [x] AC12: ADR/README/api-map/handoff phân biệt direct API readiness với gateway/FE pending, Test/Review có evidence và gate 2B rõ.
 
 ## 11. Rollback or recovery
 
@@ -441,9 +441,9 @@ nêu cách xem logs sanitized hiện có; không log payload lỗi để debug C
 - [x] Fresh-main preflight, user work preserved, no dependency/lockfile surprise.
 - [x] T0–T8 done; meaningful checkpoint commits, Cook evidence linked below.
 - [x] Contract/examples/ADR và exact allowed implementation files khớp scope.
-- [ ] AC1–AC12 được `$test` map pass/fail/blocked với actual commands/evidence.
+- [x] AC1–AC12 được `$test` map pass/fail/blocked với actual commands/evidence.
 - [ ] `$review` decision recorded, unresolved defects không bị bỏ qua.
-- [x] README/api-map/handoff/Cook evidence chính xác; formal Test report pending, 2B/FE pending rõ ràng.
+- [x] README/api-map/handoff/Cook/Test evidence chính xác; 2B/FE pending rõ ràng.
 - [x] No secrets/generated fixture/user files staged; no schema/index/migration drift.
 - [x] No gateway/OPA/FE source edits, automatic push/PR/merge/deployment.
 
@@ -458,3 +458,12 @@ ghi kết quả thực tế và mapping AC1–AC12. Final root `npm test`: 123 p
 trong section 10 cùng Test/Review checklist ở trên để pha tương ứng xác nhận,
 không tự coi Cook là formal Test/Review sign-off. Gateway/FE activation thuộc 2B
 và các PR sau; chưa push/tạo PR 2A.
+
+Test verification — 2026-12-11:
+[`Test report`](../../reports/2026-12-11/2026-12-11-public-tenant-course-contract-test.md)
+map AC1–AC12 PASS trong scope 2A. Final test commit `a2881fb` chỉ thêm ba acceptance
+tests, production source không đổi; final root `npm test` PASS 126/126, fail/skip 0,
+public suite 28/28, typecheck và targeted regressions pass. OPA CLI không có;
+full Java/Python operations/FE/Kong/remote CI chưa chạy, không suy PASS. Deadline
+cleanup/performance/cross-service atomicity có limits rõ trong report. `$review`
+vẫn pending, 2B/gateway/FE live activation chưa được xác minh bởi Test này.

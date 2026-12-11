@@ -173,3 +173,37 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
   ghi direct readiness và PR 2B gate. PR #37 history/CI ở trên chưa re-evaluate.
 - Next: `$test` PR 2A, sau đó `$review`; PR 2B cần Plan riêng và exact HTTPS
   Auth/Tenant/Kong fixture trước FE live activation.
+
+### Test PR 2A — 2026-12-11 — Codex
+
+- Status: **PASS** cho scope direct-service PR 2A; AC1–AC12 được map evidence trong
+  [Test report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-test.md).
+  Đây chưa phải Review hoặc remote CI/gateway readiness.
+- Initial clean Cook head `ee74568`; kiểm actual base diff, working/staged diff và
+  untracked inventory. GitHub main vẫn `a5002d2`, ancestry khớp. Không sửa main
+  worktree cũ, gateway/OPA/FE/Auth source, schema/index/migration hoặc dependency.
+- Bổ sung đúng scope ba acceptance tests, commit `a2881fb`: final tokenId/CSRF
+  binding đổi; final snapshot lỗi không fallback; all-four HEAD/method matrix và
+  OPTIONS không gọi Auth/Mongo dù dependencies đang fail. Không sửa production
+  code hoặc nới safeguards để làm test pass.
+- Final `npm test` tại `a2881fb`: **126/126 PASS**, fail/skip/cancelled 0, build Node
+  workspaces tuần tự. `npm run typecheck` PASS, final Tenant typecheck PASS.
+  Public suite **28/28** (unit 6, Mongo 9, real HTTP 13); existing Tenant internal
+  5/5 và targeted Node operations 4/4 PASS. Không cộng counts của các lần chạy
+  trùng vào tổng final root.
+- Contract/example/npm discovery/CI default rejection/tee propagation pass;
+  unmodified workflow scope script trên actual branch diff exit 0; diff check,
+  24 local documentation links và owned fixture cleanup pass. Không còn public
+  fixture directories hoặc Auth/Tenant fixture PIDs.
+- Required checks không fail, nên không có baseline failure cần phân loại.
+  Không tạo baseline worktree hoặc sửa expectations. Cook/PR #37 failures là
+  historical và không được suy lại kết quả từ Test này.
+- Limits: OPA CLI unavailable, không chạy OPA tests; Node manifests không có lint.
+  Không chạy full Java/Python operations, FE, Docker/Kong HTTPS hoặc remote Node22
+  CI. Chúng ngoài scope 2A/thuộc stage sau; không mô tả là PASS.
+- Deadline evidence: failpoint 150ms budget/1s block settles khoảng 1.02s; không
+  phải hard-wall SLA. Explain 304 courses/2 rows/2 aggregates/docsExamined 304;
+  no production performance claim hoặc atomic cross-service revocation guarantee.
+- Logs: ignored `.test-data/pr2a-test-stage/`; report ghi exact commands/results.
+  Sau test chỉ sửa report/handoff/Plan status, checkpoint docs riêng. No push/PR/
+  merge/deploy. Next: `$review` PR 2A khi user gọi; gateway PR 2B cần Plan riêng.
