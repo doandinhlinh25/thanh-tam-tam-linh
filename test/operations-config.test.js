@@ -3,6 +3,26 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((s) => s.name === "chat-evaluation-service");
+  assert.equal(service.retries, 0);
+  assert.equal(service.read_timeout, 60000);
+  const root = "/api/v1/tenants/" + "a".repeat(24);
+  const set = "evs-" + "b".repeat(64), run = "evr-" + "c".repeat(64);
+  const matches = (path, method) => service.routes.some((r) => r.protocols.includes("https") && r.methods.includes(method)
+    && r.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  assert.ok(matches(root + "/evaluation-sets", "POST"));
+  assert.ok(matches(root + "/evaluation-sets/" + set, "PUT"));
+  assert.ok(matches(root + "/evaluation-sets/" + set + "/runs", "POST"));
+  assert.ok(matches(root + "/evaluation-runs/" + run + "/advance", "POST"));
+  assert.ok(matches(root + "/evaluation-runs/" + run + "/export", "GET"));
+  for (const path of ["/prefix" + root + "/evaluation-sets", root + "/evaluation-runs/" + run + "/advance/extra",
+    "/internal/evaluation/run", root + "/evaluation-runs/" + run + "/claim"])
+    for (const method of ["GET", "POST", "PUT", "DELETE"]) assert.equal(matches(path, method), false);
+  assert.equal(matches(root + "/evaluation-runs/" + run + "/advance", "GET"), false);
+});
+
 test("operations test pipelines inherit explicit fail-fast bash", () => {
   const workflow = YAML.parse(readFileSync(".github/workflows/backend-operations.yml", "utf8"));
   assert.equal(workflow.defaults.run.shell, "bash");
