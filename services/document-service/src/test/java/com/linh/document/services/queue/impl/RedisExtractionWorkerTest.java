@@ -93,13 +93,15 @@ class RedisExtractionWorkerTest {
                 "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
         redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
         redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        var executor = Executors.newSingleThreadExecutor();
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
                 .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .executor(executor).errorHandler(error -> failure.compareAndSet(null, error))
                 .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
         var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
         var listener = new RedisExtractionStreamListener(worker, group, owner);
         CountDownLatch delivered = new CountDownLatch(1);
-        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
                 org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
                         org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
@@ -118,7 +120,56 @@ class RedisExtractionWorkerTest {
             assertEquals(1L, ledger.getLong("fencingToken"));
             assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
             assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
-        } finally { container.stop(); }
+        } finally {
+            container.stop();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "listener task did not stop");
+        }
+        assertNull(failure.get(), "listener reported an error before shutdown completed");
+        String nextId = fixture();
+        String nextJob = IngestionJobIds.forIdentity(nextId, 1);
+        String nextOwner = owner;
+        var restartedExecutor = Executors.newFixedThreadPool(2);
+        var restartedOptions = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .executor(restartedExecutor).errorHandler(error -> failure.compareAndSet(null, error))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var restarted = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, restartedOptions);
+        var restartedListener = new RedisExtractionStreamListener(worker, group, nextOwner);
+        CountDownLatch nextDelivered = new CountDownLatch(1);
+        CountDownLatch pendingRedelivered = new CountDownLatch(1);
+        restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    try { restartedListener.onMessage(message); }
+                    catch (Throwable error) { failure.compareAndSet(null, error); }
+                    finally { nextDelivered.countDown(); }
+                });
+        restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.from("0-0")), message -> {
+                    try { restartedListener.onMessage(message); }
+                    catch (Throwable error) { failure.compareAndSet(null, error); }
+                    finally { pendingRedelivered.countDown(); }
+                });
+        try {
+            restarted.start();
+            assertTrue(pendingRedelivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", event("t", nextId, 1))));
+            assertTrue(nextDelivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", nextJob)).first().getInteger("attemptCount"));
+            assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally {
+            restarted.stop();
+            restartedExecutor.shutdown();
+            assertTrue(restartedExecutor.awaitTermination(10, TimeUnit.SECONDS), "restarted listener task did not stop");
+        }
+        assertNull(failure.get(), "restarted listener reported an error before shutdown completed");
     }
 
     @Test void unpreparedVersionTwoCannotReserve() throws Exception {
