@@ -470,7 +470,7 @@ D05 tại `AGENTS.md:22-32` ghi đúng và chỉ các dạng được phê duy�
 
 - Reviewer: Codex, phiên được giao REVIEW riêng. Reviewer không trực tiếp triển khai G01 hoặc COOK FIX và không thực hiện RETEST. Independence basis: handoff ghi nhận COOK/COOK FIX và RETEST là các giai đoạn trước; REVIEW này được giao riêng sau khi RETEST hoàn tất, tự đọc lại các file nguồn, PLAN, handoff, diff và checkpoint. Môi trường không cung cấp mã định danh runtime độc lập có thể xác minh ngoài lịch sử phiên; do đó independence được xác nhận ở mức phiên/giai đoạn theo bằng chứng handoff và phân công, không khẳng định danh tính hệ thống độc lập tuyệt đối.
 - Phương pháp: đọc đầy đủ 9 tài liệu governance bắt buộc; đọc PLAN gồm bản gốc, Revision 01, Revision 02, QD01–QD03 và toàn bộ kết quả RETEST cùng hiệu đính link; kiểm tra trực tiếp nội dung/diff hiện tại, fingerprint được ghi, trạng thái Git, worktree list; chạy `git diff --check`, `git rev-list --left-right --count HEAD...origin/Linh` và truy vấn chỉ đọc `git ls-remote origin refs/heads/Linh`. Không chạy application tests/build/CI, không sửa governance/PLAN, không stage, fetch, đồng bộ hoặc thực hiện thao tác phá hủy.
-- Checkpoint: repository `C:/Users/User/MyProjects/thanh-tam-tam-linh`; branch `Linh`; HEAD `9b7b9104799e0a6c60e1a9c33c7324cb0a021c26`; local tracking ref `f0081441c8dbeca6779432ff23c2987dcfe723f7`; local count `0 ahead / 12 behind`. Read-only remote query tại REVIEW trả `f0081441c8dbeca6779432ff23c2987dcfe723f7` cho `refs/heads/Linh`, khớp snapshot được báo cáo tại thời điểm kiểm tra. Không fetch hoặc thay đổi ref.
+- Checkpoint: repository `<REPO_ROOT>`; branch `Linh`; HEAD `9b7b9104799e0a6c60e1a9c33c7324cb0a021c26`; local tracking ref `f0081441c8dbeca6779432ff23c2987dcfe723f7`; local count `0 ahead / 12 behind`. Read-only remote query tại REVIEW trả `f0081441c8dbeca6779432ff23c2987dcfe723f7` cho `refs/heads/Linh`, khớp snapshot được báo cáo tại thời điểm kiểm tra. Không fetch hoặc thay đổi ref.
 - Phạm vi: chín governance files là tracked modifications; PLAN và handoff G01 là untracked artifacts tại các đường dẫn đã phê duyệt. Có các thay đổi tracked/untracked ngoài G01 và nhiều worktree tồn tại; không quy kết ownership hoặc thay đổi chúng. Không có staged diff. Diff ngoài whitelist vẫn hiện diện trong workspace, không thuộc G01 theo bằng chứng hiện có.
 - Tính hiệu lực RETEST: checkpoint HEAD/tracking/status vẫn tương ứng với báo cáo. Tám governance files có fingerprint được RETEST ghi khớp; `AGENTS.md` có hunk D05 đúng phạm vi được kiểm tra; PLAN và handoff được đọc trực tiếp. Handoff append thêm bản ghi hiệu đính link sau RETEST là phần cập nhật được ghi rõ, không phải thay đổi governance. Không thấy nội dung governance thay đổi đáng kể sau RETEST. `git diff --check` không báo lỗi.
 - RV01: PASS. Repository, branch, HEAD, tracking ref, worktrees, trạng thái staged/unstaged/untracked và local ancestry được xác minh. Remote HEAD đã được xác minh read-only tại thời điểm REVIEW; không dùng tracking ref làm đại diện remote. Tình trạng dirty ngoài G01 được bảo toàn và phân biệt với scope G01. PLAN gốc và hai revisions được ghi APPROVED; handoff RETEST khớp trạng thái nêu trên.
@@ -596,3 +596,42 @@ D05 tại `AGENTS.md:22-32` ghi đúng và chỉ các dạng được phê duy�
 - `HISTORICAL_EVIDENCE_LIMITATION_ACCEPTED`; `Historical absolute preservation: NOT_FULLY_VERIFIED`. This limitation does not cover current or future scope/ownership checks.
 - CLEANUP-ASSESS is complete. Worktree and branch remain retained pending later approval. Governance rollout notification is proposed, not performed. No CLEANUP-EXECUTE-VERIFY has occurred and task status remains `NOT CLOSED`.
 - Remaining obligations before CLOSED: preserve this post-push evidence on the remote; obtain and verify any separately approved worktree/branch dispositions or retain them with accepted owner, purpose, and retention; keep source G01 copies managed under CD02; confirm all handoffs and in-scope blockers are resolved. CI remains unobserved and is not a required workflow gate for this governance-only change.
+
+
+## Final Handoff and Task Closure
+
+- Recorded: 2026-12-11 UTC, during finalization.
+- Approval: `G01_FINAL_HANDOFF_APPROVED`; Project Manager accepted `G01_CLEANUP_C2_VERIFIED`.
+- G01 policy commit: `5404cef6b273b5a7c43c49efa5df9084b287b2df`.
+- Prior lifecycle evidence commit: `5946224dc96eaf610dbfe2992d8a71cffacd8b4e`.
+- This final commit changes only this handoff, appending this record and applying the single CD08 path normalization.
+
+### Cleanup execution verification
+
+- C1 — `g01-integration`: `DELETED_VERIFIED`. The approved worktree was removed with non-force `git worktree remove`. Post-check confirmed its path and registration absent; the approved workspace root and `worktrees/` directory remained. No other worktree was removed.
+- C2 — `g01-integration-branch`: `DELETED_VERIFIED`. Following separate Project Manager approval, local `refs/heads/g01/integration` was deleted with the approved non-force `git branch -d` command and temporary upstream settings. Post-check confirmed the branch absent. No force deletion was used.
+- Recovery: The lifecycle commit and original G01 commit remain preserved in remote `Linh` history and can be used to recreate the integration branch/worktree only if separately authorized.
+- Neither operation synchronized or modified the main source checkout or its files. No G02 work or cleanup of other resources was performed.
+
+### CD06–CD08 and retained resources
+
+- CD06: Project Manager is accountable for preservation, use coordination, retention decisions, and future disposition of `g01-integration` and `g01-integration-branch`. The approval records the Project Manager role; no account or runtime identifier was inferred.
+- CD07: The main source repository, nine G01 governance modifications, source PLAN, and source handoff remain retained to avoid disrupting active local `Linh` work. Project Manager accepted responsibility to preserve and coordinate these G01 copies, without accepting ownership of non-G01 changes. No pull, reset, restore, stash, clean, or source-file deletion was authorized or performed.
+- CD08: Exactly one historical machine-specific repository path in the REVIEW checkpoint was normalized to `<REPO_ROOT>`. Branch, SHA, timestamp, REVIEW result, checkpoint facts, and other historical facts were preserved. No other historical content was rewritten.
+- Shared workspace root and `worktrees/` remain retained under Project Manager accountability for future authorized project tasks. No extra workspace directories, backup, registry, repository, worktree, or branch were created.
+- Governance rollout: G01 is published on remote `Linh`. No notification to active task owners is claimed; no owner is represented as having acknowledged the policy.
+
+### Final inventory and closure
+
+| Resource | State | Accountable owner / purpose | Retention or recovery |
+|---|---|---|---|
+| `g01-integration` worktree | `DELETED_VERIFIED` | Project Manager; G01 integration resource | Recreate only from preserved remote commit if separately authorized |
+| `g01-integration-branch` | `DELETED_VERIFIED` | Project Manager; integration branch | Recreate from preserved lifecycle commit if separately authorized |
+| Shared workspace root and `worktrees/` | `KEEP` | Project Manager; centralized project workspace | Retain for future authorized project tasks |
+| Main source repository and G01 source copies | `KEEP` | Project Manager accountable for G01 preservation/coordination | Retain until separately approved synchronization/disposition and coordination with affected owners |
+| Remote G01 policy commit | `KEEP` | Project record | Preserved in remote `Linh` history |
+| Remote lifecycle/final handoff commits | `KEEP` | Durable governance evidence | Preserved in remote `Linh` history |
+
+- Historical limitation: `HISTORICAL_EVIDENCE_LIMITATION_ACCEPTED`; historical absolute preservation remains `NOT_FULLY_VERIFIED`. This does not waive current scope, ownership, or safety checks.
+- CI: No CI success is claimed. Prior cleanup assessment recorded no workflow run or commit status and no applicable mandatory CI gate for this governance-only change.
+- Closure: Applicable G01 work, independent RETEST/REVIEW, remote integration verification, cleanup assessment, approved C1/C2 execution, and accountability for retained resources are recorded. G01 is `CLOSED` as of this final handoff, subject to retained resources and responsibilities above. No G02 work is included.
