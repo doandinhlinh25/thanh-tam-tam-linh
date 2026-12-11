@@ -207,3 +207,31 @@ PR 2B. Các stage entries trước đây giữ quyết định tại thời đi�
 - Logs: ignored `.test-data/pr2a-test-stage/`; report ghi exact commands/results.
   Sau test chỉ sửa report/handoff/Plan status, checkpoint docs riêng. No push/PR/
   merge/deploy. Next: `$review` PR 2A khi user gọi; gateway PR 2B cần Plan riêng.
+
+### Review PR 2A — 2026-12-11 — Codex
+
+- Decision: **REQUEST CHANGES**, reviewed head `980dd62`, base/live main `a5002d2`.
+  [Review report](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-review.md)
+  ghi finding fields, reproductions và status từng AC. Không có Critical/High
+  confirmed; hai Medium confirmed làm contract/input criteria chưa đạt.
+- R1: Controller res.json dùng Express freshness mặc định. Matching/wildcard
+  If-None-Match khiến GET/HEAD trả 304 rỗng dù no-store và contract không có 304.
+  Probe dùng actual router/controller/service, labelled Auth/data doubles;
+  cả hai Auth checks vẫn chạy, không phải bypass quyền.
+- R2: search=%00 được validator nhận nhưng RegExp không serialize BSON được;
+  repository biến input error thành 503 DEPENDENCY_UNAVAILABLE. Probe HTTP với
+  Mongo thật/identity double xác minh reads trước/sau 200, NUL search 503.
+- S1 Low suggestion, không phải production defect confirmed: test delay 1s với
+  upper bound 2.5s không phân biệt abort và natural completion đủ chặt. Probe
+  Review block 4s/budget150ms settle 181ms với command timings, không claim SLA.
+- Reran contract 4/4 và unit 6/6 PASS; actual Test log xác nhận 126/126. Các ca đó
+  chưa có R1/R2; giữ Test report/Plan như historical evidence, Review này là status
+  hiện tại cho acceptance. AC1/2/6/7/8 FAIL bởi R1/R2; AC3/4/5/9/10/11/12 đạt với
+  limitations ghi trong report. Không suy readiness từ test count.
+- Reviewed scope/source/policy/contract/CI/tests; không có dependency/schema/
+  gateway/OPA/FE/Auth implementation drift. Chỉ write Review report và handoff,
+  không sửa implementation/test/Plan trong review-only run. Fixtures chỉ tài
+  nguyên riêng và đã dọn; không touch main cũ, push/PR/merge/deploy.
+- Next: user gọi `$cook` để sửa R1/R2 thành checkpoint nhỏ, bổ sung regression,
+  rồi Test/Review lại; PR 2B/gateway activation giữ riêng. Không cần nới scope
+  thiết kế để sửa hai lỗi này.
