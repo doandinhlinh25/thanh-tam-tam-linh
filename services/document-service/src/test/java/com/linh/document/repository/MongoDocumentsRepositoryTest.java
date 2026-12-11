@@ -40,6 +40,16 @@ class MongoDocumentsRepositoryTest {
         assertEquals(input.checksumSha256(),read.checksumSha256());assertEquals(input.storageKey(),read.storageKey());
         assertTrue(repository.findByDocumentIdAndTenantId(input.documentId(),"other").isEmpty());
     }
+    @Test void newUploadRegistersJobLedgerAndPublicationIntentBeforeQueueing() {
+        Documents saved=repository.createIfAbsent(doc("registration"));
+        Document identity=new Document("tenantId",tenant).append("documentId",saved.documentId())
+                .append("documentVersion",saved.documentVersion());
+        assertEquals(1,mongo.getCollection("ingestion_jobs").countDocuments(identity));
+        assertEquals(1,mongo.getCollection("extraction_message_attempts").countDocuments(identity));
+        Document intent=mongo.getCollection("extraction_publication_intents").find(identity).first();
+        assertNotNull(intent);assertEquals("PENDING",intent.getString("state"));
+        assertEquals("UPLOADED",repository.findByDocumentIdAndTenantId(saved.documentId(),tenant).orElseThrow().status());
+    }
     @Test void duplicateUploadKeyHasOneWinner() {
         Documents one=doc("same");assertNotNull(repository.createIfAbsent(one));
         assertNull(repository.createIfAbsent(doc("same")));
@@ -76,6 +86,7 @@ class MongoDocumentsRepositoryTest {
     }
     @Test void jobUniqueFailureRollsBackStatusUpdate() {
         Documents saved=repository.createIfAbsent(doc("rollback"));
+        mongo.getCollection("ingestion_jobs").deleteOne(new Document("documentId",saved.documentId()));
         mongo.getCollection("ingestion_jobs").insertOne(new Document("_id","different-"+UUID.randomUUID())
                 .append("documentId",saved.documentId()).append("documentVersion",1).append("tenantId",tenant));
         assertThrows(RuntimeException.class,()->repository.markQueued(saved));

@@ -1,0 +1,266 @@
+package com.linh.document.repository;
+
+import com.mongodb.MongoWriteException;
+import com.mongodb.ReadConcern;
+import com.mongodb.WriteConcern;
+import java.util.Date;
+import org.bson.Document;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Quan sát source message bền vững; observation không cho phép ACK. */
+@Repository
+public class ExtractionMessageAuditRepository {
+    private static final String COLLECTION = "extraction_message_audit";
+    private static final String NAMESPACE = "document-service";
+    private final MongoTemplate mongo;
+
+    /** @param mongo Document database */
+    public ExtractionMessageAuditRepository(MongoTemplate mongo) { this.mongo = mongo; }
+
+    /**
+     * Ghi observation bất biến; identity trùng với business khác bị từ chối.
+     * @param stream source stream
+     * @param group source group
+     * @param messageId source message ID
+     * @param tenant tenant được khai báo trong message
+     * @param document document được khai báo
+     * @param version phiên bản được khai báo
+     * @param job logical job được khai báo
+     */
+    public void observe(String stream, String group, String messageId, String tenant, String document, int version, String job) {
+        observeInNamespace(NAMESPACE, stream, group, messageId, tenant, document, version, job);
+    }
+
+    /**
+     * Ghi nhận trạng thái document quan sát bằng majority read, không tạo quyết định terminal.
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId source message
+     * @param tenant tenant khai báo
+     * @param document document khai báo
+     * @param version phiên bản khai báo
+     * @param job logical job
+     */
+    public void classifyDocument(String stream, String group, String messageId, String tenant,
+            String document, int version, String job) {
+        Document actual = mongo.getCollection(DocumentsRepository.DOCUMENTS).withReadConcern(ReadConcern.MAJORITY)
+                .find(new Document("_id", document)).first();
+        String classification = "DOCUMENT_MISSING";
+        String verified = "UNVERIFIED";
+        if (actual != null) {
+            String actualTenant = actual.getString("tenantId");
+            Object actualVersion = actual.get("documentVersion");
+            String status = actual.getString("status");
+            if (actualTenant == null || actualTenant.isBlank()) {
+                classification = "DOCUMENT_STATE_UNKNOWN";
+            } else if (!actualTenant.equals(tenant)) {
+                classification = "TENANT_MISMATCH";
+                verified = "VERIFIED";
+            } else if (!(actualVersion instanceof Number)) {
+                classification = "DOCUMENT_STATE_UNKNOWN";
+            } else if (((Number) actualVersion).longValue() > version) {
+                classification = "STALE_DOCUMENT_VERSION";
+                verified = "VERIFIED";
+            } else if (((Number) actualVersion).longValue() < version) {
+                classification = "FUTURE_DOCUMENT_VERSION";
+            } else if ("DELETED".equals(status)) {
+                classification = "DOCUMENT_DELETED";
+                verified = "VERIFIED";
+            } else if ("DELETING".equals(status)) {
+                classification = "DOCUMENT_DELETING";
+                verified = "VERIFIED";
+            } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)) {
+                classification = "DOCUMENT_PRESENT";
+                verified = "VERIFIED";
+            } else {
+                classification = "DOCUMENT_STATE_UNKNOWN";
+            }
+        }
+        Document id = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        Document filter = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
+        Document observation = new Document("classification", classification).append("verification", verified);
+        Document update = new Document("$addToSet", new Document("classifications", observation))
+                .append("$set", new Document("classification", classification).append("verification", verified))
+                .append("$currentDate", new Document("classificationObservedAt", true));
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter, update);
+    }
+
+    /**
+     * Ghi nhận duplicate dựa trên snapshot của ledger, document, job và kết quả đã commit.
+     * Kết quả là observation, không phải quyền ACK hoặc khẳng định ownership hiện tại.
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId source message
+     * @param tenant tenant khai báo
+     * @param document document khai báo
+     * @param version phiên bản khai báo
+     * @param job logical job
+     * @return classification đã quan sát, hoặc UNKNOWN nếu không đủ bằng chứng
+     */
+    public String observeDuplicate(String stream, String group, String messageId, String tenant,
+            String document, int version, String job) {
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        String classification;
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var db = factory.getMongoDatabase();
+                Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("registration", "D03_REGISTERED");
+                Document ledger = db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, identity).first();
+                Document doc = db.getCollection(DocumentsRepository.DOCUMENTS).find(session,
+                        new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
+                                .append("status", "PROCESSING")).first();
+                classification = "DUPLICATE_OUTCOME_UNKNOWN";
+                if (ledger != null && doc != null && ledger.get("reservationSource") instanceof Document ownerSource
+                        && ledger.get("fencingToken") instanceof Number && ledger.getString("reservationId") != null
+                        && ledger.getString("ownerId") != null) {
+                    String token = ledger.getString("reservationId");
+                    Document jobIdentity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                            .append("documentVersion", version).append("status", "PROCESSING").append("attemptToken", token)
+                            .append("ownerId", ledger.getString("ownerId")).append("fencingToken", ledger.get("fencingToken"));
+                    if (db.getCollection(DocumentsRepository.JOBS).find(session, jobIdentity).first() != null) {
+                        boolean sameSource = ownerSource.equals(source);
+                        if ("PROCESSING".equals(ledger.getString("state"))
+                                && !"PREPARED".equals(ledger.getString("commitPhase"))) {
+                            Document current = new Document(identity).append("state", "PROCESSING").append("reservationId", token)
+                                    .append("$expr", new Document("$gt", java.util.List.of("$leaseUntil", "$$NOW")));
+                            if (db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, current).first() != null) {
+                                classification = sameSource ? "SAME_SOURCE_IN_PROGRESS" : "OTHER_SOURCE_IN_PROGRESS";
+                            }
+                        } else if ("EXTRACTED".equals(ledger.getString("state"))
+                                && token.equals(ledger.getString("extractionOperationId"))
+                                && ledger.get("extractionPageCount") instanceof Number pageCount
+                                && pageCount.longValue() > 0 && doc.get("pageCount") instanceof Number docCount
+                                && docCount.longValue() == pageCount.longValue()) {
+                            Document pageFilter = new Document("tenantId", tenant).append("documentId", document)
+                                    .append("documentVersion", version).append("jobId", job).append("extractionOperationId", token);
+                            Document pageScope = new Document("tenantId", tenant).append("documentId", document)
+                                    .append("documentVersion", version);
+                            Document auditFilter = new Document("_id", ownerSource).append("tenantId", tenant)
+                                    .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                                    .append("reservationId", token).append("ownerId", ledger.getString("ownerId"))
+                                    .append("fencingToken", ledger.get("fencingToken")).append("decision", "EXTRACTION_COMMITTED");
+                            if (db.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pageFilter) == pageCount.longValue()
+                                    && db.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pageScope) == pageCount.longValue()
+                                    && db.getCollection(COLLECTION).find(session, auditFilter).first() != null) {
+                                classification = sameSource ? "SAME_SOURCE_EXTRACTION_COMMITTED" : "OTHER_SOURCE_EXTRACTION_COMMITTED";
+                            }
+                        }
+                    }
+                }
+                session.commitTransaction();
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abort) { error.addSuppressed(abort); }
+                throw error;
+            }
+        }
+        Document filter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
+        Document result = new Document("classification", classification).append("verification",
+                "DUPLICATE_OUTCOME_UNKNOWN".equals(classification) ? "UNVERIFIED" : "VERIFIED");
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+                new Document("$addToSet", new Document("classifications", result))
+                        .append("$set", new Document("duplicateObservation", result))
+                        .append("$currentDate", new Document("duplicateObservedAt", true)));
+        return classification;
+    }
+
+    /**
+     * Ghi lỗi chưa giải quyết cho đúng reservation; không thay đổi quyết định terminal.
+     * @param attempt reservation do worker sở hữu
+     * @param reason mã lỗi nội bộ không chứa dữ liệu nhạy cảm
+     */
+    public void recordUnresolved(Document attempt, String reason) {
+        if (!java.util.Set.of("STORAGE_UNRESOLVED", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
+                "COMMIT_OUTCOME_UNKNOWN", "COMMIT_UNRESOLVED").contains(reason)) {
+            throw new IllegalArgumentException("Invalid unresolved audit reason");
+        }
+        Document source = attempt.get("reservationSource", Document.class);
+        if (source == null) throw new IllegalArgumentException("Reservation source required");
+        Document filter = new Document("_id", source).append("tenantId", attempt.getString("tenantId"))
+                .append("documentId", attempt.getString("documentId")).append("documentVersion", attempt.get("documentVersion"))
+                .append("jobId", attempt.getString("_id")).append("reservationId", attempt.getString("reservationId"))
+                .append("decision", "OBSERVED");
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+                new Document("$addToSet", new Document("unresolvedReasons", reason))
+                        .append("$currentDate", new Document("lastUnresolvedAt", true)));
+    }
+
+    /**
+     * Ghi observation ledger đã trích xuất, không tạo quyết định terminal hoặc ACK.
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId message identity
+     * @param tenant tenant khai báo
+     * @param document document khai báo
+     * @param version phiên bản khai báo
+     * @param job logical job
+     */
+    public void observeTerminalRedelivery(String stream, String group, String messageId, String tenant,
+            String document, int version, String job) {
+        Document id = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        Document filter = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
+        filter.append("classification", "DOCUMENT_PRESENT");
+        Document observation = new Document("classification", "TERMINAL_REDELIVERY").append("verification", "VERIFIED");
+        Document update = new Document("$addToSet", new Document("classifications", observation))
+                .append("$set", observation).append("$currentDate", new Document("classificationObservedAt", true));
+        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter, update);
+    }
+
+    /**
+     * Ghi nhận message sai định dạng với metadata nguồn tối thiểu, không lưu payload.
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId message identity
+     */
+    public void observeMalformed(String stream, String group, String messageId) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank()) throw new IllegalArgumentException("Invalid source identity");
+        Document id = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        Document observation = new Document("_id", id).append("namespace", NAMESPACE).append("decision", "OBSERVED")
+                .append("classification", "MALFORMED").append("verification", "UNVERIFIED").append("observedAt", new Date());
+        try {
+            mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).insertOne(observation);
+        } catch (MongoWriteException error) {
+            if (error.getError().getCode() != 11000 || mongo.getCollection(COLLECTION).withReadConcern(ReadConcern.MAJORITY)
+                    .find(new Document("_id", id).append("classification", "MALFORMED")).first() == null) throw error;
+        }
+    }
+
+    /**
+     * Ghi observation cho namespace cụ thể, giữ nguyên identity cũ của document-service.
+     * @param namespace namespace source
+     * @param stream source stream
+     * @param group consumer group
+     * @param messageId source message
+     * @param tenant tenant được khai báo
+     * @param document document được khai báo
+     * @param version phiên bản được khai báo
+     * @param job logical job được khai báo
+     */
+    public void observeInNamespace(String namespace, String stream, String group, String messageId,
+            String tenant, String document, int version, String job) {
+        if (namespace == null || namespace.isBlank() || stream == null || stream.isBlank()
+                || group == null || group.isBlank() || messageId == null || messageId.isBlank()
+                || tenant == null || tenant.isBlank() || document == null || document.isBlank()
+                || version <= 0 || job == null || job.isBlank()) throw new IllegalArgumentException("Invalid audit identity");
+        Document id = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        if (!NAMESPACE.equals(namespace)) id.append("namespace", namespace);
+        Document identity = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job);
+        Document observation = new Document(identity).append("namespace", namespace).append("decision", "OBSERVED")
+                .append("verification", "UNVERIFIED").append("observedAt", new Date());
+        try {
+            mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).insertOne(observation);
+        } catch (MongoWriteException error) {
+            if (error.getError().getCode() != 11000 || mongo.getCollection(COLLECTION)
+                    .withReadConcern(ReadConcern.MAJORITY).find(identity).first() == null) throw error;
+        }
+    }
+}

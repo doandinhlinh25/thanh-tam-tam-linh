@@ -8,6 +8,16 @@ import com.linh.document.entity.Documents;
 import com.linh.document.services.queue.IIngestionQueue;
 import com.linh.document.utils.IngestionJobIds;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import io.lettuce.core.ScriptOutputType;
+import io.lettuce.core.api.async.RedisAsyncCommands;
+import io.lettuce.core.codec.ByteArrayCodec;
+import io.lettuce.core.output.IntegerListOutput;
+import io.lettuce.core.protocol.CommandArgs;
+import io.lettuce.core.protocol.ProtocolKeyword;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import java.util.Map;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -55,18 +65,61 @@ public class RedisIngestionQueueImpl implements IIngestionQueue {
     public void enqueue(Documents document) {
         String jobId = IngestionJobIds.forDocument(document);
         try {
-            String payload = objectMapper.writeValueAsString(Map.of(
-                    EVENT_FIELD, DocumentContract.INGEST_EVENT,
-                    EVENT_VERSION_FIELD, DocumentContract.EVENT_VERSION,
-                    JOB_ID_FIELD, jobId,
-                    TENANT_ID_FIELD, document.tenantId(),
-                    DOCUMENT_ID_FIELD, document.documentId(),
-                    DOCUMENT_VERSION_FIELD, document.documentVersion(),
-                    OCCURRED_AT_FIELD, Instant.now().toString()));
+            String payload = payload(document, jobId);
             redis.execute(script, java.util.List.of(DEDUP_PREFIX + jobId, DocumentContract.INGEST_STREAM),
                     PAYLOAD_FIELD, payload, jobId);
         } catch (JsonProcessingException | RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, QUEUE_ERROR_CODE, QUEUE_ERROR_MESSAGE);
         }
+    }
+
+    /* Candidate is deliberately not wired into the upload or replay path. */
+    @SuppressWarnings("unchecked")
+    boolean enqueueDurably(Documents document, long timeoutMillis) {
+        if (timeoutMillis <= 0) throw new IllegalArgumentException("Invalid AOF timeout");
+        if (!(redis.getConnectionFactory() instanceof LettuceConnectionFactory factory)
+                || factory.getShareNativeConnection() || factory.getClusterConfiguration() != null) {
+            throw new IllegalStateException("Dedicated standalone Redis connection required");
+        }
+        try (RedisConnection connection = factory.getConnection()) {
+            Object nativeConnection = connection.getNativeConnection();
+            if (!(nativeConnection instanceof RedisAsyncCommands<?, ?>)) {
+                throw new IllegalStateException("Standalone Lettuce connection required");
+            }
+            var async = (RedisAsyncCommands<byte[], byte[]>) nativeConnection;
+            var physical = async.getStatefulConnection();
+            if (physical.getOptions().isAutoReconnect() || !physical.isOpen()) {
+                throw new IllegalStateException("Redis automatic reconnect must be disabled");
+            }
+            String jobId = IngestionJobIds.forDocument(document);
+            byte[][] keys = {bytes(DEDUP_PREFIX + jobId), bytes(DocumentContract.INGEST_STREAM)};
+            byte[][] args = {bytes(PAYLOAD_FIELD), bytes(payload(document, jobId)), bytes(jobId)};
+            Long published = physical.sync().eval(PUBLISH_SCRIPT, ScriptOutputType.INTEGER, keys, args);
+            if (!Long.valueOf(1).equals(published)) return false;
+            ProtocolKeyword waitaof = () -> bytes("WAITAOF");
+            CommandArgs<byte[], byte[]> waitArgs = new CommandArgs<>(ByteArrayCodec.INSTANCE)
+                    .add(1).add(0).add(timeoutMillis);
+            List<Long> result = physical.sync().dispatch(waitaof,
+                    new IntegerListOutput<>(ByteArrayCodec.INSTANCE), waitArgs);
+            return result != null && result.size() == 2 && result.get(0) != null
+                    && result.get(0) >= 1 && result.get(1) != null && result.get(1) >= 0;
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("Unable to serialize publication", error);
+        }
+    }
+
+    private String payload(Documents document, String jobId) throws JsonProcessingException {
+        return objectMapper.writeValueAsString(Map.of(
+                EVENT_FIELD, DocumentContract.INGEST_EVENT,
+                EVENT_VERSION_FIELD, DocumentContract.EVENT_VERSION,
+                JOB_ID_FIELD, jobId,
+                TENANT_ID_FIELD, document.tenantId(),
+                DOCUMENT_ID_FIELD, document.documentId(),
+                DOCUMENT_VERSION_FIELD, document.documentVersion(),
+                OCCURRED_AT_FIELD, Instant.now().toString()));
+    }
+
+    private byte[] bytes(String value) {
+        return value.getBytes(StandardCharsets.UTF_8);
     }
 }

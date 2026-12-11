@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.exception.DocumentException;
+import com.linh.document.exception.RegistrationOutcomeUnknownException;
 import com.linh.document.entity.Documents;
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.business.IUploadService;
@@ -48,6 +49,17 @@ class UploadServiceImplTest {
         MockitoAnnotations.openMocks(this);
         when(validator.validate(any(Documents.class))).thenReturn(Set.of());
         service = new UploadServiceImpl(repository, objectStore, queue, validator);
+    }
+
+    @Test
+    void uncertainRegistrationKeepsObjectAndDoesNotPublish() {
+        AuthorizedUploader uploader = new AuthorizedUploader(TENANT_ID, USER_ID);
+        when(repository.createIfAbsent(any(Documents.class))).thenThrow(
+                new RegistrationOutcomeUnknownException(new IllegalStateException("commit unknown")));
+        assertThrows(RegistrationOutcomeUnknownException.class,
+                () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
+        verify(objectStore, never()).remove(any());
+        verify(queue, never()).enqueue(any(Documents.class));
     }
 
     @Test

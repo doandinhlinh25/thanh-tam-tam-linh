@@ -2,11 +2,13 @@ package com.linh.document.repository;
 
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.entity.Documents;
+import com.linh.document.exception.RegistrationOutcomeUnknownException;
 import com.linh.document.utils.IngestionJobIds;
 import com.mongodb.MongoException;
 import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.util.Optional;
+import org.bson.Document;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -22,6 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DocumentsRepository {
     public static final String DOCUMENTS = "documents";
     public static final String JOBS = "ingestion_jobs";
+    /** Collection chứa ý định publish ingestion nội bộ. */
+    public static final String INGESTION_INTENTS = "extraction_publication_intents";
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
 
@@ -47,6 +51,9 @@ public class DocumentsRepository {
                 .on("courseId", Sort.Direction.ASC).named("tenant_course"));
         mongo.indexOps(JOBS).ensureIndex(new Index().on("documentId", Sort.Direction.ASC)
                 .on("documentVersion", Sort.Direction.ASC).unique().named("document_version"));
+        mongo.indexOps(INGESTION_INTENTS).ensureIndex(new Index().on("tenantId", Sort.Direction.ASC)
+                .on("documentId", Sort.Direction.ASC).on("documentVersion", Sort.Direction.ASC)
+                .on("eventType", Sort.Direction.ASC).unique().named("ingestion_publication_identity"));
     }
 
     /**
@@ -79,13 +86,49 @@ public class DocumentsRepository {
      * @return inserted document, or null for a duplicate scoped upload key
      */
     public Documents createIfAbsent(Documents document) {
-        try {
-            return mongo.insert(document);
-        } catch (DuplicateKeyException error) {
-            if (findByTenantIdAndCourseIdAndUploaderUserIdAndIdempotencyKey(document.tenantId(),
-                    document.courseId(), document.uploaderUserId(), document.idempotencyKey()).isPresent()) {
-                return null;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            try {
+                return createRegistered(document);
+            } catch (RuntimeException error) {
+                boolean uncertain = hasMongoLabel(error, "UnknownTransactionCommitResult");
+                Optional<Documents> existing;
+                try {
+                    existing = findByTenantIdAndCourseIdAndUploaderUserIdAndIdempotencyKey(
+                            document.tenantId(), document.courseId(), document.uploaderUserId(), document.idempotencyKey());
+                } catch (RuntimeException lookupError) {
+                    throw new RegistrationOutcomeUnknownException(error);
+                }
+                if (existing.isPresent()) {
+                    return existing.get().documentId().equals(document.documentId()) ? existing.get() : null;
+                }
+                if (uncertain) throw new RegistrationOutcomeUnknownException(error);
+                if (attempt == 4 || !retryable(error)) throw error;
             }
+        }
+        throw new IllegalStateException("Document registration could not complete");
+    }
+
+    private Documents createRegistered(Documents document) {
+        try {
+            return transactions.execute(status -> {
+                Documents saved = mongo.insert(document);
+                String jobId = IngestionJobIds.forDocument(saved);
+                Instant createdAt = Instant.now();
+                mongo.insert(new Document("_id", jobId).append("tenantId", saved.tenantId())
+                        .append("documentId", saved.documentId()).append("documentVersion", saved.documentVersion())
+                        .append("status", DocumentContract.UPLOADED).append("createdAt", createdAt), JOBS);
+                mongo.insert(new Document("_id", jobId).append("tenantId", saved.tenantId())
+                        .append("documentId", saved.documentId()).append("documentVersion", saved.documentVersion())
+                        .append("registration", "D03_REGISTERED").append("attemptCount", 0)
+                        .append("fencingToken", 0L).append("state", "REGISTERED")
+                        .append("createdAt", createdAt), ExtractionAttemptsRepository.COLLECTION);
+                mongo.insert(new Document("_id", jobId).append("tenantId", saved.tenantId())
+                        .append("documentId", saved.documentId()).append("documentVersion", saved.documentVersion())
+                        .append("jobId", jobId).append("eventType", DocumentContract.INGEST_EVENT)
+                        .append("state", "PENDING").append("createdAt", createdAt), INGESTION_INTENTS);
+                return saved;
+            });
+        } catch (DuplicateKeyException error) {
             throw error;
         }
     }
@@ -105,6 +148,10 @@ public class DocumentsRepository {
                                     .setOnInsert("documentVersion", document.documentVersion())
                                     .setOnInsert("status", DocumentContract.QUEUED)
                                     .setOnInsert("createdAt", Instant.now()), JOBS);
+                    mongo.updateFirst(new Query(Criteria.where("_id").is(IngestionJobIds.forDocument(document))
+                                    .and("tenantId").is(document.tenantId()).and("documentId").is(document.documentId())
+                                    .and("documentVersion").is(document.documentVersion()).and("status").is(DocumentContract.UPLOADED)),
+                            new Update().set("status", DocumentContract.QUEUED), JOBS);
                     mongo.updateFirst(new Query(Criteria.where("_id").is(document.documentId())
                                     .and("tenantId").is(document.tenantId())
                                     .and("status").is(DocumentContract.UPLOADED)),
@@ -131,6 +178,13 @@ public class DocumentsRepository {
             if (current instanceof MongoException mongoError &&
                     (mongoError.hasErrorLabel("TransientTransactionError")
                             || mongoError.hasErrorLabel("UnknownTransactionCommitResult"))) return true;
+        }
+        return false;
+    }
+
+    private boolean hasMongoLabel(Throwable error, String label) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof MongoException mongoError && mongoError.hasErrorLabel(label)) return true;
         }
         return false;
     }

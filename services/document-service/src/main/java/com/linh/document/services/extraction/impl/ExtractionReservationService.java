@@ -1,0 +1,421 @@
+package com.linh.document.services.extraction.impl;
+
+import com.linh.document.repository.DocumentsRepository;
+import com.linh.document.repository.ExtractionAttemptsRepository;
+import com.mongodb.client.model.FindOneAndUpdateOptions;
+import com.mongodb.client.model.ReturnDocument;
+import com.mongodb.MongoException;
+import java.util.List;
+import java.util.Optional;
+import org.bson.Document;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Cấp quyền extraction theo logical job bằng MongoDB transaction. */
+@Service
+public class ExtractionReservationService {
+    private static final int POLICY_MAX_ATTEMPTS = 5;
+    private final MongoTemplate mongo;
+    private final TransactionTemplate transactions;
+    @Value("${document.extraction.transaction-retries:3}")
+    private int transactionRetries = 3;
+    @Value("${document.extraction.transaction-retry-backoff-ms:25}")
+    private long transactionRetryBackoffMs = 25;
+
+    /** @param mongo Document database
+     * @param transactions transaction manager của Document */
+    public ExtractionReservationService(MongoTemplate mongo, TransactionTemplate transactions) {
+        this.mongo = mongo;
+        this.transactions = transactions;
+    }
+
+    /**
+     * Cấp một attempt cho registration đã có; ID phải được giữ ổn định khi đối soát commit.
+     * @param tenant tenant đã xác minh
+     * @param document document đã xác minh
+     * @param version phiên bản hiện hành
+     * @param job logical job
+     * @param owner worker sở hữu
+     * @param reservationId ID duy nhất do caller giữ ổn định
+     * @param leaseMillis thời hạn quyền sở hữu
+     * @param retryDelayMillis thời gian chờ tối thiểu sau lease trước takeover
+     * @param maxAttempts giới hạn attempt được cấu hình
+     * @return attempt đã cấp hoặc rỗng nếu không đủ điều kiện
+     */
+    public Optional<Document> reserve(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts) {
+        return reserveInternal(tenant, document, version, job, owner, reservationId,
+                leaseMillis, retryDelayMillis, maxAttempts, null);
+    }
+
+    /**
+     * Cấp reservation và lưu identity của source cùng transaction.
+     * @param tenant tenant đã xác minh
+     * @param document document đã xác minh
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner worker sở hữu
+     * @param reservationId identity reservation ổn định
+     * @param leaseMillis thời hạn quyền sở hữu
+     * @param retryDelayMillis thời gian chờ takeover
+     * @param maxAttempts giới hạn attempt
+     * @param stream source stream
+     * @param group source group
+     * @param messageId source message
+     * @return reservation được cấp hoặc rỗng
+     */
+    public Optional<Document> reserveWithSource(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts,
+            String stream, String group, String messageId) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank()) throw new IllegalArgumentException("Invalid source identity");
+        return reserveInternal(tenant, document, version, job, owner, reservationId, leaseMillis,
+                retryDelayMillis, maxAttempts, new Document("stream", stream).append("group", group).append("messageId", messageId));
+    }
+
+    private Optional<Document> reserveInternal(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
+        if (!valid(tenant, document, version, job, owner, reservationId, leaseMillis, maxAttempts)
+                || retryDelayMillis < 0) {
+            throw new IllegalArgumentException("Invalid extraction reservation");
+        }
+        if (transactionRetries < 0 || transactionRetryBackoffMs <= 0) {
+            throw new IllegalStateException("Invalid transaction retry configuration");
+        }
+        int retries = 0;
+        while (true) {
+            try {
+                return reserveOnce(tenant, document, version, job, owner, reservationId,
+                        leaseMillis, retryDelayMillis, maxAttempts, source);
+            } catch (RuntimeException error) {
+                if (hasLabel(error, "UnknownTransactionCommitResult")) {
+                    try {
+                        Optional<Document> confirmed = confirmedCurrent(tenant, document, version, job,
+                                owner, reservationId);
+                        if (confirmed.isPresent()) return confirmed;
+                    } catch (RuntimeException reconciliationError) {
+                        error.addSuppressed(reconciliationError);
+                    }
+                    throw error;
+                }
+                if (!hasLabel(error, "TransientTransactionError") || retries >= transactionRetries) {
+                    throw error;
+                }
+                retries++;
+                try {
+                    Thread.sleep(Math.multiplyExact(transactionRetryBackoffMs, retries));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    error.addSuppressed(interrupted);
+                    throw error;
+                }
+            }
+        }
+    }
+
+    private Optional<Document> confirmedCurrent(String tenant, String document, int version, String job,
+            String owner, String reservationId) {
+        Document guard = new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", version)
+                .append("registration", "D03_REGISTERED").append("reservationId", reservationId)
+                .append("attemptToken", reservationId).append("ownerId", owner).append("state", "PROCESSING")
+                .append("reservationHistory", new Document("$elemMatch",
+                        new Document("reservationId", reservationId).append("ownerId", owner)))
+                .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+        Document documentGuard = new Document("_id", document).append("tenantId", tenant)
+                .append("documentVersion", version).append("status", "PROCESSING");
+        return ConsistentSnapshot.read(mongo, (db, session) -> {
+            Document ledger = db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, guard).first();
+            if (ledger == null || !(ledger.get("fencingToken") instanceof Number)) return Optional.empty();
+            Document jobGuard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("status", "PROCESSING")
+                    .append("attemptToken", reservationId).append("ownerId", owner)
+                    .append("fencingToken", ledger.get("fencingToken"));
+            if (db.getCollection(DocumentsRepository.DOCUMENTS).find(session, documentGuard).first() == null
+                    || db.getCollection(DocumentsRepository.JOBS).find(session, jobGuard).first() == null) return Optional.empty();
+            return Optional.of(ledger);
+        });
+    }
+
+    private Optional<Document> reserveOnce(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
+        return Optional.ofNullable(transactions.execute(status -> {
+            Document identity = new Document("_id", job).append("tenantId", tenant)
+                    .append("documentId", document).append("documentVersion", version)
+                    .append("registration", "D03_REGISTERED");
+            Document sameReservation = new Document(identity).append("reservationId", reservationId)
+                    .append("ownerId", owner).append("state", "PROCESSING")
+                    .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+            Document existing = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(sameReservation).first();
+            if (existing != null) {
+                if ("PREPARED".equals(existing.getString("commitPhase"))) return null;
+                if (source != null && !source.equals(existing.get("reservationSource"))) {
+                    throw new IllegalStateException("Reservation source requires reconciliation");
+                }
+                Query currentDocument = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                        .and("documentVersion").is(version).and("status").is("PROCESSING"));
+                Query currentJob = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version)
+                        .and("status").is("PROCESSING").and("attemptToken").is(reservationId)
+                        .and("ownerId").is(owner).and("fencingToken").is(existing.get("fencingToken")));
+                if (!mongo.exists(currentDocument, DocumentsRepository.DOCUMENTS)
+                        || !mongo.exists(currentJob, DocumentsRepository.JOBS)) {
+                    throw new IllegalStateException("Reservation lifecycle requires reconciliation");
+                }
+                return existing;
+            }
+            Document previous = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                    .find(new Document(identity).append("reservationHistory.reservationId", reservationId)).first();
+            if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");
+            Document eligible = new Document(identity).append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("attemptCount", new Document("$lt", maxAttempts))
+                    .append("reservationId", new Document("$ne", reservationId))
+                    .append("$or", List.of(new Document("state", "REGISTERED"),
+                            new Document("state", "RETRY_WAIT").append("$expr", new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))),
+                            new Document("state", "PROCESSING").append("$expr", new Document("$and", List.of(
+                                    new Document("$lte", List.of("$leaseUntil", "$$NOW")),
+                                    new Document("$lte", List.of("$nextEligibleAt", "$$NOW")))))));
+            Document fields = new Document("attemptCount", new Document("$add", List.of("$attemptCount", 1)))
+                    .append("fencingToken", new Document("$add", List.of("$fencingToken", 1)))
+                    .append("attemptToken", reservationId).append("reservationId", reservationId)
+                    .append("ownerId", owner).append("state", "PROCESSING")
+                    .append("reservationSource", new Document("$literal", source))
+                    .append("leaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                            .append("unit", "millisecond").append("amount", leaseMillis)))
+                    .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                            .append("unit", "millisecond").append("amount", Math.addExact(leaseMillis, retryDelayMillis))))
+                    .append("reservationHistory", new Document("$concatArrays", List.of(
+                            new Document("$ifNull", List.of("$reservationHistory", List.of())),
+                            List.of(new Document("reservationId", reservationId).append("ownerId", owner)
+                                    .append("attemptCount", new Document("$add", List.of("$attemptCount", 1)))
+                                    .append("fencingToken", new Document("$add", List.of("$fencingToken", 1)))
+                                    .append("source", new Document("$literal", source))
+                                    .append("reservedAt", "$$NOW")))))
+                    .append("updatedAt", "$$NOW");
+            Document reserved = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(
+                    eligible, List.of(new Document("$set", fields)),
+                    new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
+            if (reserved == null) return null;
+            Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").in("QUEUED", "PROCESSING"));
+            if (mongo.updateFirst(doc, new Update().set("status", "PROCESSING").inc("extractionRevision", 1),
+                    DocumentsRepository.DOCUMENTS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Document lifecycle not eligible");
+            }
+            Query jobQuery = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version)
+                    .and("status").in("QUEUED", "PROCESSING"));
+            if (mongo.updateFirst(jobQuery, new Update().set("status", "PROCESSING")
+                    .set("attemptToken", reservationId).set("ownerId", owner)
+                    .set("fencingToken", reserved.get("fencingToken"))
+                    .inc("extractionRevision", 1), DocumentsRepository.JOBS)
+                    .getMatchedCount() != 1) {
+                throw new IllegalStateException("Job lifecycle not eligible");
+            }
+            if (source != null) {
+                Document sourceId = new Document("stream", source.getString("stream"))
+                        .append("group", source.getString("group")).append("messageId", source.getString("messageId"));
+                Document match = new Document("_id", sourceId).append("tenantId", tenant)
+                        .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                        .append("decision", "OBSERVED");
+                Document observation = new Document("namespace", "document-service").append("tenantId", tenant)
+                        .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                        .append("decision", "OBSERVED")
+                        .append("observedAt", new java.util.Date());
+                mongo.getCollection("extraction_message_audit").updateOne(match,
+                        new Document("$setOnInsert", observation).append("$set", new Document("reservationId", reservationId)),
+                        new com.mongodb.client.model.UpdateOptions().upsert(true));
+            }
+            return reserved;
+        }));
+    }
+
+    /**
+     * Đối soát một reservation bằng majority read; không có bằng chứng không chứng minh rollback.
+     * @param tenant tenant của logical job
+     * @param document document của logical job
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner owner đã yêu cầu reservation
+     * @param reservationId định danh reservation bất biến
+     * @return CURRENT nếu còn quyền, SUPERSEDED nếu đã lưu nhưng không còn quyền, UNKNOWN nếu chưa đủ bằng chứng
+     */
+    public ReservationResolution reconcile(String tenant, String document, int version, String job,
+            String owner, String reservationId) {
+        if (!valid(tenant, document, version, job, owner, reservationId, 1, 1)) {
+            throw new IllegalArgumentException("Invalid reservation identity");
+        }
+        Document identity = new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", version)
+                .append("reservationHistory", new Document("$elemMatch",
+                        new Document("reservationId", reservationId).append("ownerId", owner)));
+        Document current = new Document(identity).append("reservationId", reservationId)
+                .append("ownerId", owner).append("state", "PROCESSING")
+                .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+        return ConsistentSnapshot.read(mongo, (db, session) -> {
+            var collection = db.getCollection(ExtractionAttemptsRepository.COLLECTION);
+            Document history = collection.find(session, identity).first();
+            if (history == null) return ReservationResolution.UNKNOWN;
+            if ("PREPARED".equals(history.getString("commitPhase"))
+                    && reservationId.equals(history.getString("reservationId"))
+                    && owner.equals(history.getString("ownerId"))) return ReservationResolution.UNKNOWN;
+            Document ledger = collection.find(session, current).first();
+            if (ledger == null || !(ledger.get("fencingToken") instanceof Number)) return ReservationResolution.SUPERSEDED;
+            if ("PREPARED".equals(ledger.getString("commitPhase"))) return ReservationResolution.UNKNOWN;
+            Document documentGuard = new Document("_id", document).append("tenantId", tenant)
+                    .append("documentVersion", version).append("status", "PROCESSING");
+            Document jobGuard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("status", "PROCESSING")
+                    .append("attemptToken", reservationId).append("ownerId", owner)
+                    .append("fencingToken", ledger.get("fencingToken"));
+            return db.getCollection(DocumentsRepository.DOCUMENTS).find(session, documentGuard).first() != null
+                    && db.getCollection(DocumentsRepository.JOBS).find(session, jobGuard).first() != null
+                    ? ReservationResolution.CURRENT : ReservationResolution.SUPERSEDED;
+        });
+    }
+
+    /**
+     * Lưu ý định commit trước transaction pages; outcome chưa rõ sẽ chặn attempt mới.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner owner hiện hành
+     * @param reservationId token hiện hành
+     * @param fence fencing counter
+     * @return true nếu intent được ghi với ownership và lifecycle hợp lệ
+     */
+    public boolean prepareCommit(String tenant, String document, int version, String job,
+            String owner, String reservationId, long fence) {
+        if (!valid(tenant, document, version, job, owner, reservationId, 1, 1) || fence < 1) {
+            throw new IllegalArgumentException("Invalid commit intent identity");
+        }
+        Boolean prepared = transactions.execute(status -> {
+            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence)
+                    .append("reservationSource", new Document("$type", "object"))
+                    .append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+            var result = mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(filter),
+                    new Update().set("commitPhase", "PREPARED").set("commitOperationId", reservationId)
+                            .currentDate("commitPreparedAt"), ExtractionAttemptsRepository.COLLECTION);
+            if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
+            Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservationId).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(doc, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Commit intent lifecycle requires reconciliation");
+            }
+            return true;
+        });
+        return Boolean.TRUE.equals(prepared);
+    }
+
+    /**
+     * Fence một intent PREPARED hết lease bằng transaction cạnh tranh trên chính ledger của commit.
+     * Không suy ra rollback và không cấp attempt mới; điều kiện retry vẫn được giữ nguyên.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner owner cũ
+     * @param reservationId operation identity
+     * @param fence fencing counter cũ
+     * @param source source identity đã lưu
+     * @return true nếu operation cũ đã bị fence; false nếu cần đối soát tiếp
+     */
+    public boolean fenceExpiredPrepared(String tenant, String document, int version, String job,
+            String owner, String reservationId, long fence, Document source) {
+        if (!valid(tenant, document, version, job, owner, reservationId, 1, 1) || fence < 1
+                || source == null || source.getString("stream") == null || source.getString("group") == null
+                || source.getString("messageId") == null) throw new IllegalArgumentException("Invalid recovery identity");
+        Boolean fenced = transactions.execute(status -> {
+            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
+                    .append("commitPhase", "PREPARED").append("commitOperationId", reservationId)
+                    .append("$expr", new Document("$lte", List.of("$leaseUntil", "$$NOW")));
+            var result = mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(filter),
+                    new Update().set("commitPhase", "FENCED").set("state", "RETRY_WAIT").currentDate("commitFencedAt"),
+                    ExtractionAttemptsRepository.COLLECTION);
+            if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
+            Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservationId).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(doc, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Recovery lifecycle requires reconciliation");
+            }
+            Document auditFilter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("jobId", job).append("reservationId", reservationId)
+                    .append("decision", "OBSERVED");
+            var audit = mongo.getCollection("extraction_message_audit").updateOne(auditFilter,
+                    new Document("$addToSet", new Document("unresolvedReasons", "OPERATION_FENCED"))
+                            .append("$currentDate", new Document("lastUnresolvedAt", true)));
+            if (!audit.wasAcknowledged() || audit.getMatchedCount() != 1) throw new IllegalStateException("Recovery audit unavailable");
+            return true;
+        });
+        return Boolean.TRUE.equals(fenced);
+    }
+
+    /** Kết quả xác minh reservation, không mặc định việc thiếu bằng chứng là rollback. */
+    public enum ReservationResolution { CURRENT, SUPERSEDED, UNKNOWN }
+
+    private boolean hasLabel(Throwable error, String label) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof MongoException mongoError && mongoError.hasErrorLabel(label)) return true;
+        }
+        return false;
+    }
+
+    private boolean valid(String tenant, String document, int version, String job, String owner,
+            String reservation, long lease, int maxAttempts) {
+        return tenant != null && !tenant.isBlank() && document != null && !document.isBlank() && version > 0
+                && job != null && !job.isBlank() && owner != null && !owner.isBlank()
+                && reservation != null && !reservation.isBlank() && lease > 0
+                && maxAttempts > 0 && maxAttempts <= POLICY_MAX_ATTEMPTS;
+    }
+
+    /**
+     * Gia hạn lease của owner hiện hành mà không cấp thêm attempt hoặc fencing token.
+     * @param tenant tenant sở hữu
+     * @param document document sở hữu
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner worker hiện hành
+     * @param reservationId reservation hiện hành
+     * @param leaseMillis thời hạn lease
+     * @param retryDelayMillis thời gian chờ sau lease
+     * @return true nếu lease hợp lệ đã được gia hạn
+     */
+    public boolean renew(String tenant, String document, int version, String job, String owner,
+            String reservationId, long leaseMillis, long retryDelayMillis) {
+        if (!valid(tenant, document, version, job, owner, reservationId, leaseMillis, 1)
+                || retryDelayMillis < 0) throw new IllegalArgumentException("Invalid extraction lease");
+        Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("ownerId", owner).append("reservationId", reservationId)
+                .append("attemptToken", reservationId).append("state", "PROCESSING")
+                .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+        Document fields = new Document("leaseUntil", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                .append("unit", "millisecond").append("amount", leaseMillis)))
+                .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                        .append("unit", "millisecond").append("amount", Math.addExact(leaseMillis, retryDelayMillis))))
+                .append("updatedAt", "$$NOW");
+        var result = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(filter,
+                List.of(new Document("$set", fields)));
+        return result.wasAcknowledged() && result.getMatchedCount() == 1;
+    }
+}
