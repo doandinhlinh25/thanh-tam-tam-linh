@@ -4,25 +4,30 @@ This map describes the current React demo and checked-in contracts. “Mock-only
 
 [`contracts/openapi/common.yaml`](../../contracts/openapi/common.yaml) defines shared envelopes with no paths. Resource contracts now also exist, including [`auth-account.v1.yaml`](../../contracts/openapi/auth-account.v1.yaml). The Auth FE adapter/session is prepared against that contract; live activation stays off until the public gateway and browser session/CSRF handoff is verified. The other screens below still run on demo state.
 
+PR 2A adds [`tenant-course.v1.yaml`](../../contracts/openapi/tenant-course.v1.yaml)
+and direct Tenant handlers with real Auth/Tenant/Mongo HTTP evidence. Kong HTTPS
+publication is pending PR 2B; there is no live FE Tenant/course adapter yet.
+
 | Screen / flow | Current implementation | Production operation | Status / owner dependency |
 | --- | --- | --- | --- |
 | `/login`, `/account` | Auth adapter, in-memory server-session owner, password/MFA/bootstrap/logout; live disabled by default | `POST /api/v1/auth/login`, `/login/2fa`, `/logout`; `GET /me`, `/csrf` | FE preparation; Auth/Platform public route + versioned `/csrf` + browser cookie/CSRF evidence required |
 | `/signup` | Ordinary-account registration form/decoder; `201` returns to separate login without a session; live disabled by default | `POST /api/v1/auth/register` | Contract-backed FE preparation; backend registration gate and real gateway smoke required; no role picker, membership or auto-login |
 | `/demo/login`, `/demo/signup` | Seeded personas and temporary in-memory demo identity, separate from real signup | None; quick-entry never authenticates a backend account | Demo-only; workspace role routes remain demo-only |
-| Student home and course list | Seeded courses filtered by the demo persona | Current enrollments and course permissions | Mock-only; Tenant membership/course contract required |
+| Tenant selector / workspace context | Demo tenant/persona state; no live Tenant adapter | `GET /api/v1/tenants`, `GET /api/v1/tenants/{tenantId}` | Direct handlers + v1 contract in PR 2A; gateway PR 2B and FE integration pending |
+| Student home and course list | Seeded courses filtered by the demo persona | `GET /api/v1/tenants/{tenantId}/courses`, `GET /api/v1/tenants/{tenantId}/courses/{courseId}` | UI mock-only; authorized course metadata contract/handlers ready directly, gateway + FE adapter pending |
 | Student personal library | PDF/DOCX metadata is held in page state; file bytes are not sent or read | Course-scoped upload, validation, storage ownership, ingestion status, retry/cancel, list and delete | Mock-only; Document contract must resolve supported file formats, limits and state model |
-| Teacher course and documents | Seeded assigned courses and shared course documents | Assigned courses, documents, upload and processing state | Mock-only; Tenant and Document contracts required |
+| Teacher course and documents | Seeded assigned courses and shared course documents | Assigned course metadata via Tenant/course v1; documents, upload and processing need separate operations | UI mock-only; course read handlers ready directly, gateway/FE and Document integration remain separate |
 | Student assistant and history | Fixed answers and multi-citation fixtures, refusal, non-retryable permission-error and recoverable technical/dependency-error fixtures, per-course drafts and pending/history state; source drawer has no download URL | Chat request/answer, history, refusal/error and verified citation metadata | Mock-only; Chat contract and Document citation linkage required |
 | Answer feedback | Rating updates local chat message state; opt-in one-attempt simulated failure and retry preserve the previous rating | Create feedback against a server answer | Mock-only; Chat/feedback contract required |
 | Teacher/admin feedback | Seeded feedback with local filters and details | List, paginate and filter feedback | Mock-only; feedback contract and role permissions required |
 | Admin overview | Seeded metrics and feedback/evaluation summaries | Tenant-scoped operational metrics | Mock-only; metrics contract and Tenant authorization required |
 | Admin AI evaluation | Fixed sample scores, deterministic local run, local question set and CSV/JSON export | Manage evaluation sets, run evaluation, retrieve result history and export | Mock-only; evaluation contract and evaluation service required |
-| Admin courses and settings | Demo fixtures and local component state | Course management and tenant AI configuration | Mock-only; Tenant/course and configuration contracts required |
+| Admin courses and settings | Demo fixtures and local component state | Course management and tenant AI configuration | UI mock-only; read metadata available directly in Tenant/course v1, writes/configuration and gateway/FE remain pending |
 
 ## Required contract details before connecting screens
 
 - **Auth:** registration201, login200/MFA202→200, `/me` and logout follow Auth account v1. Registration returns an ordinary active, email-unverified account and requires a separate login; it grants no tenant/course role. `/csrf` is source-derived from its handler pending a versioned operation. Platform must publish the public gateway path and prove registration policy, Origin/CORS/cookie/CSRF, MFA startup, session restore and revocation with browser evidence. Production flag stays false before those gates.
-- **Tenant:** membership/course scope, role permissions, pagination/filtering, and behavior on tenant/course changes.
+- **Tenant:** [v1 contract](../../contracts/openapi/tenant-course.v1.yaml) and [examples](../../contracts/examples/tenant-course.v1.json) now define active membership/tenant scope, owner/admin/lecturer/student read policy, strict pagination/filtering and minimal metadata DTOs. Gateway HTTPS/browser proof and a contract-specific FE decoder/selector lifecycle are still required. These reads do not grant Chat/upload/write capability or expose demo metrics.
 - **Document:** accepted formats, size and quota constraints, server content validation, ownership, upload response, ingestion lifecycle, retry/cancel/delete, and polling or event semantics.
 - **Chat and feedback:** request/answer/refusal/error shapes, validated citation metadata and protected source access, history, and feedback operations.
 - **Evaluation/admin:** set/question DTOs, run semantics, deterministic versus model-backed output, metric definitions, history/export, and permission boundary.
@@ -30,6 +35,29 @@ This map describes the current React demo and checked-in contracts. “Mock-only
 Chat fixtures attach `demoContext` (`tenantId`, `userId`, `courseId`) and `demoOnly: true` to seeded/submitted messages and adapter results. The tenant ID is synthetic, and the user/course come from the current demo persona and selection. This metadata traces fixture state; it is not a production DTO, session identity or authorization check. The permission case is explicitly simulated, emits no citations/feedback or retry action, and does not perform a live `403` request. The dependency case can retry locally; recovery without matching fixture evidence remains insufficient evidence.
 
 All future browser requests must use the shared public-gateway transport. A UI route, selected tenant/course, or mock role does not grant authorization. Cross-tenant denial and cookie/CSRF enforcement need service-level integration tests after the contracts and isolated fixtures exist.
+
+## Tenant/course read handoff
+
+The four GET operations also support HEAD with the same enforcement and no body;
+OPTIONS is anonymous configured-origin preflight. New responses use the shared
+`successful/data/error` envelope. Tenant DTO adds the current membership `role`;
+course DTO contains `tenantId`. Neither payload contains operational metrics,
+quota, raw Mongo metadata, assignments or other users. Pagination total is a filtered result count.
+Do not infer document/Chat permissions from a course appearing in a list.
+
+Use only documented scalar query keys. Page/limit default to 1/20, maximum
+1,000,000/100; course search is trimmed literal text (100 characters maximum),
+status intersects current rights. Duplicate/unknown/operator keys are errors.
+Missing/denied scoped resources share 404 `RESOURCE_NOT_FOUND`; 401
+`SESSION_INVALID` is distinct from Auth/datastore 503 and sanitized 500. Dependency
+failure must not clear the account session or become a successful empty list.
+
+Switching tenant/course needs to discard the previous selection's data lifetime
+and re-read the selected scope. Auth and Tenant are rechecked on each request;
+the last verification is not atomic across services, and offset pages are not a
+snapshot across requests. See [Tenant runtime details](../../services/tenant-service/README.md)
+and the [Cook evidence](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md).
+Direct HTTP tests do not establish a working public gateway or browser readiness.
 
 ## Account session boundary
 

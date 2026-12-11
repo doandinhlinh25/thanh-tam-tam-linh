@@ -1,0 +1,249 @@
+[
+  {
+    "schema": "TenantList",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "tenants": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+            "code": "tenant-a",
+            "name": "Tenant A",
+            "description": "",
+            "status": "active",
+            "role": "student",
+            "createdAt": "2026-12-11T00:00:00Z",
+            "updatedAt": "2026-12-11T00:00:00Z"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "limit": 20,
+          "total": 1,
+          "totalPages": 1
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "TenantDetail",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "tenant": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "code": "tenant-a",
+          "name": "Tenant A",
+          "description": "",
+          "status": "active",
+          "role": "student",
+          "createdAt": "2026-12-11T00:00:00Z",
+          "updatedAt": "2026-12-11T00:00:00Z"
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "CourseList",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "courses": [
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbb",
+            "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+            "code": "CS101",
+            "name": "Course",
+            "description": "",
+            "status": "active",
+            "createdAt": "2026-12-11T00:00:00Z",
+            "updatedAt": "2026-12-11T00:00:00Z"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "limit": 20,
+          "total": 1,
+          "totalPages": 1
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "CourseDetail",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "course": {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbb",
+          "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "code": "CS101",
+          "name": "Course",
+          "description": "",
+          "status": "active",
+          "createdAt": "2026-12-11T00:00:00Z",
+          "updatedAt": "2026-12-11T00:00:00Z"
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "TenantList",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "tenants": [],
+        "pagination": {
+          "page": 1,
+          "limit": 20,
+          "total": 0,
+          "totalPages": 0
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "CourseList",
+    "status": 200,
+    "body": {
+      "successful": true,
+      "data": {
+        "courses": [],
+        "pagination": {
+          "page": 1,
+          "limit": 20,
+          "total": 0,
+          "totalPages": 0
+        }
+      },
+      "error": null
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 400,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "VALIDATION_FAILED",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 401,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "SESSION_INVALID",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 404,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "RESOURCE_NOT_FOUND",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 405,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "METHOD_NOT_ALLOWED",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 503,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "AUTH_SERVICE_UNAVAILABLE",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 503,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "AUTH_SERVICE_CREDENTIAL_INVALID",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 503,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "AUTH_RESPONSE_INVALID",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 503,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "DEPENDENCY_UNAVAILABLE",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  {
+    "schema": "Failure",
+    "status": 500,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "INTERNAL_ERROR",
+        "errorMessage": "Không thể hoàn tất yêu cầu.",
+        "fieldErrors": {}
+      }
+    }
+  }
+]

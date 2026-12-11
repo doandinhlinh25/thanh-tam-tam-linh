@@ -21,6 +21,71 @@ Auth nằm trong services/auth-service của cùng repository. Cài dependencies
 
 .env là file riêng tư, đã được gitignore. Chỉ .env.example được commit.
 
+## Public Tenant/course reads v1 — direct service
+
+PR 2A bổ sung bốn API đọc dưới đây. Contract và handler direct-service đã có;
+publish qua Kong HTTPS và kiểm chứng cookie/CORS qua gateway thuộc PR 2B.
+Chưa bật tích hợp FE chỉ từ kết quả test direct HTTP.
+
+| GET path | `data` trong shared `ApiResponse` | Query |
+| --- | --- | --- |
+| `/api/v1/tenants` | `{ tenants, pagination }` | `page`, `limit` |
+| `/api/v1/tenants/{tenantId}` | `{ tenant }` | Không có |
+| `/api/v1/tenants/{tenantId}/courses` | `{ courses, pagination }` | `page`, `limit`, `search`, `status` |
+| `/api/v1/tenants/{tenantId}/courses/{courseId}` | `{ course }` | Không có |
+
+Xem [OpenAPI v1](../../contracts/openapi/tenant-course.v1.yaml),
+[JSON examples](../../contracts/examples/tenant-course.v1.json) và
+[quyết định boundary](../../docs/decisions/0002-public-tenant-course-read-boundary.md).
+Response mới dùng `{ successful, data, error }`; API `/admin/tenant` giữ response legacy.
+
+GET/HEAD cần cookie `tokenAdmin` được Auth xác minh trực tiếp. Chỉ tenant active,
+chưa xóa và membership hiện tại active/chưa xóa được đọc. Owner/admin đọc course
+chưa xóa trong tenant; lecturer chỉ course active có assignment; student chỉ course
+active có enrollment active. Platform admin không bypass membership. Role trả theo
+từng tenant, không lấy từ `X-User-Id`, `X-Tenant-Id`, `X-Role` hoặc body.
+
+Tenant DTO chỉ có `id`, `code`, `name`, `description`, `status`, `role`, `createdAt`,
+`updatedAt`. Course DTO thay `role` bằng `tenantId`. ID trả lowercase 24 hex,
+timestamp UTC ISO 8601; không trả raw Mongo metadata, danh sách người khác,
+quota/plan hay metrics. Metadata này không cấp thêm quyền Chat, upload hoặc ghi.
+
+Pagination mặc định `page=1`, `limit=20`; page tối đa 1,000,000, limit tối đa 100.
+`pagination` gồm `page`, `limit`, `total`, `totalPages`; total đã lọc quyền trước
+phân trang, trang vượt cuối trả empty 200. Sort `createdAt DESC, id DESC`, không
+cam kết snapshot giữa các request. Course search trim tối đa 100 ký tự và tìm
+literal name/code; status `active|draft|archived` giao với quyền hiện tại. Unknown,
+duplicate, array/operator query, ID sai và body GET/HEAD bị 400 sau authentication.
+
+| HTTP | `error.errorCode` | Client handling |
+| --- | --- | --- |
+| 400 | `VALIDATION_FAILED` | Sửa request theo fieldErrors, không echo raw input |
+| 401 | `SESSION_INVALID` | Thiếu session hoặc Auth xác nhận session không hợp lệ |
+| 404 | `RESOURCE_NOT_FOUND` | Scoped resource không tồn tại hoặc không được phép; cùng safe body |
+| 405 | `METHOD_NOT_ALLOWED` | Direct-service method ngoài GET/HEAD/OPTIONS; không ghi dữ liệu |
+| 503 | `AUTH_SERVICE_UNAVAILABLE`, `AUTH_SERVICE_CREDENTIAL_INVALID`, `AUTH_RESPONSE_INVALID`, `DEPENDENCY_UNAVAILABLE` | Lỗi dependency; không biến thành logout hay empty success |
+| 500 | `INTERNAL_ERROR` | Lỗi đã sanitize, không trả stack hoặc DB details |
+
+HEAD áp dụng cùng session/ACL/status/headers như GET, không body. OPTIONS trả 204,
+không introspect/query DB; origin cấu hình mới nhận credentialed CORS cho
+GET/HEAD/OPTIONS. Các response này có `Cache-Control: no-store`, không Set-Cookie.
+Router chỉ nhận đúng bốn shapes, không chặn dashboard, admin hay internal routes.
+Các reads mới bỏ qua `If-None-Match` và `If-Modified-Since`: verified success vẫn
+trả 200 (GET có shared envelope, HEAD không body), không dùng implicit 304.
+
+Mỗi request đọc snapshot Tenant, kiểm Auth lần nữa rồi đọc snapshot mới toàn bộ
+rows/count trước trả. Session/actor binding phải giữ nguyên. Không có transaction
+atomic xuyên Auth/Tenant; revoke sau lần kiểm cuối không thu hồi bytes đã trả,
+request kế tiếp luôn kiểm lại. Ngân sách xử lý 8s, từng Auth call tối đa 3s và
+Mongo theo phần ngân sách còn lại; driver/network cleanup có thể tăng latency,
+không coi đây là SLA production. Query explain trên fixture 304 courses đã kiểm
+rows/count bounded; chưa chứng minh hiệu năng trên dữ liệu thật.
+
+Từ root sau `npm ci` và build, chạy `npm run test:tenant-course`: boundary unit →
+Mongo policy/race/timeout → spawned Auth/Tenant/Mongo HTTP, tuần tự; hai suite có
+DB dùng replica set riêng. `npm test` đã bao gồm lệnh này và build các Node workspaces lần
+lượt. Fixture chỉ quản lý DB/process/temp directory của chính nó.
+
 ## Cookie-free actor checks
 
 `POST /internal/authorization/actor-delegation` nhận service bearer Retrieval/Document,
