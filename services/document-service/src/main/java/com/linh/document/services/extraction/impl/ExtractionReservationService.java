@@ -52,7 +52,7 @@ public class ExtractionReservationService {
     public Optional<Document> reserve(String tenant, String document, int version, String job,
             String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts) {
         return reserveInternal(tenant, document, version, job, owner, reservationId,
-                leaseMillis, retryDelayMillis, maxAttempts, null);
+                leaseMillis, retryDelayMillis, maxAttempts, null, false);
     }
 
     /**
@@ -77,11 +77,37 @@ public class ExtractionReservationService {
         if (stream == null || stream.isBlank() || group == null || group.isBlank()
                 || messageId == null || messageId.isBlank()) throw new IllegalArgumentException("Invalid source identity");
         return reserveInternal(tenant, document, version, job, owner, reservationId, leaseMillis,
-                retryDelayMillis, maxAttempts, new Document("stream", stream).append("group", group).append("messageId", messageId));
+                retryDelayMillis, maxAttempts, new Document("stream", stream).append("group", group).append("messageId", messageId), false);
+    }
+
+    /**
+     * Cấp reservation cho đúng attempt PREPARED, có ràng buộc source.
+     * @param tenant tenant đã xác minh
+     * @param document document đã xác minh
+     * @param version phiên bản document
+     * @param job logical job
+     * @param owner worker sở hữu
+     * @param reservationId identity của attempt PREPARED
+     * @param leaseMillis thời hạn lease
+     * @param retryDelayMillis delay cơ sở
+     * @param maxAttempts giới hạn attempt
+     * @param stream source stream
+     * @param group source consumer group
+     * @param messageId source message
+     * @return reservation hiện hành nếu đủ điều kiện
+     */
+    public Optional<Document> reservePreparedWithSource(String tenant, String document, int version, String job,
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts,
+            String stream, String group, String messageId) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank()) throw new IllegalArgumentException("Invalid source identity");
+        return reserveInternal(tenant, document, version, job, owner, reservationId, leaseMillis,
+                retryDelayMillis, maxAttempts, new Document("stream", stream).append("group", group).append("messageId", messageId), true);
     }
 
     private Optional<Document> reserveInternal(String tenant, String document, int version, String job,
-            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source,
+            boolean preparedRequired) {
         if (!valid(tenant, document, version, job, owner, reservationId, leaseMillis, maxAttempts)
                 || retryDelayMillis < 0) {
             throw new IllegalArgumentException("Invalid extraction reservation");
@@ -94,7 +120,7 @@ public class ExtractionReservationService {
         while (true) {
             try {
                 return reserveOnce(tenant, document, version, job, owner, reservationId,
-                        leaseMillis, retryDelayMillis, maxAttempts, source);
+                        leaseMillis, retryDelayMillis, maxAttempts, source, preparedRequired);
             } catch (RuntimeException error) {
                 if (hasLabel(error, "UnknownTransactionCommitResult")) {
                     try {
@@ -146,7 +172,8 @@ public class ExtractionReservationService {
     }
 
     private Optional<Document> reserveOnce(String tenant, String document, int version, String job,
-            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source) {
+            String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source,
+            boolean preparedRequired) {
         return Optional.ofNullable(transactions.execute(status -> {
             Document identity = new Document("_id", job).append("tenantId", tenant)
                     .append("documentId", document).append("documentVersion", version)
@@ -156,6 +183,8 @@ public class ExtractionReservationService {
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             Document existing = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(sameReservation).first();
             if (existing != null) {
+                if (preparedRequired ? !reservationId.equals(existing.getString("preparedAttemptId"))
+                        : existing.containsKey("preparedAttemptId")) return null;
                 if ("PREPARED".equals(existing.getString("commitPhase"))) return null;
                 if (source != null && !source.equals(existing.get("reservationSource"))) {
                     throw new IllegalStateException("Reservation source requires reconciliation");
@@ -177,7 +206,7 @@ public class ExtractionReservationService {
             if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");
             Document eligible = new Document(identity).append("commitPhase", new Document("$ne", "PREPARED"))
                     .append("attemptCount", new Document("$lt", maxAttempts))
-                    .append("preparedAttemptId", new Document("$in", java.util.Arrays.asList(null, reservationId)))
+                    .append("preparedAttemptId", preparedRequired ? reservationId : new Document("$exists", false))
                     .append("reservationId", new Document("$ne", reservationId))
                     .append("$or", List.of(new Document("state", "REGISTERED"),
                             new Document("state", "RETRY_WAIT").append("$expr", new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))),

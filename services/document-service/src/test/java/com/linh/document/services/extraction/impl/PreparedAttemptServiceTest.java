@@ -49,21 +49,25 @@ class PreparedAttemptServiceTest {
         assertEquals(0, mongo.getCollection("ingestion_outbox").countDocuments(new Document("jobId", job)));
         assertEquals("FAILED", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
         var reservation = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(factory)));
-        assertTrue(reservation.reserveWithSource(tenant, document, 1, job, "worker", "wrong-" + document,
+        assertTrue(reservation.reserveWithSource(tenant, document, 1, job, "worker", attempt,
+                60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").isEmpty());
+        assertTrue(reservation.reservePreparedWithSource(tenant, document, 1, job, "worker", "wrong-" + document,
                 60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", document),
                 new Document("$set", new Document("status", "QUEUED")));
         mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job),
                 new Document("$set", new Document("status", "QUEUED")));
-        Document granted = reservation.reserveWithSource(tenant, document, 1, job, "worker", attempt,
+        Document granted = reservation.reservePreparedWithSource(tenant, document, 1, job, "worker", attempt,
                 60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").orElseThrow();
         assertEquals(3, granted.getInteger("attemptCount"));
         assertEquals(3L, granted.getLong("fencingToken"));
-        Document repeated = reservation.reserveWithSource(tenant, document, 1, job, "worker", attempt,
+        Document repeated = reservation.reservePreparedWithSource(tenant, document, 1, job, "worker", attempt,
                 60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").orElseThrow();
         assertEquals(3, repeated.getInteger("attemptCount"));
         assertEquals(3L, repeated.getLong("fencingToken"));
         assertEquals(1, repeated.getList("reservationHistory", Document.class).size());
+        assertTrue(reservation.reserveWithSource(tenant, document, 1, job, "worker", attempt,
+                60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").isEmpty());
         assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
         assertTrue(service.prepare(tenant, document, 1, job, attempt, "actor", "key"));
         assertEquals(3, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));

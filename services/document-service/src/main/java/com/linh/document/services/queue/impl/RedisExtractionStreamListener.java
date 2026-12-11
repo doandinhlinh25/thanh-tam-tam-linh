@@ -1,8 +1,6 @@
 package com.linh.document.services.queue.impl;
 
 import com.linh.document.constants.DocumentContract;
-import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.stream.StreamListener;
 
@@ -46,9 +44,7 @@ public final class RedisExtractionStreamListener implements StreamListener<Strin
         String stream = message.getStream();
         String id = message.getId().getValue();
         if (!DocumentContract.INGEST_STREAM.equals(stream)) throw new IllegalArgumentException("Invalid source stream");
-        String identity = stream.length() + ":" + stream + group.length() + ":" + group
-                + owner.length() + ":" + owner + id.length() + ":" + id;
-        String reservationId = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
+        String reservationId = worker.reservationIdentity(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner);
         var reservation = worker.reserveMessage(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner, reservationId);
         if (processor != null && reservation.isPresent()) processor.process(reservation.get());
     }

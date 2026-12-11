@@ -73,6 +73,67 @@ class RedisExtractionWorkerTest {
                 "jobId", IngestionJobIds.forIdentity(id, version)));
     }
 
+    @Test void listenerReservesThePreparedAttemptIdentityWithoutAck() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String attempt = "prepared-" + id;
+        String group = "prepared-group-" + UUID.randomUUID();
+        String owner = "worker-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("extraction_publication_intents").insertOne(new Document("_id", job).append("tenantId", "t")
+                .append("documentId", id).append("documentVersion", 1).append("state", "CONFIRMED"));
+        var prepared = new com.linh.document.services.extraction.impl.PreparedAttemptService(mongo,
+                new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertTrue(prepared.prepare("t", id, 1, job, attempt, "actor", "key"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        String payload = MAPPER.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 2,
+                "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+        var listener = new RedisExtractionStreamListener(worker, group, owner);
+        CountDownLatch delivered = new CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    try { listener.onMessage(message); }
+                    catch (Throwable error) { failure.set(error); }
+                    finally { delivered.countDown(); }
+                });
+        try {
+            container.start();
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+            assertTrue(delivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            assertEquals(attempt, ledger.getString("reservationId"));
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally { container.stop(); }
+    }
+
+    @Test void unpreparedVersionTwoCannotReserve() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String attempt = "forged-" + id;
+        String payload = MAPPER.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 2,
+                "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + id, "1-0", payload, "worker", attempt).isEmpty());
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(0, ledger.getInteger("attemptCount"));
+        assertEquals(0L, ledger.getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", job)));
+    }
+
     @Test void listenerReadsRedisGroupAndKeepsMessagePendingWithoutAck() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);

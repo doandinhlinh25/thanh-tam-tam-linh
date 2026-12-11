@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class RedisExtractionWorker {
     private static final int MAX_ATTEMPTS = 5;
+    private static final int PREPARED_EVENT_VERSION = 2;
     private final ExtractionAttemptsRepository attempts;
     private final ExtractionReservationService reservations;
     private final ObjectMapper mapper;
@@ -69,7 +70,9 @@ public class RedisExtractionWorker {
         }
         if (event == null || !event.isObject() || !DocumentContract.INGEST_EVENT.equals(event.path("event").asText())
                 || !event.path("eventVersion").isIntegralNumber()
-                || event.path("eventVersion").asInt() != DocumentContract.EVENT_VERSION
+                || !event.path("eventVersion").canConvertToInt()
+                || (event.path("eventVersion").asInt() != DocumentContract.EVENT_VERSION
+                    && event.path("eventVersion").asInt() != PREPARED_EVENT_VERSION)
                 || !event.path("documentVersion").isInt()) {
             audits.observeMalformed(stream, group, messageId);
             throw new IllegalArgumentException("Invalid ingestion event");
@@ -78,6 +81,12 @@ public class RedisExtractionWorker {
         String document = event.path("documentId").asText();
         String job = event.path("jobId").asText();
         int version = event.path("documentVersion").asInt();
+        boolean prepared = event.path("eventVersion").asInt() == PREPARED_EVENT_VERSION;
+        if (prepared && (!event.path("attemptId").isTextual() || !valid(event.path("attemptId").asText())
+                || !reservationId.equals(event.path("attemptId").asText()))) {
+            audits.observeMalformed(stream, group, messageId);
+            throw new IllegalArgumentException("Invalid prepared attempt identity");
+        }
         if (!valid(tenant) || !valid(document) || !valid(job) || version <= 0
                 || !IngestionJobIds.forIdentity(document, version).equals(job)) {
             audits.observeMalformed(stream, group, messageId);
@@ -100,8 +109,11 @@ public class RedisExtractionWorker {
             }
             return Optional.empty();
         }
-        Optional<Document> reservation = reservations.reserveWithSource(tenant, document, version, job, owner,
-                reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS, stream, group, messageId);
+        Optional<Document> reservation = prepared
+                ? reservations.reservePreparedWithSource(tenant, document, version, job, owner,
+                        reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS, stream, group, messageId)
+                : reservations.reserveWithSource(tenant, document, version, job, owner,
+                        reservationId, leaseMillis, retryDelayMillis, MAX_ATTEMPTS, stream, group, messageId);
         if (reservation.isEmpty()) return Optional.empty();
         if (reservations.reconcile(tenant, document, version, job, owner, reservationId)
                 != ExtractionReservationService.ReservationResolution.CURRENT) return Optional.empty();
@@ -110,5 +122,22 @@ public class RedisExtractionWorker {
 
     private boolean valid(String value) {
         return value != null && !value.isBlank();
+    }
+
+    String reservationIdentity(String stream, String group, String messageId, String payload, String owner) {
+        if (valid(payload)) {
+            try {
+                JsonNode event = mapper.readTree(payload);
+                if (event != null && event.isObject() && event.path("eventVersion").isIntegralNumber()
+                        && event.path("eventVersion").canConvertToInt()
+                        && event.path("eventVersion").asInt() == PREPARED_EVENT_VERSION
+                        && event.path("attemptId").isTextual() && valid(event.path("attemptId").asText())) {
+                    return event.path("attemptId").asText();
+                }
+            } catch (JsonProcessingException ignored) { /* Validation and audit occur in reserveMessage. */ }
+        }
+        String identity = stream.length() + ":" + stream + group.length() + ":" + group
+                + owner.length() + ":" + owner + messageId.length() + ":" + messageId;
+        return java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 }
