@@ -3,6 +3,7 @@ package com.linh.document.services.queue.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.constants.DocumentContract;
+import com.linh.document.config.DocumentRedisConfiguration;
 import com.linh.document.exception.DocumentException;
 import com.linh.document.entity.Documents;
 import com.linh.document.services.queue.IIngestionQueue;
@@ -10,6 +11,7 @@ import com.linh.document.utils.IngestionJobIds;
 import java.time.Instant;
 import java.util.Map;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -44,7 +46,8 @@ public class RedisIngestionQueueImpl implements IIngestionQueue {
      * @param redis ứng dụng khách Redis
      * @param objectMapper bộ xử lý JSON
      */
-    public RedisIngestionQueueImpl(StringRedisTemplate redis, ObjectMapper objectMapper) {
+    public RedisIngestionQueueImpl(@Qualifier(DocumentRedisConfiguration.PRODUCER_TEMPLATE)
+            StringRedisTemplate redis, ObjectMapper objectMapper) {
         this.redis = redis;
         this.objectMapper = objectMapper;
         this.script = new DefaultRedisScript<>(PUBLISH_SCRIPT, Long.class);

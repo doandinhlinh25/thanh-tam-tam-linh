@@ -17,7 +17,18 @@ public final class IngestionJobIds {
      * @return mã tác vụ xử lý dữ liệu
      */
     public static String forDocument(Documents document) {
-        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, document.documentId(),
-                DocumentContract.VERSION_PREFIX, Integer.toString(document.documentVersion()));
+        return forDocument(document.documentId(), document.documentVersion());
+    }
+
+    /**
+     * Tạo mã tác vụ từ định danh trong sự kiện để đối chiếu với PostgreSQL.
+     *
+     * @param documentId mã tài liệu
+     * @param documentVersion phiên bản tài liệu
+     * @return mã tác vụ xác định
+     */
+    public static String forDocument(String documentId, int documentVersion) {
+        return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, documentId,
+                DocumentContract.VERSION_PREFIX, Integer.toString(documentVersion));
     }
 }
