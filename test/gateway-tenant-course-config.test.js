@@ -69,7 +69,8 @@ test('raw HTTPS client preserves targets, bounds bytes and keeps cookie/TLS cont
   assert.match(source, /path, method/);
   assert.match(source, /MAX_GATEWAY_TEST_RESPONSE_BYTES/);
   assert.match(source, /AbortSignal.timeout\(20000\)/);
-  assert.match(source, /if \(http\).*delete requestHeaders.Cookie/);
+  assert.match(source, /if \(http\) for/);
+  assert.match(source, /key.toLowerCase\(\)/);
   const { requestGateway } = await import('./helpers/gateway-https-client.mjs');
   assert.throws(() => requestGateway('/path\r\nBad'), /Invalid fixture/);
   assert.throws(() => requestGateway('/path', { rawStatuses: [200] }), /Only explicit boundary/);

@@ -17,7 +17,9 @@ export function requestGateway(path, { method = 'GET', session, body, headers = 
   }
   if (session?.cookie && !http) requestHeaders.Cookie = session.cookie;
   if (session?.csrfToken && !http) requestHeaders['X-CSRF-Token'] = session.csrfToken;
-  if (http) { delete requestHeaders.Cookie; delete requestHeaders['X-CSRF-Token']; }
+  if (http) for (const key of Object.keys(requestHeaders)) {
+    if (['cookie', 'x-csrf-token', 'authorization'].includes(key.toLowerCase())) delete requestHeaders[key];
+  }
   if (!Array.isArray(rawStatuses) || rawStatuses.some((status) => ![400, 426, 502, 503, 504].includes(status)))
     throw new Error('Only explicit boundary or upstream errors may accept non-JSON');
   return new Promise((resolve, reject) => {

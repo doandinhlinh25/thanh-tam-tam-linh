@@ -156,6 +156,7 @@ async function httpBoundary() {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
       const denied = await read(path, 'student', { method, body: { userId: String(users.owner) } });
       assert.equal(denied.status, 404); assert.equal(denied.body.successful, undefined);
+      assert.equal(denied.headers['x-kong-upstream-latency'], undefined, 'Write must not reach Tenant');
     }
     const plain = await send(path + (index === 0 ? '?page=1' : ''), { http: true, rawStatuses: [426] });
     assert.equal(plain.status, 426); assert.equal(plain.headers['set-cookie'], undefined);
@@ -175,6 +176,7 @@ async function httpBoundary() {
   for (const target of privateTargets) {
     const result = await read(target); assert.equal(result.status, 404, 'Private/unlisted raw target: ' + target);
     assert.equal(result.headers['set-cookie'], undefined); assert.equal(result.body?.successful, undefined);
+    assert.equal(result.headers['x-kong-upstream-latency'], undefined, 'Private target must not reach upstream');
   }
   // Kong may normalize dot/duplicate slash aliases. They must retain public ACL.
   for (const target of ['/api/v1//tenants']) {
@@ -183,6 +185,10 @@ async function httpBoundary() {
   }
   const malformed = await read('/api/v1/tenants/%zz', 'student', { rawStatuses: [400] });
   assert.equal(malformed.status, 400);
+  const encodedScope = await read(`/api/v1/tenants/${tenantA}/courses/../courses/${course.other}`);
+  failure(encodedScope, 404, 'RESOURCE_NOT_FOUND');
+  const invalidHead = await read('/api/v1/tenants/not-an-id', 'student', { method: 'HEAD' });
+  assert.equal(invalidHead.status, 400); assert.equal(invalidHead.raw, ''); safeHeaders(invalidHead);
   const dashboard = await read(`/api/v1/tenants/${tenantA}/dashboard`);
   assert.equal(dashboard.status, 403); assert.equal(dashboard.body.reasonCode, 'FEATURE_DISABLED');
   assert.equal((await read('/api/tenants/probe')).status, 403);
@@ -256,6 +262,11 @@ async function races() {
     await control('release'); const result = success(await pending, 'TenantList');
     assert.equal(result.pagination.total, 1); assert.deepEqual(result.tenants.map((row) => row.id), [String(tenantB)]);
   } finally { await control('reset'); await pending.catch(() => {}); await tenant.collection('tenant_memberships').updateOne(member, { $set: { status: 'active' } }); }
+  await control('arm'); const roleRead = read(paths[1]); roleRead.catch(() => {});
+  try {
+    await barrier(); await tenant.collection('tenant_memberships').updateOne(member, { $set: { role: 'lecturer' } });
+    await control('release'); assert.equal(success(await roleRead, 'TenantDetail').tenant.role, 'lecturer');
+  } finally { await control('reset'); await roleRead.catch(() => {}); await tenant.collection('tenant_memberships').updateOne(member, { $set: { role: 'student' } }); }
   await control('arm'); const revoked = read(paths[0], 'empty'); revoked.catch(() => {});
   try {
     await barrier();
