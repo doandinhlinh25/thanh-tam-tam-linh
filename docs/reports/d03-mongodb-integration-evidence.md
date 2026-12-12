@@ -384,3 +384,13 @@ Resource `d03-retry-dispatch-fixture`: D03 execution agent, temporary synthetic 
 Full Document Service regression on parent `5e6edee` plus dispatcher diff before the final equivalent loop-style adjustment: **147 tests, 0 failures, 0 errors, 0 skipped**, against the isolated MongoDB/Redis/MinIO fixtures. A single-node replica set is not failover evidence.
 
 The final loop-style adjustment is validated by targeted log `automatic-dispatch-final-targeted.log`; it does not change dispatch semantics.
+
+## D03 registration authority provenance — PARTIAL
+
+`DocumentsRepository.createRegistered` writes `ingestionAuthority=D03` on the canonical job in the existing MongoDB transaction that creates the tenant/document/version-scoped document, D03 ledger and publication intent. This marker is only set on new D03 registration; it does not classify existing records, grant ownership, change an existing authority or accept authority from a message. Existing D03 registrations remain identifiable by their durable ledger; no automatic backfill is performed. It is an initial F01 building block, not a completed unified authority router: claim, reprocess, verified-legacy registration and D03 reservation are not yet jointly fenced on the marker.
+
+`MongoDocumentsRepositoryTest.newUploadRegistersJobLedgerAndPublicationIntentBeforeQueueing` verifies the actual registration's marker and matching job/ledger identity. `registrationConflictCannotPartiallyAssignAuthority` inserts a conflicting different-tenant job, calls real registration and verifies document, ledger and publication intent rollback and preservation of the conflicting authority. Targeted repository suite: **9/0/0/0** on isolated MongoDB. A production legacy provenance source is not established by these tests, and no historical record is classified or migrated. M05 stays PARTIAL; gate totals remain 0 PASS, 11 PARTIAL, 97 UNVERIFIED, 0 FAIL, 0 BLOCKED.
+
+Resource `d03-authority-provenance-evidence`: D03 execution agent, `<WORKSPACE_ROOT>/backups/d03-listener-d2b1f00/authority-provenance-targeted.log` and `authority-provenance-regression.log`, synthetic sandbox test logs, KEEP pending separate cleanup approval.
+
+Full feature-branch Document Service regression on parent `2fdfdcb` plus D03 provenance diff: **148 tests, 0 failures, 0 errors, 0 skipped**, with isolated MongoDB, Redis AOF/no-AOF and MinIO. This does not include main compatibility.

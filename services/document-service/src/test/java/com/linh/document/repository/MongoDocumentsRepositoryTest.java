@@ -45,11 +45,30 @@ class MongoDocumentsRepositoryTest {
         Document identity=new Document("tenantId",tenant).append("documentId",saved.documentId())
                 .append("documentVersion",saved.documentVersion());
         assertEquals(1,mongo.getCollection("ingestion_jobs").countDocuments(identity));
+        Document job=mongo.getCollection("ingestion_jobs").find(identity).first();
+        assertNotNull(job);assertEquals("D03",job.getString("ingestionAuthority"));
+        Document ledger=mongo.getCollection("extraction_message_attempts").find(identity).first();
+        assertNotNull(ledger);assertEquals("D03_REGISTERED",ledger.getString("registration"));
+        assertEquals(job.getString("_id"),ledger.getString("_id"));
         assertEquals(1,mongo.getCollection("extraction_message_attempts").countDocuments(identity));
         Document intent=mongo.getCollection("extraction_publication_intents").find(identity).first();
         assertNotNull(intent);assertEquals("PENDING",intent.getString("state"));
         assertEquals("UPLOADED",repository.findByDocumentIdAndTenantId(saved.documentId(),tenant).orElseThrow().status());
     }
+    @Test void registrationConflictCannotPartiallyAssignAuthority() {
+        Documents input = doc("authority-conflict");
+        String jobId = com.linh.document.utils.IngestionJobIds.forDocument(input);
+        mongo.getCollection("ingestion_jobs").insertOne(new Document("_id", jobId).append("tenantId", "other-tenant")
+                .append("documentId", input.documentId()).append("documentVersion", input.documentVersion())
+                .append("ingestionAuthority", "UNKNOWN"));
+        assertThrows(RuntimeException.class, () -> repository.createIfAbsent(input));
+        assertTrue(repository.findByDocumentIdAndTenantId(input.documentId(), tenant).isEmpty());
+        assertNull(mongo.getCollection("extraction_message_attempts").find(new Document("_id", jobId)).first());
+        assertNull(mongo.getCollection("extraction_publication_intents").find(new Document("_id", jobId)).first());
+        assertEquals("UNKNOWN", mongo.getCollection("ingestion_jobs").find(new Document("_id", jobId)).first()
+                .getString("ingestionAuthority"));
+    }
+
     @Test void duplicateUploadKeyHasOneWinner() {
         Documents one=doc("same");assertNotNull(repository.createIfAbsent(one));
         assertNull(repository.createIfAbsent(doc("same")));
