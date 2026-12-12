@@ -62,3 +62,77 @@ Plan 2A được approve không thay cho approval Plan 2B. Chưa có Plan/Cook h
 - User approved: “xác nhận plan $cook”; Plan Status APPROVED (by user, 2026-12-12). Standing small-commit/sequential-build instruction remains authorized.
 - Fetched origin and verified main a5002d2 / PR38 head615b861, still unmerged. New local dependency worktree: `/home/thanh/Documents/1.Projects/thanh-tam-tam-linh-tenant-course-gateway`, branch `feat/public-tenant-course-gateway`, base615b861; main is ancestor, no merge delta needed. Publication still depends on main containing 2A.
 - Original checkouts/user work retained. Copied three task artifacts without overwriting files. No source/dependency changes at this checkpoint. Owner single Codex; no agents.
+
+### Test — 2026-12-12 — Codex
+
+- Status: **PARTIAL**. Full local verification passed; publication and browser/deployment gates remain pending.
+- Report: [PR 2B Test](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-test.md).
+- Actual diff was re-read. HEAD is `6710430`; no staged changes; only the planned T7 metadata/docs/script edits plus the Cook report remain uncommitted. `git diff --check` passed.
+- Static gateway/contract/scope checks passed 22/22. `npm test` passed all root, workspace, Auth, actor-delegation, and Tenant/course suites. `npm run typecheck` passed after the build. Focused Operations regression passed 4/4.
+- Final isolated `npm run test:gateway-auth` passed all 21 phases at `.test-data/duy-tam-gateway-0d5d98583547/report.json` with cleanup and secret scan passing. Controlled-failure run at `.test-data/duy-tam-gateway-117454ae6ece/report.json` exited 1 as injected, with cleanup and secret scan passing. Exact project resource filters returned no containers, networks, or volumes.
+- AC2–AC10 are PASS locally. AC1 is PARTIAL until 2A is merged and the branch is integrated against fresh main; AC11 is PARTIAL because this branch has no remote CI and the inherited PR #38 Operations check is still failing; AC12 is PARTIAL because browser/SameSite, live FE, deployment and production performance remain separate gates.
+- Host OPA CLI is absent, but the pinned OPA fixture image passed its policy checks. No frontend check was required because `apps/web` remains empty/planned and no FE source changed.
+- Recommended next stage: **`$review`**. Do not push/create the PR until the approved publication gate (2A merged, fresh-main sync, 2B-only diff) is satisfied.
+
+### Review — 2026-12-12 — Codex
+
+- Decision: **APPROVE WITH CONDITIONS**. Report: [PR 2B Review](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-review.md).
+- Read-only review of diff `615b861...6710430` and the current unstaged/untracked files found no Critical or High issue and no unplanned implementation scope. The review reran the focused gateway/contract tests: 8/8 PASS. No implementation file was changed during Review.
+- Finding R1 (Low, confirmed): `scripts/gateway-auth.mjs` validates an invalid `GATEWAY_TEST_ABORT_AFTER_PHASE` after creating secret-bearing fixture files and before entering `try/finally`; that configuration error can leave `.env` and TLS files in `.test-data` without cleanup/report. Move validation before fixture creation or protect setup and add a regression check before publication.
+- AC2–AC9 and AC12 pass; AC1/AC11 remain partial due to the publication base and remote CI gates; AC10 is conditional on R1. Live `origin/main` remains `a5002d2`; PR #38 is OPEN/BLOCKED with its inherited Operations check failing.
+- Conditions before publication: address R1; then wait for 2A to merge, sync fresh main, reduce the branch diff to 2B only, rerun affected checks and require remote CI on the published head. No push/PR/merge/deploy was performed or authorized by this review request.
+- Recommended next stage: return to **`$cook`** to fix R1, then rerun `$test` and `$review` as needed.
+
+### Cook follow-up — 2026-12-12 — Codex
+
+- Addressed Review finding R1 in commit `fcac434 fix(gateway): validate abort phase before fixture setup`.
+- `GATEWAY_TEST_ABORT_AFTER_PHASE` is now validated before Docker preflight, fixture directory creation, or secret generation. Added an ordering regression check to `test/gateway-tenant-course-config.test.js`.
+- Targeted gateway/contract tests passed 8/8; syntax and whitespace checks passed. Invalid value exited 1 with the expected error and created no new fixture directory. Valid `tenant-functional` controlled failure still exited 1 by design and recorded cleanup/secretScan PASS; its exact project had no remaining containers, network or volume.
+- Only the two R1 files were committed. The prior unstaged T7 metadata change in `scripts/gateway-auth.mjs` and other existing work remain untouched. No push or PR action.
+- Next: `$test`, then `$review` to refresh evidence and close the review condition. Publication remains blocked on 2A merge, fresh-main sync/2B-only diff, and remote CI.
+
+### Cook follow-up — fault-phase stability — 2026-12-12 — Codex
+
+- The prior Test run had one intermittent `tenant-auth-faults` failure. Investigation found that the fixture's `slow` Auth probe flushed headers and stalled only the body, allowing Tenant's `fetch()` to resolve before JSON parsing timed out. That could produce `AUTH_RESPONSE_INVALID` instead of the intended `AUTH_SERVICE_UNAVAILABLE` transport fault.
+- Updated `test/gateway-tenant-course-auth-probe.mjs` so `slow` mode leaves headers pending; updated the E2E failure message to show the received public code and added a static guard in `test/gateway-tenant-course-config.test.js`. Production Auth/Tenant behavior and assertions are unchanged. Checkpoint commit: `bb8c443`.
+- Static/config checks passed 22/22; both sequential full `npm run test:gateway-auth` runs passed all 21 phases, including `tenant-auth-faults`, with cleanup and secret scans passing. The second report is `.test-data/duy-tam-gateway-ffc93a1191fd/report.json`; exact project resource checks found no remaining containers, network or volume.
+- Report: [fault stability Cook](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-fault-stability-cook.md). No push/PR/merge/deploy was performed. Next stage: `$test`, then `$review`.
+
+### Test follow-up — 2026-12-12 — Codex
+
+- Tested current HEAD `bb8c443` with the existing unstaged T7 metadata/docs changes preserved. Gateway preflight, syntax, whitespace, static/config/contract checks (**22/22**), `npm test`, `npm run typecheck`, and focused Operations regression (**4/4**) all passed.
+- The current sequential `npm run test:gateway-auth` run passed all **21 phases**, including `tenant-auth-faults`; report `.test-data/duy-tam-gateway-b95972ca86b1/report.json` has `result=PASS`, `cleanup=PASS`, and `secretScan=PASS`.
+- `GATEWAY_TEST_ABORT_AFTER_PHASE=tenant-functional npm run test:gateway-auth` exited 1 as the intended injected failure. Report `.test-data/duy-tam-gateway-22cf1a101838/report.json` records the injected phase, `cleanup=PASS`, and `secretScan=PASS`; exact project resource checks found no containers, networks, or volumes.
+- Overall Test status: **PARTIAL**. AC2–AC10 pass locally; AC1/AC11/AC12 remain partial for unmerged 2A/fresh-main and remote CI, browser/live FE/deployment/performance gates. No new implementation failure. Report: [PR 2B Test](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-test.md).
+- Recommended next stage: `$review`. Do not push or open the PR until the approved 2A merge/fresh-main publication gate is satisfied.
+
+### Review follow-up — 2026-12-12 — Codex
+
+- Decision: **APPROVE WITH CONDITIONS**. Re-read the complete diff from reviewed 2A base `615b861`, current uncommitted/untracked files, Plan ACs, and the latest Test report. R1 (invalid abort value before fixture setup) is closed by `fcac434`; the current Cook fix is `bb8c443`. The review reran `node --test test/gateway-tenant-course-config.test.js test/tenant-course-contract.test.js` and `git diff --check`: **8/8 PASS**.
+- New finding R2 (Low, confirmed): `scripts/gateway-auth.mjs:52-81` creates `.env`, TLS key/certificate and permissions before the `try/finally` cleanup scope. OpenSSL/filesystem/chmod setup errors can leave generated credentials in `.test-data` without a report or cleanup. This is distinct from the fixed invalid-abort path.
+- Condition: move setup under cleanup protection or add an outer generated-directory cleanup/report path, add a deterministic setup-failure regression, and rerun relevant static/gateway checks. AC2–AC9 and AC12 otherwise pass from current code/evidence; AC1/AC11 remain partial for 2A/fresh-main and remote CI.
+- Report: [PR 2B Review](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-review.md). No implementation files were changed during Review. Return to `$cook` for R2, then `$test` and `$review`.
+
+### Cook follow-up — R2 setup cleanup — 2026-12-12 — Codex
+
+- Added `prepareGatewayFixture()` to create the generated `.env` and TLS files under failure cleanup. It removes the unique directory only after this run successfully created it, so a pre-existing directory collision is preserved. Failures during OpenSSL, write, or chmod return a sanitized error after cleanup. Checkpoint commit: `8e3fcf6`.
+- Added an injected missing-OpenSSL regression that proves the fixture directory is removed. The abort-phase ordering guard remains in place.
+- Syntax checks passed; static/config/contract checks passed **18/18**; full `npm run test:gateway-auth` passed all **21 phases**, with `cleanup=PASS`, `secretScan=PASS`, and no exact-project resources remaining. Report: [R2 Cook](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-r2-cook.md).
+- This is within T6 fixture cleanup/evidence and T5 regression coverage. No production behavior or dependency changed. A separate setup report is not written because Compose has not started and the created directory itself is removed; this deviation is recorded in the Cook report.
+- Next: `$test`, then `$review` to close R2. Fresh-main/2A merge, remote CI, and other publication conditions remain pending.
+
+### Test follow-up — 2026-12-12 — Codex
+
+- Tested current HEAD `8e3fcf6` with the existing T7 metadata/docs/script changes preserved. Preflight (Docker 29.8.1, Compose 5.5.1, OpenSSL 3.0.2), syntax/whitespace, static/config/contract checks (**23/23**), `npm test`, `npm run typecheck`, and focused Operations regressions (**4/4**) all passed.
+- The sequential full `npm run test:gateway-auth` passed all **21 phases**. Report `.test-data/duy-tam-gateway-bc3fd980a74e/report.json` records `result=PASS`, `cleanup=PASS`, and `secretScan=PASS`.
+- `GATEWAY_TEST_ABORT_AFTER_PHASE=tenant-functional npm run test:gateway-auth` exited 1 at the intended injected failure. Report `.test-data/duy-tam-gateway-9e9a69ecb924/report.json` records `INJECTED_FAILURE`, `cleanup=PASS`, and `secretScan=PASS`; exact-project container, network, and volume filters were empty.
+- Overall Test status: **PARTIAL**. AC2–AC10 pass locally; AC1, AC11, and AC12 remain partial pending 2A merge/fresh-main integration and remote CI, browser/live FE, deployment, and production performance gates. No new implementation failure.
+- Updated report: [PR 2B Test](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-test.md). Recommended next stage: `$review`.
+
+### Review follow-up — 2026-12-12 — Codex
+
+- Decision: **APPROVE WITH CONDITIONS**. Refreshed read-only review covers `615b861..8e3fcf6`, current unstaged T7 edits and untracked task artifacts. No new code finding; prior R1 and R2 are closed.
+- Independently reran `node --test test/gateway-tenant-course-config.test.js test/tenant-course-contract.test.js`: **9/9 PASS**. Committed and worktree `git diff --check` also passed. No implementation files were modified during Review.
+- AC2–AC10 and AC12 pass review. AC1 remains partial until 2A is merged to fresh main and this branch is reduced to a 2B-only diff. AC11 remains partial without remote CI; GitHub reports PR #38 OPEN/BLOCKED, `main=a5002d2`, Operations FAILURE, Auth/Gateway SUCCESS.
+- Before publication: wait for 2A merge, sync/integrate fresh main, verify 2B-only diff, commit remaining approved T7 work, and run remote CI. Browser/SameSite, live FE, deployment and production performance remain downstream gates. No push, PR, merge or deploy was performed.
+- Report: [PR 2B Review](../reports/2026-12-11/2026-12-11-public-tenant-course-gateway-pr-2b-review.md). The decision does not authorize publication.
