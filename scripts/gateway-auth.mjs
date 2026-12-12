@@ -58,6 +58,7 @@ export async function runGatewayIntegration() {
     GATEWAY_TEST_SUBNET: networkPrefix + ".0/24", GATEWAY_TEST_KONG_IP: networkPrefix + ".2",
     GATEWAY_TEST_AUTH_IP: networkPrefix + ".3", GATEWAY_TEST_OPA_IP: networkPrefix + ".4", GATEWAY_TEST_FAULT_IP: networkPrefix + ".5",
     GATEWAY_TEST_TENANT_IP: networkPrefix + ".6",
+    GATEWAY_TEST_PROBE_IP: networkPrefix + ".7",
     GATEWAY_TEST_CONTROL_TOKEN: secret(),
     TENANT_MONGO_USERNAME: "tenant_" + id, TENANT_MONGO_PASSWORD: secret(),
     GATEWAY_TEST_CLIENT_IP: networkPrefix + ".10", GATEWAY_TEST_CLIENT2_IP: networkPrefix + ".11",
@@ -76,7 +77,11 @@ export async function runGatewayIntegration() {
   // Host directory remains 0700; individual readonly file mounts are readable by container users.
   await chmod(join(directory, "key.pem"), 0o644);
   await chmod(join(directory, "cert.pem"), 0o644);
-  const evidence = { project, result: "RUNNING", phases: [], startedAt: new Date().toISOString() };
+  const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout?.trim();
+  const evidence = { project, commit: git(["rev-parse", "HEAD"]), dirty: Boolean(git(["status", "--porcelain"])),
+    result: "RUNNING", phases: [], startedAt: new Date().toISOString() };
+  const abortAfter = process.env.GATEWAY_TEST_ABORT_AFTER_PHASE;
+  if (abortAfter && abortAfter !== "tenant-functional") throw new Error("Unknown fixture abort phase");
   const steps = [];
   const redact = (value) => {
     let safe = value;
@@ -87,23 +92,39 @@ export async function runGatewayIntegration() {
       .replace(/(tokenAdmin=)[^;\s]+/g, "$1[REDACTED]");
   };
   const docker = (args, { allowFailure = false, captureOnly = false } = {}) => {
-    const run = spawnSync("docker", ["compose", "--project-name", project, "--env-file", envFile, "-f", composeFile, ...args],
-      { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", windowsHide: true, timeout: 600000, maxBuffer: 16 * 1024 * 1024 });
+    const run = spawnSync("docker", ["compose", "--profile", "test", "--project-name", project, "--env-file", envFile, "-f", composeFile, ...args],
+      { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", windowsHide: true, timeout: args[0] === "build" ? 600000 : 180000, maxBuffer: 16 * 1024 * 1024 });
     const output = redact((run.stdout || "") + (run.stderr || ""));
     steps.push("Step: " + args.join(" ") + "\n" + output);
     if (!captureOnly && run.stdout) process.stdout.write(redact(run.stdout));
     if (!allowFailure && (run.error || run.status !== 0)) throw new Error("Gateway fixture Docker step failed; inspect sanitized evidence");
     return { status: run.status, output };
   };
-  const phase = (name) => {
+  const phase = (name, file = "gateway-auth.e2e.mjs") => {
+    const started = Date.now();
     console.log("Gateway phase: " + name);
-    docker(["run", "--rm", "--no-deps", "runner", "node", "/app/test/gateway-auth.e2e.mjs", name]);
-    evidence.phases.push({ name, result: "PASS" });
+    try {
+      docker(["run", "--rm", "--no-deps", "runner", "node", "/app/test/" + file, name]);
+      evidence.phases.push({ name, result: "PASS", durationMs: Date.now() - started });
+    } catch (error) {
+      evidence.phases.push({ name, result: "FAIL", durationMs: Date.now() - started });
+      throw error;
+    }
+    if (abortAfter === name) throw new Error("Controlled fixture failure after " + name);
   };
+  const tenantPhase = (name) => phase(name, "gateway-tenant-course.e2e.mjs");
+  const restartTenant = () => docker(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "90", "tenant-service"]);
+  const mongoFault = (value, options) => docker(["exec", "-T", "-e", "GATEWAY_TEST_MONGO_FAULT=" + value,
+    "mongo", "mongosh", "--quiet", "--nodb", "--file", "/bootstrap/mongo-fault.js"], options);
   try {
     docker(["config", "--quiet"]);
     docker(["build", "auth-service"]);
     docker(["build", "kong"]);
+    evidence.images = ["gateway-auth-node:" + id, "gateway-auth-kong:" + id].map((name) => {
+      const result = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", name], { encoding: "utf8", timeout: 15000 });
+      if (result.status !== 0) throw new Error("Fixture image inspection failed");
+      return { name, id: result.stdout.trim() };
+    });
     docker(["run", "--rm", "--no-deps", "opa", "test", "/policies"]);
     docker(["run", "--rm", "--no-deps", "kong", "kong", "config", "parse", "/etc/kong/kong.yml"]);
     docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "240", "kong"]);
@@ -114,11 +135,33 @@ export async function runGatewayIntegration() {
     phase("rate-client1");
     docker(["run", "--rm", "--no-deps", "client2"]);
     phase("client-ips");
+    tenantPhase("tenant-functional");
+    tenantPhase("tenant-http");
+    docker(["up", "-d", "--no-build", "tenant-auth-probe"]);
+    tenantPhase("tenant-save-session");
+    docker(["stop", "auth-service"]);
+    try { tenantPhase("tenant-auth-down"); }
+    finally { docker(["up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "90", "auth-service"]); }
+    tenantPhase("tenant-recovery");
+    docker(["stop", "tenant-service"]);
+    try { tenantPhase("tenant-upstream-down"); }
+    finally { restartTenant(); }
+    tenantPhase("tenant-recovery");
+    env.GATEWAY_TEST_TENANT_AUTH_URL = "http://tenant-auth-probe:8080";
+    restartTenant();
+    try { tenantPhase("tenant-races"); tenantPhase("tenant-auth-faults"); }
+    finally { delete env.GATEWAY_TEST_TENANT_AUTH_URL; restartTenant(); }
+    mongoFault("on");
+    try { tenantPhase("tenant-db-faults"); }
+    finally { mongoFault("off"); }
+    tenantPhase("tenant-recovery");
     docker(["stop", "opa"]);
-    phase("opa-down");
-    docker(["start", "opa"]);
-    docker(["up", "-d", "fault"]);
+    try { phase("opa-down"); tenantPhase("tenant-opa-down"); }
+    finally { docker(["start", "opa"]); }
+    docker(["up", "-d", "--no-build", "fault"]);
     phase("faults");
+    tenantPhase("tenant-upstream-faults");
+    tenantPhase("tenant-recovery");
     docker(["stop", "mongo"]);
     phase("mongo-down");
     evidence.result = "PASS";
@@ -126,15 +169,27 @@ export async function runGatewayIntegration() {
     evidence.result = "FAIL";
     throw error;
   } finally {
+    // Cleanup is attempted before any evidence write, including a failed log capture.
+    mongoFault("off", { allowFailure: true, captureOnly: true });
     const logs = docker(["logs", "--no-color", "--tail", "500"], { allowFailure: true, captureOnly: true });
-    await writeFile(join(directory, "sanitized.log"), logs.output);
-    await writeFile(join(directory, "steps.log"), steps.join("\n"));
     const cleanup = docker(["down", "--volumes", "--remove-orphans", "--timeout", "10"], { allowFailure: true, captureOnly: true });
     evidence.cleanup = cleanup.status === 0 ? "PASS" : "FAIL";
     if (cleanup.status !== 0) evidence.result = "FAIL";
+    const owned = (kind) => spawnSync("docker", kind === "container" ? ["ps", "-aq", "--filter", "label=com.docker.compose.project=" + project]
+      : [kind, "ls", "-q", "--filter", "label=com.docker.compose.project=" + project], { encoding: "utf8", timeout: 15000 });
+    const resources = ["container", "network", "volume"].map(owned);
+    if (resources.some((result) => result.error || result.status !== 0 || result.stdout.trim())) {
+      evidence.cleanup = "FAIL"; evidence.result = "FAIL";
+    }
+    const captured = redact(steps.join("\n"));
+    evidence.secretScan = Object.entries(env).filter(([key]) => /PASSWORD|SECRET|TOKEN|KEY/.test(key))
+      .every(([, value]) => !captured.includes(value) && !logs.output.includes(value)) ? "PASS" : "FAIL";
+    if (evidence.secretScan !== "PASS") evidence.result = "FAIL";
     evidence.finishedAt = new Date().toISOString();
+    await writeFile(join(directory, "sanitized.log"), logs.output);
+    await writeFile(join(directory, "steps.log"), captured);
     await writeFile(join(directory, "report.json"), JSON.stringify(evidence, null, 2) + "\n");
-    if (cleanup.status !== 0) throw new Error("Fixture cleanup failed; only remove resources for project " + project);
+    if (evidence.cleanup !== "PASS" || evidence.secretScan !== "PASS") throw new Error("Fixture cleanup/evidence check failed for project " + project);
   }
   console.log("PASS: Kong HTTPS integration; evidence " + join(directory, "report.json"));
 }

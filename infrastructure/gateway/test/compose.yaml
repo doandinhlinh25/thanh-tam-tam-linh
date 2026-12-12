@@ -197,7 +197,9 @@ services:
       GATEWAY_TEST_NODE: "1"
       GATEWAY_TEST_CONTROL_TOKEN: ${GATEWAY_TEST_CONTROL_TOKEN}
     volumes: ['../../../test:/app/test:ro']
-    networks: [edge]
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_PROBE_IP}
     profiles: [test]
 
 networks:
