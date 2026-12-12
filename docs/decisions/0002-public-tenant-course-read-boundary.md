@@ -26,3 +26,8 @@ direct HTTP only. Public Kong HTTPS and frontend integration need later evidence
 The [Cook record](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md)
 maps the implementation to the approved tasks and the direct HTTP checks. This
 ADR records the design decision; it is not a deployment or gateway verification.
+
+
+## PR 2B gateway evidence (2026-12-12)
+
+The four exact HTTPS routes are configured in `infrastructure/gateway/kong/kong.yml` and the isolated pinned Kong/Auth/Tenant/Mongo fixture verifies the current contract, session/ACL checks, raw-path boundary, recovery and independent dependency failures. `gateway-auth.yml` runs the fixture on pull requests. This is repository configuration plus fixture evidence; it is not a production deployment, browser cookie/SameSite verification, or frontend activation. See the current task handoff and Cook report for commit and runtime evidence.
