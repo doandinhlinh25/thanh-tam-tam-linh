@@ -47,7 +47,10 @@ const server = createServer(async (req, res) => {
         armed = false;
       }
       if (mode === 'disconnect') { res.destroy(); return; }
-      if (mode === 'slow') { res.setHeader('Content-Type', 'application/json'); res.flushHeaders(); return; }
+      // Keep the response header pending so the Tenant fetch itself times out.
+      // Sending headers first would move the timeout into response.json(), which
+      // exercises malformed-body handling instead of the dependency-unavailable path.
+      if (mode === 'slow') return;
       if (mode === 'malformed') { res.setHeader('Content-Type', 'application/json'); res.end('{}'); return; }
     }
     const upstream = await fetch('http://auth-service:8080' + req.url, {

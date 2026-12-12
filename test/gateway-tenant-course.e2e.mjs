@@ -35,7 +35,8 @@ function success(result, schema) {
 function failure(result, status, code) {
   assert.equal(result.status, status, 'Expected ' + code + ' status');
   assertResponse(result.body, 'Failure');
-  assert.equal(result.body.error.errorCode, code, 'Expected public error category');
+  assert.equal(result.body.error.errorCode, code,
+    'Expected public error category, received ' + String(result.body?.error?.errorCode));
   safeHeaders(result);
 }
 async function login(name) {

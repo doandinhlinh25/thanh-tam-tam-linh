@@ -85,6 +85,7 @@ test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on 
   assert.match(probe, /timingSafeEqual/);
   assert.match(probe, /armed && count === 2/);
   assert.match(probe, /fetch\('http:\/\/auth-service:8080'/);
+  assert.match(probe, /if \(mode === 'slow'\) return;/);
   assert.doesNotMatch(probe, /console\.(log|error).*cookie/);
   const script = read('scripts/gateway-auth.mjs');
   assert.match(script, /"--profile", "test"/);
