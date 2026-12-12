@@ -2,7 +2,7 @@
 
 Kong là edge gateway. Auth tự kiểm tra password/JWT/session/Origin/CSRF cho các
 route Auth mới. OPA vẫn bảo vệ các business service như cấu hình hiện tại.
-Frontend giữ nguyên; chưa có browser integration hoặc kết quả Kong runtime local.
+Tenant/course reads đã có route Kong HTTPS và real Auth/Tenant fixture trong PR 2B; xem bảng route bên dưới và evidence handoff. FE adapter, browser/SameSite và deployment vẫn là các gate riêng.
 
 ## Prerequisites
 
@@ -40,6 +40,21 @@ Policy mặc định hiện là deny-all. Khi tích hợp authentication, chỉ 
 ## Custom plugin
 
 `handler.lua` gọi OPA trong Kong access phase. `schema.lua` xác thực URL OPA, timeout, fail-open/fail-closed và danh sách header identity được phép gửi tới OPA. Plugin mặc định fail-closed và không chuyển toàn bộ request header, đặc biệt là credential, tới OPA.
+
+## Tenant/course read routes v1
+
+Kong exposes only these authenticated reads through `tenant-service:8080`; session and current membership/course ACL remain in Auth/Tenant, not Kong or client headers. The service uses one credentialed CORS owner and sends no session cookie:
+
+| Methods | Path | Scope |
+| --- | --- | --- |
+| GET/HEAD/OPTIONS | `/api/v1/tenants` | Current actor's active tenant memberships |
+| GET/HEAD/OPTIONS | `/api/v1/tenants/{tenantId}` | Current membership in that tenant |
+| GET/HEAD/OPTIONS | `/api/v1/tenants/{tenantId}/courses` | Current Tenant course read policy |
+| GET/HEAD/OPTIONS | `/api/v1/tenants/{tenantId}/courses/{courseId}` | Current Tenant course read policy |
+
+The configured Kong entry uses HTTPS-only exact segment shapes, preserves path/query, has finite 3s/10s upstream timeouts and retries disabled. ID validation, session, no-store, response envelopes and ACL remain service responsibilities. Writes, extra suffixes, admin/internal/health and legacy `/api/tenants` do not inherit these routes. Legacy business routes retain OPA deny/fail-closed. Gateway no-route/upstream failures use Kong status/body, not the Tenant envelope. See [Tenant service contract](../../services/tenant-service/README.md), [OpenAPI](../../contracts/openapi/tenant-course.v1.yaml) and [boundary decision](../../docs/decisions/0002-public-tenant-course-read-boundary.md).
+
+Configured gateway and isolated HTTPS test evidence do not mean deployed or browser-verified; FE activation remains separately gated.
 
 ## Auth routing contract
 
@@ -108,25 +123,28 @@ email-index readiness và duyệt rollout. Browser không cần giữ service cr
 ## Docker integration và CI
 
 ```powershell
-node --test test/gateway-auth-config.test.js
+node --test test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
 npm run gateway:auth:check
 npm run test:gateway-auth
 ```
 
 E2E cần Docker Engine/Compose và OpenSSL có SAN support. Windows có thể đặt
 OPENSSL_BIN trỏ Git/OpenSSL. Không có Docker thì command exit nonzero/BLOCKED,
-không skip thành PASS. Máy local hiện chưa có Docker/WSL nên runtime chưa xác minh.
+không skip thành PASS. Runtime evidence ở Cook report được tạo từ Docker fixture cô lập.
 
-Fixture dùng project/network/volume riêng `duy-tam-gateway-<random>`, Auth production
-mode, Mongo replica set với credential app riêng và runtime cert/secrets trong
-.test-data bị ignore. Chỉ production Kong routes được mount, không route test thay
-thế hoặc production test hook. HTTPS client tin CA test, không tắt certificate
-validation/Secure. MFA seed trong DB fixture; hai client IP thật kiểm chứng rate
-limit/forged headers. Fault tests kiểm tra OPA down, connect/read timeout, no retry
-và Mongo down. Đây là HTTP integration, không phải frontend browser E2E.
+Fixture dùng project/network/volume riêng `duy-tam-gateway-<random>`, production
+Auth/Tenant runtime, Mongo replica set với database credential riêng cho từng
+service và runtime cert/secrets trong `.test-data` bị ignore. Auth/Tenant dùng
+cùng Node image build tuần tự; Kong build sau image Node. Chỉ production Kong
+routes được mount, không route test thay thế hoặc production test hook. HTTPS
+client tin CA test, không tắt certificate validation/Secure. MFA seed trong DB
+fixture; hai client IP thật kiểm chứng rate limit/forged headers. Tenant/Auth/
+OPA/Kong failure và recovery được cô lập; real Auth/Tenant HTTPS tests gồm
+boundary, role, query, revocation và fault matrix. Đây là HTTP integration,
+không phải frontend browser E2E.
 
 Runner cleanup đúng project nó tạo. Report/steps/sanitized logs ở thư mục runtime;
-CI không upload .env hoặc private key. `gateway-auth.yml` chạy Docker E2E và cleanup;
+CI không upload .env hoặc private key. `gateway-auth.yml` chạy Auth + Tenant Docker E2E và cleanup;
 `auth-features.yml` giữ hồi quy backend. Chưa chạy CI remote khi chưa được phép push.
 
 Rollback riêng route/proxy settings đã validate, giữ account/session/audit/index,

@@ -17,7 +17,7 @@ test('public Tenant/course contract has four read-only shapes with HEAD and anon
     for (const response of Object.values(path.head.responses)) assert.equal(response.content, undefined);
   }
   assert.equal(contract.components.securitySchemes.sessionCookie.name, 'tokenAdmin');
-  assert.equal(contract['x-gateway-publication'], 'pending-pr-2b');
+  assert.equal(contract['x-gateway-publication'], 'configured-pr-2b');
 });
 test('every checked-in reference resolves and examples conform to explicit public schemas', () => {
   function visit(value) {
