@@ -90,6 +90,12 @@ test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on 
   assert.match(script, /"--profile", "test"/);
   assert.match(script, /GATEWAY_TEST_ABORT_AFTER_PHASE/);
   assert.match(script, /throw new Error\("Controlled fixture failure/);
+  const runnerStart = script.indexOf('export async function runGatewayIntegration()');
+  const abortValidation = script.indexOf('if (abortAfter && abortAfter !== "tenant-functional")', runnerStart);
+  const dockerPreflight = script.indexOf('requireDocker();', runnerStart);
+  const projectDirectorySetup = script.indexOf('await mkdir(directory', runnerStart);
+  assert.ok(runnerStart >= 0 && abortValidation > runnerStart && abortValidation < dockerPreflight && dockerPreflight < projectDirectorySetup,
+    'Reject an invalid abort phase before Docker checks or fixture directory/secret creation');
   assert.match(script, /com.docker.compose.project=/);
   assert.match(script, /secretScan/);
   const workflow = YAML.parse(read('.github/workflows/gateway-auth.yml'));

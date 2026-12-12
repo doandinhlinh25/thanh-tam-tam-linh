@@ -46,6 +46,8 @@ function opensslBinary() {
 
 /** Run a unique fixture and remove only resources owned by that exact project. */
 export async function runGatewayIntegration() {
+  const abortAfter = process.env.GATEWAY_TEST_ABORT_AFTER_PHASE;
+  if (abortAfter && abortAfter !== "tenant-functional") throw new Error("Unknown fixture abort phase");
   requireDocker();
   const id = randomUUID().replaceAll("-", "").slice(0, 12);
   const project = "duy-tam-gateway-" + id;
@@ -80,8 +82,6 @@ export async function runGatewayIntegration() {
   const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout?.trim();
   const evidence = { project, commit: git(["rev-parse", "HEAD"]), dirty: Boolean(git(["status", "--porcelain"])),
     result: "RUNNING", phases: [], startedAt: new Date().toISOString() };
-  const abortAfter = process.env.GATEWAY_TEST_ABORT_AFTER_PHASE;
-  if (abortAfter && abortAfter !== "tenant-functional") throw new Error("Unknown fixture abort phase");
   const steps = [];
   const redact = (value) => {
     let safe = value;
