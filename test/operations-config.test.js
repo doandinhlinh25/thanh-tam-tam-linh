@@ -6,7 +6,7 @@ const YAML = require("yaml");
 test("public Tenant reads do not match existing dashboard, feedback or document routes", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const reads = kong.services.find((item) => item.name === "tenant-public-read-service");
-  if (!reads) return; // Main before PR 2B has no public read entry.
+  assert.ok(reads, "Public Tenant read entry must remain configured");
   const id = "a".repeat(24);
   for (const path of [`/api/v1/tenants/${id}/dashboard`, `/api/v1/tenants/${id}/feedback`,
     `/api/v1/tenants/${id}/documents`, `/api/v1/courses/${id}/documents`, "/api/v1/auth/me", "/api/v1/personal-documents"])

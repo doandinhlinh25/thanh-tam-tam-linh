@@ -37,3 +37,40 @@ test('public Tenant gateway admits only four read shapes and leaves ID validatio
     for (const method of ['GET', 'HEAD', 'OPTIONS']) assert.equal(matches(path, method).length, 0, path);
   }
 });
+
+test('Tenant HTTPS fixture has isolated app credentials and shares only its built Node image', () => {
+  const fixture = YAML.parse(read('infrastructure/gateway/test/compose.yaml'));
+  const tenant = fixture.services['tenant-service'];
+  const auth = fixture.services['auth-service'];
+  assert.equal(tenant.image, auth.image);
+  assert.equal(tenant.build, undefined);
+  assert.equal(tenant.environment.NODE_ENV, 'production');
+  assert.equal(tenant.environment.JWT_SECRET, undefined);
+  assert.match(tenant.environment.MONGODB_URI, /TENANT_MONGO_USERNAME.*tenant_gateway.*appName=gateway-tenant-service/);
+  assert.match(auth.environment.MONGODB_URI, /AUTH_MONGO_USERNAME.*auth_gateway/);
+  for (const service of Object.values(fixture.services)) assert.equal(service.ports, undefined);
+  for (const name of ['auth-service', 'tenant-service', 'runner', 'tenant-auth-probe']) {
+    for (const key of Object.keys(fixture.services[name].environment)) assert.doesNotMatch(key, /^MONGO_(USERNAME|PASSWORD)$/);
+  }
+  assert.ok(fixture.services.runner.volumes.includes('../../../contracts:/app/contracts:ro'));
+  assert.ok(fixture.services.kong.volumes.includes('../kong/kong.yml:/etc/kong/kong.yml:ro'));
+  assert.ok(fixture.networks.edge.internal && fixture.networks.database.internal);
+  const bootstrap = read('infrastructure/gateway/test/mongo-init.js');
+  assert.match(bootstrap, /tenant_gateway/);
+  assert.match(bootstrap, /roles: \[\{ role: "readWrite", db: name \}\]/);
+  const runner = read('scripts/gateway-auth.mjs');
+  assert.match(runner, /docker\(\["build", "auth-service"\]\);\s*docker\(\["build", "kong"\]\)/);
+  assert.doesNotMatch(runner, /\["build", "auth-service", "kong"\]/);
+});
+
+test('raw HTTPS client preserves targets, bounds bytes and keeps cookie/TLS controls', async () => {
+  const source = read('test/helpers/gateway-https-client.mjs');
+  assert.doesNotMatch(source, /new URL\(|rejectUnauthorized|NODE_TLS_REJECT_UNAUTHORIZED/);
+  assert.match(source, /path, method/);
+  assert.match(source, /MAX_GATEWAY_TEST_RESPONSE_BYTES/);
+  assert.match(source, /AbortSignal.timeout\(20000\)/);
+  assert.match(source, /if \(http\).*delete requestHeaders.Cookie/);
+  const { requestGateway } = await import('./helpers/gateway-https-client.mjs');
+  assert.throws(() => requestGateway('/path\r\nBad'), /Invalid fixture/);
+  assert.throws(() => requestGateway('/path', { rawStatuses: [200] }), /Only explicit boundary/);
+});
