@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.ai.llm.factory import LLMFactory
 from app.ai.retrieval.client import RetrievalClient
 from app.api.error_handlers import register_error_handlers
+from app.api.middleware.body_limit import RequestBodyLimitMiddleware
 from app.api.middleware.request_id import RequestIdMiddleware
 from app.api.middleware.request_logging import RequestLoggingMiddleware
 from app.api.router import api_router
@@ -140,11 +141,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             ):
                 raise cleanup_cancellation
 
+    is_production = str(app_settings.APP_ENV).strip().lower() == "production"
     app = FastAPI(
         title=app_settings.APP_NAME,
         version="0.1.0",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
         lifespan=lifespan,
     )
     app.state.settings = app_settings
@@ -166,6 +169,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         ],
     )
 
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=app_settings.MAX_REQUEST_BODY_BYTES,
+    )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(RequestLoggingMiddleware)
     register_error_handlers(app)

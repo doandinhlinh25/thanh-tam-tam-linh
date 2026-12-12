@@ -1,10 +1,12 @@
 """OpenAI provider implementation."""
 
+import asyncio
+
 import httpx
 
 from app.ai.llm.base import BaseLLMProvider, ProviderResult
 from app.ai.llm.schemas import LLMRequest, LLMResponse
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, secret_value
 from app.schemas.llm import GenerateRequest, Usage
 from app.services.errors import (
     LLMUnavailableError,
@@ -44,13 +46,11 @@ class OpenAIProvider(BaseLLMProvider):
 
     def _resolve_api_key(self) -> str:
         """Xác định API key với fallback an toàn."""
-        api_key = (
-            getattr(self.settings, "LLM_API_KEY", None)
-            or getattr(self.settings, "llm_api_key", None)
-            or getattr(self.settings, "OPENAI_API_KEY", "")
-            or ""
-        )
-        return api_key.strip() if isinstance(api_key, str) else str(api_key)
+        for attr in ("LLM_API_KEY", "llm_api_key", "OPENAI_API_KEY"):
+            raw = secret_value(getattr(self.settings, attr, None)).strip()
+            if raw:
+                return raw
+        return ""
 
     async def generate(self, request: GenerateRequest | LLMRequest) -> ProviderResult | LLMResponse:
         """Gửi request tới upstream LLM và chuẩn hóa kết quả."""
@@ -89,6 +89,21 @@ class OpenAIProvider(BaseLLMProvider):
             payload["response_format"] = {"type": "json_object"}
         return await self._send_completion_request(payload)
 
+    def _get_client(self, timeout: float) -> httpx.AsyncClient:
+        """Lazily create and reuse a bounded HTTPX client for upstream LLM calls."""
+        if self._client is None or getattr(self._client, "is_closed", False) is True:
+            self._client = httpx.AsyncClient(
+                timeout=timeout,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                follow_redirects=False,
+            )
+        return self._client
+
+    @staticmethod
+    def _retry_delay_seconds(attempt: int) -> float:
+        """Bounded exponential backoff between retries (0.25s, 0.5s, 1.0s, max 2.0s)."""
+        return min(2.0, 0.25 * (2 ** max(0, attempt - 1)))
+
     async def _send_completion_request(self, payload: dict[str, object]) -> ProviderResult:
         """Gửi completion payload tới upstream LLM provider và xử lý kết quả."""
         raw_base_url = (
@@ -124,43 +139,47 @@ class OpenAIProvider(BaseLLMProvider):
 
         attempts = 0
         response = None
+        client = self._get_client(timeout)
         while True:
             attempts += 1
             try:
-                if self._client is not None:
-                    response = await self._client.post(url, json=payload, headers=headers)
-                else:
-                    async with httpx.AsyncClient(timeout=timeout) as client:
-                        response = await client.post(url, json=payload, headers=headers)
+                response = await client.post(url, json=payload, headers=headers)
             except httpx.TimeoutException as exc:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise ProviderTimeoutError from exc
             except httpx.HTTPError as exc:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise ProviderUnavailableError from exc
 
             if response.status_code == 429:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise ProviderRateLimitError
             if response.status_code in (401, 403):
                 raise ProviderAuthError
             if response.status_code == 502:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise LLMUpstreamBadGatewayError
             if response.status_code in (408, 504):
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise ProviderTimeoutError
             if response.status_code == 503:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise LLMUnavailableError
             if response.status_code >= 500:
                 if attempts <= max_retries:
+                    await asyncio.sleep(self._retry_delay_seconds(attempts))
                     continue
                 raise ProviderUnavailableError
             if response.status_code >= 400:

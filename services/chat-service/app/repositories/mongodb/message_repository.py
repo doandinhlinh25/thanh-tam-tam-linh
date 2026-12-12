@@ -31,16 +31,7 @@ class MongoMessageRepository:
             retrieval_score=d.get("retrievalScore"),
         )
 
-    async def _entity(self, d: dict) -> Message:
-        rows = self.snapshots.find(
-            {
-                "tenantId": d["tenantId"],
-                "ownerUserId": d["ownerUserId"],
-                "messageId": d["_id"],
-            },
-            **self.uow.session_option(),
-        ).sort("ordinal", 1)
-        citations = [self._citation(c) async for c in rows]
+    def _build_entity(self, d: dict, citations: list[ChatCitation]) -> Message:
         return Message(
             id=d["_id"],
             conversation_id=d["conversationId"],
@@ -57,6 +48,18 @@ class MongoMessageRepository:
                 d.get("retrievalProvenance")
             ),
         )
+
+    async def _entity(self, d: dict) -> Message:
+        rows = self.snapshots.find(
+            {
+                "tenantId": d["tenantId"],
+                "ownerUserId": d["ownerUserId"],
+                "messageId": d["_id"],
+            },
+            **self.uow.session_option(),
+        ).sort("ordinal", 1)
+        citations = [self._citation(c) async for c in rows]
+        return self._build_entity(d, citations)
 
     async def get_by_id(
         self, message_id: str, tenant_id: str, owner_user_id: str
@@ -98,10 +101,22 @@ class MongoMessageRepository:
         )
         if limit:
             cur = cur.limit(limit)
-        result = []
-        async for d in cur:
-            result.append(await self._entity(d))
-        return result
+        docs = [d async for d in cur]
+        if not docs:
+            return []
+        message_ids = [d["_id"] for d in docs]
+        citations_by_msg: dict[str, list[ChatCitation]] = {mid: [] for mid in message_ids}
+        snap_cur = self.snapshots.find(
+            {
+                "tenantId": tenant_id,
+                "ownerUserId": owner_user_id,
+                "messageId": {"$in": message_ids},
+            },
+            **self.uow.session_option(),
+        ).sort([("messageId", 1), ("ordinal", 1)])
+        async for snap in snap_cur:
+            citations_by_msg[snap["messageId"]].append(self._citation(snap))
+        return [self._build_entity(d, citations_by_msg[d["_id"]]) for d in docs]
 
     async def save(self, message: Message) -> None:
         session = await self.uow.ensure_transaction()

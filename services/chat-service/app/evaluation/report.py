@@ -257,13 +257,13 @@ def credential_environment() -> dict[str, str]:
     env = dict(os.environ)
     # Scanning must never block on config errors, so any failure is ignored.
     with contextlib.suppress(Exception):
-        from app.core.config import Settings
+        from app.core.config import Settings, secret_value
 
         settings = Settings()
         for name in SECRET_ENV_NAMES:
-            value = getattr(settings, name, "")
-            if value and not env.get(name):
-                env[name] = str(value)
+            raw = secret_value(getattr(settings, name, ""))
+            if raw and not env.get(name):
+                env[name] = raw
     return env
 
 
