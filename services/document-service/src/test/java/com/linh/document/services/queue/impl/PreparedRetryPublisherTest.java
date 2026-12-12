@@ -537,6 +537,146 @@ class PreparedRetryPublisherTest {
         org.mockito.Mockito.verify(queue, org.mockito.Mockito.times(1)).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
     }
 
+    @Test void automaticPendingRecoveryExtractsSyntheticPdfOnce() throws Exception {
+        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
+        String access = System.getenv("D03_S3_TEST_ACCESS");
+        String secret = System.getenv("D03_S3_TEST_SECRET");
+        Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
+        assertEquals("127.0.0.1", URI.create(endpoint).getHost());
+        String document = UUID.randomUUID().toString();
+        String tenant = "pending-pdf-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "pending-pdf-" + document;
+        String owner = "worker-" + document;
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI").replace("/d03_pages_fixture", "/d03_pending_pdf_" + document.replace("-", ""));
+        var localFactory = new SimpleMongoClientDatabaseFactory(uri);
+        var localMongo = new MongoTemplate(localFactory);
+        var localTransactions = new TransactionTemplate(new MongoTransactionManager(localFactory));
+        var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
+                .region(software.amazon.awssdk.regions.Region.US_EAST_1)
+                .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
+                        software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create(access, secret)))
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder().pathStyleAccessEnabled(true).build()).build();
+        String bucket = "d03-pending-pdf-" + document.replace("-", "");
+        s3.createBucket(software.amazon.awssdk.services.s3.model.CreateBucketRequest.builder().bucket(bucket).build());
+        var afterRedis = new java.util.concurrent.CountDownLatch(1);
+        var allowConfirmation = new java.util.concurrent.CountDownLatch(1);
+        var delivered = new java.util.concurrent.CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        org.springframework.data.redis.stream.StreamMessageListenerContainer<String, MapRecord<String, String, String>> container = null;
+        try {
+            var bytes = new java.io.ByteArrayOutputStream();
+            try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument()) {
+                var page = new org.apache.pdfbox.pdmodel.PDPage();
+                pdf.addPage(page);
+                try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+                    content.beginText();
+                    content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                            org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                    content.newLineAtOffset(40, 700);
+                    content.showText("Synthetic pending recovery");
+                    content.endText();
+                }
+                pdf.save(bytes);
+            }
+            byte[] pdf = bytes.toByteArray();
+            String key = tenant + "/" + document + "/1.pdf";
+            String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf));
+            fixture(localMongo, localTransactions, tenant, document, job, attempt);
+            localMongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set",
+                    new Document("storageKey", key).append("byteSize", pdf.length).append("checksumSha256", digest)));
+            var storage = org.mockito.Mockito.spy(new com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl(s3, bucket));
+            storage.put(key, pdf);
+            var configuration = new com.linh.document.configuration.MongoPersistenceConfiguration();
+            var durable = configuration.documentTransactions(configuration.documentTransactionManager(localFactory));
+            var documents = new com.linh.document.repository.DocumentsRepository(localMongo, durable);
+            var pages = new com.linh.document.repository.ExtractedPagesRepository(localMongo);
+            pages.initializeIndexes();
+            var reservations = new ExtractionReservationService(localMongo, durable);
+            var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(localMongo), reservations,
+                    new ObjectMapper(), new ExtractionMessageAuditRepository(localMongo));
+            var processor = new com.linh.document.services.extraction.impl.DocumentExtractionProcessor(documents, reservations,
+                    storage, new com.linh.document.services.extraction.impl.PdfBoxTextExtractor(),
+                    new com.linh.document.services.extraction.impl.ExtractionCommitService(localMongo, durable, pages),
+                    1048576, new ExtractionMessageAuditRepository(localMongo));
+            var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+            org.mockito.Mockito.doAnswer(call -> {
+                boolean ok = (boolean) call.callRealMethod();
+                afterRedis.countDown();
+                if (!allowConfirmation.await(30, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("confirmation barrier timeout");
+                return ok;
+            }).when(queue).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+            var localPublisher = new PreparedRetryPublisher(localMongo, durable, queue);
+            String stream = DocumentContract.INGEST_STREAM;
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+            redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+            var options = org.springframework.data.redis.stream.StreamMessageListenerContainer.StreamMessageListenerContainerOptions.builder()
+                    .pollTimeout(Duration.ofMillis(100)).executor(executor).errorHandler(error -> failure.compareAndSet(null, error))
+                    .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+            container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+            var listener = new RedisExtractionStreamListener(worker, processor, group, owner);
+            container.receive(Consumer.from(group, owner), StreamOffset.create(stream, ReadOffset.lastConsumed()), message -> {
+                try { listener.onMessage(message); } catch (Throwable error) { failure.compareAndSet(null, error); }
+                finally { delivered.countDown(); }
+            });
+            try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+                    var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+                context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                        "document.extraction.pending-recovery.enabled", "true", "document.extraction.pending-recovery.group", group,
+                        "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
+                        "document.extraction.pending-recovery.min-idle-ms", "1000")));
+                context.registerBean(StringRedisTemplate.class, () -> redis);
+                context.registerBean(MongoTemplate.class, () -> localMongo);
+                context.registerBean(RedisExtractionWorker.class, () -> worker);
+                context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
+                context.register(PendingExtractionRecovery.class);
+                context.refresh();
+                container.start();
+                var publishing = pool.submit(() -> localPublisher.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+                try {
+                    assertTrue(afterRedis.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                    assertTrue(delivered.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                    assertNull(failure.get());
+                    assertEquals(0, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+                    assertEquals(0, localMongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+                    org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).get(org.mockito.ArgumentMatchers.anyString(),
+                            org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
+                } finally { allowConfirmation.countDown(); }
+                assertTrue(publishing.get(20, java.util.concurrent.TimeUnit.SECONDS));
+                long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+                Document ledger;
+                do {
+                    ledger = localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+                    if ("EXTRACTED".equals(ledger.getString("state"))) break;
+                    Thread.sleep(25);
+                } while (System.nanoTime() < deadline);
+                assertEquals("EXTRACTED", ledger.getString("state"));
+                assertEquals(1, ledger.getInteger("attemptCount"));
+                assertEquals(1L, ledger.getLong("fencingToken"));
+                Document savedPage = localMongo.getCollection("extracted_pages").find(new Document("documentId", document)).first();
+                assertNotNull(savedPage);
+                assertEquals(tenant, savedPage.getString("tenantId"));
+                assertEquals(1, savedPage.getInteger("documentVersion"));
+                assertEquals(1, savedPage.getInteger("pageNumber"));
+                assertEquals("Synthetic pending recovery", savedPage.getString("extractedText"));
+                assertEquals(1, localMongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+                assertEquals("PROCESSING", localMongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+                assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+                org.mockito.Mockito.verify(storage, org.mockito.Mockito.times(1)).get(key, pdf.length, 1048576);
+            }
+        } finally {
+            allowConfirmation.countDown();
+            if (container != null) container.stop();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+            s3.close();
+            localFactory.destroy();
+        }
+        assertNull(failure.get());
+    }
+
     private static LettuceConnectionFactory redisFactory(String port) {
         var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
         var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
