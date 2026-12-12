@@ -86,6 +86,26 @@ class IngestionAuthorityRepositoryTest {
         assertEquals(0, mongo.getCollection("ingestion_outbox").countDocuments(new Document("jobId", job)));
     }
 
+    @Test void conflictingLegacyProvenanceCannotReserveThroughAnyEntryPoint() {
+        mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").insertOne(jobRecord().append("ingestionAuthority", "VERIFIED_LEGACY")
+                .append("legacyProvenance", legacyProvenance()).append("status", "QUEUED"));
+        mongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1).append("registration", "D03_REGISTERED")
+                .append("state", "REGISTERED").append("attemptCount", 0).append("fencingToken", 0L));
+        var reservations = new com.linh.document.services.extraction.impl.ExtractionReservationService(mongo, transactions);
+        assertThrows(IllegalStateException.class, () -> reservations.reserve(tenant, document, 1, job, "worker", "attempt-a", 60000, 5000, 5));
+        assertThrows(IllegalStateException.class, () -> reservations.reserveWithSource(tenant, document, 1, job, "worker", "attempt-b", 60000, 5000, 5,
+                "document-ingestion", "group", "1-0"));
+        assertThrows(IllegalStateException.class, () -> reservations.reservePreparedWithSource(tenant, document, 1, job, "worker", "attempt-c", 60000, 5000, 5,
+                "document-ingestion", "group", "2-0"));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(0, ledger.getInteger("attemptCount"));
+        assertEquals(0L, ledger.getLong("fencingToken"));
+        assertEquals("QUEUED", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+    }
+
     @Test void d03RequiresMatchingRegistrationAndTransactionGuardRollsBack() {
         mongo.getCollection("ingestion_jobs").insertOne(jobRecord().append("ingestionAuthority", "D03"));
         mongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", job).append("tenantId", tenant)

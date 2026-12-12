@@ -175,6 +175,16 @@ public class ExtractionReservationService {
             String owner, String reservationId, long leaseMillis, long retryDelayMillis, int maxAttempts, Document source,
             boolean preparedRequired) {
         return Optional.ofNullable(transactions.execute(status -> {
+            var authority = new com.linh.document.repository.IngestionAuthorityRepository(mongo)
+                    .guard(tenant, document, version, job);
+            if (authority != com.linh.document.repository.IngestionAuthorityRepository.Authority.D03) {
+                Document registered = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("registration", "D03_REGISTERED");
+                if (mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(registered).first() != null) {
+                    throw new IllegalStateException("Reservation authority requires reconciliation");
+                }
+                return null;
+            }
             Document identity = new Document("_id", job).append("tenantId", tenant)
                     .append("documentId", document).append("documentVersion", version)
                     .append("registration", "D03_REGISTERED");
