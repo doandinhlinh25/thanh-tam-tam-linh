@@ -361,6 +361,117 @@ class PreparedRetryPublisherTest {
         }
     }
 
+    @Test void schedulerRecoversEarlyPendingWithoutBlockingAnotherJob() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "pending-recovery-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "pending-recovery-" + document;
+        String owner = "worker-" + document;
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI").replace("/d03_pages_fixture", "/d03_pending_" + document.replace("-", ""));
+        var localFactory = new SimpleMongoClientDatabaseFactory(uri);
+        var localMongo = new MongoTemplate(localFactory);
+        var localTransactions = new TransactionTemplate(new MongoTransactionManager(localFactory));
+        fixture(localMongo, localTransactions, tenant, document, job, attempt);
+        String second = UUID.randomUUID().toString();
+        String secondJob = IngestionJobIds.forIdentity(second, 1);
+        localMongo.getCollection("documents").insertOne(new Document("_id", second).append("tenantId", tenant)
+                .append("documentVersion", 1).append("status", "QUEUED"));
+        localMongo.getCollection("ingestion_jobs").insertOne(new Document("_id", secondJob).append("tenantId", tenant)
+                .append("documentId", second).append("documentVersion", 1).append("status", "QUEUED"));
+        localMongo.getCollection("extraction_message_attempts").insertOne(new Document("_id", secondJob).append("tenantId", tenant)
+                .append("documentId", second).append("documentVersion", 1).append("state", "REGISTERED")
+                .append("registration", "D03_REGISTERED").append("attemptCount", 0).append("fencingToken", 0L));
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var afterRedis = new java.util.concurrent.CountDownLatch(1);
+        var allowConfirmation = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean durable = (boolean) call.callRealMethod();
+            afterRedis.countDown();
+            if (!allowConfirmation.await(30, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("confirmation barrier timeout");
+            return durable;
+        }).when(queue).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+        var localPublisher = new PreparedRetryPublisher(localMongo, localTransactions, queue);
+        var worker = org.mockito.Mockito.spy(new RedisExtractionWorker(new ExtractionAttemptsRepository(localMongo),
+                new ExtractionReservationService(localMongo, localTransactions), new ObjectMapper(), new ExtractionMessageAuditRepository(localMongo)));
+        var processor = org.mockito.Mockito.mock(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class);
+        var listener = new RedisExtractionStreamListener(worker, processor, group, owner);
+        var received = new java.util.concurrent.CountDownLatch(2);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var options = org.springframework.data.redis.stream.StreamMessageListenerContainer.StreamMessageListenerContainerOptions.builder()
+                .pollTimeout(Duration.ofMillis(100)).executor(executor).errorHandler(error -> failure.compareAndSet(null, error))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+        container.receive(Consumer.from(group, owner), StreamOffset.create(stream, ReadOffset.lastConsumed()), message -> {
+            try { listener.onMessage(message); } catch (Throwable error) { failure.compareAndSet(null, error); }
+            finally { received.countDown(); }
+        });
+        try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+                var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                    "document.extraction.pending-recovery.enabled", "true", "document.extraction.pending-recovery.group", group,
+                    "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
+                    "document.extraction.pending-recovery.min-idle-ms", "1000")));
+            context.registerBean(StringRedisTemplate.class, () -> redis);
+            context.registerBean(RedisExtractionWorker.class, () -> worker);
+            context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
+            context.register(PendingExtractionRecovery.class);
+            context.refresh();
+            container.start();
+            var publishing = pool.submit(() -> localPublisher.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+            try {
+                assertTrue(afterRedis.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                String payload = new ObjectMapper().writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT,
+                        "eventVersion", DocumentContract.EVENT_VERSION, "tenantId", tenant, "documentId", second,
+                        "documentVersion", 1, "jobId", secondJob));
+                redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+                assertTrue(received.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertNull(failure.get());
+                assertEquals(0, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+                assertEquals(1, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", secondJob)).first().getInteger("attemptCount"));
+            } finally { allowConfirmation.countDown(); }
+            assertTrue(publishing.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+            Document ledger;
+            do {
+                ledger = localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+                if (ledger.getInteger("attemptCount") == 1) break;
+                Thread.sleep(25);
+            } while (System.nanoTime() < deadline);
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals(attempt, ledger.getString("reservationId"));
+            assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            context.close();
+            org.mockito.Mockito.clearInvocations(worker);
+            try (var restarted = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+                restarted.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                        "document.extraction.pending-recovery.enabled", "true", "document.extraction.pending-recovery.group", group,
+                        "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
+                        "document.extraction.pending-recovery.min-idle-ms", "1000")));
+                restarted.registerBean(StringRedisTemplate.class, () -> redis);
+                restarted.registerBean(RedisExtractionWorker.class, () -> worker);
+                restarted.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
+                restarted.register(PendingExtractionRecovery.class);
+                restarted.refresh();
+                org.mockito.Mockito.verify(worker, org.mockito.Mockito.timeout(15000).atLeastOnce()).reserveMessage(
+                        org.mockito.ArgumentMatchers.eq(stream), org.mockito.ArgumentMatchers.eq(group), org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(owner), org.mockito.ArgumentMatchers.eq(attempt));
+                assertEquals(1, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+                assertEquals(1L, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));
+            }
+        } finally {
+            allowConfirmation.countDown(); container.stop(); executor.shutdown();
+            assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+            localFactory.destroy();
+        }
+        assertNull(failure.get());
+    }
+
     private static LettuceConnectionFactory redisFactory(String port) {
         var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
         var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
