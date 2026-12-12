@@ -4,6 +4,8 @@ import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.utils.IngestionJobIds;
 import com.mongodb.WriteConcern;
+import com.mongodb.ReadConcern;
+import com.mongodb.MongoException;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
 import java.util.List;
@@ -53,10 +55,31 @@ class PreparedRetryPublisher {
             }
             return true;
         } catch (RuntimeException error) {
+            if (unknownCommit(error)) {
+                try {
+                    if (confirmed(tenant, document, version, job, attempt, token)) return true;
+                } catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
+            }
             try { uncertain(tenant, document, version, job, attempt, token); }
             catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
             throw error;
         }
+    }
+
+    private boolean unknownCommit(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof MongoException mongoError
+                    && mongoError.hasErrorLabel("UnknownTransactionCommitResult")) return true;
+        }
+        return false;
+    }
+
+    private boolean confirmed(String tenant, String document, int version, String job, String attempt, String token) {
+        Document identity = intentIdentity(tenant, document, version, job, attempt)
+                .append("retryPublicationState", CONFIRMED).append("retryPublicationId", attempt)
+                .append("retryClaimToken", token);
+        return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).withReadConcern(ReadConcern.MAJORITY)
+                .find(identity).first() != null;
     }
 
     private boolean claim(String tenant, String document, int version, String job, String attempt, String token,

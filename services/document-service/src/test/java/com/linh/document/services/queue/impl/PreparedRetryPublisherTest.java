@@ -475,6 +475,68 @@ class PreparedRetryPublisherTest {
         assertNull(failure.get());
     }
 
+    @Test void unknownMongoConfirmationReconcilesCommittedIntentWithoutRepublishing() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-unknown-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String token = "claim-" + document;
+        fixture(tenant, document, job, attempt);
+        var uncertain = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            private int calls;
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                T result = super.execute(callback);
+                calls++;
+                if (calls == 2) {
+                    var error = new com.mongodb.MongoException("simulated lost confirmation response");
+                    error.addLabel("UnknownTransactionCommitResult");
+                    throw error;
+                }
+                return result;
+            }
+        };
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var recovering = new PreparedRetryPublisher(mongo, uncertain, queue);
+        assertTrue(recovering.publish(tenant, document, 1, job, attempt, token, 60000, 3000));
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("CONFIRMED", intent.getString("retryPublicationState"));
+        assertEquals(attempt, intent.getString("retryPublicationId"));
+        assertEquals("QUEUED", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        org.mockito.Mockito.verify(queue, org.mockito.Mockito.times(1)).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+        assertFalse(recovering.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
+    }
+
+    @Test void unresolvedMongoConfirmationNeverBecomesConfirmedOrReplays() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-unresolved-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        fixture(tenant, document, job, attempt);
+        var uncertain = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            private int calls;
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                calls++;
+                if (calls == 2) {
+                    var error = new com.mongodb.MongoException("simulated unresolved confirmation");
+                    error.addLabel("UnknownTransactionCommitResult");
+                    throw error;
+                }
+                return super.execute(callback);
+            }
+        };
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var recovering = new PreparedRetryPublisher(mongo, uncertain, queue);
+        assertThrows(com.mongodb.MongoException.class, () -> recovering.publish(tenant, document, 1, job, attempt,
+                "claim-" + document, 60000, 3000));
+        assertEquals("RECONCILIATION_REQUIRED", mongo.getCollection("extraction_publication_intents")
+                .find(new Document("_id", job)).first().getString("retryPublicationState"));
+        assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertFalse(recovering.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
+        org.mockito.Mockito.verify(queue, org.mockito.Mockito.times(1)).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+    }
+
     private static LettuceConnectionFactory redisFactory(String port) {
         var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
         var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
