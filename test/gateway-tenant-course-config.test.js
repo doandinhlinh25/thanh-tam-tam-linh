@@ -74,3 +74,27 @@ test('raw HTTPS client preserves targets, bounds bytes and keeps cookie/TLS cont
   assert.throws(() => requestGateway('/path\r\nBad'), /Invalid fixture/);
   assert.throws(() => requestGateway('/path', { rawStatuses: [200] }), /Only explicit boundary/);
 });
+
+test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on failed phases', () => {
+  const fixture = YAML.parse(read('infrastructure/gateway/test/compose.yaml'));
+  assert.notEqual(fixture.services['tenant-auth-probe'].networks.edge.ipv4_address, fixture.services.fault.networks.edge.ipv4_address);
+  assert.match(read('infrastructure/gateway/test/mongo-fault.js'), /appName: "gateway-tenant-service"/);
+  assert.match(read('infrastructure/gateway/test/mongo-fault.js'), /failCommands: \["aggregate"\]/);
+  const probe = read('test/gateway-tenant-course-auth-probe.mjs');
+  assert.match(probe, /timingSafeEqual/);
+  assert.match(probe, /armed && count === 2/);
+  assert.match(probe, /fetch\('http:\/\/auth-service:8080'/);
+  assert.doesNotMatch(probe, /console\.(log|error).*cookie/);
+  const script = read('scripts/gateway-auth.mjs');
+  assert.match(script, /"--profile", "test"/);
+  assert.match(script, /GATEWAY_TEST_ABORT_AFTER_PHASE/);
+  assert.match(script, /throw new Error\("Controlled fixture failure/);
+  assert.match(script, /com.docker.compose.project=/);
+  assert.match(script, /secretScan/);
+  const workflow = YAML.parse(read('.github/workflows/gateway-auth.yml'));
+  const steps = workflow.jobs['gateway-auth'].steps;
+  assert.ok(steps.some((step) => step.run?.includes('test/gateway-tenant-course-config.test.js')));
+  assert.ok(steps.some((step) => step.if === 'always()' && step.run?.includes('docker compose --profile test --project-name')));
+  const artifact = steps.find((step) => step.uses?.startsWith('actions/upload-artifact'));
+  assert.doesNotMatch(artifact.with.path, /\.env|key\.pem|tenant-session/);
+});
