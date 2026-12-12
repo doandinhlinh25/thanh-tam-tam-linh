@@ -1,6 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync, existsSync } = require('node:fs');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const YAML = require('yaml');
 const read = (path) => readFileSync(path, 'utf8');
 const kong = YAML.parse(read('infrastructure/gateway/kong/kong.yml'));
@@ -90,12 +93,13 @@ test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on 
   const script = read('scripts/gateway-auth.mjs');
   assert.match(script, /"--profile", "test"/);
   assert.match(script, /GATEWAY_TEST_ABORT_AFTER_PHASE/);
+  assert.match(script, /export async function prepareGatewayFixture\([\s\S]*?await rm\(directory, \{ recursive: true, force: true \}\)/);
   assert.match(script, /throw new Error\("Controlled fixture failure/);
   const runnerStart = script.indexOf('export async function runGatewayIntegration()');
   const abortValidation = script.indexOf('if (abortAfter && abortAfter !== "tenant-functional")', runnerStart);
   const dockerPreflight = script.indexOf('requireDocker();', runnerStart);
-  const projectDirectorySetup = script.indexOf('await mkdir(directory', runnerStart);
-  assert.ok(runnerStart >= 0 && abortValidation > runnerStart && abortValidation < dockerPreflight && dockerPreflight < projectDirectorySetup,
+  const fixtureSetup = script.indexOf('await prepareGatewayFixture(directory, env)', runnerStart);
+  assert.ok(runnerStart >= 0 && abortValidation > runnerStart && abortValidation < dockerPreflight && dockerPreflight < fixtureSetup,
     'Reject an invalid abort phase before Docker checks or fixture directory/secret creation');
   assert.match(script, /com.docker.compose.project=/);
   assert.match(script, /secretScan/);
@@ -105,4 +109,17 @@ test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on 
   assert.ok(steps.some((step) => step.if === 'always()' && step.run?.includes('docker compose --profile test --project-name')));
   const artifact = steps.find((step) => step.uses?.startsWith('actions/upload-artifact'));
   assert.doesNotMatch(artifact.with.path, /\.env|key\.pem|tenant-session/);
+});
+
+test('fixture setup removes generated files when OpenSSL cannot create TLS material', async () => {
+  const { prepareGatewayFixture } = await import('../scripts/gateway-auth.mjs');
+  const parent = await mkdtemp(join(tmpdir(), 'gateway-fixture-setup-'));
+  const directory = join(parent, 'duy-tam-gateway-fixture');
+  try {
+    await assert.rejects(prepareGatewayFixture(directory, { FIXTURE_TEST_SECRET: 'fixture-only-value' },
+      join(parent, 'missing-openssl')), /generated files were removed/);
+    assert.equal(existsSync(directory), false, 'failed setup must remove the generated fixture directory');
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
 });

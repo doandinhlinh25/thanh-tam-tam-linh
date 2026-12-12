@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID, randomInt } from "node:crypto";
-import { mkdir, writeFile, readFile, chmod } from "node:fs/promises";
+import { mkdir, writeFile, readFile, chmod, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { BlockList, isIP } from "node:net";
-import { resolve, join, isAbsolute } from "node:path";
+import { resolve, join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -44,6 +44,34 @@ function opensslBinary() {
   return process.env.OPENSSL_BIN || (process.platform === "win32" && existsSync(gitOpenSsl) ? gitOpenSsl : "openssl");
 }
 
+/** Create fixture secrets and TLS material, removing the generated directory on setup failure. */
+export async function prepareGatewayFixture(directory, env, binary = opensslBinary()) {
+  let directoryCreated = false;
+  try {
+    await mkdir(dirname(directory), { recursive: true });
+    await mkdir(directory, { mode: 0o700 });
+    directoryCreated = true;
+    await writeFile(join(directory, ".env"), Object.entries(env).map(([key, value]) => [key, value].join("=")).join("\n") + "\n", { mode: 0o600 });
+    const cert = spawnSync(binary, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+      "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem"),
+      "-subj", "/CN=kong", "-addext", "subjectAltName=DNS:kong,DNS:localhost,IP:127.0.0.1"],
+    { encoding: "utf8", windowsHide: true, timeout: 30000 });
+    if (cert.error || cert.status !== 0) throw new Error();
+    // Host directory remains 0700; individual readonly file mounts are readable by container users.
+    await chmod(join(directory, "key.pem"), 0o644);
+    await chmod(join(directory, "cert.pem"), 0o644);
+  } catch {
+    if (directoryCreated) {
+      try {
+        await rm(directory, { recursive: true, force: true });
+      } catch {
+        throw new Error("Gateway fixture setup failed and generated-file cleanup also failed");
+      }
+    }
+    throw new Error(directoryCreated ? "Gateway fixture setup failed; generated files were removed" : "Gateway fixture directory could not be created");
+  }
+}
+
 /** Run a unique fixture and remove only resources owned by that exact project. */
 export async function runGatewayIntegration() {
   const abortAfter = process.env.GATEWAY_TEST_ABORT_AFTER_PHASE;
@@ -52,7 +80,6 @@ export async function runGatewayIntegration() {
   const id = randomUUID().replaceAll("-", "").slice(0, 12);
   const project = "duy-tam-gateway-" + id;
   const directory = resolve(root, ".test-data", project);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
   const networkPrefix = `172.${randomInt(28, 32)}.${randomInt(20, 240)}`;
   const secret = () => randomBytes(32).toString("hex");
   const env = {
@@ -70,15 +97,7 @@ export async function runGatewayIntegration() {
     GATEWAY_TEST_PASSWORD: secret(), AUTH_REGISTRATION_ENABLED: "false"
   };
   const envFile = join(directory, ".env");
-  await writeFile(envFile, Object.entries(env).map(([key, value]) => [key, value].join("=")).join("\n") + "\n", { mode: 0o600 });
-  const cert = spawnSync(opensslBinary(), ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-    "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem"),
-    "-subj", "/CN=kong", "-addext", "subjectAltName=DNS:kong,DNS:localhost,IP:127.0.0.1"],
-  { encoding: "utf8", windowsHide: true, timeout: 30000 });
-  if (cert.error || cert.status !== 0) throw new Error("OpenSSL with SAN support is required; no TLS validation bypass is allowed");
-  // Host directory remains 0700; individual readonly file mounts are readable by container users.
-  await chmod(join(directory, "key.pem"), 0o644);
-  await chmod(join(directory, "cert.pem"), 0o644);
+  await prepareGatewayFixture(directory, env);
   const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout?.trim();
   const evidence = { project, commit: git(["rev-parse", "HEAD"]), dirty: Boolean(git(["status", "--porcelain"])),
     result: "RUNNING", phases: [], startedAt: new Date().toISOString() };
