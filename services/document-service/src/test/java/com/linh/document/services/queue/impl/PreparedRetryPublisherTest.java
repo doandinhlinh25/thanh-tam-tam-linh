@@ -417,6 +417,7 @@ class PreparedRetryPublisherTest {
                     "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
                     "document.extraction.pending-recovery.min-idle-ms", "1000")));
             context.registerBean(StringRedisTemplate.class, () -> redis);
+            context.registerBean(MongoTemplate.class, () -> localMongo);
             context.registerBean(RedisExtractionWorker.class, () -> worker);
             context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
             context.register(PendingExtractionRecovery.class);
@@ -447,20 +448,22 @@ class PreparedRetryPublisherTest {
             assertEquals(attempt, ledger.getString("reservationId"));
             assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
             context.close();
-            org.mockito.Mockito.clearInvocations(worker);
+            org.mockito.Mockito.clearInvocations(worker, processor);
+            var observedMongo = org.mockito.Mockito.spy(localMongo);
             try (var restarted = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
                 restarted.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
                         "document.extraction.pending-recovery.enabled", "true", "document.extraction.pending-recovery.group", group,
                         "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
                         "document.extraction.pending-recovery.min-idle-ms", "1000")));
                 restarted.registerBean(StringRedisTemplate.class, () -> redis);
+                restarted.registerBean(MongoTemplate.class, () -> observedMongo);
                 restarted.registerBean(RedisExtractionWorker.class, () -> worker);
                 restarted.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
                 restarted.register(PendingExtractionRecovery.class);
                 restarted.refresh();
-                org.mockito.Mockito.verify(worker, org.mockito.Mockito.timeout(15000).atLeastOnce()).reserveMessage(
-                        org.mockito.ArgumentMatchers.eq(stream), org.mockito.ArgumentMatchers.eq(group), org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(owner), org.mockito.ArgumentMatchers.eq(attempt));
+                org.mockito.Mockito.verify(observedMongo, org.mockito.Mockito.timeout(15000).atLeastOnce())
+                        .getCollection("extraction_message_attempts");
+                org.mockito.Mockito.verifyNoInteractions(processor);
                 assertEquals(1, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
                 assertEquals(1L, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));
             }

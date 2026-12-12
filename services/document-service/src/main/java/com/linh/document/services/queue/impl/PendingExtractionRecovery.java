@@ -1,6 +1,13 @@
 package com.linh.document.services.queue.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.constants.DocumentContract;
+import com.linh.document.repository.DocumentsRepository;
+import com.linh.document.repository.ExtractionAttemptsRepository;
+import java.util.UUID;
+import org.bson.Document;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import com.linh.document.services.extraction.impl.DocumentExtractionProcessor;
 import java.util.List;
 import org.slf4j.Logger;
@@ -28,14 +35,17 @@ class PendingExtractionRecovery {
     private static final long MIN_DELAY_MS = 1000;
     private static final long MAX_DELAY_MS = 300000;
     private static final int MAX_BATCH = 100;
+    private static final int PREPARED_EVENT_VERSION = 2;
     private final StringRedisTemplate redis;
+    private final MongoTemplate mongo;
+    private final ObjectMapper mapper = new ObjectMapper();
     private final RedisExtractionStreamListener listener;
     private final Consumer consumer;
     private final int batchSize;
     private final long minIdleMs;
     private String cursor;
 
-    PendingExtractionRecovery(StringRedisTemplate redis, RedisExtractionWorker worker, DocumentExtractionProcessor processor,
+    PendingExtractionRecovery(StringRedisTemplate redis, MongoTemplate mongo, RedisExtractionWorker worker, DocumentExtractionProcessor processor,
             @Value("${document.extraction.pending-recovery.group:}") String group,
             @Value("${document.extraction.pending-recovery.consumer:}") String owner,
             @Value("${document.extraction.pending-recovery.delay-ms:30000}") long delayMs,
@@ -46,7 +56,8 @@ class PendingExtractionRecovery {
             throw new IllegalArgumentException("Invalid pending recovery configuration");
         }
         this.redis = redis;
-        this.listener = new RedisExtractionStreamListener(worker, processor, group, owner);
+        this.mongo = mongo;
+        this.listener = new RedisExtractionStreamListener(worker, processor, group, owner + ":" + UUID.randomUUID());
         this.consumer = Consumer.from(group, owner);
         this.batchSize = batchSize;
         this.minIdleMs = minIdleMs;
@@ -79,7 +90,7 @@ class PendingExtractionRecovery {
                 try {
                     records = redis.<String, String>opsForStream().range(DocumentContract.INGEST_STREAM,
                             Range.closed(cursor, cursor));
-                    if (records != null && records.size() == 1) listener.onMessage(records.get(0));
+                    if (records != null && records.size() == 1 && eligible(records.get(0))) listener.onMessage(records.get(0));
                 } catch (RuntimeException error) {
                     LOGGER.warn("Pending extraction requires reconciliation: {}", error.getClass().getSimpleName());
                 }
@@ -87,6 +98,30 @@ class PendingExtractionRecovery {
             if (pending.size() < batchSize) cursor = null;
         } catch (RuntimeException error) {
             LOGGER.warn("Pending extraction scan unavailable: {}", error.getClass().getSimpleName());
+        }
+    }
+
+    private boolean eligible(MapRecord<String, String, String> message) {
+        try {
+            JsonNode event = mapper.readTree(message.getValue().get("payload"));
+            if (event == null || event.path("eventVersion").asInt() != PREPARED_EVENT_VERSION
+                    || !event.path("documentVersion").isInt()) return false;
+            String job = event.path("jobId").asText();
+            String tenant = event.path("tenantId").asText();
+            String document = event.path("documentId").asText();
+            String attempt = event.path("attemptId").asText();
+            int version = event.path("documentVersion").asInt();
+            Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("preparedAttemptId", attempt);
+            Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document(identity)
+                    .append("registration", "D03_REGISTERED")
+                    .append("state", new Document("$in", List.of("REGISTERED", "RETRY_WAIT")))).first();
+            if (ledger == null) return false;
+            return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document(identity)
+                    .append("retryPublicationId", attempt).append("retryPublicationState", "CONFIRMED")).first() != null;
+        } catch (RuntimeException | java.io.IOException error) {
+            LOGGER.warn("Pending extraction identity needs reconciliation: {}", error.getClass().getSimpleName());
+            return false;
         }
     }
 }
