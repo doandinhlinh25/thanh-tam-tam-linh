@@ -6,6 +6,7 @@ import com.linh.document.constants.DocumentContract;
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import java.util.UUID;
+import java.math.BigInteger;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import com.linh.document.services.extraction.impl.DocumentExtractionProcessor;
@@ -21,6 +22,9 @@ import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.PendingMessage;
 import org.springframework.data.redis.connection.stream.PendingMessages;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -36,6 +40,7 @@ class PendingExtractionRecovery {
     private static final long MAX_DELAY_MS = 300000;
     private static final int MAX_BATCH = 100;
     private static final int PREPARED_EVENT_VERSION = 2;
+    private static final BigInteger MAX_SEQUENCE = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private final StringRedisTemplate redis;
     private final MongoTemplate mongo;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -88,9 +93,10 @@ class PendingExtractionRecovery {
                 cursor = entry.getIdAsString();
                 if (entry.getElapsedTimeSinceLastDelivery().toMillis() < minIdleMs) continue;
                 try {
-                    records = redis.<String, String>opsForStream().range(DocumentContract.INGEST_STREAM,
-                            Range.closed(cursor, cursor));
-                    if (records != null && records.size() == 1 && eligible(records.get(0))) listener.onMessage(records.get(0));
+                    records = redis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(1),
+                            StreamOffset.create(DocumentContract.INGEST_STREAM, ReadOffset.from(previousId(cursor))));
+                    if (records != null && records.size() == 1 && cursor.equals(records.get(0).getId().getValue())
+                            && eligible(records.get(0))) listener.onMessage(records.get(0));
                 } catch (RuntimeException error) {
                     LOGGER.warn("Pending extraction requires reconciliation: {}", error.getClass().getSimpleName());
                 }
@@ -99,6 +105,19 @@ class PendingExtractionRecovery {
         } catch (RuntimeException error) {
             LOGGER.warn("Pending extraction scan unavailable: {}", error.getClass().getSimpleName());
         }
+    }
+
+    private String previousId(String id) {
+        String[] parts = id.split("-", -1);
+        if (parts.length != 2) throw new IllegalArgumentException("Invalid stream identity");
+        BigInteger milliseconds = new BigInteger(parts[0]);
+        BigInteger sequence = new BigInteger(parts[1]);
+        if (milliseconds.signum() < 0 || sequence.signum() < 0 || sequence.compareTo(MAX_SEQUENCE) > 0) {
+            throw new IllegalArgumentException("Invalid stream identity");
+        }
+        if (sequence.signum() > 0) return milliseconds + "-" + sequence.subtract(BigInteger.ONE);
+        if (milliseconds.signum() > 0) return milliseconds.subtract(BigInteger.ONE) + "-" + MAX_SEQUENCE;
+        throw new IllegalArgumentException("Invalid stream identity");
     }
 
     private boolean eligible(MapRecord<String, String, String> message) {

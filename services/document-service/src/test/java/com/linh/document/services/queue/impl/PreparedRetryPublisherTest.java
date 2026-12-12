@@ -553,6 +553,13 @@ class PreparedRetryPublisherTest {
         var localFactory = new SimpleMongoClientDatabaseFactory(uri);
         var localMongo = new MongoTemplate(localFactory);
         var localTransactions = new TransactionTemplate(new MongoTransactionManager(localFactory));
+        var restrictedFactory = restrictedWorker("d03-test-worker-" + document, UUID.randomUUID().toString());
+        var restrictedRedis = new StringRedisTemplate(restrictedFactory);
+        restrictedRedis.afterPropertiesSet();
+        assertThrows(RuntimeException.class, () -> restrictedRedis.opsForStream().range(DocumentContract.INGEST_STREAM,
+                org.springframework.data.domain.Range.unbounded()));
+        assertThrows(RuntimeException.class, () -> restrictedRedis.opsForStream().pending("document-ingestion-dlq", group));
+        assertThrows(RuntimeException.class, () -> restrictedRedis.opsForStream().pending("document-extraction-security-quarantine", group));
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
                 .region(software.amazon.awssdk.regions.Region.US_EAST_1)
                 .credentialsProvider(software.amazon.awssdk.auth.credentials.StaticCredentialsProvider.create(
@@ -627,7 +634,7 @@ class PreparedRetryPublisherTest {
                         "document.extraction.pending-recovery.enabled", "true", "document.extraction.pending-recovery.group", group,
                         "document.extraction.pending-recovery.consumer", owner, "document.extraction.pending-recovery.delay-ms", "1000",
                         "document.extraction.pending-recovery.min-idle-ms", "1000")));
-                context.registerBean(StringRedisTemplate.class, () -> redis);
+                context.registerBean(StringRedisTemplate.class, () -> restrictedRedis);
                 context.registerBean(MongoTemplate.class, () -> localMongo);
                 context.registerBean(RedisExtractionWorker.class, () -> worker);
                 context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
@@ -672,9 +679,29 @@ class PreparedRetryPublisherTest {
             executor.shutdown();
             assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
             s3.close();
+            restrictedFactory.destroy();
             localFactory.destroy();
         }
         assertNull(failure.get());
+    }
+
+    private static LettuceConnectionFactory restrictedWorker(String user, String password) {
+        try (var connection = redisFactory.getConnection()) {
+            String[] arguments = {"SETUSER", user, "on", "resetpass", ">" + password, "resetkeys", "resetchannels",
+                    "-@all", "+ping", "+hello", "+client|setinfo", "+xpending", "+xreadgroup",
+                    "%RW~" + DocumentContract.INGEST_STREAM};
+            byte[][] encoded = new byte[arguments.length][];
+            for (int index = 0; index < arguments.length; index++) encoded[index] = arguments[index].getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            connection.execute("ACL", encoded);
+        }
+        var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(System.getenv("P03_REDIS_PORT")));
+        configuration.setUsername(user);
+        configuration.setPassword(org.springframework.data.redis.connection.RedisPassword.of(password));
+        var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
+        var result = new LettuceConnectionFactory(configuration, client);
+        result.setShareNativeConnection(false);
+        result.afterPropertiesSet();
+        return result;
     }
 
     private static LettuceConnectionFactory redisFactory(String port) {
