@@ -12,8 +12,10 @@ services:
         printf '%s' "$$MONGO_REPLICA_KEY" > /tmp/replica-key
         chmod 400 /tmp/replica-key
         chown mongodb:mongodb /tmp/replica-key
-        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet gateway-rs --bind_ip_all --keyFile /tmp/replica-key --wiredTigerCacheSizeGB 0.25
-    volumes: [mongo-data:/data/db]
+        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet gateway-rs --bind_ip_all --keyFile /tmp/replica-key --wiredTigerCacheSizeGB 0.25 --setParameter enableTestCommands=1
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-fault.js:/bootstrap/mongo-fault.js:ro
     networks: [database]
     healthcheck:
       test: [CMD-SHELL, 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''quit(db.adminCommand({ping:1}).ok ? 0 : 1)''']
@@ -30,6 +32,8 @@ services:
       MONGO_PASSWORD: ${MONGO_PASSWORD}
       AUTH_MONGO_USERNAME: ${AUTH_MONGO_USERNAME}
       AUTH_MONGO_PASSWORD: ${AUTH_MONGO_PASSWORD}
+      TENANT_MONGO_USERNAME: ${TENANT_MONGO_USERNAME}
+      TENANT_MONGO_PASSWORD: ${TENANT_MONGO_PASSWORD}
     entrypoint: [mongosh, --quiet, --nodb, --file, /bootstrap/mongo-init.js]
     volumes: [./mongo-init.js:/bootstrap/mongo-init.js:ro]
     networks: [database]
@@ -59,6 +63,32 @@ services:
     networks:
       edge:
         ipv4_address: ${GATEWAY_TEST_AUTH_IP}
+      database: {}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  tenant-service:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    command: [npm, run, start, --workspace, '@saas/tenant-service']
+    depends_on:
+      auth-service: {condition: service_healthy}
+      mongo-init: {condition: service_completed_successfully}
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      MONGODB_URI: mongodb://${TENANT_MONGO_USERNAME}:${TENANT_MONGO_PASSWORD}@mongo:27017/tenant_gateway?authSource=tenant_gateway&replicaSet=gateway-rs&appName=gateway-tenant-service
+      AUTH_SERVICE_URL: ${GATEWAY_TEST_TENANT_AUTH_URL:-http://auth-service:8080}
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN}
+      ALLOWED_ORIGINS: https://kong:8443
+      APP_URL: https://kong:8443
+      DASHBOARD_ENABLED: "false"
+    networks:
+      edge:
+        ipv4_address: ${GATEWAY_TEST_TENANT_IP}
       database: {}
     healthcheck:
       test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
@@ -104,6 +134,7 @@ services:
       retries: 40
     depends_on:
       auth-service: {condition: service_healthy}
+      tenant-service: {condition: service_healthy}
       opa: {condition: service_started}
 
   opa:
@@ -134,8 +165,11 @@ services:
       GATEWAY_TEST_CLIENT2_IP: ${GATEWAY_TEST_CLIENT2_IP}
       GATEWAY_TEST_PASSWORD: ${GATEWAY_TEST_PASSWORD}
       GATEWAY_TEST_NODE: "1"
+      TENANT_MONGODB_URI: mongodb://${TENANT_MONGO_USERNAME}:${TENANT_MONGO_PASSWORD}@mongo:27017/tenant_gateway?authSource=tenant_gateway&replicaSet=gateway-rs
+      GATEWAY_TEST_CONTROL_TOKEN: ${GATEWAY_TEST_CONTROL_TOKEN}
     volumes: &runner-volumes
       - ../../../test:/app/test:ro
+      - ../../../contracts:/app/contracts:ro
       - ../kong/kong.yml:/run/production-kong.yml:ro
       - ${GATEWAY_TEST_DATA}/cert.pem:/run/ca.pem:ro
     networks:
@@ -154,6 +188,16 @@ services:
     networks:
       edge:
         ipv4_address: ${GATEWAY_TEST_CLIENT2_IP}
+    profiles: [test]
+
+  tenant-auth-probe:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    command: [node, /app/test/gateway-tenant-course-auth-probe.mjs]
+    environment:
+      GATEWAY_TEST_NODE: "1"
+      GATEWAY_TEST_CONTROL_TOKEN: ${GATEWAY_TEST_CONTROL_TOKEN}
+    volumes: ['../../../test:/app/test:ro']
+    networks: [edge]
     profiles: [test]
 
 networks:
