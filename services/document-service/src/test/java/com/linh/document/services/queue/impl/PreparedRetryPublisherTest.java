@@ -248,6 +248,49 @@ class PreparedRetryPublisherTest {
         } finally { s3.close(); }
     }
 
+    @Test void configuredDispatcherAutomaticallyPublishesPreparedRetry() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-dispatch-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "retry-dispatch-" + document;
+        String isolatedUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI").replace("/d03_pages_fixture", "/d03_dispatch_" + document.replace("-", ""));
+        var isolatedFactory = new SimpleMongoClientDatabaseFactory(isolatedUri);
+        var isolatedMongo = new MongoTemplate(isolatedFactory);
+        var isolatedTransactions = new TransactionTemplate(new MongoTransactionManager(isolatedFactory));
+        fixture(isolatedMongo, isolatedTransactions, tenant, document, job, attempt);
+        var isolatedPublisher = new PreparedRetryPublisher(isolatedMongo, isolatedTransactions,
+                new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                    "document.prepared-retry.dispatch.enabled", "true", "document.prepared-retry.dispatch.delay-ms", "1000")));
+            context.registerBean(MongoTemplate.class, () -> isolatedMongo);
+            context.registerBean(PreparedRetryPublisher.class, () -> isolatedPublisher);
+            context.register(PreparedRetryDispatcher.class);
+            context.refresh();
+            var records = redis.<String, String>opsForStream().read(Consumer.from(group, "reader"),
+                    StreamReadOptions.empty().count(1).block(Duration.ofSeconds(15)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+            assertNotNull(records);
+            assertEquals(1, records.size());
+            assertTrue(records.get(0).getValue().get("payload").contains(attempt));
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            Document intent;
+            do {
+                intent = isolatedMongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+                if ("CONFIRMED".equals(intent.getString("retryPublicationState"))) break;
+                Thread.sleep(25);
+            } while (System.nanoTime() < deadline);
+            assertEquals("CONFIRMED", intent.getString("retryPublicationState"));
+            assertEquals(attempt, intent.getString("retryPublicationId"));
+            assertEquals("QUEUED", isolatedMongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+            assertEquals(0, isolatedMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally { isolatedFactory.destroy(); }
+    }
+
     private static LettuceConnectionFactory redisFactory(String port) {
         var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
         var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
@@ -258,6 +301,10 @@ class PreparedRetryPublisherTest {
     }
 
     private void fixture(String tenant, String document, String job, String attempt) {
+        fixture(mongo, transactions, tenant, document, job, attempt);
+    }
+
+    private void fixture(MongoTemplate mongo, TransactionTemplate transactions, String tenant, String document, String job, String attempt) {
         mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", tenant)
                 .append("documentVersion", 1).append("status", "FAILED"));
         mongo.getCollection("ingestion_jobs").insertOne(new Document("_id", job).append("tenantId", tenant)
