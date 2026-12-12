@@ -129,7 +129,11 @@ export async function runGatewayIntegration() {
       evidence.phases.push({ name, result: "FAIL", durationMs: Date.now() - started });
       throw error;
     }
-    if (abortAfter === name) throw new Error("Controlled fixture failure after " + name);
+    if (abortAfter === name) {
+      evidence.controlledFailureAfter = name;
+      evidence.phases.push({ name: "controlled-failure", result: "INJECTED_FAILURE" });
+      throw new Error("Controlled fixture failure after " + name);
+    }
   };
   const tenantPhase = (name) => phase(name, "gateway-tenant-course.e2e.mjs");
   const restartTenant = () => docker(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "90", "tenant-service"]);
