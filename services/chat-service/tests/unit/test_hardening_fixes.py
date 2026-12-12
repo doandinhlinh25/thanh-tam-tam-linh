@@ -276,3 +276,69 @@ def test_settings_masks_secrets_and_matches_retrieval_port():
     assert "super-secret-auth-key" not in rendered
     assert cfg.RETRIEVAL_SERVICE_URL == "http://localhost:8002"
 
+
+def test_partial_answer_with_refusal_disclaimer_is_not_discarded():
+    from app.ai.answer_parser import parse_answer
+    from app.ai.answer_validator import AnswerValidator
+
+    validator = AnswerValidator()
+
+    hc05_answer = (
+        "Dựa trên tài liệu được cung cấp, constructor injection làm cho các cộng tác viên "
+        "bắt buộc (required collaborators) hiển thị rõ trong constructor của một kiểu dữ liệu [1]. "
+        "Tài liệu không đề cập đến hiệu năng runtime [1]."
+    )
+    hc05_context = (
+        "[1] Source: Synthetic Architecture Notes (Page 2)\n"
+        "Content: Constructor injection makes required collaborators visible in a type's constructor. "
+        "The document does not discuss runtime performance."
+    )
+    parsed_hc05 = parse_answer(hc05_answer, 1)
+    assert parsed_hc05.semantic_refusal is False
+    assert parsed_hc05.citation_indices == (1,)
+    assert validator.validate(parsed_hc05.text, hc05_context) is True
+
+    q002_answer = (
+        "Việc cung cấp phụ thuộc từ bên ngoài giúp tường minh hóa các phụ thuộc và cho phép "
+        "người gọi cung cấp các đối tượng giả (test doubles) để kiểm thử [2]. "
+        "*(Lưu ý: Các tài liệu được cung cấp không đề cập chi tiết cụ thể về tác động riêng biệt "
+        'đến "coupling" trong trường hợp này [2]).*'
+    )
+    q002_context = (
+        "[2] Source: Dependency Guide (Page 1)\n"
+        "Content: Supplying dependencies externally makes them explicit and lets callers supply test doubles."
+    )
+    parsed_q002 = parse_answer(q002_answer, 2)
+    assert parsed_q002.semantic_refusal is False
+    assert parsed_q002.citation_indices == (2,)
+    assert validator.validate(parsed_q002.text, q002_context) is True
+
+    # Full refusals (single sentence or apology-led) remain semantic_refusal=True
+    assert parse_answer("Không đủ thông tin [1].", 1).semantic_refusal is True
+    assert (
+        parse_answer(
+            "Xin lỗi, tài liệu không chứa thông tin về câu hỏi này. Phần này không có trong nguồn [1].",
+            1,
+        ).semantic_refusal
+        is True
+    )
+
+
+def test_cross_lingual_vietnamese_answer_against_english_chunk_validates():
+    from app.ai.answer_validator import AnswerValidator
+
+    validator = AnswerValidator()
+    en_context = (
+        "[1] Source: Guide (Page 3)\n"
+        "Content: Accumulated debt can increase maintenance cost because engineers need more context, "
+        "work around brittle assumptions, and spend longer validating changes."
+    )
+    faithful_vi = (
+        "Nợ tích lũy có thể khiến việc bảo trì và xác minh thay đổi tốn nhiều thời gian hơn "
+        "vì các kỹ sư cần nhiều bối cảnh hơn và phải xử lý các giả định dễ vỡ [1]."
+    )
+    assert validator.validate(faithful_vi, en_context) is True
+
+    disjoint_vi = "Hôm nay thời tiết rất đẹp và xe buýt chạy rất nhanh trên cao tốc [1]."
+    assert validator.validate(disjoint_vi, en_context) is False
+

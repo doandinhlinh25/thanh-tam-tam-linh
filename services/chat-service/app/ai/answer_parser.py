@@ -14,11 +14,31 @@ class ParsedAnswer:
 
 
 _BRACKET_CHARS = re.compile(r"[\[\]【】［］]")
+_APOLOGY_PREFIXES = (
+    "xin lỗi",
+    "rất tiếc",
+    "tôi không thể trả lời",
+    "tôi không biết",
+)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
 def _is_refusal(text: str) -> bool:
     folded = text.casefold()
     return any(marker in folded for marker in AnswerValidator.REFUSAL_INDICATORS)
+
+
+def _is_cited_refusal(text: str, token_pattern: re.Pattern[str]) -> bool:
+    if not _is_refusal(text):
+        return False
+    leading = text.lstrip(" \t\r\n*_-—–\"'“”‘’([")
+    if leading.casefold().startswith(_APOLOGY_PREFIXES):
+        return True
+    sentences = [s.strip() for s in _SENTENCE_SPLIT.split(text.strip()) if s.strip()]
+    for sentence in sentences:
+        if not _is_refusal(sentence) and token_pattern.search(sentence) is not None:
+            return False
+    return True
 
 
 def parse_answer(raw: str, candidate_count: int) -> ParsedAnswer:
@@ -61,8 +81,7 @@ def parse_answer(raw: str, candidate_count: int) -> ParsedAnswer:
                     raise ValueError("invalid citation range")
                 values = list(range(start, end + 1))
             indices.extend(value for value in values if value not in indices)
-    refusal = _is_refusal(text)
-    if refusal:
+    if _is_cited_refusal(text, token_pattern):
         return ParsedAnswer(text=text, citation_indices=(), semantic_refusal=True)
     if not indices or any(index < 1 or index > candidate_count for index in indices):
         raise ValueError("citation is absent or out of range")
