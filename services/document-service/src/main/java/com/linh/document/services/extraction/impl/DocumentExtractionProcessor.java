@@ -84,6 +84,13 @@ public class DocumentExtractionProcessor {
             commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages);
         }
         catch (RuntimeException error) {
+            if (hasUnknownCommit(error)) {
+                try {
+                    var outcome = commits.reconcileCommitted(tenant, documentId, version, jobId, token, owner, fence);
+                    if (outcome == ExtractionCommitService.CommitResolution.COMMITTED_ELIGIBLE) return true;
+                    if (outcome == ExtractionCommitService.CommitResolution.COMMITTED_INELIGIBLE) return false;
+                } catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
+            }
             record(attempt, hasUnknownCommit(error) ? "COMMIT_OUTCOME_UNKNOWN" : "COMMIT_UNRESOLVED", error);
             throw error;
         }
