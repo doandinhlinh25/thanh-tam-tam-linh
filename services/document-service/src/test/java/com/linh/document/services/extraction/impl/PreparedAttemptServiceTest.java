@@ -57,6 +57,9 @@ class PreparedAttemptServiceTest {
                 new Document("$set", new Document("status", "QUEUED")));
         mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job),
                 new Document("$set", new Document("status", "QUEUED")));
+        // Explicit fixture confirmation: no Redis durability claim is made by this repository test.
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
+                new Document("$set", new Document("retryPublicationState", "CONFIRMED").append("retryPublicationId", attempt)));
         Document granted = reservation.reservePreparedWithSource(tenant, document, 1, job, "worker", attempt,
                 60000, 5000, 5, "document-ingestion", "prepared-" + document, "1-0").orElseThrow();
         assertEquals(3, granted.getInteger("attemptCount"));

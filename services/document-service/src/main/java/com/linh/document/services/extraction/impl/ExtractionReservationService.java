@@ -201,6 +201,13 @@ public class ExtractionReservationService {
                 }
                 return existing;
             }
+            if (preparedRequired) {
+                Document publication = new Document("_id", job).append("tenantId", tenant)
+                        .append("documentId", document).append("documentVersion", version)
+                        .append("preparedAttemptId", reservationId).append("retryPublicationId", reservationId)
+                        .append("retryPublicationState", "CONFIRMED");
+                if (mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(publication).first() == null) return null;
+            }
             Document previous = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                     .find(new Document(identity).append("reservationHistory.reservationId", reservationId)).first();
             if (previous != null) throw new IllegalStateException("Reservation requires reconciliation");

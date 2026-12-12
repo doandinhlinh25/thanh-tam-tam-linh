@@ -394,3 +394,13 @@ The final loop-style adjustment is validated by targeted log `automatic-dispatch
 Resource `d03-authority-provenance-evidence`: D03 execution agent, `<WORKSPACE_ROOT>/backups/d03-listener-d2b1f00/authority-provenance-targeted.log` and `authority-provenance-regression.log`, synthetic sandbox test logs, KEEP pending separate cleanup approval.
 
 Full feature-branch Document Service regression on parent `2fdfdcb` plus D03 provenance diff: **148 tests, 0 failures, 0 errors, 0 skipped**, with isolated MongoDB, Redis AOF/no-AOF and MinIO. This does not include main compatibility.
+
+## Early prepared-retry delivery — PARTIAL
+
+`ExtractionReservationService` now checks the matching tenant/document/version/job/attempt publication intent for `retryPublicationState=CONFIRMED` and the same stable retry publication identity inside the reservation transaction before allocating a new prepared reservation. An event delivered while XADD has completed but MongoDB confirmation is pending returns without changing the attempt ledger or granting ownership. An existing current reservation follows the existing ownership/fencing reconciliation path. No ACK is introduced.
+
+`PreparedRetryPublisherTest.earlyStreamDeliveryWaitsForDurableConfirmation` starts an actual Redis listener before the publisher and uses latches after real XADD/WAITAOF and before MongoDB confirmation. It verifies delivery in that window leaves the attempt PREPARED, count zero and message pending without listener error; after confirmation it explicitly redelivers the pending entry and verifies the same attempt is reserved once with fencing 1 and remains unacknowledged. The redelivery is manual test control, not automatic pending recovery; no PDF extraction or fairness claim is made by this test. The barrier is at the application boundary, not network response loss. Repository and listener unit fixtures that intentionally simulate QUEUED now explicitly simulate retry confirmation as well; they do not provide Redis durability evidence. Targeted suite: **5/0/0/0**, log `<WORKSPACE_ROOT>/backups/d03-listener-d2b1f00/early-delivery-targeted.log`, retained by D03 execution agent pending separate cleanup approval.
+
+F04 remains PARTIAL: automatic pending recovery, early-delivery fairness, unknown confirmation recovery, process restart and network-level faults remain open. M05 remains PARTIAL; matrix counts unchanged: 0 PASS, 11 PARTIAL, 97 UNVERIFIED, 0 FAIL, 0 BLOCKED.
+
+Full feature-branch Document Service regression on parent `68dbe58` plus early-delivery guard: **149 tests, 0 failures, 0 errors, 0 skipped**, with isolated MongoDB, Redis AOF/no-AOF and MinIO; log `early-delivery-regression.log` is retained in the existing D03 test-evidence resource.

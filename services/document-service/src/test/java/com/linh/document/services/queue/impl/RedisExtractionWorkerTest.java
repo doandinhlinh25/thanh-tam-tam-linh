@@ -89,6 +89,9 @@ class RedisExtractionWorkerTest {
         assertTrue(prepared.prepare("t", id, 1, job, attempt, "actor", "key"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "QUEUED")));
         mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        // Explicit fixture confirmation; this listener test does not exercise the Redis publisher.
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
+                new Document("$set", new Document("retryPublicationState", "CONFIRMED").append("retryPublicationId", attempt)));
         String payload = MAPPER.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 2,
                 "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
         redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));

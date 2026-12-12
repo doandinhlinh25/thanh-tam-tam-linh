@@ -291,6 +291,76 @@ class PreparedRetryPublisherTest {
         } finally { isolatedFactory.destroy(); }
     }
 
+    @Test void earlyStreamDeliveryWaitsForDurableConfirmation() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "early-retry-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "early-retry-" + document;
+        String owner = "worker-" + document;
+        fixture(tenant, document, job, attempt);
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var afterRedis = new java.util.concurrent.CountDownLatch(1);
+        var allowConfirmation = new java.util.concurrent.CountDownLatch(1);
+        var delivered = new java.util.concurrent.CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        org.mockito.Mockito.doAnswer(call -> {
+            boolean durable = (boolean) call.callRealMethod();
+            afterRedis.countDown();
+            if (!allowConfirmation.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("confirmation barrier timeout");
+            return durable;
+        }).when(queue).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+        var delayedPublisher = new PreparedRetryPublisher(mongo, transactions, queue);
+        var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
+                new ExtractionReservationService(mongo, transactions), new ObjectMapper(), new ExtractionMessageAuditRepository(mongo));
+        var listener = new RedisExtractionStreamListener(worker, group, owner);
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(Duration.ofMillis(100)).executor(executor)
+                .errorHandler(error -> failure.compareAndSet(null, error))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+        container.receive(Consumer.from(group, owner), StreamOffset.create(stream, ReadOffset.lastConsumed()), message -> {
+            try { listener.onMessage(message); } catch (Throwable error) { failure.compareAndSet(null, error); }
+            finally { delivered.countDown(); }
+        });
+        try (var publishing = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            container.start();
+            var publication = publishing.submit(() -> delayedPublisher.publish(tenant, document, 1, job, attempt,
+                    "claim-" + document, 60000, 3000));
+            try {
+                assertTrue(afterRedis.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(delivered.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertNull(failure.get());
+                assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+                assertEquals("PREPARED", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
+                assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            } finally { allowConfirmation.countDown(); }
+            assertTrue(publication.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            container.stop();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertNull(failure.get());
+            var pending = redis.<String, String>opsForStream().read(Consumer.from(group, owner),
+                    StreamReadOptions.empty().count(1), StreamOffset.create(stream, ReadOffset.from("0-0")));
+            assertNotNull(pending); assertEquals(1, pending.size());
+            listener.onMessage(pending.get(0));
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            assertEquals(attempt, ledger.getString("reservationId"));
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally {
+            allowConfirmation.countDown();
+            container.stop();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
     private static LettuceConnectionFactory redisFactory(String port) {
         var configuration = new RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
         var client = LettuceClientConfiguration.builder().clientOptions(ClientOptions.builder().autoReconnect(false).build()).build();
