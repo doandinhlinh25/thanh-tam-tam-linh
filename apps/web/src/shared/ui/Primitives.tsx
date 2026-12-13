@@ -115,7 +115,7 @@ export function StatCard({
     <article className="stat-card">
       <div className={`stat-icon stat-${tone}`}><Icon name={icon} size={19} /></div>
       <p className="stat-label">{label}</p>
-      <div className="stat-value-row"><strong>{value}</strong><span className="stat-hint"><Icon name="trend" size={13} />{hint}</span></div>
+      <div className="stat-value-row"><strong>{value}</strong>{hint && <span className="stat-hint"><Icon name="trend" size={13} />{hint}</span>}</div>
     </article>
   );
 }
@@ -137,6 +137,11 @@ export function Modal({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = `dialog-title-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const dismiss = () => {
+    // Close before a consumer unmounts the dialog so native focus restoration runs.
+    if (dialogRef.current?.open) dialogRef.current.close();
+    onClose();
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -150,12 +155,13 @@ export function Modal({
       ref={dialogRef}
       className={`modal modal-${size}`}
       aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); dismiss(); }}
       onClose={onClose}
-      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}
     >
       <div className="modal-header">
         <div><h2 id={titleId}>{title}</h2>{description && <p>{description}</p>}</div>
-        <button className="icon-button" type="button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
+        <button className="icon-button" type="button" aria-label="Đóng hộp thoại" onClick={dismiss}><Icon name="close" /></button>
       </div>
       <div className="modal-content">{children}</div>
     </dialog>
