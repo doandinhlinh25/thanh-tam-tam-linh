@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.repository.DocumentsRepository;
@@ -105,5 +106,47 @@ class DeadLetterPublicationDispatcherTest {
         assertTrue(redis.<String, String>opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
                 Range.closed("-", "+")).stream().noneMatch(record -> record.getValue().containsKey("identity")
                         && record.getValue().get("identity").equals("identity-" + job)));
+    }
+
+    @Test
+    void expiredDeadLetterClaimRecoversAfterRedisOutage() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String job = "job-recovery-" + suffix;
+        String identity = "dlq-recovery-" + suffix;
+        Document source = new Document("namespace", "document-service").append("stream", "document-ingestion")
+                .append("group", "dlq-recovery-group-" + suffix).append("messageId", "4-0");
+        Document obligation = new Document("identity", identity).append("state", "PENDING")
+                .append("reason", "RETRY_EXHAUSTED").append("source", source).append("tenantId", "tenant-" + suffix)
+                .append("documentId", "document-" + suffix).append("documentVersion", 1).append("jobId", job)
+                .append("reservationId", "reservation-" + suffix).append("fencingToken", 5L)
+                .append("createdAt", new java.util.Date());
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job)
+                .append("deadLetterPublication", obligation));
+
+        var unavailableFactory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(HOST, 1),
+                LettuceClientConfiguration.builder().clientOptions(
+                        io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build());
+        unavailableFactory.setShareNativeConnection(false);
+        unavailableFactory.afterPropertiesSet();
+        try {
+            var unavailableRedis = new StringRedisTemplate(unavailableFactory);
+            unavailableRedis.afterPropertiesSet();
+            var unavailableDispatcher = new DeadLetterPublicationDispatcher(mongo, unavailableRedis,
+                    new ObjectMapper(), 10, 1000, 100);
+            assertThrows(RuntimeException.class, () -> unavailableDispatcher.dispatchPending(10));
+        } finally {
+            unavailableFactory.destroy();
+        }
+        Document claimed = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
+        assertEquals("CLAIMED", claimed.get("deadLetterPublication", Document.class).getString("state"));
+        Thread.sleep(1100L);
+        var recovery = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 1000, 3000);
+        assertTrue(recovery.dispatchPending(10) >= 1);
+        Document recovered = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
+        assertEquals("CONFIRMED", recovered.get("deadLetterPublication", Document.class).getString("state"));
+        assertEquals(2L, ((Number) recovered.get("deadLetterPublication", Document.class).get("claimFence")).longValue());
+        assertEquals(1L, redis.<String, String>opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
+                Range.closed("-", "+")).stream()
+                .filter(record -> identity.equals(record.getValue().get("identity"))).count());
     }
 }
