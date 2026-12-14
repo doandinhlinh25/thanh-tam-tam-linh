@@ -19,15 +19,17 @@ for (let attempt = 0; attempt < 90 && !ready; attempt++) {
 if (!ready) throw new Error("Fixture Mongo primary not ready");
 const connection = new Mongo("mongodb://mongo:27017/?directConnection=true");
 connection.getDB("admin").auth(process.env.MONGO_USERNAME, process.env.MONGO_PASSWORD);
-const database = connection.getDB("auth_gateway");
-const existing = database.getUser(process.env.AUTH_MONGO_USERNAME);
-if (!existing) {
-  database.createUser({ user: process.env.AUTH_MONGO_USERNAME, pwd: process.env.AUTH_MONGO_PASSWORD,
-    roles: [{ role: "readWrite", db: "auth_gateway" }] });
-} else if (existing.roles.length !== 1 || existing.roles[0].role !== "readWrite" || existing.roles[0].db !== "auth_gateway") {
-  throw new Error("Fixture application roles differ; refusing existing broad credentials");
+for (const [name, username, password] of [
+  ["auth_gateway", process.env.AUTH_MONGO_USERNAME, process.env.AUTH_MONGO_PASSWORD],
+  ["tenant_gateway", process.env.TENANT_MONGO_USERNAME, process.env.TENANT_MONGO_PASSWORD]
+]) {
+  const database = connection.getDB(name);
+  const existing = database.getUser(username);
+  if (!existing) database.createUser({ user: username, pwd: password, roles: [{ role: "readWrite", db: name }] });
+  else if (existing.roles.length !== 1 || existing.roles[0].role !== "readWrite" || existing.roles[0].db !== name)
+    throw new Error("Fixture application roles differ; refusing existing broad credentials");
+  const verification = new Mongo("mongodb://mongo:27017/?directConnection=true");
+  verification.getDB(name).auth(username, password);
+  verification.getDB(name).getCollection("readiness_probe").findOne({});
 }
-const verification = new Mongo("mongodb://mongo:27017/?directConnection=true");
-verification.getDB("auth_gateway").auth(process.env.AUTH_MONGO_USERNAME, process.env.AUTH_MONGO_PASSWORD);
-verification.getDB("auth_gateway").getCollection("readiness_probe").findOne({});
 print("Gateway fixture Mongo application account ready");

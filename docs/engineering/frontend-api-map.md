@@ -6,17 +6,18 @@ This map describes the current React demo and checked-in contracts. “Mock-only
 
 PR 2A adds [`tenant-course.v1.yaml`](../../contracts/openapi/tenant-course.v1.yaml)
 and direct Tenant handlers with real Auth/Tenant/Mongo HTTP evidence. Kong HTTPS
-publication is pending PR 2B; there is no live FE Tenant/course adapter yet.
+PR 2B configures the Tenant/course paths and verifies them through the isolated
+real-service HTTPS fixture; no live FE Tenant/course adapter exists yet.
 
 | Screen / flow | Current implementation | Production operation | Status / owner dependency |
 | --- | --- | --- | --- |
 | `/login`, `/account` | Auth adapter, in-memory server-session owner, password/MFA/bootstrap/logout; live disabled by default | `POST /api/v1/auth/login`, `/login/2fa`, `/logout`; `GET /me`, `/csrf` | FE preparation; Auth/Platform public route + versioned `/csrf` + browser cookie/CSRF evidence required |
 | `/signup` | Ordinary-account registration form/decoder; `201` returns to separate login without a session; live disabled by default | `POST /api/v1/auth/register` | Contract-backed FE preparation; backend registration gate and real gateway smoke required; no role picker, membership or auto-login |
 | `/demo/login`, `/demo/signup` | Seeded personas and temporary in-memory demo identity, separate from real signup | None; quick-entry never authenticates a backend account | Demo-only; workspace role routes remain demo-only |
-| Tenant selector / workspace context | Demo tenant/persona state; no live Tenant adapter | `GET /api/v1/tenants`, `GET /api/v1/tenants/{tenantId}` | Direct handlers + v1 contract in PR 2A; gateway PR 2B and FE integration pending |
-| Student home and course list | Seeded courses filtered by the demo persona | `GET /api/v1/tenants/{tenantId}/courses`, `GET /api/v1/tenants/{tenantId}/courses/{courseId}` | UI mock-only; authorized course metadata contract/handlers ready directly, gateway + FE adapter pending |
+| Tenant selector / workspace context | Demo tenant/persona state; no live Tenant adapter | `GET /api/v1/tenants`, `GET /api/v1/tenants/{tenantId}` | Direct handlers (PR 2A) and configured Kong HTTPS/real fixture (PR 2B); FE adapter/browser verification pending |
+| Student home and course list | Seeded courses filtered by the demo persona | `GET /api/v1/tenants/{tenantId}/courses`, `GET /api/v1/tenants/{tenantId}/courses/{courseId}` | UI mock-only; authorized course metadata contract/handlers + configured gateway HTTPS verified; FE adapter/browser session integration pending |
 | Student personal library | PDF/DOCX metadata is held in page state; file bytes are not sent or read | Course-scoped upload, validation, storage ownership, ingestion status, retry/cancel, list and delete | Mock-only; Document contract must resolve supported file formats, limits and state model |
-| Teacher course and documents | Seeded assigned courses and shared course documents | Assigned course metadata via Tenant/course v1; documents, upload and processing need separate operations | UI mock-only; course read handlers ready directly, gateway/FE and Document integration remain separate |
+| Teacher course and documents | Seeded assigned courses and shared course documents | Assigned course metadata via Tenant/course v1; documents, upload and processing need separate operations | UI mock-only; course reads have configured gateway/fixture evidence; FE and Document integration remain separate |
 | Student assistant and history | Fixed answers and multi-citation fixtures, refusal, non-retryable permission-error and recoverable technical/dependency-error fixtures, per-course drafts and pending/history state; source drawer has no download URL | Chat request/answer, history, refusal/error and verified citation metadata | Mock-only; Chat contract and Document citation linkage required |
 | Answer feedback | Rating updates local chat message state; opt-in one-attempt simulated failure and retry preserve the previous rating | Create feedback against a server answer | Mock-only; Chat/feedback contract required |
 | Teacher/admin feedback | Seeded feedback with local filters and details | List, paginate and filter feedback | Mock-only; feedback contract and role permissions required |
@@ -27,7 +28,7 @@ publication is pending PR 2B; there is no live FE Tenant/course adapter yet.
 ## Required contract details before connecting screens
 
 - **Auth:** registration201, login200/MFA202→200, `/me` and logout follow Auth account v1. Registration returns an ordinary active, email-unverified account and requires a separate login; it grants no tenant/course role. `/csrf` is source-derived from its handler pending a versioned operation. Platform must publish the public gateway path and prove registration policy, Origin/CORS/cookie/CSRF, MFA startup, session restore and revocation with browser evidence. Production flag stays false before those gates.
-- **Tenant:** [v1 contract](../../contracts/openapi/tenant-course.v1.yaml) and [examples](../../contracts/examples/tenant-course.v1.json) now define active membership/tenant scope, owner/admin/lecturer/student read policy, strict pagination/filtering and minimal metadata DTOs. Gateway HTTPS/browser proof and a contract-specific FE decoder/selector lifecycle are still required. These reads do not grant Chat/upload/write capability or expose demo metrics.
+- **Tenant:** [v1 contract](../../contracts/openapi/tenant-course.v1.yaml) and [examples](../../contracts/examples/tenant-course.v1.json) now define active membership/tenant scope, owner/admin/lecturer/student read policy, strict pagination/filtering and minimal metadata DTOs. PR 2B configures four Kong HTTPS paths and passes real Auth/Tenant fixture checks; production/browser cookie verification and a contract-specific FE decoder/selector lifecycle are still required. These reads do not grant Chat/upload/write capability or expose demo metrics.
 - **Document:** accepted formats, size and quota constraints, server content validation, ownership, upload response, ingestion lifecycle, retry/cancel/delete, and polling or event semantics.
 - **Chat and feedback:** request/answer/refusal/error shapes, validated citation metadata and protected source access, history, and feedback operations.
 - **Evaluation/admin:** set/question DTOs, run semantics, deterministic versus model-backed output, metric definitions, history/export, and permission boundary.
@@ -57,7 +58,7 @@ and re-read the selected scope. Auth and Tenant are rechecked on each request;
 the last verification is not atomic across services, and offset pages are not a
 snapshot across requests. See [Tenant runtime details](../../services/tenant-service/README.md)
 and the [Cook evidence](../reports/2026-12-11/2026-12-11-public-tenant-course-contract-cook.md).
-Direct HTTP tests do not establish a working public gateway or browser readiness.
+Direct HTTP tests alone do not establish gateway readiness. PR 2B verifies configured Kong HTTPS through an isolated real-service fixture; it does not prove browser cookie handling or production deployment.
 
 ## Account session boundary
 

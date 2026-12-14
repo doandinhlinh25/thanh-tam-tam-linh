@@ -17,7 +17,7 @@ test('public Tenant/course contract has four read-only shapes with HEAD and anon
     for (const response of Object.values(path.head.responses)) assert.equal(response.content, undefined);
   }
   assert.equal(contract.components.securitySchemes.sessionCookie.name, 'tokenAdmin');
-  assert.equal(contract['x-gateway-publication'], 'pending-pr-2b');
+  assert.equal(contract['x-gateway-publication'], 'configured-pr-2b');
 });
 test('every checked-in reference resolves and examples conform to explicit public schemas', () => {
   function visit(value) {
@@ -63,6 +63,8 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
     env: { ...process.env, TENANT_COURSE_SCOPE_FILES: files.join('\n') }, encoding: 'utf8'
   });
   const accepted = check([
+    'test/gateway-tenant-course-config.test.js', 'test/gateway-tenant-course.e2e.mjs',
+    'test/gateway-tenant-course-auth-probe.mjs', 'test/helpers/gateway-https-client.mjs', 'infrastructure/gateway/test/mongo-fault.js',
     'contracts/openapi/tenant-course.v1.yaml', 'contracts/examples/tenant-course.v1.json',
     'test/tenant-course-contract.test.js', 'test/helpers/tenant-course-contract.cjs', 'test/tenant-course.integration.ts',
     'services/tenant-service/configs/public-tenant-course.config.ts',
@@ -80,7 +82,7 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
   ]);
   assert.ifError(accepted.error); assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
   for (const file of ['services/tenant-service/routes/unrelated.route.ts',
-    'services/tenant-service/models/course.model.ts', 'services/tenant-service/services/public-tenant-course-extra.ts', 'unknown/package.json']) {
+    'services/tenant-service/models/course.model.ts', 'services/tenant-service/services/public-tenant-course-extra.ts', 'infrastructure/gateway/test/unrelated.js', 'infrastructure/gateway/opa/policies/authz.rego', 'unknown/package.json']) {
     const rejected = check([file]);
     assert.ifError(rejected.error); assert.equal(rejected.status, 1);
     assert.match(rejected.stdout, /Outside dependency scope:/);

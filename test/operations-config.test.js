@@ -3,6 +3,17 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("public Tenant reads do not match existing dashboard, feedback or document routes", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const reads = kong.services.find((item) => item.name === "tenant-public-read-service");
+  assert.ok(reads, "Public Tenant read entry must remain configured");
+  const id = "a".repeat(24);
+  for (const path of [`/api/v1/tenants/${id}/dashboard`, `/api/v1/tenants/${id}/feedback`,
+    `/api/v1/tenants/${id}/documents`, `/api/v1/courses/${id}/documents`, "/api/v1/auth/me", "/api/v1/personal-documents"])
+    for (const route of reads.routes) for (const pattern of route.paths)
+      assert.equal(new RegExp("^" + pattern.slice(1)).test(path), false, path);
+});
+
 test("operations test pipelines inherit explicit fail-fast bash", () => {
   const workflow = YAML.parse(readFileSync(".github/workflows/backend-operations.yml", "utf8"));
   assert.equal(workflow.defaults.run.shell, "bash");

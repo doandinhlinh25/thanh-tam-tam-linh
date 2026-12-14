@@ -2,6 +2,39 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: tenant-public-read-service
+    host: tenant-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-public-list
+        paths: ['~/api/v1/tenants$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: tenant-public-detail
+        paths: ['~/api/v1/tenants/[^/]+$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: tenant-public-course-list
+        paths: ['~/api/v1/tenants/[^/]+/courses$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: tenant-public-course-detail
+        paths: ['~/api/v1/tenants/[^/]+/courses/[^/]+$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
   - name: personal-document-service
     host: document-service
     port: 8080
