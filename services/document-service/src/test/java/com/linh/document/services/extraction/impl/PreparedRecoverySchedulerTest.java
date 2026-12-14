@@ -27,6 +27,7 @@ class PreparedRecoverySchedulerTest {
         new ApplicationContextRunner().withUserConfiguration(PreparedRecoveryScheduler.class)
                 .withBean(MongoTemplate.class, () -> mock(MongoTemplate.class))
                 .withBean(DocumentExtractionProcessor.class, () -> mock(DocumentExtractionProcessor.class))
+                .withBean(PreparedAttemptService.class, () -> mock(PreparedAttemptService.class))
                 .withPropertyValues("document.extraction.recovery.enabled=true")
                 .run(context -> org.junit.jupiter.api.Assertions.assertEquals(1,
                         context.getBeansOfType(PreparedRecoveryScheduler.class).size()));
@@ -56,7 +57,7 @@ class PreparedRecoverySchedulerTest {
         });
         when(processor.recoverPrepared(first)).thenThrow(new IllegalStateException("unavailable"));
         when(processor.recoverPrepared(second)).thenReturn(DocumentExtractionProcessor.RecoveryState.FENCED_FOR_RETRY);
-        PreparedRecoveryScheduler scheduler = new PreparedRecoveryScheduler(mongo, processor, 1000, 1);
+        PreparedRecoveryScheduler scheduler = new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 1000, 1);
 
         scheduler.scan();
         scheduler.scan();
@@ -73,7 +74,7 @@ class PreparedRecoverySchedulerTest {
     void invalidScanRateOrBatchIsRejected() {
         MongoTemplate mongo = mock(MongoTemplate.class);
         DocumentExtractionProcessor processor = mock(DocumentExtractionProcessor.class);
-        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, 0, 1));
-        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, 1000, 101));
+        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 1000, 101));
     }
 }

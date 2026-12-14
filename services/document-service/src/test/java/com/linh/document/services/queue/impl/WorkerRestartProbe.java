@@ -90,6 +90,8 @@ public final class WorkerRestartProbe {
                     "document.extraction.recovery.enabled", "true", "document.extraction.recovery.delay-ms", "1000")));
             context.registerBean(MongoTemplate.class, () -> mongo);
             context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
+            context.registerBean(com.linh.document.services.extraction.impl.PreparedAttemptService.class,
+                    () -> new com.linh.document.services.extraction.impl.PreparedAttemptService(mongo, transactions));
             context.register(Class.forName("com.linh.document.services.extraction.impl.PreparedRecoveryScheduler"));
             context.refresh();
             long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();

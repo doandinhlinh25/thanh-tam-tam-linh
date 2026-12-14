@@ -44,6 +44,29 @@ public class PreparedAttemptService {
      */
     public boolean prepare(String tenant, String document, int version, String job, String attemptId,
             String actor, String key) {
+        return prepareInternal(tenant, document, version, job, attemptId, actor, key, null);
+    }
+
+    /** Chuẩn bị retry tự động từ một quyết định đã fence; không cấp lượt execution. */
+    boolean prepareAutomatic(Document failure) {
+        String tenant = failure.getString("tenantId");
+        String document = failure.getString("documentId");
+        String job = failure.getString("_id");
+        Integer version = failure.getInteger("documentVersion");
+        Object fencing = failure.get("fencingToken");
+        String prior = failure.getString("reservationId");
+        String owner = failure.getString("ownerId");
+        if (version == null || !(fencing instanceof Number) || prior == null || prior.isBlank()
+                || owner == null || owner.isBlank() || !"STORAGE_CONNECTION_UNAVAILABLE".equals(failure.getString("retryFailureReason"))
+                || !prior.equals(failure.getString("retryFailureReservationId"))
+                || !java.util.Objects.equals(fencing, failure.get("retryFailureFencingToken"))) return false;
+        String stable = java.util.UUID.nameUUIDFromBytes(("d03-auto-retry:" + job + ":" + fencing)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return prepareInternal(tenant, document, version, job, stable, "d03-automatic-retry", stable, failure);
+    }
+
+    private boolean prepareInternal(String tenant, String document, int version, String job, String attemptId,
+            String actor, String key, Document automaticFailure) {
         if (!valid(tenant, document, version, job, attemptId, actor, key)) {
             throw new IllegalArgumentException("Invalid prepared attempt identity");
         }
@@ -73,6 +96,16 @@ public class PreparedAttemptService {
             if (priorRequest != null && !attemptId.equals(priorRequest.getString("_id"))) {
                 throw new IllegalStateException("Idempotency key already belongs to another attempt");
             }
+            if (automaticFailure != null) {
+                Document source = automaticFailure.get("reservationSource", Document.class);
+                if (source == null) return false;
+                Document audit = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED")
+                        .append("retryDecisions", new Document("$elemMatch", new Document("reservationId", automaticFailure.getString("reservationId"))
+                                .append("ownerId", automaticFailure.getString("ownerId")).append("fencingToken", automaticFailure.get("fencingToken"))
+                                .append("reason", "STORAGE_CONNECTION_UNAVAILABLE").append("outcome", "RETRY_WAIT")));
+                if (mongo.getCollection("extraction_message_audit").find(audit).first() == null) return false;
+            }
             retireFencedPreparation(tenant, document, version, job);
             Query ledger = ledgerIdentity(tenant, document, version, job).addCriteria(Criteria.where("attemptCount").gte(0).lt(MAX_ATTEMPTS)
                     .and("fencingToken").gte(0)
@@ -82,17 +115,37 @@ public class PreparedAttemptService {
                     new Document("state", "REGISTERED"),
                     new Document("state", "RETRY_WAIT").append("nextEligibleAt", new Document("$type", "date"))
                             .append("$expr", new Document("$lte", java.util.List.of("$nextEligibleAt", "$$NOW")))));
+            if (automaticFailure != null) {
+                eligible.put("state", "RETRY_WAIT");
+                eligible.put("commitPhase", "FENCED");
+                eligible.put("reservationId", automaticFailure.getString("reservationId"));
+                eligible.put("ownerId", automaticFailure.getString("ownerId"));
+                eligible.put("fencingToken", automaticFailure.get("fencingToken"));
+                eligible.put("retryFailureReason", "STORAGE_CONNECTION_UNAVAILABLE");
+                eligible.put("retryFailureReservationId", automaticFailure.getString("reservationId"));
+                eligible.put("retryFailureFencingToken", automaticFailure.get("fencingToken"));
+            }
             if (mongo.updateFirst(new BasicQuery(eligible), new Update().set("preparedAttemptId", attemptId)
                     .inc("preparationRevision", 1), ExtractionAttemptsRepository.COLLECTION).getMatchedCount() != 1) {
                 status.setRollbackOnly();
                 return false;
             }
+            String expectedStatus = automaticFailure == null ? "FAILED" : "PROCESSING";
             Query documentGuard = Query.query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
-                    .and("documentVersion").is(version).and("status").is("FAILED"));
-            Query jobGuard = Query.query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
-                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("FAILED"));
-            if (mongo.updateFirst(documentGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
-                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                    .and("documentVersion").is(version).and("status").is(expectedStatus));
+            Criteria jobCriteria = Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is(expectedStatus);
+            if (automaticFailure != null) jobCriteria = jobCriteria.and("attemptToken").is(automaticFailure.getString("reservationId"))
+                    .and("ownerId").is(automaticFailure.getString("ownerId")).and("fencingToken").is(automaticFailure.get("fencingToken"));
+            Query jobGuard = Query.query(jobCriteria);
+            Update documentUpdate = new Update().inc("extractionRevision", 1);
+            Update jobUpdate = new Update().inc("extractionRevision", 1);
+            if (automaticFailure != null) {
+                documentUpdate.set("status", "RETRY_PENDING").set("currentAttemptId", attemptId);
+                jobUpdate.set("status", "RETRY_PENDING").set("currentAttemptId", attemptId);
+            }
+            if (mongo.updateFirst(documentGuard, documentUpdate, DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, jobUpdate, DocumentsRepository.JOBS).getMatchedCount() != 1) {
                 throw new IllegalStateException("Prepared attempt lifecycle changed");
             }
             Query intent = intentIdentity(tenant, document, version, job).addCriteria(Criteria.where("preparedAttemptId").exists(false)
@@ -101,7 +154,7 @@ public class PreparedAttemptService {
                     .set("retryPreparationState", PREPARED), DocumentsRepository.INGESTION_INTENTS).getMatchedCount() != 1) {
                 throw new IllegalStateException("Publication intent requires reconciliation");
             }
-            mongo.getCollection(ATTEMPTS).insertOne(identity.append("manual", true).append("createdAt", new java.util.Date()));
+            mongo.getCollection(ATTEMPTS).insertOne(identity.append("manual", automaticFailure == null).append("createdAt", new java.util.Date()));
             return true;
         });
         return Boolean.TRUE.equals(result);

@@ -31,6 +31,78 @@ class PreparedRecoverySchedulerIntegrationTest {
     }
 
     @Test
+    void schedulerPreparesStorageRetryOnlyAfterRealDeadline() throws Exception {
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        String port = System.getenv("P03_REDIS_PORT");
+        Assumptions.assumeTrue(uri != null && port != null, "Dedicated MongoDB and Redis fixtures required");
+        assertEquals("127.0.0.1", URI.create(uri).getHost());
+        String database = "d03_auto_retry_" + UUID.randomUUID().toString().replace("-", "");
+        String isolatedUri = uri.replace("/d03_pages_fixture", "/" + database);
+        assertNotEquals(uri, isolatedUri);
+        SimpleMongoClientDatabaseFactory factory = new SimpleMongoClientDatabaseFactory(isolatedUri);
+        var redisConfig = new org.springframework.data.redis.connection.RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port));
+        var lettuceOptions = io.lettuce.core.ClientOptions.builder().autoReconnect(false).build();
+        var lettuceConfig = org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration.builder().clientOptions(lettuceOptions).build();
+        var redisFactory = new org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory(redisConfig, lettuceConfig);
+        redisFactory.setShareNativeConnection(false);
+        redisFactory.afterPropertiesSet();
+        try {
+            MongoTemplate mongo = new MongoTemplate(factory);
+            TransactionTemplate transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+            var documents = new DocumentsRepository(mongo, transactions);
+            var reservations = new ExtractionReservationService(mongo, transactions);
+            String id = UUID.randomUUID().toString();
+            String tenant = "tenant-" + id;
+            String token = "reservation-" + id;
+            var uploaded = documents.createIfAbsent(new com.linh.document.entity.Documents(id, tenant, "course", "user", id,
+                    "synthetic.pdf", 10, "a".repeat(64), tenant + "/" + id, "COURSE", "UPLOADED", 1, null, null, null, null));
+            documents.markQueued(uploaded);
+            var redis = new org.springframework.data.redis.core.StringRedisTemplate(redisFactory);
+            redis.afterPropertiesSet();
+            var publisher = new com.linh.document.services.queue.impl.IngestionIntentPublisher(
+                    new com.linh.document.repository.ExtractionAttemptsRepository(mongo),
+                    new com.linh.document.repository.IngestionPublicationClaims(mongo),
+                    new com.linh.document.services.queue.impl.RedisIngestionQueueImpl(redis, new com.fasterxml.jackson.databind.ObjectMapper()));
+            assertTrue(publisher.publish(uploaded, 60000));
+            Document reservation = reservations.reserveWithSource(tenant, id, 1, job(id), "worker", token, 60000, 5000, 5,
+                    "document-ingestion", "g-" + id, "1-0").orElseThrow();
+            assertTrue(reservations.decideStorageConnectionRetry(reservation));
+            Document initial = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first();
+            assertEquals(5000L, initial.getDate("nextEligibleAt").getTime() - initial.getDate("retryDecisionAt").getTime());
+            assertFalse(initial.containsKey("preparedAttemptId"));
+            var preparedService = new PreparedAttemptService(mongo, transactions);
+            assertFalse(preparedService.prepareAutomatic(initial));
+            Document stale = new Document(initial).append("ownerId", "stale-worker");
+            assertFalse(preparedService.prepareAutomatic(stale));
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getInteger("attemptCount"));
+            var processor = mock(DocumentExtractionProcessor.class);
+            new ApplicationContextRunner().withUserConfiguration(PreparedRecoveryScheduler.class)
+                    .withBean(MongoTemplate.class, () -> mongo)
+                    .withBean(DocumentExtractionProcessor.class, () -> processor)
+                    .withBean(PreparedAttemptService.class, () -> preparedService)
+                    .withPropertyValues("document.extraction.recovery.enabled=true", "document.extraction.recovery.delay-ms=1000")
+                    .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertNotNull(
+                            mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getString("preparedAttemptId"))));
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first();
+            String prepared = ledger.getString("preparedAttemptId");
+            assertTrue(preparedService.prepareAutomatic(initial));
+            Document attempt = mongo.getCollection("ingestion_attempts").find(new Document("_id", prepared)).first();
+            Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job(id))).first();
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("PREPARED", attempt.getString("status"));
+            assertEquals(false, attempt.getBoolean("manual"));
+            assertFalse(attempt.getDate("createdAt").before(initial.getDate("nextEligibleAt")));
+            assertEquals(prepared, intent.getString("preparedAttemptId"));
+            assertEquals("PREPARED", intent.getString("retryPreparationState"));
+            assertFalse(intent.containsKey("retryPublicationState"));
+            assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+            assertEquals("RETRY_PENDING", mongo.getCollection("ingestion_jobs").find(new Document("_id", job(id))).first().getString("status"));
+            assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        } finally { redisFactory.destroy(); factory.destroy(); }
+    }
+
+    @Test
     void enabledSchedulerFencesExpiredPreparedIntentWithoutNewAttempt() throws Exception {
         String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
         Assumptions.assumeTrue(uri != null, "Dedicated MongoDB fixture required");
@@ -67,6 +139,7 @@ class PreparedRecoverySchedulerIntegrationTest {
             new ApplicationContextRunner().withUserConfiguration(PreparedRecoveryScheduler.class)
                     .withBean(MongoTemplate.class, () -> mongo)
                     .withBean(DocumentExtractionProcessor.class, () -> processor)
+                    .withBean(PreparedAttemptService.class, () -> new PreparedAttemptService(mongo, transactions))
                     .withPropertyValues("document.extraction.recovery.enabled=true", "document.extraction.recovery.delay-ms=1000")
                     .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertEquals("FENCED",
                             mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getString("commitPhase"))));

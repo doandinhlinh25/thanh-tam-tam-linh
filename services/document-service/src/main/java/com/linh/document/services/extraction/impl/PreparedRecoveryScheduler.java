@@ -22,12 +22,15 @@ class PreparedRecoveryScheduler {
     private static final long MIN_DELAY_MS = 1000L;
     private static final long MAX_DELAY_MS = 300000L;
     private static final int MAX_BATCH_SIZE = 100;
+    private static final int MAX_EXECUTION_ATTEMPTS = 5;
     private final MongoTemplate mongo;
     private final DocumentExtractionProcessor processor;
+    private final PreparedAttemptService preparedAttempts;
     private final int batchSize;
     private String cursor;
+    private String retryCursor;
 
-    PreparedRecoveryScheduler(MongoTemplate mongo, DocumentExtractionProcessor processor,
+    PreparedRecoveryScheduler(MongoTemplate mongo, DocumentExtractionProcessor processor, PreparedAttemptService preparedAttempts,
             @Value("${document.extraction.recovery.delay-ms:30000}") long delay,
             @Value("${document.extraction.recovery.batch-size:25}") int batchSize) {
         if (delay < MIN_DELAY_MS || delay > MAX_DELAY_MS || batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
@@ -35,6 +38,7 @@ class PreparedRecoveryScheduler {
         }
         this.mongo = mongo;
         this.processor = processor;
+        this.preparedAttempts = preparedAttempts;
         this.batchSize = batchSize;
     }
 
@@ -70,4 +74,36 @@ class PreparedRecoveryScheduler {
             LOGGER.warn("Prepared extraction recovery scan unavailable: {}", error.getClass().getSimpleName());
         }
     }
+    /** Chuẩn bị lô retry đã đến hạn, không cấp reservation hoặc thực hiện side effect ngoài MongoDB. */
+    @Scheduled(fixedDelayString = "${document.extraction.recovery.delay-ms:30000}")
+    synchronized void scanRetry() {
+        try {
+            Document filter = new Document("state", "RETRY_WAIT").append("commitPhase", "FENCED")
+                    .append("attemptCount", new Document("$gte", 1).append("$lt", MAX_EXECUTION_ATTEMPTS))
+                    .append("retryFailureReason", "STORAGE_CONNECTION_UNAVAILABLE")
+                    .append("nextEligibleAt", new Document("$type", "date"))
+                    .append("$or", List.of(new Document("preparedAttemptId", new Document("$exists", false)),
+                            new Document("$expr", new Document("$eq", List.of("$preparedAttemptId", "$reservationId")))))
+                    .append("$expr", new Document("$and", List.of(
+                            new Document("$lte", List.of("$nextEligibleAt", "$$NOW")),
+                            new Document("$eq", List.of("$reservationId", "$retryFailureReservationId")),
+                            new Document("$eq", List.of("$fencingToken", "$retryFailureFencingToken")))));
+            if (retryCursor != null) filter.append("_id", new Document("$gt", retryCursor));
+            List<Document> attempts = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                    .withReadConcern(ReadConcern.MAJORITY).find(filter).sort(new Document("_id", 1))
+                    .limit(batchSize).into(new java.util.ArrayList<>());
+            for (Document attempt : attempts) {
+                retryCursor = attempt.getString("_id");
+                try {
+                    if (!preparedAttempts.prepareAutomatic(attempt)) LOGGER.warn("Automatic retry requires reconciliation");
+                } catch (RuntimeException error) {
+                    LOGGER.warn("Automatic retry preparation unavailable: {}", error.getClass().getSimpleName());
+                }
+            }
+            if (attempts.size() < batchSize) retryCursor = null;
+        } catch (RuntimeException error) {
+            LOGGER.warn("Automatic retry scan unavailable: {}", error.getClass().getSimpleName());
+        }
+    }
+
 }
