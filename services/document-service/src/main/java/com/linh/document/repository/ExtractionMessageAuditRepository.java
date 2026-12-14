@@ -3,7 +3,10 @@ package com.linh.document.repository;
 import com.mongodb.MongoWriteException;
 import com.mongodb.ReadConcern;
 import com.mongodb.WriteConcern;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
+import java.util.UUID;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Repository;
@@ -82,10 +85,34 @@ public class ExtractionMessageAuditRepository {
         Document filter = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
                 .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
         Document observation = new Document("classification", classification).append("verification", verified);
-        Document update = new Document("$addToSet", new Document("classifications", observation))
-                .append("$set", new Document("classification", classification).append("verification", verified))
-                .append("$currentDate", new Document("classificationObservedAt", true));
-        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter, update);
+        Document fields = new Document("classification", classification).append("verification", verified)
+                .append("classificationObservedAt", "$$NOW")
+                .append("classifications", new Document("$setUnion", List.of(
+                        new Document("$ifNull", List.of("$classifications", List.of())), List.of(observation))));
+        if ("TENANT_MISMATCH".equals(classification) && "VERIFIED".equals(verified)) {
+            Document quarantine = new Document("identity", quarantineIdentity(stream, group, messageId))
+                    .append("state", "PENDING").append("reason", "TENANT_MISMATCH")
+                    .append("source", id).append("createdAt", "$$NOW");
+            fields.append("quarantinePublication", new Document("$ifNull", List.of("$quarantinePublication", quarantine)));
+        }
+        var result = mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY)
+                .updateOne(filter, List.of(new Document("$set", fields)));
+        if (!result.wasAcknowledged()) {
+            throw new IllegalStateException("Source classification requires reconciliation");
+        }
+        if (result.getMatchedCount() == 1) return;
+        Document terminalIdentity = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job)
+                .append("decision", new Document("$in", List.of("EXTRACTION_COMMITTED", "TERMINAL")));
+        if (mongo.getCollection(COLLECTION).withReadConcern(ReadConcern.MAJORITY).find(terminalIdentity).first() == null) {
+            throw new IllegalStateException("Source classification requires reconciliation");
+        }
+    }
+
+    private String quarantineIdentity(String stream, String group, String messageId) {
+        String source = String.join("", List.of(NAMESPACE, stream, group, messageId).stream()
+                .map(value -> value.length() + ":" + value).toList());
+        return UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     /**

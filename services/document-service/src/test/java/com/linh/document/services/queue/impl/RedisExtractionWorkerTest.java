@@ -560,6 +560,18 @@ class RedisExtractionWorkerTest {
         assertEquals("TENANT_MISMATCH", audit.getString("classification"));
         assertEquals("VERIFIED", audit.getString("verification"));
         assertEquals("OBSERVED", audit.getString("decision"));
+        Document quarantine = audit.get("quarantinePublication", Document.class);
+        assertNotNull(quarantine);
+        assertEquals("PENDING", quarantine.getString("state"));
+        assertEquals("TENANT_MISMATCH", quarantine.getString("reason"));
+        String quarantineIdentity = quarantine.getString("identity");
+        assertNotNull(quarantineIdentity);
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0",
+                event("other", id, 1), "w", "wrong").isEmpty());
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals(quarantineIdentity, audit.get("quarantinePublication", Document.class).getString("identity"));
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .countDocuments(new Document("tenantId", "other").append("documentId", id)));
         assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "6-0", event("t", id, 2), "w", "future").isEmpty());
         auditId.put("messageId", "6-0");
         audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
