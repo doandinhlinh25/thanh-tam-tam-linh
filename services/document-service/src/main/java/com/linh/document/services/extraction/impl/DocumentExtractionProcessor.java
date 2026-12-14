@@ -66,7 +66,12 @@ public class DocumentExtractionProcessor {
             String reason = error instanceof com.linh.document.exception.DocumentException
                     && error.getCause() instanceof java.net.ConnectException
                     ? "STORAGE_CONNECTION_UNAVAILABLE" : "STORAGE_UNRESOLVED";
-            record(attempt, reason, error);
+            boolean decided = false;
+            if ("STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) {
+                try { decided = reservations.decideStorageConnectionRetry(attempt); }
+                catch (RuntimeException decisionError) { error.addSuppressed(decisionError); }
+            }
+            if (!decided) record(attempt, reason, error);
             throw error;
         }
         try {

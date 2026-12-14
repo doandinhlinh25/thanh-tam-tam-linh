@@ -170,6 +170,47 @@ class PreparedAttemptServiceTest {
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
     }
 
+    @Test void storageFailureFencesPreparedExecutionAndRetainsBudgetForNextIdentity() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "storage-retry-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String first = "first-" + document;
+        String second = "second-" + document;
+        String group = "storage-retry-" + document;
+        fixture(tenant, document, job, 1, "FAILED");
+        assertTrue(service.prepare(tenant, document, 1, job, first, "actor", "key1"));
+        mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job), new Document("$set",
+                new Document("retryPublicationState", "CONFIRMED").append("retryPublicationId", first)));
+        var reservations = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(factory)));
+        Document reserved = reservations.reservePreparedWithSource(tenant, document, 1, job, "worker", first,
+                60000, 5000, 5, "document-ingestion", group, "1-0").orElseThrow();
+        assertTrue(reservations.decideStorageConnectionRetry(reserved));
+        assertFalse(reservations.decideStorageConnectionRetry(reserved));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("RETRY_WAIT", ledger.getString("state"));
+        assertEquals("FENCED", ledger.getString("commitPhase"));
+        assertEquals(2, ledger.getInteger("attemptCount"));
+        assertEquals(2L, ledger.getLong("fencingToken"));
+        assertEquals(15000L, ledger.getDate("nextEligibleAt").getTime() - ledger.getDate("retryDecisionAt").getTime());
+        Document oldAttempt = mongo.getCollection("ingestion_attempts").find(new Document("_id", first)).first();
+        assertEquals("FAILED", oldAttempt.getString("status"));
+        assertEquals("STORAGE_CONNECTION_UNAVAILABLE", oldAttempt.getString("failureCode"));
+        // Synthetic lifecycle and deadline setup only; automatic scheduling is not asserted here.
+        mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
+        ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(2, ledger.getInteger("attemptCount"));
+        assertEquals(2L, ledger.getLong("fencingToken"));
+        assertEquals(second, ledger.getString("preparedAttemptId"));
+        assertEquals(1, ledger.getList("reservationHistory", Document.class).size());
+        assertEquals("PREPARED", mongo.getCollection("ingestion_attempts").find(new Document("_id", second)).first().getString("status"));
+    }
+
     private void exerciseFencedProjection(boolean inconsistent) {
         String document = UUID.randomUUID().toString();
         String tenant = "fenced-projection-" + document;

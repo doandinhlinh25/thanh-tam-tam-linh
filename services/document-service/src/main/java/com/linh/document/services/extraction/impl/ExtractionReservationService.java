@@ -22,6 +22,8 @@ public class ExtractionReservationService {
     private static final int POLICY_MAX_ATTEMPTS = 5;
     private static final List<Integer> RETRY_DELAY_FACTORS = List.of(1, 3, 6, 12, 12);
     private static final int MAX_RETRY_DELAY_FACTOR = 12;
+    @Value("${document.extraction.initial-retry-delay-ms:5000}")
+    private long initialRetryDelayMs = 5000L;
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     @Value("${document.extraction.transaction-retries:3}")
@@ -439,6 +441,84 @@ public class ExtractionReservationService {
             return true;
         });
         return Boolean.TRUE.equals(fenced);
+    }
+
+    /**
+     * Ghi quyết định retry cho lỗi kết nối storage đã xác minh trước khi prepare commit.
+     * Ledger, lifecycle guard và source audit được cập nhật trong cùng transaction.
+     */
+    boolean decideStorageConnectionRetry(Document attempt) {
+        String tenant = attempt.getString("tenantId");
+        String document = attempt.getString("documentId");
+        String job = attempt.getString("_id");
+        String owner = attempt.getString("ownerId");
+        String reservationId = attempt.getString("reservationId");
+        Integer version = attempt.getInteger("documentVersion");
+        Object fencing = attempt.get("fencingToken");
+        Document source = attempt.get("reservationSource", Document.class);
+        if (version == null || !(fencing instanceof Number) || source == null
+                || source.getString("stream") == null || source.getString("group") == null
+                || source.getString("messageId") == null
+                || !valid(tenant, document, version, job, owner, reservationId, 1, 1)) {
+            throw new IllegalArgumentException("Invalid retry decision identity");
+        }
+        if (initialRetryDelayMs < 0) throw new IllegalStateException("Invalid retry delay configuration");
+        Math.multiplyExact(initialRetryDelayMs, MAX_RETRY_DELAY_FACTOR);
+        long fence = ((Number) fencing).longValue();
+        if (fence < 1) throw new IllegalArgumentException("Invalid retry fencing token");
+        Boolean decided = transactions.execute(status -> {
+            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
+                    .append("attemptCount", new Document("$gte", 1).append("$lt", POLICY_MAX_ATTEMPTS))
+                    .append("$or", List.of(new Document("commitPhase", new Document("$exists", false)),
+                            new Document("commitPhase", "FENCED")))
+                    .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+            Document fields = new Document("state", "RETRY_WAIT").append("commitPhase", "FENCED")
+                    .append("commitOperationId", new Document("$literal", reservationId))
+                    .append("retryFailureReason", "STORAGE_CONNECTION_UNAVAILABLE")
+                    .append("retryFailureReservationId", new Document("$literal", reservationId))
+                    .append("retryFailureFencingToken", fence).append("retryDecisionAt", "$$NOW")
+                    .append("nextEligibleAt", new Document("$dateAdd", new Document("startDate", "$$NOW")
+                            .append("unit", "millisecond").append("amount", retryDeadlineAmount(0, initialRetryDelayMs,
+                                    new Document("$subtract", List.of("$attemptCount", 1))))));
+            Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(filter,
+                    List.of(new Document("$set", fields)), new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
+            if (ledger == null) return false;
+            if (reservationId.equals(ledger.getString("preparedAttemptId"))) {
+                Query projection = Query.query(Criteria.where("_id").is(reservationId).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version).and("jobId").is(job)
+                        .and("authority").is("D03_REGISTERED").and("status").is("PROCESSING")
+                        .and("ownerId").is(owner).and("fencingToken").is(fence));
+                if (mongo.updateFirst(projection, new Update().set("status", "FAILED")
+                        .set("failureCode", "STORAGE_CONNECTION_UNAVAILABLE").currentDate("finishedAt"), "ingestion_attempts")
+                        .getMatchedCount() != 1) throw new IllegalStateException("Retry attempt projection requires reconciliation");
+            }
+            Query doc = Query.query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = Query.query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservationId).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(doc, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Retry lifecycle requires reconciliation");
+            }
+            Document auditFilter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("jobId", job).append("reservationId", reservationId)
+                    .append("decision", "OBSERVED");
+            Document decision = new Document("reason", "STORAGE_CONNECTION_UNAVAILABLE").append("reservationId", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence).append("outcome", "RETRY_WAIT")
+                    .append("at", ledger.getDate("retryDecisionAt"));
+            var audit = mongo.getCollection("extraction_message_audit").updateOne(auditFilter,
+                    new Document("$addToSet", new Document("unresolvedReasons", "STORAGE_CONNECTION_UNAVAILABLE")
+                            .append("retryDecisions", decision))
+                            .append("$set", new Document("retryDecision", decision))
+                            .append("$currentDate", new Document("retryDecisionAt", true)));
+            if (!audit.wasAcknowledged() || audit.getMatchedCount() != 1) throw new IllegalStateException("Retry audit requires reconciliation");
+            return true;
+        });
+        return Boolean.TRUE.equals(decided);
     }
 
     /** Kết quả xác minh reservation, không mặc định việc thiếu bằng chứng là rollback. */

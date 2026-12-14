@@ -117,7 +117,8 @@ public class PreparedAttemptService {
         Document attemptIdentity = new Document("_id", prior).append("tenantId", tenant)
                 .append("documentId", document).append("documentVersion", version).append("jobId", job)
                 .append("authority", REGISTERED).append("status", "FAILED")
-                .append("failureCode", "WORKER_LEASE_EXPIRED").append("ownerId", ledger.get("ownerId"))
+                .append("failureCode", new Document("$in", java.util.List.of("WORKER_LEASE_EXPIRED", "STORAGE_CONNECTION_UNAVAILABLE")))
+                .append("ownerId", ledger.get("ownerId"))
                 .append("fencingToken", ledger.get("fencingToken"));
         Document attempt = mongo.getCollection(ATTEMPTS).find(attemptIdentity).first();
         if (attempt == null || !"FENCED".equals(ledger.getString("commitPhase"))

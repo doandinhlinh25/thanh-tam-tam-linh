@@ -98,15 +98,112 @@ class ExtractionProcessorRecoveryTest {
                 new ExtractionMessageAuditRepository(mongo));
         assertThrows(com.linh.document.exception.DocumentException.class, () -> processor.process(reservation));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
-        assertEquals("PROCESSING", ledger.getString("state"));
+        assertEquals("RETRY_WAIT", ledger.getString("state"));
+        assertEquals("FENCED", ledger.getString("commitPhase"));
+        assertEquals("STORAGE_CONNECTION_UNAVAILABLE", ledger.getString("retryFailureReason"));
+        assertEquals(token, ledger.getString("retryFailureReservationId"));
+        assertEquals(1L, ledger.getLong("retryFailureFencingToken"));
+        assertEquals(5000L, ledger.getDate("nextEligibleAt").getTime() - ledger.getDate("retryDecisionAt").getTime());
         assertEquals(1, ledger.getInteger("attemptCount"));
         assertEquals(1L, ledger.getLong("fencingToken"));
         Document source = reservation.get("reservationSource", Document.class);
         Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
         assertEquals("OBSERVED", audit.getString("decision"));
         assertTrue(audit.getList("unresolvedReasons", String.class).contains("STORAGE_CONNECTION_UNAVAILABLE"));
+        assertEquals("RETRY_WAIT", audit.get("retryDecision", Document.class).getString("outcome"));
+        Document decision = audit.getList("retryDecisions", Document.class).get(0);
+        assertEquals(token, decision.getString("reservationId"));
+        assertEquals("worker", decision.getString("ownerId"));
+        assertEquals(1L, decision.getLong("fencingToken"));
+        assertEquals(ledger.getDate("retryDecisionAt"), decision.getDate("at"));
+        assertFalse(processor.process(reservation));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
         verifyNoInteractions(extractor);
+    }
+
+    @Test void retryDecisionRollsBackWhenSourceAuditDoesNotMatch() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-audit-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        String group = "group-" + document;
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", 10, "a".repeat(64), tenant + "/" + document, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", group, "1-0").orElseThrow();
+        Document source = reservation.get("reservationSource", Document.class);
+        mongo.getCollection("extraction_message_audit").updateOne(new Document("_id", source),
+                new Document("$set", new Document("reservationId", "different")));
+        assertThrows(IllegalStateException.class, () -> reservations.decideStorageConnectionRetry(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("PROCESSING", ledger.getString("state"));
+        assertFalse(ledger.containsKey("retryFailureReason"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertFalse(audit.containsKey("retryDecision"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+    }
+
+    @Test void storageRetryDecisionDoesNotAllocateBeyondFifthAttempt() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-exhausted-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", 10, "a".repeat(64), tenant + "/" + document, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("attemptCount", 4).append("fencingToken", 4L)));
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", "group-" + document, "1-0").orElseThrow();
+        assertFalse(reservations.decideStorageConnectionRetry(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(5, ledger.getInteger("attemptCount"));
+        assertEquals(5L, ledger.getLong("fencingToken"));
+        assertEquals("PROCESSING", ledger.getString("state"));
+        assertFalse(ledger.containsKey("retryFailureReason"));
+        Document audit = mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", reservation.get("reservationSource"))).first();
+        assertNotNull(audit);
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertFalse(audit.containsKey("retryDecision"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+    }
+
+    @Test void storageRetryNeverReplacesPreparedOrCommittedOutcome() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-commit-guard-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", 10, "a".repeat(64), tenant + "/" + document, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", "group-" + document, "1-0").orElseThrow();
+        assertTrue(reservations.prepareCommit(tenant, document, 1, job, "worker", token, 1L));
+        assertFalse(reservations.decideStorageConnectionRetry(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("PREPARED", ledger.getString("commitPhase"));
+        assertEquals("PROCESSING", ledger.getString("state"));
+        // A synthetic inconsistent state must also fail closed rather than overwrite a committed phase.
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("commitPhase", "COMMITTED")));
+        assertFalse(reservations.decideStorageConnectionRetry(reservation));
+        ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("COMMITTED", ledger.getString("commitPhase"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertFalse(ledger.containsKey("retryFailureReason"));
     }
 
     private void exercise(boolean commitBeforeError, boolean lifecycleChanged) throws Exception {
