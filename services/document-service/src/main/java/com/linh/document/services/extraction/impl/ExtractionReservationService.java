@@ -521,6 +521,83 @@ public class ExtractionReservationService {
         return Boolean.TRUE.equals(decided);
     }
 
+    /** Persist a fenced permanent extraction decision and its terminal publication obligation atomically. */
+    boolean decideTerminalExtractionFailure(Document attempt, String reason) {
+        if (!List.of("PDF_INVALID", "PDF_NO_TEXT", "CHECKSUM_MISMATCH").contains(reason)) {
+            throw new IllegalArgumentException("Invalid terminal extraction reason");
+        }
+        String tenant = attempt.getString("tenantId");
+        String document = attempt.getString("documentId");
+        String job = attempt.getString("_id");
+        String owner = attempt.getString("ownerId");
+        String reservation = attempt.getString("reservationId");
+        Integer version = attempt.getInteger("documentVersion");
+        Object fencing = attempt.get("fencingToken");
+        Document source = attempt.get("reservationSource", Document.class);
+        if (version == null || !(fencing instanceof Number) || source == null
+                || !valid(tenant, document, version, job, owner, reservation, 1, 1)
+                || source.getString("stream") == null || source.getString("group") == null
+                || source.getString("messageId") == null) throw new IllegalArgumentException("Invalid terminal decision identity");
+        long fence = ((Number) fencing).longValue();
+        String publicationId = java.util.UUID.nameUUIDFromBytes((job + "\u0000terminal\u0000" + reservation)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        Boolean decided = transactions.execute(status -> {
+            Document guard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                    .append("state", "PROCESSING").append("reservationId", reservation).append("attemptToken", reservation)
+                    .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
+                    .append("attemptCount", new Document("$gte", 1).append("$lte", POLICY_MAX_ATTEMPTS))
+                    .append("$or", List.of(new Document("commitPhase", new Document("$exists", false)),
+                            new Document("commitPhase", "FENCED")))
+                    .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));
+            Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(guard,
+                    List.of(new Document("$set", new Document("state", "FAILED").append("commitPhase", "FENCED")
+                            .append("terminalReason", reason).append("terminalReservationId", reservation)
+                            .append("terminalFencingToken", fence).append("terminalDecisionAt", "$$NOW"))),
+                    new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
+            if (ledger == null) return false;
+            if (reservation.equals(ledger.getString("preparedAttemptId"))) {
+                Query attemptProjection = Query.query(Criteria.where("_id").is(reservation).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version).and("jobId").is(job)
+                        .and("authority").is("D03_REGISTERED").and("status").is("PROCESSING")
+                        .and("ownerId").is(owner).and("fencingToken").is(fence));
+                if (mongo.updateFirst(attemptProjection, new Update().set("status", "FAILED").set("failureCode", reason)
+                        .currentDate("finishedAt"), "ingestion_attempts").getMatchedCount() != 1) {
+                    throw new IllegalStateException("Terminal attempt projection requires reconciliation");
+                }
+            }
+            Query documentGuard = Query.query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
+                    .and("documentVersion").is(version).and("status").is("PROCESSING"));
+            Query jobGuard = Query.query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
+                    .and("documentId").is(document).and("documentVersion").is(version).and("status").is("PROCESSING")
+                    .and("attemptToken").is(reservation).and("ownerId").is(owner).and("fencingToken").is(fence));
+            if (mongo.updateFirst(documentGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.DOCUMENTS).getMatchedCount() != 1
+                    || mongo.updateFirst(jobGuard, new Update().inc("extractionRevision", 1), DocumentsRepository.JOBS).getMatchedCount() != 1) {
+                throw new IllegalStateException("Terminal lifecycle guard requires reconciliation");
+            }
+            Document auditFilter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("jobId", job).append("reservationId", reservation)
+                    .append("decision", "OBSERVED");
+            Document terminal = new Document("decision", "TERMINAL").append("reason", reason)
+                    .append("reservationId", reservation).append("ownerId", owner).append("fencingToken", fence)
+                    .append("correlationId", publicationId).append("verification", "VERIFIED").append("at", ledger.getDate("terminalDecisionAt"));
+            if (mongo.getCollection("extraction_message_audit").updateOne(auditFilter,
+                    new Document("$set", new Document("terminalDecision", terminal).append("decision", "TERMINAL")
+                            .append("verification", "VERIFIED").append("recordedAt", ledger.getDate("terminalDecisionAt"))))
+                    .getMatchedCount() != 1) throw new IllegalStateException("Terminal source audit requires reconciliation");
+            Document intentGuard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                    .append("documentVersion", version).append("jobId", job);
+            Document publication = new Document("identity", publicationId).append("state", "PENDING")
+                    .append("reason", reason).append("reservationId", reservation).append("fencingToken", fence)
+                    .append("createdAt", ledger.getDate("terminalDecisionAt"));
+            if (mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(intentGuard,
+                    new Document("$setOnInsert", new Document("_id", job)).append("$set", new Document("terminalPublication", publication)))
+                    .getMatchedCount() != 1) throw new IllegalStateException("Terminal publication intent requires reconciliation");
+            return true;
+        });
+        return Boolean.TRUE.equals(decided);
+    }
+
     /** Kết quả xác minh reservation, không mặc định việc thiếu bằng chứng là rollback. */
     public enum ReservationResolution { CURRENT, SUPERSEDED, UNKNOWN }
 

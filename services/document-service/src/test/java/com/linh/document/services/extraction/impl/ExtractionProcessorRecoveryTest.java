@@ -206,6 +206,48 @@ class ExtractionProcessorRecoveryTest {
         assertFalse(ledger.containsKey("retryFailureReason"));
     }
 
+    @Test void invalidPdfPersistsFencedTerminalDecisionAndPublicationObligation() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "terminal-pdf-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        String group = "group-" + document;
+        String key = tenant + "/" + document + "/synthetic.pdf";
+        byte[] content = "synthetic-invalid-pdf".getBytes(StandardCharsets.UTF_8);
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", content.length, checksum, key, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", group, "1-0").orElseThrow();
+        IDocumentObjectStore storage = mock(IDocumentObjectStore.class);
+        when(storage.get(key, content.length, 1048576)).thenReturn(content);
+        IPdfTextExtractor extractor = mock(IPdfTextExtractor.class);
+        when(extractor.extract(content)).thenThrow(new com.linh.document.services.extraction.PdfExtractionException(
+                com.linh.document.services.extraction.PdfExtractionException.PDF_INVALID));
+        var processor = new DocumentExtractionProcessor(documents, reservations, storage, extractor,
+                new ExtractionCommitService(mongo, transactions, new ExtractedPagesRepository(mongo)), 1048576,
+                new ExtractionMessageAuditRepository(mongo));
+        var thrown = assertThrows(com.linh.document.services.extraction.PdfExtractionException.class, () -> processor.process(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("FAILED", ledger.getString("state"), java.util.Arrays.toString(thrown.getSuppressed()));
+        assertEquals("PDF_INVALID", ledger.getString("terminalReason"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+        Document source = reservation.get("reservationSource", Document.class);
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("PDF_INVALID", audit.get("terminalDecision", Document.class).getString("reason"));
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("PENDING", intent.get("terminalPublication", Document.class).getString("state"));
+        assertNotNull(intent.get("terminalPublication", Document.class).getString("identity"));
+        verify(storage).get(key, content.length, 1048576);
+    }
+
     private void exercise(boolean commitBeforeError, boolean lifecycleChanged) throws Exception {
         String document = UUID.randomUUID().toString();
         String tenant = "processor-reconcile-" + document;

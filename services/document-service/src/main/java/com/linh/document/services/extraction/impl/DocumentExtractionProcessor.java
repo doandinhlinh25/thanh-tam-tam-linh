@@ -78,7 +78,7 @@ public class DocumentExtractionProcessor {
             String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
             if (!checksum.equalsIgnoreCase(document.checksumSha256())) {
                 IllegalStateException error = new IllegalStateException("Stored PDF checksum mismatch");
-                record(attempt, "CHECKSUM_MISMATCH", error);
+                terminal(attempt, "CHECKSUM_MISMATCH", error);
                 throw error;
             }
         } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
@@ -87,7 +87,7 @@ public class DocumentExtractionProcessor {
         catch (com.linh.document.services.extraction.PdfExtractionException error) {
             String reason = com.linh.document.services.extraction.PdfExtractionException.PDF_INVALID.equals(error.errorCode())
                     ? "PDF_INVALID" : "PDF_NO_TEXT";
-            record(attempt, reason, error);
+            terminal(attempt, reason, error);
             throw error;
         }
         try {
@@ -151,6 +151,15 @@ public class DocumentExtractionProcessor {
     private void record(Document attempt, String reason, RuntimeException error) {
         try { audits.recordUnresolved(attempt, reason); }
         catch (RuntimeException auditError) { error.addSuppressed(auditError); }
+    }
+
+    private void terminal(Document attempt, String reason, RuntimeException error) {
+        try {
+            if (!reservations.decideTerminalExtractionFailure(attempt, reason)) record(attempt, reason, error);
+        } catch (RuntimeException decisionError) {
+            error.addSuppressed(decisionError);
+            record(attempt, reason, error);
+        }
     }
 
     private boolean hasUnknownCommit(Throwable error) {

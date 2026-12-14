@@ -436,8 +436,10 @@ class RedisExtractionWorkerTest {
             assertThrows(IllegalStateException.class, () -> processor.process(badReservation));
             Document badAudit = mongo.getCollection("extraction_message_audit")
                     .find(new Document("_id", badReservation.get("reservationSource", Document.class))).first();
-            assertTrue(badAudit.getList("unresolvedReasons", String.class).contains("CHECKSUM_MISMATCH"));
-            assertEquals("OBSERVED", badAudit.getString("decision"));
+            assertEquals("TERMINAL", badAudit.getString("decision"));
+            assertEquals("CHECKSUM_MISMATCH", badAudit.get("terminalDecision", Document.class).getString("reason"));
+            assertEquals("FAILED", mongo.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", IngestionJobIds.forIdentity(badId, 1))).first().getString("state"));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", badId)));
             String invalidId = UUID.randomUUID().toString();
             String invalidTenant = "tenant-" + UUID.randomUUID();
@@ -454,8 +456,10 @@ class RedisExtractionWorkerTest {
             assertThrows(com.linh.document.services.extraction.PdfExtractionException.class, () -> processor.process(invalidReservation));
             Document invalidAudit = mongo.getCollection("extraction_message_audit")
                     .find(new Document("_id", invalidReservation.get("reservationSource", Document.class))).first();
-            assertTrue(invalidAudit.getList("unresolvedReasons", String.class).contains("PDF_INVALID"));
-            assertEquals("OBSERVED", invalidAudit.getString("decision"));
+            assertEquals("TERMINAL", invalidAudit.getString("decision"));
+            assertEquals("PDF_INVALID", invalidAudit.get("terminalDecision", Document.class).getString("reason"));
+            assertEquals("FAILED", mongo.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", IngestionJobIds.forIdentity(invalidId, 1))).first().getString("state"));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", invalidId)));
         } finally { s3.close(); }
     }
