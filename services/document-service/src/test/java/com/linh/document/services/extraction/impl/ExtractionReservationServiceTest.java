@@ -73,6 +73,108 @@ class ExtractionReservationServiceTest {
         assertEquals(5, reservation.getList("reservationHistory", Document.class).size());
     }
 
+    @Test void uncommittedRegistrationIsInvisibleToIndependentMainClaim() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String tenant = "registration-race-" + id;
+        var input = new com.linh.document.entity.Documents(id, tenant, "course", "uploader", "race-" + id,
+                "fixture.pdf", 1, "a".repeat(64), tenant + "/fixture.pdf", "COURSE", "UPLOADED", 1,
+                null, null, null, null);
+        String jobId = com.linh.document.utils.IngestionJobIds.forDocument(input);
+        var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+        var repository = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
+        var storage = org.mockito.Mockito.mock(com.linh.document.services.storage.IDocumentObjectStore.class);
+        var operations = new com.linh.document.services.business.DocumentOperationsService(mongo, transactions, storage, true, true, true);
+        var lifecycle = new com.linh.document.services.business.IngestionLifecycleService(mongo, transactions, operations, storage);
+        CountDownLatch registrationWritten = new CountDownLatch(1);
+        CountDownLatch releaseCommit = new CountDownLatch(1);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var registration = pool.submit(() -> transactions.execute(status -> {
+                assertNotNull(repository.createIfAbsent(input));
+                registrationWritten.countDown();
+                try {
+                    if (!releaseCommit.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("registration barrier timeout");
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(error);
+                }
+                return true;
+            }));
+            try {
+                assertTrue(registrationWritten.await(20, TimeUnit.SECONDS));
+                var failure = assertThrows(com.linh.document.exception.DocumentException.class,
+                        () -> lifecycle.claim(jobId, null));
+                assertEquals("RESOURCE_NOT_FOUND", failure.code());
+                assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", jobId)));
+                assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", jobId)));
+            } finally { releaseCommit.countDown(); }
+            assertTrue(registration.get(30, TimeUnit.SECONDS));
+        }
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", jobId)).first();
+        assertEquals("D03_REGISTERED", ledger.getString("registration"));
+        assertEquals(0, ledger.getInteger("attemptCount"));
+        assertEquals(0L, ledger.getLong("fencingToken"));
+        assertEquals(1, mongo.getCollection("ingestion_jobs").countDocuments(new Document("_id", jobId)));
+        assertEquals(1, mongo.getCollection("extraction_publication_intents").countDocuments(new Document("_id", jobId)));
+        assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", jobId)));
+        org.mockito.Mockito.verifyNoInteractions(storage);
+    }
+
+    @Test void mainClaimAndD03ReservationCompeteWithoutIndependentMainAttempt() throws Exception {
+        String id = registeredFixture();
+        var storage = org.mockito.Mockito.mock(com.linh.document.services.storage.IDocumentObjectStore.class);
+        var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+        var operations = new com.linh.document.services.business.DocumentOperationsService(mongo, transactions, storage, true, true, true);
+        var lifecycle = new com.linh.document.services.business.IngestionLifecycleService(mongo, transactions, operations, storage);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var legacy = pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("barrier timeout");
+                return assertThrows(com.linh.document.exception.DocumentException.class,
+                        () -> lifecycle.claim(job(id), null)).code();
+            });
+            var d03 = pool.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("barrier timeout");
+                return service.reserveWithSource("t", id, 1, job(id), "worker", "race-" + id,
+                        60000, 5000, 5, "document-ingestion", "race-" + id, "1-0").orElseThrow();
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals("PROCESSING_CONFLICT", legacy.get(30, TimeUnit.SECONDS));
+            assertEquals(1, d03.get(30, TimeUnit.SECONDS).getInteger("attemptCount"));
+        }
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first();
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertEquals(1, ledger.getList("reservationHistory", Document.class).size());
+        assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", job(id))));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        org.mockito.Mockito.verifyNoInteractions(storage);
+    }
+
+    @Test void legacyTerminalEventCannotChangeARegisteredD03Document() {
+        String id = registeredFixture();
+        String legacyAttempt = "legacy-" + id;
+        mongo.getCollection("ingestion_attempts").insertOne(new Document("_id", legacyAttempt).append("jobId", job(id))
+                .append("tenantId", "t").append("documentId", id).append("documentVersion", 1).append("status", "PROCESSING"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set",
+                new Document("status", "PROCESSING").append("currentAttemptId", legacyAttempt)));
+        var storage = org.mockito.Mockito.mock(com.linh.document.services.storage.IDocumentObjectStore.class);
+        var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+        var operations = new com.linh.document.services.business.DocumentOperationsService(mongo, transactions, storage, true, true, true);
+        var lifecycle = new com.linh.document.services.business.IngestionLifecycleService(mongo, transactions, operations, storage);
+        assertThrows(com.linh.document.exception.DocumentException.class, () -> lifecycle.event(job(id), legacyAttempt,
+                "lease", "COMPLETED", 1, 0, null, true, legacyAttempt));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", id)).first().getString("status"));
+        assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", legacyAttempt)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getInteger("attemptCount"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals(0, mongo.getCollection("ingestion_outbox").countDocuments(new Document("jobId", job(id))));
+    }
+
     @Test void registeredJobReservesOnceAndReplayKeepsSameBudget() {
         String id = UUID.randomUUID().toString();
         mongo.getCollection("documents").insertOne(new Document("_id", id).append("tenantId", "t")
