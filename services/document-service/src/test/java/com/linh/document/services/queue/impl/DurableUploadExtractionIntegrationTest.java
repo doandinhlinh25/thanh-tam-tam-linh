@@ -116,6 +116,14 @@ class DurableUploadExtractionIntegrationTest {
         StreamMessageListenerContainer<String, MapRecord<String, String, String>> listenerContainer = null;
         var bucketCreated = false;
         try {
+            await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
+                try {
+                    s3.listBuckets();
+                    return true;
+                } catch (RuntimeException unavailable) {
+                    return false;
+                }
+            });
             s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
             bucketCreated = true;
             long streamSizeBeforeTest = redis.opsForStream().size(DocumentContract.INGEST_STREAM);

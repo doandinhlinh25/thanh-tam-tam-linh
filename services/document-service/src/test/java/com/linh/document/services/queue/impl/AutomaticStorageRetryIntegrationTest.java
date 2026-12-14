@@ -276,7 +276,18 @@ class AutomaticStorageRetryIntegrationTest {
         } finally {
             Runnable stop = listenerStop.getAndSet(null);
             if (stop != null) stop.run();
-            if (s3Stopped.get()) startSandboxContainer();
+            if (s3Stopped.get()) {
+                startSandboxContainer();
+                await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
+                    try {
+                        uploadClient.headBucket(r -> r.bucket(bucket));
+                        return true;
+                    } catch (RuntimeException unavailable) {
+                        return false;
+                    }
+                });
+                s3Stopped.set(false);
+            }
             if (workerClient != null) workerClient.close();
             uploadClient.close();
             listenerExecutor.shutdownNow();
