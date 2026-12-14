@@ -13,6 +13,8 @@ import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
 import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
 import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
 import { errorResponse } from "./helpers/error.helper";
+import { createPublicTenantCourseRouter } from "./routes/public-tenant-course.route";
+import { publicTenantCourseController } from "./controllers/public-tenant-course.controller";
 
 if (process.env.NODE_ENV !== "test") dotenv.config();
 
@@ -25,6 +27,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
 
 // Cấu hình CORS, JSON và cookie.
 app.disable("x-powered-by");
+app.use(createPublicTenantCourseRouter(publicTenantCourseController(), allowedOrigins));
 app.use(
   cors({
     origin: allowedOrigins,
