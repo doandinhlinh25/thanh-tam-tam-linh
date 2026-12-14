@@ -525,7 +525,7 @@ public class ExtractionReservationService {
 
     /** Persist a fenced permanent extraction decision and its terminal publication obligation atomically. */
     boolean decideTerminalExtractionFailure(Document attempt, String reason) {
-        if (!List.of("PDF_INVALID", "PDF_NO_TEXT", "CHECKSUM_MISMATCH").contains(reason)) {
+        if (!List.of("PDF_INVALID", "PDF_NO_TEXT", "CHECKSUM_MISMATCH", "RETRY_EXHAUSTED").contains(reason)) {
             throw new IllegalArgumentException("Invalid terminal extraction reason");
         }
         String tenant = attempt.getString("tenantId");
@@ -548,7 +548,8 @@ public class ExtractionReservationService {
                     .append("documentVersion", version).append("registration", "D03_REGISTERED")
                     .append("state", "PROCESSING").append("reservationId", reservation).append("attemptToken", reservation)
                     .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
-                    .append("attemptCount", new Document("$gte", 1).append("$lte", POLICY_MAX_ATTEMPTS))
+                    .append("attemptCount", "RETRY_EXHAUSTED".equals(reason) ? POLICY_MAX_ATTEMPTS
+                            : new Document("$gte", 1).append("$lte", POLICY_MAX_ATTEMPTS))
                     .append("$or", List.of(new Document("commitPhase", new Document("$exists", false)),
                             new Document("commitPhase", "FENCED")))
                     .append("$expr", new Document("$gt", List.of("$leaseUntil", "$$NOW")));

@@ -70,8 +70,9 @@ public class DocumentExtractionProcessor {
             if ("STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) {
                 try { decided = reservations.decideStorageConnectionRetry(attempt); }
                 catch (RuntimeException decisionError) { error.addSuppressed(decisionError); }
+                if (!decided) terminal(attempt, "RETRY_EXHAUSTED", error);
             }
-            if (!decided) record(attempt, reason, error);
+            if (!decided && !"STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) record(attempt, reason, error);
             throw error;
         }
         try {

@@ -248,6 +248,47 @@ class ExtractionProcessorRecoveryTest {
         verify(storage).get(key, content.length, 1048576);
     }
 
+    @Test void fifthStorageConnectionFailurePersistsRetryExhaustionWithoutSixthAttempt() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "terminal-retry-exhausted-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        String key = tenant + "/" + document + "/synthetic.pdf";
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", 10, "a".repeat(64), key, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("attemptCount", 4).append("fencingToken", 4L)));
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", "group-" + document, "1-0").orElseThrow();
+        IDocumentObjectStore storage = mock(IDocumentObjectStore.class);
+        var unavailable = new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Storage unavailable");
+        unavailable.initCause(new java.net.ConnectException("sandbox storage unavailable"));
+        when(storage.get(key, 10, 1048576)).thenThrow(unavailable);
+        IPdfTextExtractor extractor = mock(IPdfTextExtractor.class);
+        var processor = new DocumentExtractionProcessor(documents, reservations, storage, extractor,
+                new ExtractionCommitService(mongo, transactions, new ExtractedPagesRepository(mongo)), 1048576,
+                new ExtractionMessageAuditRepository(mongo));
+        assertThrows(com.linh.document.exception.DocumentException.class, () -> processor.process(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("FAILED", ledger.getString("state"));
+        assertEquals(5, ledger.getInteger("attemptCount"));
+        assertEquals(5L, ledger.getLong("fencingToken"));
+        assertEquals("RETRY_EXHAUSTED", ledger.getString("terminalReason"));
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+        Document source = reservation.get("reservationSource", Document.class);
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("RETRY_EXHAUSTED", audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("PENDING", mongo.getCollection("extraction_publication_intents")
+                .find(new Document("_id", job)).first().get("terminalPublication", Document.class).getString("state"));
+        verifyNoInteractions(extractor);
+    }
+
     private void exercise(boolean commitBeforeError, boolean lifecycleChanged) throws Exception {
         String document = UUID.randomUUID().toString();
         String tenant = "processor-reconcile-" + document;
