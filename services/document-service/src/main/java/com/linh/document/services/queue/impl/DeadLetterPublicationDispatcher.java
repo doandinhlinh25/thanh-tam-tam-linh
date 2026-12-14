@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mongodb.ReadConcern;
 import com.mongodb.WriteConcern;
+import com.linh.document.repository.DocumentsRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,7 +26,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 @ConditionalOnProperty(name = "document.terminal.dlq.enabled", havingValue = "true")
 final class DeadLetterPublicationDispatcher {
     private static final Logger LOGGER = LoggerFactory.getLogger(DeadLetterPublicationDispatcher.class);
-    private static final String INTENTS = "ingestion_intents";
+    private static final String INTENTS = DocumentsRepository.INGESTION_INTENTS;
     private static final Set<String> ALLOWED_REASONS = Set.of("PDF_INVALID", "PDF_NO_TEXT", "CHECKSUM_MISMATCH", "RETRY_EXHAUSTED");
     private static final String PENDING = "PENDING";
     private static final String CLAIMED = "CLAIMED";

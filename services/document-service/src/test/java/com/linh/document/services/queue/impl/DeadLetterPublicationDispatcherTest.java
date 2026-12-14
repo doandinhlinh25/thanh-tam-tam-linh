@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linh.document.repository.DocumentsRepository;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
@@ -65,12 +66,12 @@ class DeadLetterPublicationDispatcherTest {
                 .append("documentId", "document-" + suffix).append("documentVersion", 1).append("jobId", job)
                 .append("reservationId", "reservation-" + suffix).append("fencingToken", 5L)
                 .append("createdAt", new java.util.Date());
-        mongo.getCollection("ingestion_intents").insertOne(new Document("_id", job).append("deadLetterPublication", obligation));
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("deadLetterPublication", obligation));
 
         var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 5000, 3000);
         assertTrue(dispatcher.dispatchPending(10) >= 1);
 
-        Document persisted = mongo.getCollection("ingestion_intents").find(new Document("_id", job)).first();
+        Document persisted = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
         Document publication = persisted.get("deadLetterPublication", Document.class);
         assertEquals("CONFIRMED", publication.getString("state"));
         assertNotNull(publication.getString("claimToken"));
@@ -94,12 +95,12 @@ class DeadLetterPublicationDispatcherTest {
     @Test
     void rejectsNonPolicyDeadLetterReasonWithoutPublishing() {
         String job = "job-" + UUID.randomUUID();
-        mongo.getCollection("ingestion_intents").insertOne(new Document("_id", job).append("deadLetterPublication",
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("deadLetterPublication",
                 new Document("identity", "identity-" + job).append("state", "PENDING")
                         .append("reason", "TENANT_MISMATCH")));
         var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 5000, 3000);
         dispatcher.dispatchPending(10);
-        assertEquals("PENDING", mongo.getCollection("ingestion_intents").find(new Document("_id", job)).first()
+        assertEquals("PENDING", mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first()
                 .get("deadLetterPublication", Document.class).getString("state"));
         assertTrue(redis.<String, String>opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
                 Range.closed("-", "+")).stream().noneMatch(record -> record.getValue().containsKey("identity")
