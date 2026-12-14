@@ -16,6 +16,13 @@ def is_token68(value: object) -> bool:
     return isinstance(value, str) and _TOKEN68_PATTERN.fullmatch(value) is not None
 
 
+def secret_value(value: object) -> str:
+    """Return the raw string from a SecretStr or plain string setting."""
+    if isinstance(value, SecretStr):
+        return value.get_secret_value()
+    return value if isinstance(value, str) else ""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -36,22 +43,23 @@ class Settings(BaseSettings):
     READINESS_CHECK_MONGODB: bool = True
     READINESS_MONGO_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=10)
     READINESS_CACHE_SECONDS: float = Field(default=5.0, ge=0, le=60)
+    MAX_REQUEST_BODY_BYTES: int = Field(default=262_144, ge=1)
     LLM_PROVIDER: str = "openai"
-    OPENAI_API_KEY: str = "sk-placeholder"
+    OPENAI_API_KEY: SecretStr = SecretStr("sk-placeholder")
     OPENAI_MODEL: str = "gpt-4o"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     # LLM upstream inference configuration
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_MODEL: str = ""
-    LLM_API_KEY: str = ""
-    LLM_API_ACCESS_TOKEN: str = ""
+    LLM_API_KEY: SecretStr = SecretStr("")
+    LLM_API_ACCESS_TOKEN: SecretStr = SecretStr("")
     LLM_TIMEOUT_SECONDS: float = 30.0
     LLM_MAX_INPUT_CHARS: int = 20_000
     LLM_MAX_OUTPUT_TOKENS: int = 2_048
     LLM_MAX_RETRIES: int = 0
 
-    RETRIEVAL_SERVICE_URL: str = "http://localhost:8001"
+    RETRIEVAL_SERVICE_URL: str = "http://localhost:8002"
     RETRIEVAL_TIMEOUT_SECONDS: float = 10.0
     AUTH_SERVICE_URL: str = ""
     CHAT_TO_RETRIEVAL_SERVICE_TOKEN: SecretStr = SecretStr("")
@@ -63,7 +71,7 @@ class Settings(BaseSettings):
     TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
-    AUTH_SECRET_KEY: str = "change-me-in-production"
+    AUTH_SECRET_KEY: SecretStr = SecretStr("change-me-in-production")
 
     @model_validator(mode="before")
     @classmethod
@@ -204,8 +212,8 @@ class Settings(BaseSettings):
             (
                 bool(self.LLM_BASE_URL and self.LLM_BASE_URL.strip()),
                 bool(self.LLM_MODEL and self.LLM_MODEL.strip()),
-                bool(self.LLM_API_KEY and self.LLM_API_KEY.strip()),
-                bool(self.LLM_API_ACCESS_TOKEN and self.LLM_API_ACCESS_TOKEN.strip()),
+                bool(secret_value(self.LLM_API_KEY).strip()),
+                bool(secret_value(self.LLM_API_ACCESS_TOKEN).strip()),
             )
         )
 
