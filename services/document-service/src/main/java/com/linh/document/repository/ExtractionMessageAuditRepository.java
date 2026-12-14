@@ -196,6 +196,82 @@ public class ExtractionMessageAuditRepository {
     }
 
     /**
+     * Kiểm tra bằng majority read xem đúng source message đã có quyết định commit extraction bền vững.
+     * @param stream Redis source stream
+     * @param group consumer group
+     * @param messageId source message identity
+     * @param tenant tenant của operation
+     * @param document document của operation
+     * @param version phiên bản document
+     * @param job logical job
+     * @param preparedAttempt prepared identity nếu source là event version 2; null đối với event version 1
+     * @return true chỉ khi source audit chứa durable extraction commit đã xác minh
+     */
+    public boolean hasVerifiedExtractionCommit(String stream, String group, String messageId,
+            String tenant, String document, int version, String job, String preparedAttempt) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank() || tenant == null || tenant.isBlank()
+                || document == null || document.isBlank() || version <= 0 || job == null || job.isBlank()) {
+            return false;
+        }
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var database = factory.getMongoDatabase();
+                Document auditIdentity = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job).append("decision", "EXTRACTION_COMMITTED")
+                        .append("verification", "VERIFIED");
+                if (preparedAttempt != null) auditIdentity.append("reservationId", preparedAttempt);
+                Document audit = database.getCollection(COLLECTION).find(session, auditIdentity).first();
+                if (audit == null || !(audit.get("fencingToken") instanceof Number fence)
+                        || audit.getString("reservationId") == null || audit.getString("ownerId") == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                String operation = audit.getString("reservationId");
+                Document ledger = database.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                                .append("state", "EXTRACTED").append("reservationId", operation)
+                                .append("extractionOperationId", operation).append("ownerId", audit.getString("ownerId"))
+                                .append("fencingToken", fence)).first();
+                Document actualSource = ledger == null ? null : ledger.get("reservationSource", Document.class);
+                Document expectedSource = new Document("stream", stream).append("group", group).append("messageId", messageId);
+                Document actualDocument = database.getCollection(DocumentsRepository.DOCUMENTS).find(session,
+                        new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
+                                .append("status", "PROCESSING")).first();
+                Document actualJob = database.getCollection(DocumentsRepository.JOBS).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("status", "PROCESSING")
+                                .append("attemptToken", operation).append("ownerId", audit.getString("ownerId"))
+                                .append("fencingToken", fence)).first();
+                Object pageCountValue = ledger == null ? null : ledger.get("extractionPageCount");
+                if (!(pageCountValue instanceof Number pageCount) || pageCount.longValue() <= 0
+                        || actualSource == null || !actualSource.equals(expectedSource) || actualDocument == null
+                        || !(actualDocument.get("pageCount") instanceof Number documentPages)
+                        || documentPages.longValue() != pageCount.longValue() || actualJob == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                Document pages = new Document("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job);
+                Document operationPages = new Document(pages).append("extractionOperationId", operation);
+                long pageTotal = database.getCollection(ExtractedPagesRepository.COLLECTION)
+                        .countDocuments(session, operationPages);
+                long scopeTotal = database.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pages);
+                session.commitTransaction();
+                return pageTotal == pageCount.longValue() && scopeTotal == pageCount.longValue();
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abortError) { error.addSuppressed(abortError); }
+                throw error;
+            }
+        }
+    }
+
+    /**
      * Ghi observation ledger đã trích xuất, không tạo quyết định terminal hoặc ACK.
      * @param stream source stream
      * @param group consumer group
