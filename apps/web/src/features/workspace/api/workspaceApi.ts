@@ -1,36 +1,10 @@
-import { ApiError } from "../../../shared/api/apiError";
-import { isAborted, sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
+import type { HttpOptions } from "../../../shared/api/httpTransport";
+import { array, bool, count, id, instant, invalid, match, nullableCount, nullableInstant, object, segment, text, unique, workspaceRequest } from "./workspaceRequest";
+export { WorkspaceError } from "./workspaceRequest";
 import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingState, Scope, Section, TenantSummary } from "./workspaceApi.types";
 
-export class WorkspaceError extends ApiError {
-  constructor(kind: ApiError["kind"], status?: number, code?: string, readonly retryAt?: number) {
-    super("Không thể đọc dữ liệu.", kind, status, code);
-  }
-}
-const invalid = () => new WorkspaceError("invalid-response");
-const object = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw invalid();
-  return v as Record<string, unknown>;
-};
-const text = (v: unknown): string => { if (typeof v !== "string") throw invalid(); return v; };
-const bool = (v: unknown): boolean => { if (typeof v !== "boolean") throw invalid(); return v; };
-const count = (v: unknown, min = 0): number => {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min) throw invalid(); return v;
-};
-const nullableCount = (v: unknown) => v === null ? null : count(v);
-const instant = (v: unknown): string => { const s = text(v); if (!Number.isFinite(Date.parse(s))) throw invalid(); return s; };
-const nullableInstant = (v: unknown) => v === null ? null : instant(v);
-const id = (v: unknown): string => { const s = text(v); if (!/^[a-f0-9]{24}$/.test(s)) throw invalid(); return s; };
-const segment = (v: string): string => {
-  if (!v || v === "." || v === ".." || /[\s/\\?#\u0000-\u001f]/.test(v)) throw invalid();
-  return encodeURIComponent(v);
-};
 const statuses = ["pending", "processing", "completed", "failed"] as const;
 const status = (v: unknown) => { if (!statuses.includes(v as typeof statuses[number])) throw invalid(); return v as typeof statuses[number]; };
-const array = <T>(v: unknown, decode: (item: unknown) => T): T[] => { if (!Array.isArray(v)) throw invalid(); return v.map(decode); };
-const match = (actual: string, expected?: string) => { if (expected !== undefined && actual !== expected) throw invalid(); };
-const unique = <T extends { id: string }>(items: T[]) => { if (new Set(items.map(item => item.id)).size !== items.length) throw invalid(); return items; };
-
 function metadata(value: unknown, scope: Pick<Scope, "tenantId" | "courseId">, reference?: DocumentReference): DocumentSummary {
   const v = object(value);
   const tenantId = id(v.tenantId), courseId = id(v.courseId), documentId = text(v.id);
@@ -63,33 +37,7 @@ function section<T>(value: unknown, decode: (v: unknown) => T): Section<T> {
 
 /** Per-operation envelopes; shared transport never guesses between backend DTOs. */
 export function createWorkspaceApi(options: HttpOptions = {}) {
-  async function read(path: string, envelope: "shared" | "reporting", signal?: AbortSignal, tenantId?: string) {
-    const response = await sendHttp(path, { signal, cache: "no-store", ...(tenantId ? { headers: { "X-Tenant-Id": id(tenantId) } } : {}) }, options);
-    const retry = response.headers.get("Retry-After");
-    const retryTime = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : retry ? Date.parse(retry) : NaN;
-    const retryAt = Number.isFinite(retryTime) && retryTime > Date.now() ? retryTime : undefined;
-    let body: unknown;
-    try { body = await response.json(); }
-    catch (error) {
-      if (isAborted(error, signal)) throw new WorkspaceError("aborted", response.status);
-      throw new WorkspaceError(response.ok ? "invalid-response" : "http", response.status, undefined, retryAt);
-    }
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new WorkspaceError(response.ok ? "invalid-response" : "http", response.status, undefined, retryAt);
-    const v = object(body);
-    if (envelope === "shared" && v.successful === false && v.data === null) {
-      const e = object(v.error);
-      text(e.errorMessage);
-      if (!Object.values(object(e.fieldErrors)).every(value => typeof value === "string")) throw invalid();
-      throw new WorkspaceError("api", response.status, text(e.errorCode), retryAt);
-    }
-    if (envelope === "reporting" && v.code === "error") {
-      text(v.message);
-      throw new WorkspaceError("api", response.status, v.reasonCode === undefined ? undefined : text(v.reasonCode), retryAt);
-    }
-    if (!response.ok) throw new WorkspaceError("http", response.status, undefined, retryAt);
-    if (response.status !== 200 || (envelope === "shared" ? v.successful !== true || v.error !== null : v.code !== "success")) throw invalid();
-    return v.data;
-  }
+  const read = workspaceRequest.bind(null, options);
   return {
     // Dependency: tenant-course.v1.yaml + configured public routes in PRs #38/#40.
     async tenants(page: number, signal?: AbortSignal) {

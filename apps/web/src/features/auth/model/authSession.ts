@@ -79,6 +79,13 @@ export class AuthSession {
   revalidate = () => {
     if (["authenticated", "anonymous", "error"].includes(this.state.phase)) void this.refresh();
   };
+  /** Pass the verified session token directly to a write, outside React and the query cache. */
+  async withCsrf<T>(userId: string, write: (csrf: string) => Promise<T>): Promise<T> {
+    if (!this.active || this.state.phase !== "authenticated" || this.state.account?.id !== userId || !this.csrf) {
+      throw new ApiError("Cần xác minh lại phiên.", "api", 401, "SESSION_INVALID");
+    }
+    return write(this.csrf);
+  }
   login = async (input: LoginInput) => {
     if (!this.active || this.locked || this.state.phase !== "anonymous" || (this.state.retryAt ?? 0) > Date.now()) return;
     this.locked = true;

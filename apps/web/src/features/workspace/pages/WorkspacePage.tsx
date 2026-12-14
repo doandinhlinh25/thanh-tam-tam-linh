@@ -11,7 +11,9 @@ import { readOptions, workspaceKey } from "../model/readQueries";
 import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
-import { workspaceEnabled } from "../config/workspaceConfig";
+import { ReviewPage } from "../../feedback/pages/ReviewPage";
+import { StudentFeedbackPage } from "../../feedback/pages/StudentFeedbackPage";
+import { feedbackEnabled, workspaceEnabled } from "../config/workspaceConfig";
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -55,9 +57,12 @@ function TenantWorkspace({ tenant, userId }: { tenant: TenantSummary; userId: st
   const overview = pathname === "/workspace/dashboard";
   useEffect(() => { if (pathname !== "/workspace/documents") setSelected(null); }, [pathname]);
   if (pathname === "/workspace" || pathname === "/workspace/") return <Navigate to={dashboard ? "/workspace/dashboard" : "/workspace/documents"} replace />;
-  const known = overview || pathname === "/workspace/documents";
+  const feedback = feedbackEnabled() && pathname === "/workspace/feedback";
+  const known = feedback || overview || pathname === "/workspace/documents";
   return <>
-    <nav className="live-tabs" aria-label="Điều hướng không gian tài liệu">{dashboard && <Link to="/workspace/dashboard" aria-current={overview ? "page" : undefined}>Tổng quan</Link>}<Link to="/workspace/documents" aria-current={!overview ? "page" : undefined}>Tài liệu</Link></nav>
+    <nav className="live-tabs" aria-label="Điều hướng không gian tài liệu">{dashboard && <Link to="/workspace/dashboard" aria-current={overview ? "page" : undefined}>Tổng quan</Link>}<Link to="/workspace/documents" aria-current={pathname === "/workspace/documents" ? "page" : undefined}>Tài liệu</Link>
+      {feedbackEnabled() && <Link to="/workspace/feedback" aria-current={feedback ? "page" : undefined}>Phản hồi</Link>}
+    </nav>
     <section className="panel live-scope" aria-label="Chọn môn học">
       <label htmlFor="live-course">Môn học</label>
       {courses.isError ? <ReadError error={courses.error} onRetry={() => void courses.refetch()} /> : courses.isPending ? <p role="status">Đang tải môn học…</p> : <>
@@ -66,7 +71,8 @@ function TenantWorkspace({ tenant, userId }: { tenant: TenantSummary; userId: st
       </>}
     </section>
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
-      {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
+      {feedback ? (dashboard ? <ReviewPage scope={scope} /> : <StudentFeedbackPage scope={scope} courses={courses.data.courses} />)
+        : overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
         : <LiveDocumentsPage scope={scope} courses={courses.data.courses} selected={selected} onSelect={setSelected} />}
     </div>}
   </>;
