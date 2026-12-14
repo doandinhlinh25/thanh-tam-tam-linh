@@ -66,12 +66,16 @@ public class PreparedAttemptService {
                 return mongo.exists(ledger, ExtractionAttemptsRepository.COLLECTION)
                         && mongo.exists(intent, DocumentsRepository.INGESTION_INTENTS);
             }
+            retireFencedPreparation(tenant, document, version, job);
             Query ledger = ledgerIdentity(tenant, document, version, job).addCriteria(Criteria.where("attemptCount").gte(0).lt(MAX_ATTEMPTS)
                     .and("fencingToken").gte(0)
                     .and("state").in("REGISTERED", "RETRY_WAIT").and("commitPhase").ne(PREPARED)
                     .and("preparedAttemptId").exists(false));
             if (mongo.updateFirst(ledger, new Update().set("preparedAttemptId", attemptId)
-                    .inc("preparationRevision", 1), ExtractionAttemptsRepository.COLLECTION).getMatchedCount() != 1) return false;
+                    .inc("preparationRevision", 1), ExtractionAttemptsRepository.COLLECTION).getMatchedCount() != 1) {
+                status.setRollbackOnly();
+                return false;
+            }
             Query documentGuard = Query.query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
                     .and("documentVersion").is(version).and("status").is("FAILED"));
             Query jobGuard = Query.query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
@@ -90,6 +94,47 @@ public class PreparedAttemptService {
             return true;
         });
         return Boolean.TRUE.equals(result);
+    }
+
+    private void retireFencedPreparation(String tenant, String document, int version, String job) {
+        Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("registration", REGISTERED);
+        Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(identity).first();
+        if (ledger == null || !ledger.containsKey("preparedAttemptId")
+                || ledger.getInteger("attemptCount", MAX_ATTEMPTS) >= MAX_ATTEMPTS) return;
+        String prior = ledger.getString("preparedAttemptId");
+        Document attemptIdentity = new Document("_id", prior).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                .append("authority", REGISTERED).append("status", "FAILED")
+                .append("failureCode", "WORKER_LEASE_EXPIRED").append("ownerId", ledger.get("ownerId"))
+                .append("fencingToken", ledger.get("fencingToken"));
+        Document attempt = mongo.getCollection(ATTEMPTS).find(attemptIdentity).first();
+        if (attempt == null || !"FENCED".equals(ledger.getString("commitPhase"))
+                || !"RETRY_WAIT".equals(ledger.getString("state")) || !prior.equals(ledger.getString("reservationId"))) return;
+        Document intentIdentity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("state", "CONFIRMED").append("preparedAttemptId", prior)
+                .append("retryPublicationId", prior).append("retryPublicationState", "CONFIRMED");
+        Document intent = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(intentIdentity).first();
+        if (intent == null) return;
+        if (mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(attemptIdentity),
+                new Update().inc("preparationRevision", 1), ATTEMPTS).getMatchedCount() != 1) {
+            throw new IllegalStateException("Prior execution requires reconciliation");
+        }
+        Document priorPublication = new Document("publicationId", prior).append("state", "CONFIRMED")
+                .append("confirmedAt", intent.get("retryConfirmedAt")).append("claimToken", intent.get("retryClaimToken"))
+                .append("leaseUntil", intent.get("retryLeaseUntil")).append("updatedAt", intent.get("retryUpdatedAt"));
+        Query retired = ledgerIdentity(tenant, document, version, job).addCriteria(Criteria.where("preparedAttemptId").is(prior)
+                .and("reservationId").is(prior).and("state").is("RETRY_WAIT").and("commitPhase").is("FENCED")
+                .and("fencingToken").is(ledger.get("fencingToken")).and("attemptCount").lt(MAX_ATTEMPTS));
+        if (mongo.updateFirst(retired, new Update().unset("preparedAttemptId"), ExtractionAttemptsRepository.COLLECTION)
+                .getMatchedCount() != 1) throw new IllegalStateException("Fenced preparation changed");
+        Update retireIntent = new Update().push("retryPublicationHistory", priorPublication).unset("preparedAttemptId")
+                .unset("retryPreparationState").unset("retryPublicationState").unset("retryPublicationId")
+                .unset("retryClaimToken").unset("retryLeaseUntil").unset("retryUpdatedAt").unset("retryConfirmedAt");
+        if (mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(intentIdentity), retireIntent,
+                DocumentsRepository.INGESTION_INTENTS).getMatchedCount() != 1) {
+            throw new IllegalStateException("Prior publication requires reconciliation");
+        }
     }
 
     private Query ledgerIdentity(String tenant, String document, int version, String job) {
