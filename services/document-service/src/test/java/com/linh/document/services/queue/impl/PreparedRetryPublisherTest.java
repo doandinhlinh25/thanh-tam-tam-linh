@@ -507,6 +507,37 @@ class PreparedRetryPublisherTest {
         assertFalse(recovering.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
     }
 
+    @Test void transientConfirmationConflictRetriesMongoOnlyWithoutRepublishingRedis() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "retry-transient-confirm-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        fixture(tenant, document, job, attempt);
+        var transientOnce = new TransactionTemplate(new MongoTransactionManager(factory)) {
+            private int calls;
+            @Override public <T> T execute(org.springframework.transaction.support.TransactionCallback<T> callback) {
+                calls++;
+                if (calls == 2) {
+                    var error = new com.mongodb.MongoException("synthetic confirmation write conflict");
+                    error.addLabel("TransientTransactionError");
+                    throw error;
+                }
+                return super.execute(callback);
+            }
+        };
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var publisher = new PreparedRetryPublisher(mongo, transientOnce, queue);
+
+        assertTrue(publisher.publish(tenant, document, 1, job, attempt, "claim-" + document, 60000, 3000));
+
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("CONFIRMED", intent.getString("retryPublicationState"));
+        assertEquals(attempt, intent.getString("retryPublicationId"));
+        assertEquals("QUEUED", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+        org.mockito.Mockito.verify(queue, org.mockito.Mockito.times(1)).enqueuePreparedDurably(tenant, document, 1, job, attempt, 3000);
+    }
+
     @Test void unresolvedMongoConfirmationNeverBecomesConfirmedOrReplays() {
         String document = UUID.randomUUID().toString();
         String tenant = "retry-unresolved-" + document;

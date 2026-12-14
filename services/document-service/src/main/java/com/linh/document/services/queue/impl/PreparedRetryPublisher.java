@@ -27,6 +27,8 @@ class PreparedRetryPublisher {
     private static final String RETRY_PENDING = "RETRY_PENDING";
     private static final String QUEUED = "QUEUED";
     private static final int MAX_ATTEMPTS = 5;
+    private static final int MAX_CONFIRMATION_ATTEMPTS = 3;
+    private static final long CONFIRMATION_RETRY_DELAY_MS = 25L;
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     private final RedisIngestionQueueImpl queue;
@@ -49,7 +51,7 @@ class PreparedRetryPublisher {
                 uncertain(tenant, document, version, job, attempt, token);
                 return false;
             }
-            if (!confirm(tenant, document, version, job, attempt, token)) {
+            if (!confirmWithTransientRetry(tenant, document, version, job, attempt, token)) {
                 uncertain(tenant, document, version, job, attempt, token);
                 return false;
             }
@@ -63,6 +65,40 @@ class PreparedRetryPublisher {
             try { uncertain(tenant, document, version, job, attempt, token); }
             catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
             throw error;
+        }
+    }
+
+    private boolean confirmWithTransientRetry(String tenant, String document, int version,
+            String job, String attempt, String token) {
+        for (int tryNumber = 1; tryNumber <= MAX_CONFIRMATION_ATTEMPTS; tryNumber++) {
+            try {
+                return confirm(tenant, document, version, job, attempt, token);
+            } catch (RuntimeException error) {
+                if (unknownCommit(error)) {
+                    if (confirmed(tenant, document, version, job, attempt, token)) return true;
+                    throw error;
+                }
+                if (!transientTransaction(error) || tryNumber == MAX_CONFIRMATION_ATTEMPTS) throw error;
+                pauseBeforeConfirmationRetry(tryNumber);
+            }
+        }
+        return false;
+    }
+
+    private boolean transientTransaction(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof MongoException mongoError
+                    && (mongoError.hasErrorLabel("TransientTransactionError") || mongoError.getCode() == 112)) return true;
+        }
+        return false;
+    }
+
+    private void pauseBeforeConfirmationRetry(int tryNumber) {
+        try {
+            Thread.sleep(Math.multiplyExact(CONFIRMATION_RETRY_DELAY_MS, tryNumber));
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Publication confirmation retry interrupted", error);
         }
     }
 

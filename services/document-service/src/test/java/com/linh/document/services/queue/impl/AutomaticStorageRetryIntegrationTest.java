@@ -100,12 +100,13 @@ class AutomaticStorageRetryIntegrationTest {
         String objectKey = tenantId + "/" + documentId + "/1.pdf";
         byte[] pdf = syntheticPdf("Recovered after storage outage");
         String checksum = java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf));
-        boolean s3Stopped = false;
+        var s3Stopped = new java.util.concurrent.atomic.AtomicBoolean();
         S3Client uploadClient = s3Client(s3Address, accessKey, secretKey, false);
         S3Client workerClient = null;
         var listenerExecutor = Executors.newSingleThreadExecutor();
         var listenerStop = new java.util.concurrent.atomic.AtomicReference<Runnable>();
         var firstFailure = new CountDownLatch(1);
+        var secondFailure = new CountDownLatch(1);
         var listenerTransportErrors = new AtomicInteger();
         var publicationFailure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
         var storage = new AtomicInteger();
@@ -139,7 +140,14 @@ class AutomaticStorageRetryIntegrationTest {
             var listenerContainer = StreamMessageListenerContainer.create(redisFactory, workerOptions);
             listenerStop.set(listenerContainer::stop);
             var processor = new DocumentExtractionProcessor(documents, reservations,
-                    new CountingS3Store(workerClient, bucket, storage), new PdfBoxTextExtractor(),
+                    new CountingS3Store(workerClient, bucket, storage, () -> {
+                        try {
+                            stopSandboxContainer();
+                            s3Stopped.set(true);
+                        } catch (Exception error) {
+                            throw new IllegalStateException("Unable to inject second MinIO outage", error);
+                        }
+                    }), new PdfBoxTextExtractor(),
                     new ExtractionCommitService(mongo, transactions, pages), 1048576, audit);
             var worker = new RedisExtractionWorker(attempts, reservations, new ObjectMapper(), audit);
             var listener = new RedisExtractionStreamListener(worker, processor, group, owner);
@@ -147,14 +155,15 @@ class AutomaticStorageRetryIntegrationTest {
                     StreamOffset.create(DocumentContract.INGEST_STREAM, ReadOffset.lastConsumed()), message -> {
                         try {
                             listener.onMessage(message);
+                        } catch (RuntimeException error) {
                             Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                                     .find(new Document("_id", jobId)).first();
-                        } catch (RuntimeException error) {
-                            firstFailure.countDown();
+                            if (ledger != null && ledger.getInteger("attemptCount", 0) >= 2) secondFailure.countDown();
+                            else firstFailure.countDown();
                         }
                     });
 
-            s3Stopped = true;
+            s3Stopped.set(true);
             stopSandboxContainer();
             listenerContainer.start();
             assertTrue(initialPublisher.publish(uploaded, 60000), "initial durable publication must be confirmed");
@@ -171,7 +180,7 @@ class AutomaticStorageRetryIntegrationTest {
             assertEquals(1, redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group).getTotalPendingMessages());
 
             startSandboxContainer();
-            s3Stopped = false;
+            s3Stopped.set(false);
             await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
                 try {
                     uploadClient.headBucket(r -> r.bucket(bucket));
@@ -212,7 +221,23 @@ class AutomaticStorageRetryIntegrationTest {
                 runtime.register(Class.forName("com.linh.document.services.extraction.impl.PreparedRecoveryScheduler"));
                 runtime.refresh();
                 assertTrue(runtime.containsBean("pendingExtractionRecovery"), "pending recovery must be active in the sandbox context");
-                await().atMost(Duration.ofSeconds(45)).pollInterval(Duration.ofMillis(100)).until(() -> {
+                assertTrue(secondFailure.await(45, TimeUnit.SECONDS), "second real storage outage must produce attempt two retry decision");
+                Document secondFailureLedger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                        .find(new Document("_id", jobId)).first();
+                assertEquals("RETRY_WAIT", secondFailureLedger.getString("state"));
+                assertEquals(2, secondFailureLedger.getInteger("attemptCount"));
+                assertEquals(2L, secondFailureLedger.getLong("fencingToken"));
+                assertEquals(15000L, secondFailureLedger.getDate("nextEligibleAt").getTime()
+                        - secondFailureLedger.getDate("retryDecisionAt").getTime());
+                startSandboxContainer();
+                s3Stopped.set(false);
+                await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
+                    try {
+                        uploadClient.headBucket(r -> r.bucket(bucket));
+                        return true;
+                    } catch (RuntimeException unavailable) { return false; }
+                });
+                await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(100)).until(() -> {
                     Document current = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                             .find(new Document("_id", jobId)).first();
                     return current != null && "EXTRACTED".equals(current.getString("state"))
@@ -234,8 +259,8 @@ class AutomaticStorageRetryIntegrationTest {
             Document savedPage = mongo.getCollection("extracted_pages").find(new Document("documentId", documentId)).first();
             Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", jobId)).first();
             assertEquals("EXTRACTED", finalLedger.getString("state"));
-            assertEquals(2, finalLedger.getInteger("attemptCount"));
-            assertEquals(2L, finalLedger.getLong("fencingToken"));
+            assertEquals(3, finalLedger.getInteger("attemptCount"));
+            assertEquals(3L, finalLedger.getLong("fencingToken"));
             assertNotEquals(finalLedger.getString("retryFailureReservationId"), finalLedger.getString("reservationId"));
             assertEquals("PROCESSING", savedDocument.getString("status"));
             assertEquals(1, savedDocument.getInteger("pageCount"));
@@ -245,13 +270,13 @@ class AutomaticStorageRetryIntegrationTest {
             assertEquals("CONFIRMED", intent.getString("retryPublicationState"));
             assertEquals(1, mongo.getCollection("extraction_message_audit").countDocuments(
                     new Document("jobId", jobId).append("reservationId", finalLedger.getString("reservationId"))));
-            assertEquals(2, redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group).getTotalPendingMessages());
-            assertEquals(2, storage.get(), "storage is read once for the outage and once for the successful retry");
+            assertEquals(3, redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group).getTotalPendingMessages());
+            assertEquals(3, storage.get(), "storage is read for two real outages and one successful retry");
             assertEquals(0, listenerTransportErrors.get());
         } finally {
             Runnable stop = listenerStop.getAndSet(null);
             if (stop != null) stop.run();
-            if (s3Stopped) startSandboxContainer();
+            if (s3Stopped.get()) startSandboxContainer();
             if (workerClient != null) workerClient.close();
             uploadClient.close();
             listenerExecutor.shutdownNow();
@@ -331,15 +356,17 @@ class AutomaticStorageRetryIntegrationTest {
 
     private static final class CountingS3Store extends S3DocumentObjectStoreImpl {
         private final AtomicInteger calls;
+        private final Runnable onSecondRead;
 
-        private CountingS3Store(S3Client client, String bucket, AtomicInteger calls) {
+        private CountingS3Store(S3Client client, String bucket, AtomicInteger calls, Runnable onSecondRead) {
             super(client, bucket);
             this.calls = calls;
+            this.onSecondRead = onSecondRead;
         }
 
         @Override
         public byte[] get(String key, long expectedBytes, long maxBytes) {
-            calls.incrementAndGet();
+            if (calls.incrementAndGet() == 2) onSecondRead.run();
             return super.get(key, expectedBytes, maxBytes);
         }
     }
