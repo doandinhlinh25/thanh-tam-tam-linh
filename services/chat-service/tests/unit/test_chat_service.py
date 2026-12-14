@@ -702,6 +702,9 @@ async def test_chat_service_creates_conversation_and_persists_messages_and_citat
     user_saved = mock_msg_repo.save.call_args_list[0][0][0]
     asst_saved = mock_msg_repo.save.call_args_list[1][0][0]
 
+    assert asst_saved.reply_to_message_id == user_saved.id
+    assert user_saved.reply_to_message_id is None
+
     assert user_saved.role == "user"
     assert user_saved.content == "Môn học này có bao nhiêu tín chỉ?"
     assert asst_saved.role == "assistant"

@@ -6,6 +6,8 @@ import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
 
 const ORIGIN = "http://localhost:3000";
 const OTHER_ORIGIN = "https://other.example.test";
@@ -64,6 +66,7 @@ before(async () => {
   delete process.env.SUPER_ADMIN_ID;
   delete process.env.SUPER_ADMIN_EMAIL;
   delete process.env.SUPER_ADMIN_PASSWORD;
+  delete process.env.AUTH_TRUSTED_PROXY_CIDRS;
 
   mongo = await MongoMemoryReplSet.create({
     binary: { version: "7.0.24" },
@@ -102,6 +105,7 @@ before(async () => {
 }, { timeout: 90000 });
 
 beforeEach(async () => {
+  process.env.AUTH_REGISTRATION_ENABLED = "true";
   await mongoose.connection.db?.collection("rate_limits").deleteMany({});
 });
 
@@ -109,6 +113,124 @@ after(async () => {
   if (server) await new Promise<void>((resolve) => server?.close(() => resolve()));
   await mongoose.disconnect();
   await mongo?.stop();
+});
+
+const registrationBody = (email = "public-registration@example.com") => ({
+  fullName: "Public Registration", email, password: ACCOUNT_PASSWORD, confirmPassword: ACCOUNT_PASSWORD
+});
+
+test("proxy trust: direct callers cannot spoof IP; exact trusted peer uses rightmost untrusted address", async () => {
+  const { default: app } = await import("../app");
+  const { hashToken } = await import("../helpers/token.helper");
+  const { getTrustedProxy } = await import("../configs/trusted-proxy.config");
+  const original = app.get("trust proxy");
+  try {
+    app.set("trust proxy", false);
+    const direct = await request(LOGIN_PATH, "POST", { email: ACCOUNT_EMAIL, password: ACCOUNT_PASSWORD }, {
+      Origin: ORIGIN, "X-Forwarded-For": "198.51.100.66", "X-Real-IP": "198.51.100.67"
+    });
+    assert.equal(direct.status, 200);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("198.51.100.66")) }), 0);
+    await mongoose.connection.db!.collection("rate_limits").deleteMany({});
+    app.set("trust proxy", getTrustedProxy("127.0.0.1/32"));
+    const forwarded = await request(LOGIN_PATH, "POST", { email: ACCOUNT_EMAIL, password: ACCOUNT_PASSWORD }, {
+      Origin: ORIGIN, "X-Forwarded-For": "198.51.100.66, 203.0.113.41", "X-User-Id": "spoofed"
+    });
+    assert.equal(forwarded.status, 200);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("203.0.113.41")) }), 1);
+    assert.equal(await mongoose.connection.db!.collection("rate_limits").countDocuments({ key: new RegExp(hashToken("198.51.100.66")) }), 0);
+    const identity = await request(ME_PATH, "GET", undefined, { Cookie: forwarded.cookie!, "X-User-Id": "spoofed" });
+    assert.equal(identity.status, 200);
+    assert.equal((identity.body?.account as Record<string, unknown>).id, accountId);
+  } finally {
+    app.set("trust proxy", original);
+  }
+});
+
+test("registration gate defaults closed; only true enables it and Origin remains mandatory", async () => {
+  for (const flag of [undefined, "", "false", "TRUE", "1"]) {
+    if (flag === undefined) delete process.env.AUTH_REGISTRATION_ENABLED;
+    else process.env.AUTH_REGISTRATION_ENABLED = flag;
+    const denied = await request("/api/v1/auth/register", "POST", registrationBody(), { Origin: ORIGIN });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body?.reasonCode, "REGISTRATION_DISABLED");
+  }
+  process.env.AUTH_REGISTRATION_ENABLED = "true";
+  const deniedOrigins: Record<string, string>[] = [{}, { Origin: OTHER_ORIGIN }];
+  for (const headers of deniedOrigins) {
+    assert.equal((await request("/api/v1/auth/register", "POST", registrationBody(), headers)).status, 403);
+  }
+  assert.equal(await mongoose.connection.db!.collection("accounts-admin").countDocuments({ email: registrationBody().email }), 0);
+});
+
+test("registration strict HTTP validation, legacy alias and rate limit", async () => {
+  const invalids: unknown[] = [undefined, null, {}, { ...registrationBody(), role: "teacher" },
+    { ...registrationBody(), platformRole: "platform_admin" },
+    { ...registrationBody(), password: "é".repeat(37), confirmPassword: "é".repeat(37) }];
+  for (const body of invalids) {
+    await mongoose.connection.db!.collection("rate_limits").deleteMany({});
+    const denied = await request("/api/v1/auth/register", "POST", body as Record<string, unknown>, { Origin: ORIGIN });
+    assert.equal(denied.status, 400);
+  }
+  await mongoose.connection.db!.collection("rate_limits").deleteMany({});
+  const created = await request("/admin/account/register", "POST", registrationBody("alias-registration@example.com"), browserHeaders());
+  assert.equal(created.status, 201);
+  assert.equal(created.setCookie, null);
+  assert.equal((await request(ME_PATH, "GET", undefined, { Cookie: sessionCookie })).status, 200);
+  await mongoose.connection.db!.collection("rate_limits").deleteMany({});
+  for (let index = 0; index < 5; index += 1) {
+    assert.equal((await request("/api/v1/auth/register", "POST", {}, { Origin: ORIGIN })).status, 400);
+  }
+  const limited = await request("/api/v1/auth/register", "POST", registrationBody(), { Origin: ORIGIN });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.retryAfter, "900");
+  assert.equal(await mongoose.connection.db!.collection("accounts-admin").countDocuments({ email: registrationBody().email }), 0);
+});
+
+test("registration audit failure rolls back account and hides database details", async () => {
+  const { default: AuthAudit } = await import("../models/auth-audit.model");
+  const original = AuthAudit.create;
+  AuthAudit.create = (async () => { throw new Error("synthetic-db-secret-must-not-leak"); }) as typeof AuthAudit.create;
+  try {
+    const failed = await request("/api/v1/auth/register", "POST", registrationBody("rollback@example.com"), { Origin: ORIGIN });
+    assert.equal(failed.status, 500);
+    assert.equal(JSON.stringify(failed.body).includes("synthetic-db-secret"), false);
+    assert.equal(await mongoose.connection.db!.collection("accounts-admin").countDocuments({ email: "rollback@example.com" }), 0);
+  } finally {
+    AuthAudit.create = original;
+  }
+});
+
+test("registration email readiness: missing index, dry-run/apply and legacy collisions without data mutation", async () => {
+  const connection = await mongoose.createConnection(mongo!.getUri("registration_migration_test")).asPromise();
+  const accounts = connection.db!.collection("accounts-admin");
+  await accounts.insertOne({ email: "canonical@example.com" });
+  const migrate = async (mode: string) => {
+    const child = spawn(process.execPath, [resolve("services/auth-service/database/migrations/20261205-registration-email-readiness.mjs"), mode], {
+      env: { ...process.env, AUTH_MIGRATION_URI: mongo!.getUri("registration_migration_test") },
+      windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
+    });
+    let output = "";
+    child.stdout.on("data", (data) => { output += String(data); });
+    child.stderr.on("data", (data) => { output += String(data); });
+    const [code] = await once(child, "exit");
+    return { code, output };
+  };
+  try {
+    assert.equal((await migrate("--dry-run")).code, 1);
+    assert.equal((await migrate("--apply")).code, 0);
+    assert.equal((await migrate("--dry-run")).code, 0);
+    await accounts.insertOne({ email: " CANONICAL@EXAMPLE.COM " });
+    const before = await accounts.find({}).toArray();
+    for (const mode of ["--dry-run", "--apply"]) {
+      const rejected = await migrate(mode);
+      assert.equal(rejected.code, 1);
+      assert.equal(rejected.output.includes("CANONICAL@"), false);
+      assert.deepEqual(await accounts.find({}).toArray(), before);
+    }
+  } finally {
+    await connection.close();
+  }
 });
 
 test("login keeps the existing cookie and response contract", async () => {

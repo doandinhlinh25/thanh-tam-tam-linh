@@ -1,0 +1,142 @@
+openapi: 3.0.3
+info:
+  title: Tenant management dashboard
+  version: 1.0.0
+paths:
+  /api/v1/tenants/{tenantId}/dashboard:
+    get:
+      summary: Owner/admin selected tenant; lecturer assigned courses only. Unavailable
+        sections values=null, partial=true; evaluation is unavailable.
+      security:
+      - sessionCookie: []
+      parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: &id001
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: courseId
+        in: query
+        required: false
+        schema: *id001
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: recentLimit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 5
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - tenantId
+                    - asOf
+                    - courses
+                    - members
+                    - documents
+                    - feedback
+                    - evaluation
+                    - partial
+                    properties:
+                      tenantId:
+                        type: string
+                      asOf:
+                        type: string
+                        format: date-time
+                      courses:
+                        type: integer
+                        minimum: 0
+                      members:
+                        type: integer
+                        minimum: 0
+                        nullable: true
+                      documents: &id002
+                        type: object
+                        required:
+                        - available
+                        - values
+                        properties:
+                          available:
+                            type: boolean
+                          values:
+                            type: object
+                            nullable: true
+                          asOf:
+                            type: string
+                            format: date-time
+                          reasonCode:
+                            type: string
+                      feedback: *id002
+                      evaluation:
+                        type: object
+                        additionalProperties: false
+                        required:
+                        - available
+                        - values
+                        properties:
+                          available:
+                            type: boolean
+                            enum:
+                            - false
+                          values:
+                            type: object
+                            nullable: true
+                            enum:
+                            - null
+                      partial:
+                        type: boolean
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+  schemas: {}

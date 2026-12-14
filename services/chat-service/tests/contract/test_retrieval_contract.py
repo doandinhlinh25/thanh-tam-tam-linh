@@ -7,10 +7,10 @@ import yaml
 
 def test_retrieval_contract_is_pinned_canonical_blob():
     path = Path(__file__).resolve().parents[4] / "contracts/openapi/retrieval.v1.yaml"
-    raw = path.read_bytes()
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
     assert (
         hashlib.sha256(raw).hexdigest()
-        == "9aadee5c8d6630f693f8951875a4d7bb8d9d3c56d43971f7b9d8bd4927cacaf8"
+        == "9c6c5047e72a59dca52aa644bac7c51bcc646f2c4f3ca828855a20474350233b"
     )
     contract = yaml.safe_load(raw)
     schema = contract["components"]["schemas"]["RetrievalSearchRequest"]

@@ -9,6 +9,9 @@ from app.main import app
 
 CONTRACT_PATH = Path(__file__).parents[4] / "contracts" / "openapi" / "chat.yaml"
 PUBLIC_ROUTES = {
+    ("/tenants/{}/feedback", "get"),
+    ("/tenants/{}/feedback-summary", "get"),
+    ("/tenants/{}/feedback/{}", "get"),
     ("/courses/{}/chat", "post"),
     ("/personal-documents/chat", "post"),
     ("/conversations", "get"),
@@ -61,7 +64,11 @@ def test_contract_documents_exact_registered_public_business_routes():
     }
 
     assert documented == PUBLIC_ROUTES
-    assert runtime == PUBLIC_ROUTES
+    # Management evaluations have a separate contract; keep exact coverage of both.
+    evaluation = yaml.safe_load((CONTRACT_PATH.parent / "evaluation-management.v1.yaml").read_text(encoding="utf-8"))
+    evaluation_routes = {(normalize_path(path), method) for path, item in evaluation["paths"].items()
+                         for method in ("get", "post", "delete") if method in item}
+    assert runtime == PUBLIC_ROUTES | evaluation_routes
 
 
 def test_session_and_tenant_security_are_documented_without_alternatives():
@@ -138,7 +145,7 @@ def test_personal_chat_is_preserved_as_fail_closed_and_legacy_feedback_matches_r
     )
     schema = contract["components"]["schemas"]["LegacyFeedbackRequest"]
     assert schema["required"] == ["rating"]
-    assert set(schema["properties"]) == {"message_id", "rating", "comment", "reason"}
+    assert set(schema["properties"]) == {"message_id", "rating", "comment", "reason", "shareForReview"}
     runtime_schemas = app.openapi()["components"]["schemas"]
     assert "FeedbackCreateRequest" in runtime_schemas
     assert set(runtime_schemas["FeedbackCreateRequest"]["properties"]) >= {
@@ -147,3 +154,18 @@ def test_personal_chat_is_preserved_as_fail_closed_and_legacy_feedback_matches_r
         "comment",
         "reason",
     }
+
+
+def test_quota_429_documents_the_runtime_error_code_and_retry_after():
+    from app.core.exceptions import QuotaExceededException
+
+    too_many = contract["components"]["responses"]["TooManyRequests"]
+    assert QuotaExceededException.status_code == 429
+    assert QuotaExceededException.error_code in too_many["description"]
+    assert "Retry-After" in too_many["headers"]
+    example = too_many["content"]["application/json"]["example"]
+    assert example["successful"] is False and example["data"] is None
+    assert example["error"]["errorCode"] == QuotaExceededException.error_code
+    assert set(example["error"]) >= {"errorCode", "errorMessage", "fieldErrors"}
+    chat = contract["paths"]["/courses/{courseId}/chat"]["post"]["responses"]
+    assert chat["429"]["$ref"].endswith("/TooManyRequests")

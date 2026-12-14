@@ -6,10 +6,11 @@ import yaml
 
 def test_actor_contract_is_pinned_and_proof_addendum_is_non_active():
     root = Path(__file__).resolve().parents[4] / "contracts/openapi"
-    actor = (root / "actor-delegation.v1.yaml").read_bytes()
+    # Pin existing Actor/Session 1.0.1; normalize Windows checkout EOL without changing its contract.
+    actor = (root / "actor-delegation.v1.yaml").read_bytes().replace(b"\r\n", b"\n")
     assert (
         hashlib.sha256(actor).hexdigest()
-        == "8fe22b35664f59a60bde9b6ed624a41c67b8a867e4a32abcf5628a02e3a085d7"
+        == "e2d673338f7363422db55b295582304b5abd1cfeac9a785a60a901437154c7f8"
     )
     contract = yaml.safe_load((root / "chat-retrieval-actor-proof.v1.yaml").read_text())
     assert contract["info"]["version"].endswith("proposed")

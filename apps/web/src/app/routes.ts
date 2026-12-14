@@ -3,6 +3,8 @@ import type { DemoRole, PageId } from "../shared/domain/types";
 export const routes = {
   login: "/login",
   signup: "/signup",
+  account: "/account",
+  demo: { login: "/demo/login", signup: "/demo/signup" },
   student: {
     home: "/student/home",
     courses: "/student/courses",

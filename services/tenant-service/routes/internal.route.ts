@@ -6,6 +6,14 @@ import * as internalValidate from "../validates/internal.validate";
 
 const router = Router();
 router.post(
+  "/authorization/personal-documents",
+  verifyService("DOCUMENT_SERVICE_TOKEN"),
+  verifyToken,
+  internalValidate.personalDocumentContext,
+  verifyContextCsrf,
+  internalController.personalDocumentContext
+);
+router.post(
   "/authorization/context",
   verifyService("CHAT_SERVICE_TOKEN"),
   verifyToken,

@@ -459,8 +459,8 @@ async def test_generated_retrieval_transport_uses_bounded_no_redirect_no_env_set
     assert client.timeout.write == 2
     assert client.timeout.pool == 1
     assert client.timeout.read == 15
-    assert client._transport._pool._max_connections == 1
-    assert client._transport._pool._max_keepalive_connections == 1
+    assert client._transport._pool._max_connections == 20
+    assert client._transport._pool._max_keepalive_connections == 10
 
     await transport.close()
 

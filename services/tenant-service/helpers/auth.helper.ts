@@ -11,7 +11,7 @@ const accountSchema = Joi.object({
 
 /** Tenant chỉ gọi API Auth, không kết nối database tài khoản. */
 export class AuthClient {
-  private static async request(route: string, body: object, cookie = "") {
+  private static async request(route: string, body: object, cookie = "", timeoutMs = 5000) {
     let response: globalThis.Response;
     try {
       response = await fetch(new URL(route, process.env.AUTH_SERVICE_URL), {
@@ -22,7 +22,7 @@ export class AuthClient {
           Cookie: cookie
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(timeoutMs)
       });
     } catch {
       throw new ServiceError(
@@ -74,9 +74,9 @@ export class AuthClient {
     }
   }
 
-  static async getIdentity(cookie: string): Promise<AccountIdentity> {
+  static async getIdentity(cookie: string, timeoutMs = 5000): Promise<AccountIdentity> {
     if (!cookie) throw new ServiceError("Vui lòng đăng nhập!", 401, authReason.SESSION_INVALID);
-    const account = await this.request("/internal/auth/introspect", {}, cookie);
+    const account = await this.request("/internal/auth/introspect", {}, cookie, timeoutMs);
     const { error } = Joi.object({
       platformRole: Joi.string().valid("user", "platform_admin").required(),
       tokenId: Joi.string()

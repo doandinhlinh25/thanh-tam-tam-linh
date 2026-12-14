@@ -23,3 +23,7 @@ export const consumeQuota = validateBody(
 
 /** A tenant selector is not authorization evidence; identity always comes from Auth. */
 export const authorizationContext = validateBody(Joi.object({ tenantId: objectId.required() }));
+
+export const personalDocumentContext = validateBody(Joi.object({
+  tenantId: objectId.required(), courseId: objectId.optional()
+}));

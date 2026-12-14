@@ -1,0 +1,15 @@
+{
+  "register": {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "headers": { "Origin": "http://localhost:3000", "Content-Type": "application/json" },
+    "body": { "fullName": "Nguyễn Văn A", "email": "student@example.com", "password": "ExamplePass123!", "confirmPassword": "ExamplePass123!" },
+    "status": 201,
+    "response": { "code": "success", "message": "Đăng ký thành công! Vui lòng đăng nhập.", "account": { "id": "507f1f77bcf86cd799439011", "fullName": "Nguyễn Văn A", "email": "student@example.com", "platformRole": "user", "status": "active", "emailVerifiedAt": null } }
+  },
+  "login": { "method": "POST", "path": "/api/v1/auth/login", "body": { "email": "student@example.com", "password": "ExamplePass123!" }, "notes": "Forward allowed Origin. HTTP 200 returns CSRF and tokenAdmin HttpOnly cookie. HTTP 202 requires the existing MFA challenge flow; no session yet." },
+  "me": { "method": "GET", "path": "/api/v1/auth/me", "notes": "Send the tokenAdmin cookie issued by login." },
+  "logout": { "method": "POST", "path": "/api/v1/auth/logout", "body": {}, "notes": "Send allowed Origin, tokenAdmin cookie and X-CSRF-Token from login. Reusing the old cookie for me must return 401." },
+  "duplicate": { "status": 409, "response": { "code": "error", "message": "Email này không thể sử dụng để đăng ký!", "reasonCode": "REGISTRATION_EMAIL_UNAVAILABLE" } },
+  "notes": ["All example passwords are synthetic.", "Registration is disabled by default. No email verification or automatic tenant membership.", "Frontend remains demo and gateway routing is outside this implementation."]
+}

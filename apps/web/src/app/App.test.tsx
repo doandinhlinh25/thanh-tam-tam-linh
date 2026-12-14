@@ -8,7 +8,7 @@ import App from "./App";
 import { renderApp } from "../test/renderApp";
 
 describe("role-based demo routes", () => {
-  it("opens the login route for a visitor", () => {
+  it("opens the explicit demo login route for a visitor", () => {
     renderApp(<App />);
     expect(screen.getByRole("heading", { name: "Đăng nhập" })).toBeInTheDocument();
   });

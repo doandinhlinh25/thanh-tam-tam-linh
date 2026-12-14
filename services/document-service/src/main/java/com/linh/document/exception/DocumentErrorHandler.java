@@ -78,6 +78,13 @@ public class DocumentErrorHandler {
         return failure(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_CODE, INTERNAL_MESSAGE);
     }
 
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<ApiResponse<Void>> handleOperationsValidation(Exception error) {
+        return failure(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request không hợp lệ");
+    }
+
     /** Map persistence failures without exposing server addresses or credentials. */
     @ExceptionHandler(org.springframework.dao.DataAccessException.class)
     public ResponseEntity<ApiResponse<Void>> handlePersistence(org.springframework.dao.DataAccessException error) {
@@ -86,6 +93,8 @@ public class DocumentErrorHandler {
 
     private ResponseEntity<ApiResponse<Void>> failure(HttpStatus status, String code, String message) {
         ApiResponse.ApiError details = new ApiResponse.ApiError(code, message, Map.of());
-        return ResponseEntity.status(status).body(ApiResponse.failure(details));
+        var response = ResponseEntity.status(status).cacheControl(org.springframework.http.CacheControl.noStore());
+        if (status == HttpStatus.TOO_MANY_REQUESTS) response.header("Retry-After", "3600");
+        return response.body(ApiResponse.failure(details));
     }
 }

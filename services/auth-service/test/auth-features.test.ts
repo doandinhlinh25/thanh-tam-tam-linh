@@ -3,6 +3,42 @@ import assert from "node:assert/strict";
 import { getMfaConfig, encryptMfaSecret, decryptMfaSecret } from "../helpers/mfa-crypto.helper";
 import { MfaService } from "../services/mfa.service";
 import { hashToken } from "../helpers/token.helper";
+import { registrationSchema } from "../dto/request/registration.request";
+import { getTrustedProxy } from "../configs/trusted-proxy.config";
+
+test("trusted proxy: empty defaults closed, only exact IP peers accepted, broad trust rejected", () => {
+  assert.equal(getTrustedProxy(""), false);
+  assert.deepEqual(getTrustedProxy("10.89.0.2/32, ::1/128,10.89.0.2/32"), ["10.89.0.2/32", "::1/128"]);
+  for (const value of ["true", "1", "*", "0.0.0.0/0", "::/0", "10.0.0.0/8", "172.18.0.0/16", "127.0.0.1/33", "::1/127", "10.0.0.2/32/1", "127.0.0.1,"])
+    assert.throws(() => getTrustedProxy(value));
+});
+
+test("registration validation: normalized identity, strict fields and UTF-8 bcrypt boundary", () => {
+  const body = { fullName: "  Test User  ", email: "  TEST@Example.com  ", password: "a".repeat(12), confirmPassword: "a".repeat(12) };
+  const result = registrationSchema.validate(body);
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.email, "test@example.com");
+  assert.equal(result.value.fullName, "Test User");
+  for (const password of ["a".repeat(11), "a".repeat(129), "é".repeat(37)]) {
+    assert.ok(registrationSchema.validate({ ...body, password, confirmPassword: password }).error);
+  }
+  for (const password of ["a".repeat(72), "é".repeat(36), " password123! "]) {
+    const valid = registrationSchema.validate({ ...body, password, confirmPassword: password });
+    assert.equal(valid.error, undefined);
+    assert.equal(valid.value.password, password);
+  }
+  for (const field of ["role", "platformRole", "tenantId", "courseId", "permissions", "status", "deleted", "emailVerifiedAt", "authVersion"]) {
+    assert.ok(registrationSchema.validate({ ...body, [field]: "spoofed" }).error);
+  }
+  assert.ok(registrationSchema.validate({ ...body, confirmPassword: "mismatch" }).error);
+  assert.ok(registrationSchema.validate({ ...body, email: "invalid" }).error);
+  assert.ok(registrationSchema.validate({ ...body, fullName: " " }).error);
+  for (const field of Object.keys(body)) {
+    const missing = { ...body } as Record<string, unknown>;
+    delete missing[field];
+    assert.ok(registrationSchema.validate(missing).error);
+  }
+});
 
 const configure = () => {
   process.env.AUTH_MFA_ENCRYPTION_KEY = Buffer.alloc(32, 19).toString("base64");

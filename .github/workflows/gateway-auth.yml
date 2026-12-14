@@ -1,0 +1,67 @@
+name: Gateway Auth HTTPS integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/duy-tam-gateway-auth-*']
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-auth-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Static routing and topology checks
+        run: node --test test/gateway-auth-config.test.js
+      - name: Docker and TLS prerequisites
+        run: |
+          npm run gateway:auth:check
+          openssl version
+      - name: Real Kong Auth HTTPS and fault integration
+        run: |
+          mkdir -p .test-data/ci-gateway-auth
+          git rev-parse HEAD > .test-data/ci-gateway-auth/head.txt
+          npm run test:gateway-auth 2>&1 | tee .test-data/ci-gateway-auth/result.log
+      - name: Clean only fixture projects if interrupted
+        if: always()
+        shell: bash
+        run: |
+          for runtime in .test-data/duy-tam-gateway-*; do
+            [ -d "$runtime" ] || continue
+            project="${runtime##*/}"
+            [[ "$project" =~ ^duy-tam-gateway-[a-f0-9]{12}$ ]] || exit 1
+            docker compose --project-name "$project" --env-file "$runtime/.env" -f infrastructure/gateway/test/compose.yaml down --volumes --remove-orphans --timeout 10
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gateway-auth-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            .test-data/ci-gateway-auth/head.txt
+            .test-data/ci-gateway-auth/result.log
+            .test-data/duy-tam-gateway-*/report.json
+            .test-data/duy-tam-gateway-*/sanitized.log
+            .test-data/duy-tam-gateway-*/steps.log
+          if-no-files-found: warn

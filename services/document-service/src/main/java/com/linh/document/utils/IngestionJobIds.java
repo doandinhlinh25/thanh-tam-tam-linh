@@ -33,4 +33,14 @@ public final class IngestionJobIds {
         return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, documentId,
                 DocumentContract.VERSION_PREFIX, Integer.toString(version));
     }
+
+    /**
+     * Returns the canonical job identity for a document version.
+     * @param documentId document identifier
+     * @param documentVersion document version
+     * @return stable logical job identity
+     */
+    public static String forVersion(String documentId, int documentVersion) {
+        return forIdentity(documentId, documentVersion);
+    }
 }

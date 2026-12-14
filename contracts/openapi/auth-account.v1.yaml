@@ -7,11 +7,76 @@ info:
     Admin. Public browser mutations validate Origin and session-bound CSRF.
     Password reset never disables MFA. Internal introspection remains in the
     existing Auth–Tenant contract.
+    Kong exposes only register, login, login/2fa, logout, me and csrf over HTTPS.
+    Auth still validates current sessions, Origin and CSRF; the gateway neither
+    issues JWTs nor bypasses revocation. Legacy admin aliases are not exposed
+    through Kong. Other account/security endpoints remain direct-service APIs.
+x-gateway-exposure:
+  upstream: auth-service:8080
+  stripPath: false
+  tlsRequired: true
+  retries: 0
+  connectTimeoutMs: 3000
+  readTimeoutMs: 10000
+  writeTimeoutMs: 10000
+  mutationPaths: [register, login, login/2fa, logout]
+  sessionPaths: [me, csrf]
+  preflight: OPTIONS on those exact paths, handled by Auth CORS
+  edgeErrors: Kong JSON 404 (no route), 426 (HTTPS required), 502/503 (upstream unavailable), 504 (upstream timeout); never interpreted as SESSION_INVALID
 servers:
   - url: /api/v1/auth
   - url: /admin/account
     description: Equivalent legacy alias
 paths:
+  /register:
+    post:
+      operationId: register
+      summary: Create an ordinary account without issuing a session
+      description: >-
+        Requires AUTH_REGISTRATION_ENABLED=true and an allowed Origin. Creates
+        active platformRole=user, emailVerifiedAt=null, no tenant membership.
+        Does not issue JWT, CSRF or Set-Cookie. Email ownership is not verified.
+        Rate limit is 5 requests per IP and normalized email per 900 seconds.
+        Duplicate/reserved/deleted/inactive emails all return the same 409.
+      security: []
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registration' }
+      responses:
+        '201':
+          description: Account committed; sign in separately through /login
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registered' }
+        '400':
+          description: REGISTRATION_INPUT_INVALID; malformed JSON uses existing Auth error envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '403':
+          description: REGISTRATION_DISABLED or existing Origin guard failure
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '409':
+          description: REGISTRATION_EMAIL_UNAVAILABLE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '413':
+          description: Body exceeds the existing 32kb limit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '429': { $ref: '#/components/responses/Failure429' }
+        '500': { $ref: '#/components/responses/Failure500' }
   /login:
     post:
       operationId: login
@@ -691,6 +756,44 @@ components:
       in: header
       name: X-CSRF-Token
   schemas:
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, password, confirmPassword]
+      properties:
+        fullName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          description: Also limited to 72 UTF-8 bytes; never trimmed
+        confirmPassword:
+          type: string
+          format: password
+          description: Must equal password
+    Registered:
+      type: object
+      additionalProperties: false
+      required: [code, message, account]
+      properties:
+        code: { type: string, enum: [success] }
+        message: { type: string }
+        account:
+          type: object
+          additionalProperties: false
+          required: [id, fullName, email, platformRole, status, emailVerifiedAt]
+          properties:
+            id: { type: string, pattern: '^[a-f0-9]{24}$' }
+            fullName: { type: string }
+            email: { type: string, format: email }
+            platformRole: { type: string, enum: [user] }
+            status: { type: string, enum: [active] }
+            emailVerifiedAt:
+              type: string
+              nullable: true
+              enum: [null]
     Failure:
       type: object
       additionalProperties: false
