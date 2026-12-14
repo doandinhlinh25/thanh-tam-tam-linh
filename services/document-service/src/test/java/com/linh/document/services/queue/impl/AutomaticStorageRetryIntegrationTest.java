@@ -317,11 +317,12 @@ class AutomaticStorageRetryIntegrationTest {
         command.add("docker");
         command.addAll(java.util.List.of(arguments));
         var process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        byte[] output = process.getInputStream().readAllBytes();
         if (!process.waitFor(15, TimeUnit.SECONDS)) {
             process.destroyForcibly();
+            process.waitFor(5, TimeUnit.SECONDS);
             throw new IllegalStateException("D03 sandbox Docker command timed out");
         }
+        byte[] output = process.getInputStream().readAllBytes();
         String result = new String(output, StandardCharsets.UTF_8);
         if (process.exitValue() != 0) throw new IllegalStateException("D03 sandbox Docker operation failed: " + result);
         return result;
