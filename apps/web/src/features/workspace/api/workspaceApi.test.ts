@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWorkspaceApi, WorkspaceError } from "./workspaceApi";
+import { workspaceRequest } from "./workspaceRequest";
 import { completed, courseId, coursePage, dashboard, document, failure, pageOf, processing, secondTenantId, shared, tenantId, tenantPage } from "../../../test/workspaceFixtures";
 
 const scope = { userId: "test-user", tenantId };
@@ -10,6 +11,14 @@ const client = (body: unknown, status = 200, headers: HeadersInit = {}) => {
 };
 
 describe("workspace contract adapters", () => {
+  it("requires both tenant and CSRF before a workspace write", async () => {
+    const fetcher = vi.fn();
+    for (const [tenant, csrf] of [[tenantId, " "], ["", "test-csrf"]]) {
+      await expect(workspaceRequest({ fetcher }, "/api/v1/messages/m/feedback", "shared", undefined, tenant, { csrf, body: {} }))
+        .rejects.toBeInstanceOf(WorkspaceError);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it("uses cookie/no-store gateway requests, exact query encoding and selected tenant header", async () => {
     const { api, fetcher } = client(shared(pageOf()));
     await api.documents({ ...scope, courseId }, { ...filters, q: "[RAG] & chương 1", status: "pending" });
@@ -54,6 +63,19 @@ describe("workspace contract adapters", () => {
   });
   it("honors Retry-After and does not forward raw server messages", async () => {
     await expect(client(failure("RETRY_RATE_LIMITED"), 429, { "Retry-After": "30" }).api.documents(scope, filters)).rejects.toSatisfy((error: WorkspaceError) => error.retryAt! > Date.now() + 29_000 && !error.message.includes("Synthetic"));
+  });
+  it("keeps HTTP 429 and its deadline when the error payload cannot be trusted", async () => {
+    const partial = { errorCode: "FEATURE_DISABLED", errorMessage: "Synthetic upstream" };
+    for (const body of [
+      { successful: false, data: null, error: partial },
+      { successful: false, data: null, error: { ...partial, fieldErrors: { comment: 42 } } },
+      { message: "Slow down" },
+    ]) {
+      const { api } = client(body, 429, { "Retry-After": "30" });
+      const result = api.documents(scope, filters);
+      await expect(result).rejects.toMatchObject({ kind: "http", status: 429, errorCode: undefined, fieldErrors: {} });
+      await expect(result).rejects.toSatisfy((error: WorkspaceError) => error.retryAt! > Date.now() + 29_000);
+    }
   });
   it("preserves cancellation instead of reporting a network failure", async () => {
     const controller = new AbortController(); controller.abort();

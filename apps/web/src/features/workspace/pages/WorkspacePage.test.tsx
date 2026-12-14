@@ -106,3 +106,24 @@ it("partial dashboard renders unavailable metrics and opens recent documents", a
   await screen.findByRole("dialog", { name: "Chi tiết tài liệu" });
   expect(documentRequests.length).toBeGreaterThan(0);
 });
+
+it("does not request review or history when the feedback switch is off", async () => {
+  vi.stubEnv("VITE_FEEDBACK_REVIEW_ENABLED", "false");
+  renderApp(<App />, "/workspace/feedback"); await selectTenant();
+  await screen.findByLabelText("Môn học", { selector: "select" });
+  expect(screen.queryByRole("link", { name: "Phản hồi" })).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => /feedback|conversations/.test(String(url)))).toBe(false);
+});
+it("only requests the current student's own history", async () => {
+  vi.stubEnv("VITE_FEEDBACK_REVIEW_ENABLED", "true");
+  const priorFetch = fetch;
+  const mock = vi.fn(async (url: URL, init: RequestInit) => {
+    if (url.pathname === "/api/v1/tenants") return response(shared(tenantPage([{ ...tenant, role: "student" }])));
+    if (url.pathname === "/api/v1/conversations") return response(shared({ items: [], next_cursor: null }));
+    return priorFetch(url, init);
+  });
+  vi.stubGlobal("fetch", mock);
+  renderApp(<App />, "/workspace/feedback"); await selectTenant();
+  await screen.findByText("Chưa có hội thoại");
+  expect(mock.mock.calls.some(([url]) => url.pathname.endsWith("/feedback"))).toBe(false);
+});
