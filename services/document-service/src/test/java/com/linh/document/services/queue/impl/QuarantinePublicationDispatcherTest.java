@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.repository.ExtractionMessageAuditRepository;
@@ -92,5 +93,48 @@ class QuarantinePublicationDispatcherTest {
         assertFalse(payload.has("documentId"));
         assertFalse(payload.has("rawPayload"));
         assertTrue(confirmed.get("quarantinePublication", Document.class).containsKey("confirmedAt"));
+    }
+
+    @Test
+    void expiredClaimRecoversAfterRedisOutageWithoutCreatingExtractionAttempt() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String tenant = "declared-tenant-" + suffix;
+        String document = "quarantine-recovery-" + suffix;
+        String group = "quarantine-recovery-group-" + suffix;
+        String stream = "document-ingestion";
+        String job = IngestionJobIds.forIdentity(document, 1);
+        Document source = new Document("stream", stream).append("group", group).append("messageId", "2-0");
+        mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", "actual-tenant")
+                .append("documentVersion", 1).append("status", "PROCESSING"));
+        var audits = new ExtractionMessageAuditRepository(mongo);
+        audits.observe(stream, group, "2-0", tenant, document, 1, job);
+        audits.classifyDocument(stream, group, "2-0", tenant, document, 1, job);
+
+        var unavailableConfiguration = new RedisStandaloneConfiguration(HOST, 1);
+        var unavailableClient = LettuceClientConfiguration.builder().clientOptions(
+                io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build();
+        var unavailableFactory = new LettuceConnectionFactory(unavailableConfiguration, unavailableClient);
+        unavailableFactory.setShareNativeConnection(false);
+        unavailableFactory.afterPropertiesSet();
+        try {
+            var unavailableRedis = new StringRedisTemplate(unavailableFactory);
+            unavailableRedis.afterPropertiesSet();
+            var unavailableDispatcher = new QuarantinePublicationDispatcher(mongo, unavailableRedis,
+                    new ObjectMapper(), 5, 1000, 100);
+            assertThrows(RuntimeException.class, () -> unavailableDispatcher.dispatchPending(5));
+        } finally {
+            unavailableFactory.destroy();
+        }
+
+        Document claimed = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("CLAIMED", claimed.get("quarantinePublication", Document.class).getString("state"));
+        assertTrue(mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first() == null);
+        Thread.sleep(1100L);
+
+        var recoveringDispatcher = new QuarantinePublicationDispatcher(mongo, redis, new ObjectMapper(), 5, 1000, 3000);
+        assertEquals(1, recoveringDispatcher.dispatchPending(5));
+        Document recovered = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("CONFIRMED", recovered.get("quarantinePublication", Document.class).getString("state"));
+        assertTrue(mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first() == null);
     }
 }

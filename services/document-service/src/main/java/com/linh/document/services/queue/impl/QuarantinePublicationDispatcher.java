@@ -74,7 +74,11 @@ final class QuarantinePublicationDispatcher {
 
     private Document eligibleFilter() {
         return new Document("decision", OBSERVED).append("classification", TENANT_MISMATCH)
-                .append("verification", "VERIFIED").append("quarantinePublication.state", PENDING);
+                .append("verification", "VERIFIED").append("$or", List.of(
+                        new Document("quarantinePublication.state", PENDING),
+                        new Document("$and", List.of(new Document("quarantinePublication.state", CLAIMED),
+                                new Document("$expr", new Document("$lte", List.of(
+                                        "$quarantinePublication.leaseUntil", "$$NOW")))))));
     }
 
     private Document claim(Document candidate) {
@@ -85,7 +89,10 @@ final class QuarantinePublicationDispatcher {
         Document filter = new Document("_id", id).append("decision", OBSERVED)
                 .append("classification", TENANT_MISMATCH).append("verification", "VERIFIED")
                 .append("quarantinePublication.identity", identity)
-                .append("quarantinePublication.state", PENDING);
+                .append("$or", List.of(new Document("quarantinePublication.state", PENDING),
+                        new Document("$and", List.of(new Document("quarantinePublication.state", CLAIMED),
+                                new Document("$expr", new Document("$lte", List.of(
+                                        "$quarantinePublication.leaseUntil", "$$NOW")))))));
         Document fields = new Document("quarantinePublication.state", CLAIMED)
                 .append("quarantinePublication.claimToken", new Document("$literal", token))
                 .append("quarantinePublication.claimFence", new Document("$add", List.of(
