@@ -1,4 +1,4 @@
-# Minh Tâm frontend — account authentication and demo
+# Minh Tâm frontend — account, document workspace and demo
 
 ## Run from the repository root
 
@@ -45,7 +45,7 @@ docker run --rm -p 127.0.0.1:3000:80 \
   -e GATEWAY_UPSTREAM=http://kong:8000 minhtam-web:local
 ```
 
-Both `VITE_*` settings are public build arguments: changing them requires rebuilding the bundle. With an empty public URL, the browser uses its own origin and Nginx proxies `/api`; changing that upstream only requires restarting the container with `GATEWAY_UPSTREAM`. It defaults to `http://kong:8000`, which requires the appropriate Docker DNS/network. For a standalone container, supply a gateway address reachable from that container. This also applies when a direct public API origin is baked into the bundle: configure the container's upstream rather than leaving an unresolvable default.
+The `VITE_*` settings are public build arguments: changing them requires rebuilding the bundle. With an empty public URL, the browser uses its own origin and Nginx proxies `/api`; changing that upstream only requires restarting the container with `GATEWAY_UPSTREAM`. It defaults to `http://kong:8000`, which requires the appropriate Docker DNS/network. For a standalone container, supply a gateway address reachable from that container. This also applies when a direct public API origin is baked into the bundle: configure the container's upstream rather than leaving an unresolvable default.
 
 `GATEWAY_UPSTREAM` accepts an HTTP(S) origin without credentials/path/query. `GATEWAY_TLS_SERVER_NAME` optionally overrides the hostname checked and sent as SNI; its default is the upstream hostname. `GATEWAY_TLS_CA_FILE` defaults to `/etc/ssl/certs/ca-certificates.crt`. For a private CA, mount the **public CA bundle** read-only and set that variable to its absolute container path. Invalid settings stop startup. Nginx verifies upstream TLS, preserves `/api` paths/Origin/cookies/CSRF, and does not retry mutations against another upstream.
 
@@ -56,6 +56,36 @@ The demo uses synthetic data and in-memory UI state. Demo routes make no Auth ca
 Students can add PDF/DOCX metadata to a personal demo library for one of their seeded courses. The selected file's contents are not read, uploaded, or retained; personal entries disappear when the student session ends and do not appear in teacher/admin shared course materials. The assistant may show fixed synthetic examples, but it does not analyze or cite the selected file.
 
 The admin AI evaluation page also uses fixed demo fixtures. Runs do not call an AI model or evaluation service; seeded questions show deterministic sample scores, and questions without a matching result remain unevaluated.
+
+## Document workspace (slice 3)
+
+Set both `VITE_REAL_AUTH_ENABLED=true` and `VITE_DOCUMENT_READS_ENABLED=true`,
+restart Vite/rebuild, sign in, then use **Mở không gian tài liệu** on `/account`.
+The new flag defaults to false; Docker accepts the same optional build argument.
+`/workspace/dashboard` is for tenant owners/admins/lecturers;
+`/workspace/documents` is for authorized members including students. Tenant roles
+come from the server, never from the demo role picker. The server enforces every
+resource read.
+
+Activation requires deployed public Tenant/course reads from PRs #38/#40
+(`tenant-course.v1.yaml` on `feat/public-tenant-course-gateway@9ca4023`), the
+dashboard and Document read routes, a working cookie/HTTPS topology, and backend
+`DASHBOARD_ENABLED`/`DOCUMENT_OPERATIONS_ENABLED` configuration. The Tenant/course
+dependency is absent from this slice's main baseline `a5002d2`; keep live rollout
+disabled until it is integrated and verified. This branch changes no backend.
+
+The workspace supports paged organization/course selection, dashboard partial
+sections, recent-document details, server filename/status/course filters and
+pagination, metadata/excerpts, and processing reads. Pending lists refresh every
+5 seconds; an open detail honors `pollAfterSeconds` and stops at terminal status,
+zero interval, or error. Hidden pages pause polling; scope/navigation/session
+changes cancel obsolete reads. Retry-After gates explicit retry. Unknown values
+stay unknown; there is no simulated progress or live upload/delete/reprocess.
+
+All requests use the public gateway and no-store cookies. Query state stays in
+memory and is scoped by user/organization/course/filters; no old-scope placeholder
+or demo fallback is used. Fixture browser tests verify FE behavior only. Full
+record and acceptance evidence: [slice 3](../../docs/engineering/frontend-dashboard-documents.md).
 
 ## Demo roles
 
@@ -77,6 +107,8 @@ npm test --prefix apps/web -- --run
 npm run test:e2e --prefix apps/web
 # Real UI with intercepted contract fixtures (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1
+# Dashboard/Document contract fixtures at 390px/1440px (not a live integration):
+npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:
@@ -97,6 +129,7 @@ The UI tests use Vitest, jsdom, and Testing Library. The default Playwright conf
 
 - `src/app/` owns routes and separate query/component lifetimes for the real account and demo families.
 - `src/features/auth/` owns the Auth adapter, in-memory server session and issued-account forms/pages; `src/features/demo/` owns demo authentication and fixtures. Role workspaces remain demo-only.
+- `src/features/workspace/` owns real scope selection, per-operation DTO decoders and read lifecycle; `LiveOverviewPage`, `LiveDocumentsPage` and `DocumentDetails` consume it. Demo pages keep their own adapters.
 - `src/shared/` owns the generic public-gateway transport, query setup, shared UI, domain types, and theme.
 - `src/test/` and `e2e/` contain component and browser test support.
 
