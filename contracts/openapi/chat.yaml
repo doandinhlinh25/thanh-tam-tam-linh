@@ -3,7 +3,7 @@ info:
   title: Chat and RAG API
   version: 0.1.0
   description: |
-    Draft public contract for the Chat Service. All successful responses use the
+    Public contract for the Chat Service. All successful responses use the
     shared ApiSuccessResponse envelope and all technical failures use
     ApiFailureResponse. The status "error" is a UI state, not a successful chat
     result. Browser sessions use the tokenAdmin cookie. Mutations require an allowlisted
