@@ -66,8 +66,12 @@ final class QuarantinePublicationDispatcher {
                 .find(eligibleFilter()).limit(limit).into(new java.util.ArrayList<>());
         int confirmed = 0;
         for (Document candidate : candidates) {
-            Document claimed = claim(candidate);
-            if (claimed != null && publishAndConfirm(claimed)) confirmed++;
+            try {
+                Document claimed = claim(candidate);
+                if (claimed != null && publishAndConfirm(claimed)) confirmed++;
+            } catch (RuntimeException error) {
+                LOGGER.warn("Quarantine publication candidate deferred: {}", error.getClass().getSimpleName());
+            }
         }
         return confirmed;
     }

@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.repository.DocumentsRepository;
@@ -38,7 +37,8 @@ class DeadLetterPublicationDispatcherTest {
         Assumptions.assumeTrue(uri != null && port != null, "Isolated MongoDB and AOF Redis fixtures required");
         assertEquals(HOST, URI.create(uri).getHost());
         assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
-        mongoFactory = new SimpleMongoClientDatabaseFactory(uri);
+        mongoFactory = new SimpleMongoClientDatabaseFactory(uri.replace("/d03_pages_fixture",
+                "/d03_dlq_dispatcher_" + UUID.randomUUID().toString().replace("-", "")));
         mongo = new MongoTemplate(mongoFactory);
         var client = LettuceClientConfiguration.builder().clientOptions(
                 io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build();
@@ -69,8 +69,8 @@ class DeadLetterPublicationDispatcherTest {
                 .append("createdAt", new java.util.Date());
         mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("deadLetterPublication", obligation));
 
-        var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 5000, 3000);
-        assertTrue(dispatcher.dispatchPending(10) >= 1);
+        var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 100, 5000, 3000);
+        assertTrue(dispatcher.dispatchPending(100) >= 1);
 
         Document persisted = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
         Document publication = persisted.get("deadLetterPublication", Document.class);
@@ -87,7 +87,7 @@ class DeadLetterPublicationDispatcherTest {
         assertFalse(payload.has("pdf"));
         assertFalse(payload.has("credentials"));
         assertEquals("document-ingestion", payload.path("source").path("stream").asText());
-        dispatcher.dispatchPending(10);
+        dispatcher.dispatchPending(100);
         assertEquals(1L, redis.<String, String>opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
                 Range.closed("-", "+")).stream()
                 .filter(record -> identity.equals(record.getValue().get("identity"))).count());
@@ -99,8 +99,8 @@ class DeadLetterPublicationDispatcherTest {
         mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("deadLetterPublication",
                 new Document("identity", "identity-" + job).append("state", "PENDING")
                         .append("reason", "TENANT_MISMATCH")));
-        var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 5000, 3000);
-        dispatcher.dispatchPending(10);
+        var dispatcher = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 100, 5000, 3000);
+        dispatcher.dispatchPending(100);
         assertEquals("PENDING", mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first()
                 .get("deadLetterPublication", Document.class).getString("state"));
         assertTrue(redis.<String, String>opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
@@ -132,16 +132,16 @@ class DeadLetterPublicationDispatcherTest {
             var unavailableRedis = new StringRedisTemplate(unavailableFactory);
             unavailableRedis.afterPropertiesSet();
             var unavailableDispatcher = new DeadLetterPublicationDispatcher(mongo, unavailableRedis,
-                    new ObjectMapper(), 10, 1000, 100);
-            assertThrows(RuntimeException.class, () -> unavailableDispatcher.dispatchPending(10));
+                    new ObjectMapper(), 100, 1000, 100);
+            assertEquals(0, unavailableDispatcher.dispatchPending(100));
         } finally {
             unavailableFactory.destroy();
         }
         Document claimed = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
         assertEquals("CLAIMED", claimed.get("deadLetterPublication", Document.class).getString("state"));
         Thread.sleep(1100L);
-        var recovery = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 10, 1000, 3000);
-        assertTrue(recovery.dispatchPending(10) >= 1);
+        var recovery = new DeadLetterPublicationDispatcher(mongo, redis, new ObjectMapper(), 100, 1000, 3000);
+        assertTrue(recovery.dispatchPending(100) >= 1);
         Document recovered = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
         assertEquals("CONFIRMED", recovered.get("deadLetterPublication", Document.class).getString("state"));
         assertEquals(2L, ((Number) recovered.get("deadLetterPublication", Document.class).get("claimFence")).longValue());

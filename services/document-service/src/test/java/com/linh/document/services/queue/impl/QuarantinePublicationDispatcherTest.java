@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.repository.ExtractionMessageAuditRepository;
@@ -40,7 +39,8 @@ class QuarantinePublicationDispatcherTest {
         Assumptions.assumeTrue(uri != null && port != null, "Isolated MongoDB and AOF Redis fixtures required");
         assertEquals(HOST, URI.create(uri).getHost());
         assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
-        mongoFactory = new SimpleMongoClientDatabaseFactory(uri);
+        mongoFactory = new SimpleMongoClientDatabaseFactory(uri.replace("/d03_pages_fixture",
+                "/d03_quarantine_dispatcher_" + UUID.randomUUID().toString().replace("-", "")));
         mongo = new MongoTemplate(mongoFactory);
         var client = LettuceClientConfiguration.builder().clientOptions(
                 io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build();
@@ -121,7 +121,7 @@ class QuarantinePublicationDispatcherTest {
             unavailableRedis.afterPropertiesSet();
             var unavailableDispatcher = new QuarantinePublicationDispatcher(mongo, unavailableRedis,
                     new ObjectMapper(), 5, 1000, 100);
-            assertThrows(RuntimeException.class, () -> unavailableDispatcher.dispatchPending(5));
+            assertEquals(0, unavailableDispatcher.dispatchPending(5));
         } finally {
             unavailableFactory.destroy();
         }

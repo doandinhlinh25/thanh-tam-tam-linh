@@ -590,15 +590,17 @@ public class ExtractionReservationService {
                     .getMatchedCount() != 1) throw new IllegalStateException("Terminal source audit requires reconciliation");
             Document intentGuard = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
                     .append("documentVersion", version).append("jobId", job);
+            Document sourceIdentity = new Document("namespace", "document-service")
+                    .append("stream", source.getString("stream")).append("group", source.getString("group"))
+                    .append("messageId", source.getString("messageId"));
             Document publication = new Document("identity", publicationId).append("state", "PENDING")
-                    .append("reason", reason).append("reservationId", reservation).append("fencingToken", fence)
+                    .append("reason", reason).append("source", sourceIdentity).append("tenantId", tenant)
+                    .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                    .append("reservationId", reservation).append("fencingToken", fence)
                     .append("createdAt", ledger.getDate("terminalDecisionAt"));
             String deadLetterId = java.util.UUID.nameUUIDFromBytes(("d03-dlq:" + job.length() + ":" + job
                     + reservation.length() + ":" + reservation + reason.length() + ":" + reason)
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-            Document sourceIdentity = new Document("namespace", "document-service")
-                    .append("stream", source.getString("stream")).append("group", source.getString("group"))
-                    .append("messageId", source.getString("messageId"));
             Document deadLetter = new Document("identity", deadLetterId).append("state", "PENDING")
                     .append("reason", reason).append("source", sourceIdentity).append("tenantId", tenant)
                     .append("documentId", document).append("documentVersion", version).append("jobId", job)

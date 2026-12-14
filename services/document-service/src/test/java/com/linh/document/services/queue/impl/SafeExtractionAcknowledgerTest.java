@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
+import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
@@ -46,9 +47,15 @@ class SafeExtractionAcknowledgerTest {
         Assumptions.assumeTrue(uri != null && port != null, "Isolated MongoDB and Redis fixtures required");
         assertEquals("127.0.0.1", URI.create(uri).getHost());
         assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
-        mongoFactory = new SimpleMongoClientDatabaseFactory(uri);
+        mongoFactory = new SimpleMongoClientDatabaseFactory(uri.replace("/d03_pages_fixture",
+                "/d03_safe_ack_" + UUID.randomUUID().toString().replace("-", "")));
         mongo = new MongoTemplate(mongoFactory);
-        redisFactory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(port));
+        var client = LettuceClientConfiguration.builder().clientOptions(
+                io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build();
+        redisFactory = new LettuceConnectionFactory(
+                new org.springframework.data.redis.connection.RedisStandaloneConfiguration("127.0.0.1", Integer.parseInt(port)),
+                client);
+        redisFactory.setShareNativeConnection(false);
         redisFactory.afterPropertiesSet();
         redis = new StringRedisTemplate(redisFactory);
         redis.afterPropertiesSet();
@@ -173,7 +180,7 @@ class SafeExtractionAcknowledgerTest {
     }
 
     @Test
-    void terminalDLQMessageRemainsPendingUntilBothDurablePublicationsAreConfirmed() {
+    void terminalMessageIsAcknowledgedOnlyAfterBothRuntimePublicationsAreConfirmed() {
         var pending = terminalMessage("PENDING");
         var acknowledger = new SafeExtractionAcknowledger(redis, new ExtractionMessageAuditRepository(mongo), new ObjectMapper());
         assertFalse(acknowledger.acknowledgeTerminal(pending.message(), pending.group()));
@@ -181,9 +188,17 @@ class SafeExtractionAcknowledgerTest {
 
         Document source = new Document("stream", pending.stream()).append("group", pending.group())
                 .append("messageId", pending.message().getId().getValue());
-        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(new Document("_id", pending.job()),
-                new Document("$set", new Document("terminalPublication.state", "CONFIRMED")
-                        .append("terminalPublication.reason", "PDF_INVALID")));
+        var terminalDispatcher = new TerminalPublicationDispatcher(mongo, redis, new ObjectMapper(), 100, 5000, 3000);
+        assertTrue(terminalDispatcher.dispatchPending(100) >= 1);
+        assertEquals("CONFIRMED", mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .find(new Document("_id", pending.job())).first()
+                .get("terminalPublication", Document.class).getString("state"));
+        String terminalIdentity = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .find(new Document("_id", pending.job())).first()
+                .get("terminalPublication", Document.class).getString("identity");
+        assertEquals(1L, redis.<String, String>opsForStream().range(TerminalStreamPublisher.TERMINAL_STREAM,
+                Range.closed("-", "+")).stream()
+                .filter(record -> terminalIdentity.equals(record.getValue().get("identity"))).count());
         var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
                 new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory))),
                 new ObjectMapper(), new ExtractionMessageAuditRepository(mongo));
@@ -215,7 +230,12 @@ class SafeExtractionAcknowledgerTest {
                 .append("terminalDecision", new Document("reason", "PDF_INVALID").append("verification", "VERIFIED")));
         mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("tenantId", tenant)
                 .append("documentId", document).append("documentVersion", 1)
-                .append("terminalPublication", new Document("state", terminalPublicationState).append("reason", "PDF_INVALID"))
+                .append("terminalPublication", new Document("identity", "terminal-event-" + suffix)
+                        .append("state", terminalPublicationState).append("reason", "PDF_INVALID")
+                        .append("source", new Document("namespace", "document-service").append("stream", stream)
+                                .append("group", group).append("messageId", messageId.getValue()))
+                        .append("tenantId", tenant).append("documentId", document).append("documentVersion", 1)
+                        .append("jobId", job).append("reservationId", "reservation-" + suffix).append("fencingToken", 1L))
                 .append("deadLetterPublication", new Document("state", "CONFIRMED").append("reason", "PDF_INVALID")
                         .append("source", new Document("namespace", "document-service").append("stream", stream)
                                 .append("group", group).append("messageId", messageId.getValue()))));

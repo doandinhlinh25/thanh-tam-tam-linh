@@ -67,8 +67,12 @@ final class DeadLetterPublicationDispatcher {
                 .find(eligibleFilter()).limit(limit).into(new java.util.ArrayList<>());
         int confirmed = 0;
         for (Document intent : intents) {
-            Document claimed = claim(intent);
-            if (claimed != null && publishAndConfirm(claimed)) confirmed++;
+            try {
+                Document claimed = claim(intent);
+                if (claimed != null && publishAndConfirm(claimed)) confirmed++;
+            } catch (RuntimeException error) {
+                LOGGER.warn("DLQ publication candidate deferred: {}", error.getClass().getSimpleName());
+            }
         }
         return confirmed;
     }
