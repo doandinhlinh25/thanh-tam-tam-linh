@@ -70,7 +70,8 @@ public class ExtractionMessageAuditRepository {
             } else if ("DELETING".equals(status)) {
                 classification = "DOCUMENT_DELETING";
                 verified = "VERIFIED";
-            } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)) {
+            } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)
+                    || "RETRY_PENDING".equals(status)) {
                 classification = "DOCUMENT_PRESENT";
                 verified = "VERIFIED";
             } else {

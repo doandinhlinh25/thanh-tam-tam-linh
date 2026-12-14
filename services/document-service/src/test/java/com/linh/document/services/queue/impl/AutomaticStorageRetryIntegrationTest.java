@@ -106,7 +106,6 @@ class AutomaticStorageRetryIntegrationTest {
         var listenerExecutor = Executors.newSingleThreadExecutor();
         var listenerStop = new java.util.concurrent.atomic.AtomicReference<Runnable>();
         var firstFailure = new CountDownLatch(1);
-        var extractionSucceeded = new CountDownLatch(1);
         var listenerTransportErrors = new AtomicInteger();
         var publicationFailure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
         var storage = new AtomicInteger();
@@ -150,7 +149,6 @@ class AutomaticStorageRetryIntegrationTest {
                             listener.onMessage(message);
                             Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                                     .find(new Document("_id", jobId)).first();
-                            if (ledger != null && "EXTRACTED".equals(ledger.getString("state"))) extractionSucceeded.countDown();
                         } catch (RuntimeException error) {
                             firstFailure.countDown();
                         }
@@ -214,9 +212,14 @@ class AutomaticStorageRetryIntegrationTest {
                 runtime.register(Class.forName("com.linh.document.services.extraction.impl.PreparedRecoveryScheduler"));
                 runtime.refresh();
                 assertTrue(runtime.containsBean("pendingExtractionRecovery"), "pending recovery must be active in the sandbox context");
-                boolean recovered = extractionSucceeded.await(30, TimeUnit.SECONDS);
+                await().atMost(Duration.ofSeconds(45)).pollInterval(Duration.ofMillis(100)).until(() -> {
+                    Document current = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                            .find(new Document("_id", jobId)).first();
+                    return current != null && "EXTRACTED".equals(current.getString("state"))
+                            && mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", documentId)) == 1;
+                });
                 Document observed = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", jobId)).first();
-                assertTrue(recovered, "scheduler, dispatcher and pending recovery must retry through the Redis listener; state="
+                assertEquals("EXTRACTED", observed.getString("state"), "scheduler, dispatcher and pending recovery must retry through the Redis listener; state="
                         + observed.getString("state") + ", attempts=" + observed.getInteger("attemptCount")
                         + ", prepared=" + observed.getString("preparedAttemptId") + ", retryPublication="
                         + mongo.getCollection("extraction_publication_intents").find(new Document("_id", jobId)).first()

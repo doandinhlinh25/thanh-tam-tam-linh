@@ -263,15 +263,17 @@ public class ExtractionReservationService {
                     throw new IllegalStateException("Prepared attempt requires reconciliation");
                 }
             }
+            List<String> reservableLifecycle = preparedRequired
+                    ? List.of("QUEUED", "PROCESSING", "RETRY_PENDING") : List.of("QUEUED", "PROCESSING");
             Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
-                    .and("documentVersion").is(version).and("status").in("QUEUED", "PROCESSING"));
+                    .and("documentVersion").is(version).and("status").in(reservableLifecycle));
             if (mongo.updateFirst(doc, new Update().set("status", "PROCESSING").inc("extractionRevision", 1),
                     DocumentsRepository.DOCUMENTS).getMatchedCount() != 1) {
                 throw new IllegalStateException("Document lifecycle not eligible");
             }
             Query jobQuery = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)
                     .and("documentId").is(document).and("documentVersion").is(version)
-                    .and("status").in("QUEUED", "PROCESSING"));
+                    .and("status").in(reservableLifecycle));
             if (mongo.updateFirst(jobQuery, new Update().set("status", "PROCESSING")
                     .set("attemptToken", reservationId).set("ownerId", owner)
                     .set("fencingToken", reserved.get("fencingToken"))
