@@ -6,6 +6,7 @@ import com.linh.document.utils.IngestionJobIds;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.BasicQuery;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
@@ -77,7 +78,11 @@ public class PreparedAttemptService {
                     .and("fencingToken").gte(0)
                     .and("state").in("REGISTERED", "RETRY_WAIT").and("commitPhase").ne(PREPARED)
                     .and("preparedAttemptId").exists(false));
-            if (mongo.updateFirst(ledger, new Update().set("preparedAttemptId", attemptId)
+            Document eligible = ledger.getQueryObject().append("$or", java.util.List.of(
+                    new Document("state", "REGISTERED"),
+                    new Document("state", "RETRY_WAIT").append("nextEligibleAt", new Document("$type", "date"))
+                            .append("$expr", new Document("$lte", java.util.List.of("$nextEligibleAt", "$$NOW")))));
+            if (mongo.updateFirst(new BasicQuery(eligible), new Update().set("preparedAttemptId", attemptId)
                     .inc("preparationRevision", 1), ExtractionAttemptsRepository.COLLECTION).getMatchedCount() != 1) {
                 status.setRollbackOnly();
                 return false;

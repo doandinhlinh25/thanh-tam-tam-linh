@@ -148,6 +148,12 @@ class PreparedAttemptServiceTest {
                 new Document("$set", new Document("retryPublicationState", "CONFIRMED")));
         assertThrows(IllegalStateException.class, () -> service.prepare(tenant, document, 1, job, second, "actor", "key1"));
         assertEquals(first, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getString("preparedAttemptId"));
+        assertFalse(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
+        assertEquals(first, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getString("preparedAttemptId"));
+        assertFalse(mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first().containsKey("retryPublicationHistory"));
+        // Move the synthetic deadline into the past; this does not model waiting in production.
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("nextEligibleAt", new java.util.Date(0))));
         assertTrue(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
         assertTrue(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
