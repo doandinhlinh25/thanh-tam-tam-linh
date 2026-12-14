@@ -60,6 +60,7 @@ public final class RedisExtractionStreamListener implements StreamListener<Strin
         String id = message.getId().getValue();
         if (!DocumentContract.INGEST_STREAM.equals(stream)) throw new IllegalArgumentException("Invalid source stream");
         if (acknowledger != null && acknowledger.acknowledgeCommitted(message, group)) return;
+        if (acknowledger != null && acknowledger.acknowledgeTerminal(message, group)) return;
         String reservationId = worker.reservationIdentity(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner);
         var reservation = worker.reserveMessage(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner, reservationId);
         if (processor != null && reservation.isPresent() && processor.process(reservation.get()) && acknowledger != null) {

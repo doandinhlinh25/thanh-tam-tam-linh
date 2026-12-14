@@ -24,16 +24,30 @@ final class SafeExtractionAcknowledger {
     }
 
     boolean acknowledgeCommitted(MapRecord<String, String, String> message, String group) {
+        TerminalMessage parsed = parse(message, group);
+        return parsed != null && audits.hasVerifiedExtractionCommit(parsed.stream(), parsed.group(), parsed.messageId(),
+                parsed.tenant(), parsed.document(), parsed.version(), parsed.job(), parsed.preparedAttempt())
+                && acknowledge(parsed.stream(), parsed.group(), message);
+    }
+
+    boolean acknowledgeTerminal(MapRecord<String, String, String> message, String group) {
+        TerminalMessage parsed = parse(message, group);
+        return parsed != null && audits.hasConfirmedTerminalObligations(parsed.stream(), parsed.group(), parsed.messageId(),
+                parsed.tenant(), parsed.document(), parsed.version(), parsed.job())
+                && acknowledge(parsed.stream(), parsed.group(), message);
+    }
+
+    private TerminalMessage parse(MapRecord<String, String, String> message, String group) {
         if (message == null || !DocumentContract.INGEST_STREAM.equals(message.getStream())
-                || group == null || group.isBlank() || message.getId() == null) return false;
+                || group == null || group.isBlank() || message.getId() == null || message.getValue() == null) return null;
         JsonNode event;
         try {
             event = mapper.readTree(message.getValue().get(PAYLOAD_FIELD));
         } catch (Exception error) {
-            return false;
+            return null;
         }
         if (event == null || !event.isObject() || !DocumentContract.INGEST_EVENT.equals(event.path("event").asText())
-                || !event.path("documentVersion").isInt()) return false;
+                || !event.path("documentVersion").isInt()) return null;
         int eventVersion = event.path("eventVersion").asInt(-1);
         String tenant = event.path("tenantId").asText();
         String document = event.path("documentId").asText();
@@ -45,12 +59,18 @@ final class SafeExtractionAcknowledger {
                 || !IngestionJobIds.forIdentity(document, version).equals(job)
                 || (eventVersion == PREPARED_EVENT_VERSION
                     && (!event.path("attemptId").isTextual() || preparedAttempt.isBlank()))) {
-            return false;
+            return null;
         }
         String messageId = message.getId().getValue();
-        if (!audits.hasVerifiedExtractionCommit(message.getStream(), group, messageId,
-                tenant, document, version, job, preparedAttempt)) return false;
-        Long acknowledged = redis.opsForStream().acknowledge(message.getStream(), group, message.getId());
+        return new TerminalMessage(message.getStream(), group, messageId, tenant, document, version, job, preparedAttempt);
+    }
+
+    private boolean acknowledge(String stream, String group, MapRecord<String, String, String> message) {
+        Long acknowledged = redis.opsForStream().acknowledge(stream, group, message.getId());
         return acknowledged != null && acknowledged == 1L;
+    }
+
+    private record TerminalMessage(String stream, String group, String messageId, String tenant, String document,
+            int version, String job, String preparedAttempt) {
     }
 }

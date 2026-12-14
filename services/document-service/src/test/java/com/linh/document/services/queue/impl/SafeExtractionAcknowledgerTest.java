@@ -1,6 +1,7 @@
 package com.linh.document.services.queue.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.repository.ExtractionMessageAuditRepository;
+import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.extraction.impl.ExtractionReservationService;
 import com.linh.document.utils.IngestionJobIds;
 import java.net.URI;
@@ -27,6 +29,7 @@ import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 /** Checks that Redis ACK requires source-bound durable extraction evidence. */
@@ -116,4 +119,109 @@ class SafeExtractionAcknowledgerTest {
         listener.onMessage(message);
         assertEquals(0, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
     }
+
+    @Test
+    void verifiedTenantMismatchIsAckedOnlyAfterQuarantineAofConfirmation() {
+        String suffix = UUID.randomUUID().toString();
+        String tenant = "declared-tenant-" + suffix;
+        String document = "quarantine-ack-" + suffix;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String group = "quarantine-ack-group-" + suffix;
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = "{\"event\":\"" + DocumentContract.INGEST_EVENT + "\",\"eventVersion\":1,"
+                + "\"tenantId\":\"" + tenant + "\",\"documentId\":\"" + document
+                + "\",\"documentVersion\":1,\"jobId\":\"" + job + "\"}";
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var messageId = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+        var records = redis.<String, String>opsForStream().read(Consumer.from(group, "quarantine-ack-worker"),
+                StreamReadOptions.empty().count(1), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+        var message = records.get(0);
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+
+        mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", "actual-tenant")
+                .append("documentVersion", 1).append("status", "PROCESSING"));
+        var audits = new ExtractionMessageAuditRepository(mongo);
+        audits.observe(stream, group, messageId.getValue(), tenant, document, 1, job);
+        audits.classifyDocument(stream, group, messageId.getValue(), tenant, document, 1, job);
+
+        var dedicated = new LettuceConnectionFactory(new org.springframework.data.redis.connection.RedisStandaloneConfiguration(
+                "127.0.0.1", Integer.parseInt(System.getenv("P03_REDIS_PORT"))),
+                LettuceClientConfiguration.builder().clientOptions(
+                        io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build());
+        dedicated.setShareNativeConnection(false);
+        dedicated.afterPropertiesSet();
+        try {
+            var quarantineRedis = new StringRedisTemplate(dedicated);
+            quarantineRedis.afterPropertiesSet();
+            var dispatcher = new QuarantinePublicationDispatcher(mongo, quarantineRedis, new ObjectMapper(), 10, 5000, 3000);
+            assertTrue(dispatcher.dispatchPending(10) >= 1);
+        } finally {
+            dedicated.destroy();
+        }
+
+        var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
+                new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory))),
+                new ObjectMapper(), audits);
+        var acknowledger = new SafeExtractionAcknowledger(redis, audits, new ObjectMapper());
+        new RedisExtractionStreamListener(worker, null, group, "quarantine-ack-worker", acknowledger).onMessage(message);
+        assertEquals(0, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertTrue(mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first() == null);
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId.getValue());
+        assertEquals("CONFIRMED", mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first()
+                .get("quarantinePublication", Document.class).getString("state"));
+    }
+
+    @Test
+    void terminalDLQMessageRemainsPendingUntilBothDurablePublicationsAreConfirmed() {
+        var pending = terminalMessage("PENDING");
+        var acknowledger = new SafeExtractionAcknowledger(redis, new ExtractionMessageAuditRepository(mongo), new ObjectMapper());
+        assertFalse(acknowledger.acknowledgeTerminal(pending.message(), pending.group()));
+        assertEquals(1, redis.opsForStream().pending(pending.stream(), pending.group()).getTotalPendingMessages());
+
+        Document source = new Document("stream", pending.stream()).append("group", pending.group())
+                .append("messageId", pending.message().getId().getValue());
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(new Document("_id", pending.job()),
+                new Document("$set", new Document("terminalPublication.state", "CONFIRMED")
+                        .append("terminalPublication.reason", "PDF_INVALID")));
+        var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
+                new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory))),
+                new ObjectMapper(), new ExtractionMessageAuditRepository(mongo));
+        new RedisExtractionStreamListener(worker, null, pending.group(), "terminal-ack-worker", acknowledger)
+                .onMessage(pending.message());
+        assertEquals(0, redis.opsForStream().pending(pending.stream(), pending.group()).getTotalPendingMessages());
+        assertNotNull(mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first());
+    }
+
+    private PendingTerminal terminalMessage(String terminalPublicationState) {
+        String suffix = UUID.randomUUID().toString();
+        String tenant = "terminal-ack-" + suffix;
+        String document = "terminal-document-" + suffix;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String group = "terminal-ack-group-" + suffix;
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = "{\"event\":\"" + DocumentContract.INGEST_EVENT + "\",\"eventVersion\":1,"
+                + "\"tenantId\":\"" + tenant + "\",\"documentId\":\"" + document
+                + "\",\"documentVersion\":1,\"jobId\":\"" + job + "\"}";
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var messageId = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+        var records = redis.<String, String>opsForStream().read(Consumer.from(group, "terminal-ack-worker"),
+                StreamReadOptions.empty().count(1), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId.getValue());
+        mongo.getCollection("extraction_message_audit").insertOne(new Document("_id", source).append("namespace", "document-service")
+                .append("tenantId", tenant).append("documentId", document).append("documentVersion", 1).append("jobId", job)
+                .append("decision", "TERMINAL").append("verification", "VERIFIED")
+                .append("terminalDecision", new Document("reason", "PDF_INVALID").append("verification", "VERIFIED")));
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1)
+                .append("terminalPublication", new Document("state", terminalPublicationState).append("reason", "PDF_INVALID"))
+                .append("deadLetterPublication", new Document("state", "CONFIRMED").append("reason", "PDF_INVALID")
+                        .append("source", new Document("namespace", "document-service").append("stream", stream)
+                                .append("group", group).append("messageId", messageId.getValue()))));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        return new PendingTerminal(stream, group, job, records.get(0));
+    }
+
+    private record PendingTerminal(String stream, String group, String job, MapRecord<String, String, String> message) { }
 }

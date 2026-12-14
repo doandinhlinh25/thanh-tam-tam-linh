@@ -298,6 +298,61 @@ public class ExtractionMessageAuditRepository {
         }
     }
 
+    /** Checks a verified terminal outcome and every publication obligation before source ACK. */
+    public boolean hasConfirmedTerminalObligations(String stream, String group, String messageId,
+            String tenant, String document, int version, String job) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank() || tenant == null || tenant.isBlank()
+                || document == null || document.isBlank() || version <= 0 || job == null || job.isBlank()) return false;
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var database = factory.getMongoDatabase();
+                Document audit = database.getCollection(COLLECTION).find(session,
+                        new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("jobId", job)).first();
+                if (audit == null || !"VERIFIED".equals(audit.getString("verification"))) {
+                    session.commitTransaction();
+                    return false;
+                }
+                if ("TENANT_MISMATCH".equals(audit.getString("classification"))) {
+                    Document quarantine = audit.get("quarantinePublication", Document.class);
+                    boolean confirmed = quarantine != null && "CONFIRMED".equals(quarantine.getString("state"));
+                    session.commitTransaction();
+                    return confirmed;
+                }
+                Document terminal = audit.get("terminalDecision", Document.class);
+                if (!"TERMINAL".equals(audit.getString("decision")) || terminal == null
+                        || !"VERIFIED".equals(terminal.getString("verification"))) {
+                    session.commitTransaction();
+                    return false;
+                }
+                Document intent = database.getCollection(DocumentsRepository.INGESTION_INTENTS).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version)).first();
+                Document terminalPublication = intent == null ? null : intent.get("terminalPublication", Document.class);
+                Document deadLetter = intent == null ? null : intent.get("deadLetterPublication", Document.class);
+                boolean confirmed = terminalPublication != null && "CONFIRMED".equals(terminalPublication.getString("state"))
+                        && terminal.getString("reason") != null
+                        && terminal.getString("reason").equals(terminalPublication.getString("reason"))
+                        && deadLetter != null && "CONFIRMED".equals(deadLetter.getString("state"))
+                        && terminal.getString("reason").equals(deadLetter.getString("reason"))
+                        && deadLetter.get("source", Document.class) != null
+                        && stream.equals(deadLetter.get("source", Document.class).getString("stream"))
+                        && group.equals(deadLetter.get("source", Document.class).getString("group"))
+                        && messageId.equals(deadLetter.get("source", Document.class).getString("messageId"));
+                session.commitTransaction();
+                return confirmed;
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abortError) { error.addSuppressed(abortError); }
+                throw error;
+            }
+        }
+    }
+
     /**
      * Ghi observation ledger đã trích xuất, không tạo quyết định terminal hoặc ACK.
      * @param stream source stream
