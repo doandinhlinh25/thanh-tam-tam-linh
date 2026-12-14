@@ -37,6 +37,9 @@ public class IngestionIntentPublisher {
     public boolean publish(Documents document, long leaseMillis) {
         String jobId = IngestionJobIds.forDocument(document);
         requireRegistration(document, jobId);
+        if (claims.isConfirmed(jobId, document.tenantId(), document.documentId(), document.documentVersion())) {
+            return true;
+        }
         String token = UUID.randomUUID().toString();
         if (claims.claim(jobId, document.tenantId(), document.documentId(), document.documentVersion(),
                 token, leaseMillis).isEmpty()) return false;

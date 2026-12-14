@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -18,7 +19,7 @@ import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.business.IUploadService;
 import com.linh.document.services.authorization.AuthorizedUploader;
 import com.linh.document.services.storage.IDocumentObjectStore;
-import com.linh.document.services.queue.IIngestionQueue;
+import com.linh.document.services.queue.impl.IngestionIntentPublisher;
 import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -40,7 +41,7 @@ class UploadServiceImplTest {
     private static final byte[] PDF_BYTES = "%PDF-1.7\ncontent".getBytes(StandardCharsets.US_ASCII);
     @Mock private DocumentsRepository repository;
     @Mock private IDocumentObjectStore objectStore;
-    @Mock private IIngestionQueue queue;
+    @Mock private IngestionIntentPublisher publisher;
     @Mock private Validator validator;
     private IUploadService service;
 
@@ -48,7 +49,8 @@ class UploadServiceImplTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(validator.validate(any(Documents.class))).thenReturn(Set.of());
-        service = new UploadServiceImpl(repository, objectStore, queue, validator);
+        when(publisher.publish(any(Documents.class), anyLong())).thenReturn(true);
+        service = new UploadServiceImpl(repository, objectStore, publisher, validator, 60000);
     }
 
     @Test
@@ -59,7 +61,7 @@ class UploadServiceImplTest {
         assertThrows(RegistrationOutcomeUnknownException.class,
                 () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
         verify(objectStore, never()).remove(any());
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -79,7 +81,7 @@ class UploadServiceImplTest {
         assertEquals(USER_ID, saved.getValue().uploaderUserId());
         assertEquals(DocumentContract.QUEUED, result.status());
         verify(objectStore).put(saved.getValue().storageKey(), PDF_BYTES);
-        verify(queue).enqueue(any(Documents.class));
+        verify(publisher).publish(any(Documents.class), eq(60000L));
     }
 
     @Test
@@ -92,7 +94,7 @@ class UploadServiceImplTest {
 
         assertEquals(DocumentContract.QUEUED, result.status());
         verify(repository, never()).createIfAbsent(any(Documents.class));
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -121,7 +123,7 @@ class UploadServiceImplTest {
                 OTHER_TENANT_ID, COURSE_ID, USER_ID, KEY);
         verify(repository, never()).findByTenantIdAndCourseIdAndUploaderUserIdAndIdempotencyKey(
                 TENANT_ID, COURSE_ID, USER_ID, KEY);
-        verify(queue, times(1)).enqueue(any(Documents.class));
+        verify(publisher, times(1)).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -138,7 +140,7 @@ class UploadServiceImplTest {
         ArgumentCaptor<String> storageKey = ArgumentCaptor.forClass(String.class);
         verify(objectStore).put(storageKey.capture(), eq(PDF_BYTES));
         verify(objectStore).remove(storageKey.getValue());
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -152,19 +154,34 @@ class UploadServiceImplTest {
         ArgumentCaptor<String> storageKey = ArgumentCaptor.forClass(String.class);
         verify(objectStore).put(storageKey.capture(), eq(PDF_BYTES));
         verify(objectStore).remove(storageKey.getValue());
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
     void leavesMetadataUploadedWhenQueueFailsForRetry() {
         AuthorizedUploader uploader = new AuthorizedUploader(TENANT_ID, USER_ID);
         when(repository.createIfAbsent(any(Documents.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        doThrow(new IllegalStateException("redis unavailable")).when(queue).enqueue(any(Documents.class));
+        doThrow(new IllegalStateException("redis unavailable")).when(publisher).publish(any(Documents.class), anyLong());
 
         assertThrows(IllegalStateException.class,
                 () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
 
         verify(repository, never()).markQueued(any(Documents.class));
+    }
+
+    @Test
+    void doesNotMarkQueuedOrFallbackWhenDurablePublicationIsUnconfirmed() {
+        AuthorizedUploader uploader = new AuthorizedUploader(TENANT_ID, USER_ID);
+        when(repository.createIfAbsent(any(Documents.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(publisher.publish(any(Documents.class), anyLong())).thenReturn(false);
+
+        DocumentException error = assertThrows(DocumentException.class,
+                () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
+
+        assertEquals("DOCUMENT_QUEUE_UNAVAILABLE", error.code());
+        verify(repository, never()).markQueued(any(Documents.class));
+        verify(publisher).publish(any(Documents.class), anyLong());
+        verify(objectStore, never()).remove(any());
     }
 
     @Test
@@ -176,7 +193,7 @@ class UploadServiceImplTest {
         when(repository.markQueued(uploaded)).thenReturn(withStatus(uploaded, DocumentContract.QUEUED));
         Documents result = service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader);
         assertEquals(DocumentContract.QUEUED, result.status());
-        verify(queue).enqueue(uploaded);
+        verify(publisher).publish(uploaded, 60000);
         verify(repository).markQueued(uploaded);
         verify(objectStore, never()).put(any(), any());
         verify(repository, never()).createIfAbsent(any(Documents.class));
@@ -189,7 +206,7 @@ class UploadServiceImplTest {
         assertThrows(IllegalStateException.class,
                 () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
         verify(repository, never()).createIfAbsent(any(Documents.class));
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -202,7 +219,7 @@ class UploadServiceImplTest {
                 () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
         assertEquals(databaseError, result);
         assertEquals(1, result.getSuppressed().length);
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     @Test
@@ -212,7 +229,7 @@ class UploadServiceImplTest {
         doThrow(new IllegalStateException("cleanup unavailable")).when(objectStore).remove(any());
         assertThrows(IllegalStateException.class,
                 () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, uploader));
-        verify(queue, never()).enqueue(any(Documents.class));
+        verify(publisher, never()).publish(any(Documents.class), anyLong());
     }
 
     private Documents existingRecord(String status) {
