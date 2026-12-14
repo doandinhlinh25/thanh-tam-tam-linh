@@ -593,8 +593,20 @@ public class ExtractionReservationService {
             Document publication = new Document("identity", publicationId).append("state", "PENDING")
                     .append("reason", reason).append("reservationId", reservation).append("fencingToken", fence)
                     .append("createdAt", ledger.getDate("terminalDecisionAt"));
+            String deadLetterId = java.util.UUID.nameUUIDFromBytes(("d03-dlq:" + job.length() + ":" + job
+                    + reservation.length() + ":" + reservation + reason.length() + ":" + reason)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            Document sourceIdentity = new Document("namespace", "document-service")
+                    .append("stream", source.getString("stream")).append("group", source.getString("group"))
+                    .append("messageId", source.getString("messageId"));
+            Document deadLetter = new Document("identity", deadLetterId).append("state", "PENDING")
+                    .append("reason", reason).append("source", sourceIdentity).append("tenantId", tenant)
+                    .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                    .append("reservationId", reservation).append("fencingToken", fence)
+                    .append("createdAt", ledger.getDate("terminalDecisionAt"));
             if (mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).updateOne(intentGuard,
-                    new Document("$setOnInsert", new Document("_id", job)).append("$set", new Document("terminalPublication", publication)))
+                    new Document("$setOnInsert", new Document("_id", job)).append("$set", new Document("terminalPublication", publication)
+                            .append("deadLetterPublication", deadLetter)))
                     .getMatchedCount() != 1) throw new IllegalStateException("Terminal publication intent requires reconciliation");
             return true;
         });

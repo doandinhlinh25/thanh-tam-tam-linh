@@ -245,6 +245,13 @@ class ExtractionProcessorRecoveryTest {
         Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
         assertEquals("PENDING", intent.get("terminalPublication", Document.class).getString("state"));
         assertNotNull(intent.get("terminalPublication", Document.class).getString("identity"));
+        Document deadLetter = intent.get("deadLetterPublication", Document.class);
+        assertEquals("PENDING", deadLetter.getString("state"));
+        assertEquals("PDF_INVALID", deadLetter.getString("reason"));
+        assertNotNull(deadLetter.getString("identity"));
+        assertEquals(source, new Document("stream", deadLetter.get("source", Document.class).getString("stream"))
+                .append("group", deadLetter.get("source", Document.class).getString("group"))
+                .append("messageId", deadLetter.get("source", Document.class).getString("messageId")));
         verify(storage).get(key, content.length, 1048576);
     }
 
@@ -284,8 +291,10 @@ class ExtractionProcessorRecoveryTest {
         Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
         assertEquals("TERMINAL", audit.getString("decision"));
         assertEquals("RETRY_EXHAUSTED", audit.get("terminalDecision", Document.class).getString("reason"));
-        assertEquals("PENDING", mongo.getCollection("extraction_publication_intents")
-                .find(new Document("_id", job)).first().get("terminalPublication", Document.class).getString("state"));
+        Document terminalIntent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        assertEquals("PENDING", terminalIntent.get("terminalPublication", Document.class).getString("state"));
+        assertEquals("RETRY_EXHAUSTED", terminalIntent.get("deadLetterPublication", Document.class).getString("reason"));
+        assertEquals("PENDING", terminalIntent.get("deadLetterPublication", Document.class).getString("state"));
         verifyNoInteractions(extractor);
     }
 
