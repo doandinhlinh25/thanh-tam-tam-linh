@@ -410,6 +410,16 @@ public class ExtractionReservationService {
                     new Update().set("commitPhase", "FENCED").set("state", "RETRY_WAIT").currentDate("commitFencedAt"),
                     ExtractionAttemptsRepository.COLLECTION);
             if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
+            Document fencedLedger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+            if (fencedLedger != null && reservationId.equals(fencedLedger.getString("preparedAttemptId"))) {
+                Query priorAttempt = Query.query(Criteria.where("_id").is(reservationId).and("tenantId").is(tenant)
+                        .and("documentId").is(document).and("documentVersion").is(version).and("jobId").is(job)
+                        .and("authority").is("D03_REGISTERED").and("status").is("PROCESSING")
+                        .and("ownerId").is(owner).and("fencingToken").is(fence));
+                if (mongo.updateFirst(priorAttempt, new Update().set("status", "FAILED")
+                        .set("failureCode", "WORKER_LEASE_EXPIRED").currentDate("finishedAt"), "ingestion_attempts")
+                        .getMatchedCount() != 1) throw new IllegalStateException("Fenced attempt projection requires reconciliation");
+            }
             Query doc = new Query(Criteria.where("_id").is(document).and("tenantId").is(tenant)
                     .and("documentVersion").is(version).and("status").is("PROCESSING"));
             Query jobGuard = new Query(Criteria.where("_id").is(job).and("tenantId").is(tenant)

@@ -112,6 +112,55 @@ class PreparedAttemptServiceTest {
         assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", job)));
     }
 
+    @Test void fencingPreparedOperationFinishesOnlyItsExecutionAttempt() { exerciseFencedProjection(false); }
+    @Test void inconsistentPreparedProjectionRollsBackTheFence() { exerciseFencedProjection(true); }
+
+    private void exerciseFencedProjection(boolean inconsistent) {
+        String document = UUID.randomUUID().toString();
+        String tenant = "fenced-projection-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String group = "fenced-" + document;
+        fixture(tenant, document, job, 2, "FAILED");
+        assertTrue(service.prepare(tenant, document, 1, job, attempt, "actor", "key"));
+        mongo.getCollection("documents").updateOne(new Document("_id", document), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job), new Document("$set",
+                new Document("retryPublicationState", "CONFIRMED").append("retryPublicationId", attempt)));
+        var reservations = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(factory)));
+        Document reserved = reservations.reservePreparedWithSource(tenant, document, 1, job, "worker", attempt,
+                60000, 5000, 5, "document-ingestion", group, "1-0").orElseThrow();
+        long fence = reserved.getLong("fencingToken");
+        assertTrue(reservations.prepareCommit(tenant, document, 1, job, "worker", attempt, fence));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0))));
+        if (inconsistent) mongo.getCollection("ingestion_attempts").updateOne(new Document("_id", attempt),
+                new Document("$set", new Document("ownerId", "other-worker")));
+        Document source = new Document("stream", "document-ingestion").append("group", group).append("messageId", "1-0");
+        if (inconsistent) {
+            assertThrows(IllegalStateException.class, () -> reservations.fenceExpiredPrepared(tenant, document, 1, job,
+                    "worker", attempt, fence, source));
+        } else {
+            assertTrue(reservations.fenceExpiredPrepared(tenant, document, 1, job, "worker", attempt, fence, source));
+        }
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        Document projection = mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first();
+        assertEquals(inconsistent ? "PREPARED" : "FENCED", ledger.getString("commitPhase"));
+        assertEquals(inconsistent ? "PROCESSING" : "RETRY_WAIT", ledger.getString("state"));
+        assertEquals(3, ledger.getInteger("attemptCount"));
+        assertEquals(3L, ledger.getLong("fencingToken"));
+        assertEquals(inconsistent ? "PROCESSING" : "FAILED", projection.getString("status"));
+        if (!inconsistent) {
+            assertEquals("WORKER_LEASE_EXPIRED", projection.getString("failureCode"));
+            assertNotNull(projection.getDate("finishedAt"));
+            assertTrue(mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first()
+                    .getList("unresolvedReasons", String.class).contains("OPERATION_FENCED"));
+        }
+        assertEquals("PROCESSING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
+        assertEquals("PROCESSING", mongo.getCollection("ingestion_jobs").find(new Document("_id", job)).first().getString("status"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+    }
+
     private void fixture(String tenant, String document, String job, int count, String status) {
         mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", tenant)
                 .append("documentVersion", 1).append("status", status));
