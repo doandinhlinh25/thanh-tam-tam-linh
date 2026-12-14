@@ -62,7 +62,13 @@ public class DocumentExtractionProcessor {
         if (document.documentVersion() != version || !"PROCESSING".equals(document.status())) return false;
         byte[] content;
         try { content = storage.get(document.storageKey(), document.byteSize(), maxBytes); }
-        catch (RuntimeException error) { record(attempt, "STORAGE_UNRESOLVED", error); throw error; }
+        catch (RuntimeException error) {
+            String reason = error instanceof com.linh.document.exception.DocumentException
+                    && error.getCause() instanceof java.net.ConnectException
+                    ? "STORAGE_CONNECTION_UNAVAILABLE" : "STORAGE_UNRESOLVED";
+            record(attempt, reason, error);
+            throw error;
+        }
         try {
             String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
             if (!checksum.equalsIgnoreCase(document.checksumSha256())) {

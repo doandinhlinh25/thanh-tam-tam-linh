@@ -62,8 +62,17 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
             if (bytes.length != expectedBytes) throw new IllegalStateException("Stored document size mismatch");
             return bytes;
         } catch (IOException | RuntimeException error) {
-            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+            DocumentException unavailable = new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+            if (isConnectionFailure(error)) unavailable.initCause(new java.net.ConnectException("Storage connection unavailable"));
+            throw unavailable;
         }
+    }
+
+    private boolean isConnectionFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.ConnectException) return true;
+        }
+        return false;
     }
 
     /** {@inheritDoc} */

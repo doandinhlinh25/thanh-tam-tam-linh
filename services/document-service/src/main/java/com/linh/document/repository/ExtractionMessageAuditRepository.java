@@ -176,7 +176,7 @@ public class ExtractionMessageAuditRepository {
      * @param reason mã lỗi nội bộ không chứa dữ liệu nhạy cảm
      */
     public void recordUnresolved(Document attempt, String reason) {
-        if (!java.util.Set.of("STORAGE_UNRESOLVED", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
+        if (!java.util.Set.of("STORAGE_UNRESOLVED", "STORAGE_CONNECTION_UNAVAILABLE", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
                 "COMMIT_OUTCOME_UNKNOWN", "COMMIT_UNRESOLVED").contains(reason)) {
             throw new IllegalArgumentException("Invalid unresolved audit reason");
         }

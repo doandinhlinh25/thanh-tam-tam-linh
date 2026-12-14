@@ -65,6 +65,51 @@ class S3DocumentObjectStoreImplTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, deleteError.status());
     }
 
+    @Test void extractionReadClassifiesConnectionFailureWithoutExposingCauseOrChangingPublicError() {
+        S3Client client = mock(S3Client.class);
+        var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        var cause = software.amazon.awssdk.core.exception.SdkClientException.builder()
+                .message("synthetic connection failure").cause(new java.net.ConnectException("unavailable")).build();
+        doThrow(cause).when(client).getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class));
+        DocumentException error = assertThrows(DocumentException.class, () -> store.get(KEY, PDF.length, 1024));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.status());
+        assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", error.code());
+        assertEquals(java.net.ConnectException.class, error.getCause().getClass());
+        assertEquals("Storage connection unavailable", error.getCause().getMessage());
+        assertEquals(null, error.getCause().getCause());
+    }
+
+    @Test void extractionReadClassifiesRealLoopbackConnectionRefusal() throws IOException {
+        int port;
+        try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            port = socket.getLocalPort();
+        }
+        var endpoint = java.net.URI.create("http://127.0.0.1:" + port);
+        try (S3Client client = S3Client.builder().endpointOverride(endpoint)
+                .credentialsProvider(software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider.create())
+                .region(software.amazon.awssdk.regions.Region.US_EAST_1)
+                .serviceConfiguration(software.amazon.awssdk.services.s3.S3Configuration.builder().pathStyleAccessEnabled(true).build())
+                .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(5))
+                        .retryPolicy(software.amazon.awssdk.core.retry.RetryPolicy.none()))
+                .build()) {
+            var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+            DocumentException error = assertThrows(DocumentException.class, () -> store.get(KEY, PDF.length, 1024));
+            assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.status());
+            assertEquals(java.net.ConnectException.class, error.getCause().getClass());
+            assertEquals("Storage connection unavailable", error.getCause().getMessage());
+        }
+    }
+
+    @Test void extractionReadDoesNotClassifyMissingObjectAsConnectionFailure() {
+        S3Client client = mock(S3Client.class);
+        var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        var missing = software.amazon.awssdk.services.s3.model.S3Exception.builder().statusCode(404).message("synthetic missing").build();
+        doThrow(missing).when(client).getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class));
+        DocumentException error = assertThrows(DocumentException.class, () -> store.get(KEY, PDF.length, 1024));
+        assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", error.code());
+        assertEquals(null, error.getCause());
+    }
+
     @Test void privateReadsAreBoundedAndPrefixCleanupCannotTargetCourseOrBucketRoot() {
         S3Client client = mock(S3Client.class);
         var store = new S3DocumentObjectStoreImpl(client, BUCKET);

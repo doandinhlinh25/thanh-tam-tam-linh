@@ -72,6 +72,43 @@ class ExtractionProcessorRecoveryTest {
         assertEquals("OBSERVED", persisted.getString("decision"));
     }
 
+    @Test void connectionFailureRecordsUnresolvedSourceWithoutLosingReservation() {
+        String document = UUID.randomUUID().toString();
+        String tenant = "storage-connection-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String token = "reservation-" + document;
+        String group = "group-" + document;
+        String key = tenant + "/" + document + "/synthetic.pdf";
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents uploaded = documents.createIfAbsent(new Documents(document, tenant, "course", "user", document,
+                "synthetic.pdf", 10, "a".repeat(64), key, "COURSE", "UPLOADED", 1, null, null, null, null));
+        documents.markQueued(uploaded);
+        var reservations = new ExtractionReservationService(mongo, transactions);
+        Document reservation = reservations.reserveWithSource(tenant, document, 1, job, "worker", token, 60000, 5000, 5,
+                "document-ingestion", group, "1-0").orElseThrow();
+        var pages = new ExtractedPagesRepository(mongo);
+        var commits = new ExtractionCommitService(mongo, transactions, pages);
+        IDocumentObjectStore storage = mock(IDocumentObjectStore.class);
+        var error = new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                "DOCUMENT_STORAGE_UNAVAILABLE", "Storage unavailable");
+        error.initCause(new java.net.ConnectException("Storage connection unavailable"));
+        when(storage.get(key, 10, 1048576)).thenThrow(error);
+        IPdfTextExtractor extractor = mock(IPdfTextExtractor.class);
+        var processor = new DocumentExtractionProcessor(documents, reservations, storage, extractor, commits, 1048576,
+                new ExtractionMessageAuditRepository(mongo));
+        assertThrows(com.linh.document.exception.DocumentException.class, () -> processor.process(reservation));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals("PROCESSING", ledger.getString("state"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        Document source = reservation.get("reservationSource", Document.class);
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("OBSERVED", audit.getString("decision"));
+        assertTrue(audit.getList("unresolvedReasons", String.class).contains("STORAGE_CONNECTION_UNAVAILABLE"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+        verifyNoInteractions(extractor);
+    }
+
     private void exercise(boolean commitBeforeError, boolean lifecycleChanged) throws Exception {
         String document = UUID.randomUUID().toString();
         String tenant = "processor-reconcile-" + document;
