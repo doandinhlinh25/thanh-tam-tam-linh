@@ -685,6 +685,106 @@ class PreparedRetryPublisherTest {
         assertNull(failure.get());
     }
 
+    @Test void restartedDispatcherMarksOnlyExpiredClaimsUnresolvedWithoutReplay() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "expired-claim-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String other = UUID.randomUUID().toString();
+        String otherJob = IngestionJobIds.forIdentity(other, 1);
+        String otherAttempt = "attempt-" + other;
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI").replace("/d03_pages_fixture", "/d03_claim_recovery_" + document.replace("-", ""));
+        var localFactory = new SimpleMongoClientDatabaseFactory(uri);
+        var localMongo = new MongoTemplate(localFactory);
+        var localTransactions = new TransactionTemplate(new MongoTransactionManager(localFactory));
+        fixture(localMongo, localTransactions, tenant, document, job, attempt);
+        fixture(localMongo, localTransactions, tenant, other, otherJob, otherAttempt);
+        localMongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job), new Document("$set",
+                new Document("retryPublicationState", "CLAIMED").append("retryClaimToken", "expired-token")
+                        .append("retryPublicationId", attempt).append("retryLeaseUntil", new java.util.Date(0))));
+        localMongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", otherJob), new Document("$set",
+                new Document("retryPublicationState", "CLAIMED").append("retryClaimToken", "active-token")
+                        .append("retryPublicationId", otherAttempt).append("retryLeaseUntil", new java.util.Date(System.currentTimeMillis() + 600000))));
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var localPublisher = new PreparedRetryPublisher(localMongo, localTransactions, queue);
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                    "document.prepared-retry.dispatch.enabled", "true", "document.prepared-retry.dispatch.delay-ms", "1000")));
+            context.registerBean(MongoTemplate.class, () -> localMongo);
+            context.registerBean(PreparedRetryPublisher.class, () -> localPublisher);
+            context.register(PreparedRetryDispatcher.class);
+            context.refresh();
+            long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+            Document intent;
+            do {
+                intent = localMongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+                if ("RECONCILIATION_REQUIRED".equals(intent.getString("retryPublicationState"))) break;
+                Thread.sleep(25);
+            } while (System.nanoTime() < deadline);
+            assertEquals("RECONCILIATION_REQUIRED", intent.getString("retryPublicationState"));
+            assertEquals(attempt, intent.getString("retryPublicationId"));
+            assertEquals("CLAIMED", localMongo.getCollection("extraction_publication_intents").find(new Document("_id", otherJob)).first()
+                    .getString("retryPublicationState"));
+            assertEquals(0, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertFalse(localPublisher.publish(tenant, document, 1, job, attempt, "new-token", 60000, 3000));
+            org.mockito.Mockito.verifyNoInteractions(queue);
+        } finally { localFactory.destroy(); }
+    }
+
+    @Test void replacedClaimCannotBeOverwrittenByExpiredRecoveryScan() throws Exception {
+        String document = UUID.randomUUID().toString();
+        String tenant = "claim-race-" + document;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String attempt = "attempt-" + document;
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI").replace("/d03_pages_fixture", "/d03_claim_race_" + document.replace("-", ""));
+        var localFactory = new SimpleMongoClientDatabaseFactory(uri);
+        var localMongo = new MongoTemplate(localFactory);
+        var localTransactions = new TransactionTemplate(new MongoTransactionManager(localFactory));
+        fixture(localMongo, localTransactions, tenant, document, job, attempt);
+        localMongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job), new Document("$set",
+                new Document("retryPublicationState", "CLAIMED").append("retryClaimToken", "old-token")
+                        .append("retryPublicationId", attempt).append("retryLeaseUntil", new java.util.Date(0))));
+        var beforeWrite = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var afterWrite = new java.util.concurrent.CountDownLatch(1);
+        var first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var observed = org.mockito.Mockito.spy(localMongo);
+        var collection = org.mockito.Mockito.spy(localMongo.getCollection("extraction_publication_intents"));
+        org.mockito.Mockito.doReturn(collection).when(observed).getCollection("extraction_publication_intents");
+        org.mockito.Mockito.doReturn(collection).when(collection).withReadConcern(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doReturn(collection).when(collection).withWriteConcern(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doAnswer(call -> {
+            if (first.compareAndSet(true, false)) {
+                beforeWrite.countDown();
+                if (!release.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("claim barrier timeout");
+            }
+            try { return call.callRealMethod(); } finally { afterWrite.countDown(); }
+        }).when(collection).updateOne(org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class),
+                org.mockito.ArgumentMatchers.any(org.bson.conversions.Bson.class));
+        var queue = org.mockito.Mockito.spy(new RedisIngestionQueueImpl(redis, new ObjectMapper()));
+        var localPublisher = new PreparedRetryPublisher(localMongo, localTransactions, queue);
+        try (var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("fixture", Map.of(
+                    "document.prepared-retry.dispatch.enabled", "true", "document.prepared-retry.dispatch.delay-ms", "1000")));
+            context.registerBean(MongoTemplate.class, () -> observed);
+            context.registerBean(PreparedRetryPublisher.class, () -> localPublisher);
+            context.register(PreparedRetryDispatcher.class);
+            context.refresh();
+            try {
+                assertTrue(beforeWrite.await(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(1, localMongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
+                        new Document("$set", new Document("retryClaimToken", "new-token")
+                                .append("retryLeaseUntil", new java.util.Date(System.currentTimeMillis() + 600000)))).getModifiedCount());
+            } finally { release.countDown(); }
+            assertTrue(afterWrite.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            Document intent = localMongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+            assertEquals("CLAIMED", intent.getString("retryPublicationState"));
+            assertEquals("new-token", intent.getString("retryClaimToken"));
+            assertEquals(0, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            org.mockito.Mockito.verifyNoInteractions(queue);
+        } finally { release.countDown(); localFactory.destroy(); }
+    }
+
     private static LettuceConnectionFactory restrictedWorker(String user, String password) {
         try (var connection = redisFactory.getConnection()) {
             String[] arguments = {"SETUSER", user, "on", "resetpass", ">" + password, "resetkeys", "resetchannels",

@@ -2,6 +2,7 @@ package com.linh.document.services.queue.impl;
 
 import com.linh.document.repository.DocumentsRepository;
 import com.mongodb.ReadConcern;
+import com.mongodb.WriteConcern;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +33,7 @@ class PreparedRetryDispatcher {
     private final long leaseMillis;
     private final long aofTimeoutMillis;
     private String cursor;
+    private String expiredCursor;
 
     PreparedRetryDispatcher(MongoTemplate mongo, PreparedRetryPublisher publisher,
             @Value("${document.prepared-retry.dispatch.delay-ms:30000}") long delay,
@@ -62,6 +64,7 @@ class PreparedRetryDispatcher {
     /** Process a bounded batch; MongoDB claim is the authority for concurrent dispatchers. */
     @Scheduled(fixedDelayString = "${document.prepared-retry.dispatch.delay-ms:30000}", scheduler = "preparedRetryTaskScheduler")
     synchronized void scan() {
+        markExpiredClaims();
         try {
             Document filter = new Document("state", "CONFIRMED").append("retryPreparationState", "PREPARED")
                     .append("retryPublicationState", new Document("$exists", false));
@@ -85,5 +88,38 @@ class PreparedRetryDispatcher {
         } catch (RuntimeException error) {
             LOGGER.warn("Prepared retry dispatch scan unavailable: {}", error.getClass().getSimpleName());
         }
+    }
+
+    private void markExpiredClaims() {
+        try {
+            Document filter = expiredFilter();
+            if (expiredCursor != null) filter.append("_id", new Document("$gt", expiredCursor));
+            List<Document> batch = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                    .withReadConcern(ReadConcern.MAJORITY).find(filter).sort(new Document("_id", 1))
+                    .limit(batchSize).into(new ArrayList<>());
+            Document intent;
+            for (int index = 0; index < batch.size(); index++) {
+                intent = batch.get(index);
+                expiredCursor = intent.getString("_id");
+                String token = intent.getString("retryClaimToken");
+                String attempt = intent.getString("retryPublicationId");
+                if (token == null || token.isBlank() || attempt == null || attempt.isBlank()
+                        || !attempt.equals(intent.getString("preparedAttemptId"))) continue;
+                Document guarded = expiredFilter().append("_id", expiredCursor).append("retryClaimToken", token)
+                        .append("retryPublicationId", attempt).append("preparedAttemptId", attempt);
+                long changed = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).withWriteConcern(WriteConcern.MAJORITY)
+                        .updateOne(guarded, new Document("$set", new Document("retryPublicationState", "RECONCILIATION_REQUIRED"))
+                                .append("$currentDate", new Document("retryUpdatedAt", true))).getModifiedCount();
+                if (changed == 1) LOGGER.warn("Expired retry publication claim requires reconciliation");
+            }
+            if (batch.size() < batchSize) expiredCursor = null;
+        } catch (RuntimeException error) {
+            LOGGER.warn("Expired retry publication scan unavailable: {}", error.getClass().getSimpleName());
+        }
+    }
+
+    private Document expiredFilter() {
+        return new Document("retryPublicationState", "CLAIMED").append("retryLeaseUntil", new Document("$type", "date"))
+                .append("$expr", new Document("$lte", List.of("$retryLeaseUntil", "$$NOW")));
     }
 }
