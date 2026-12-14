@@ -186,9 +186,12 @@ public class ExtractionMessageAuditRepository {
                 .append("documentId", attempt.getString("documentId")).append("documentVersion", attempt.get("documentVersion"))
                 .append("jobId", attempt.getString("_id")).append("reservationId", attempt.getString("reservationId"))
                 .append("decision", "OBSERVED");
-        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+        var result = mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
                 new Document("$addToSet", new Document("unresolvedReasons", reason))
                         .append("$currentDate", new Document("lastUnresolvedAt", true)));
+        if (!result.wasAcknowledged() || result.getMatchedCount() != 1) {
+            throw new IllegalStateException("Reservation audit requires reconciliation");
+        }
     }
 
     /**

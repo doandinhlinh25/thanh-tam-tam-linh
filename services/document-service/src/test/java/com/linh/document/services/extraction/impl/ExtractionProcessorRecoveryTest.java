@@ -47,6 +47,31 @@ class ExtractionProcessorRecoveryTest {
     @Test void committedUnknownAfterLifecycleChangeIsNotCurrentlyEligible() throws Exception { exercise(true, true); }
     @Test void unresolvedCommitRemainsNonterminalAndDoesNotCreatePages() throws Exception { exercise(false, false); }
 
+    @Test void unresolvedAuditRejectsMismatchedReservationWithoutChangingSource() {
+        String suffix = UUID.randomUUID().toString();
+        String tenant = "audit-check-" + suffix;
+        String document = "document-" + suffix;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        Document source = new Document("stream", "document-ingestion").append("group", suffix).append("messageId", "1-0");
+        Document audit = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", 1).append("jobId", job).append("reservationId", "current")
+                .append("decision", "OBSERVED");
+        mongo.getCollection("extraction_message_audit").insertOne(audit);
+        Document attempt = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", 1).append("reservationId", "stale").append("reservationSource", source);
+        var audits = new ExtractionMessageAuditRepository(mongo);
+        assertThrows(IllegalStateException.class, () -> audits.recordUnresolved(attempt, "STORAGE_UNRESOLVED"));
+        Document persisted = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertNotNull(persisted);
+        assertFalse(persisted.containsKey("unresolvedReasons"));
+        assertEquals("current", persisted.getString("reservationId"));
+        attempt.put("reservationId", "current");
+        audits.recordUnresolved(attempt, "STORAGE_UNRESOLVED");
+        persisted = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals(List.of("STORAGE_UNRESOLVED"), persisted.getList("unresolvedReasons", String.class));
+        assertEquals("OBSERVED", persisted.getString("decision"));
+    }
+
     private void exercise(boolean commitBeforeError, boolean lifecycleChanged) throws Exception {
         String document = UUID.randomUUID().toString();
         String tenant = "processor-reconcile-" + document;
