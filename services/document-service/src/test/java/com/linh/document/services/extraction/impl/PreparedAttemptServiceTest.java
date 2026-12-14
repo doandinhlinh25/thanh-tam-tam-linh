@@ -146,6 +146,8 @@ class PreparedAttemptServiceTest {
         assertEquals(first, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getString("preparedAttemptId"));
         mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
                 new Document("$set", new Document("retryPublicationState", "CONFIRMED")));
+        assertThrows(IllegalStateException.class, () -> service.prepare(tenant, document, 1, job, second, "actor", "key1"));
+        assertEquals(first, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getString("preparedAttemptId"));
         assertTrue(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
         assertTrue(service.prepare(tenant, document, 1, job, second, "actor", "key2"));
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();

@@ -66,6 +66,12 @@ public class PreparedAttemptService {
                 return mongo.exists(ledger, ExtractionAttemptsRepository.COLLECTION)
                         && mongo.exists(intent, DocumentsRepository.INGESTION_INTENTS);
             }
+            Document priorRequest = mongo.getCollection(ATTEMPTS).find(new Document("tenantId", tenant)
+                    .append("documentId", document).append("documentVersion", version).append("jobId", job)
+                    .append("requestedBy", actor).append("idempotencyKey", key).append("authority", REGISTERED)).first();
+            if (priorRequest != null && !attemptId.equals(priorRequest.getString("_id"))) {
+                throw new IllegalStateException("Idempotency key already belongs to another attempt");
+            }
             retireFencedPreparation(tenant, document, version, job);
             Query ledger = ledgerIdentity(tenant, document, version, job).addCriteria(Criteria.where("attemptCount").gte(0).lt(MAX_ATTEMPTS)
                     .and("fencingToken").gte(0)
