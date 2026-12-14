@@ -2,6 +2,50 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: chat-evaluation-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 60000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: evaluation-sets
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-sets$']
+        methods: [GET, POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-set-detail
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-sets/evs-[a-f0-9]{64}$']
+        methods: [GET, PUT, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-start-run
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-sets/evs-[a-f0-9]{64}/runs$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-history
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-runs$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-run-detail
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-runs/evr-[a-f0-9]{64}$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-run-actions
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-runs/evr-[a-f0-9]{64}/(advance|cancel)$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: evaluation-export
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/evaluation-runs/evr-[a-f0-9]{64}/export$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: personal-document-service
     host: document-service
     port: 8080

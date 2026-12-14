@@ -112,6 +112,8 @@ paths:
                   - feedback:read
                   - document:read
                   - document:upload
+                  - evaluation:read
+                  - evaluation:write
 components:
   securitySchemes:
     serviceCredential:
