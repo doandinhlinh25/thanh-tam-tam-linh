@@ -100,6 +100,21 @@ class S3DocumentObjectStoreImplTest {
         }
     }
 
+    @Test void extractionReadClassifiesTransientS3ServiceFailureWithoutExposingResponse() {
+        S3Client client = mock(S3Client.class);
+        var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        var unavailable = software.amazon.awssdk.services.s3.model.S3Exception.builder()
+                .statusCode(503).message("synthetic service unavailable").build();
+        doThrow(unavailable).when(client).getObject(any(software.amazon.awssdk.services.s3.model.GetObjectRequest.class));
+
+        DocumentException error = assertThrows(DocumentException.class, () -> store.get(KEY, PDF.length, 1024));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.status());
+        assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", error.code());
+        assertEquals(java.net.ConnectException.class, error.getCause().getClass());
+        assertEquals("Storage connection unavailable", error.getCause().getMessage());
+    }
+
     @Test void extractionReadDoesNotClassifyMissingObjectAsConnectionFailure() {
         S3Client client = mock(S3Client.class);
         var store = new S3DocumentObjectStoreImpl(client, BUCKET);

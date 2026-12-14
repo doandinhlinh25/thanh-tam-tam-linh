@@ -18,6 +18,9 @@ import java.io.IOException;
 public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     private static final String ERROR_CODE = "DOCUMENT_STORAGE_UNAVAILABLE";
     private static final String ERROR_MESSAGE = "Không thể lưu tệp PDF";
+    private static final int HTTP_REQUEST_TIMEOUT = 408;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
     private final S3Client client;
     private final String bucket;
 
@@ -63,14 +66,24 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
             return bytes;
         } catch (IOException | RuntimeException error) {
             DocumentException unavailable = new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
-            if (isConnectionFailure(error)) unavailable.initCause(new java.net.ConnectException("Storage connection unavailable"));
+            if (isTransientReadFailure(error)) unavailable.initCause(new java.net.ConnectException("Storage connection unavailable"));
             throw unavailable;
         }
     }
 
-    private boolean isConnectionFailure(Throwable error) {
+    private boolean isTransientReadFailure(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
-            if (current instanceof java.net.ConnectException) return true;
+            if (current instanceof java.net.ConnectException
+                    || current instanceof java.net.SocketTimeoutException
+                    || current instanceof java.net.UnknownHostException
+                    || current instanceof java.net.NoRouteToHostException
+                    || current instanceof java.net.SocketException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
+            if (current instanceof software.amazon.awssdk.services.s3.model.S3Exception serviceError) {
+                int status = serviceError.statusCode();
+                if (status == HTTP_REQUEST_TIMEOUT || status == HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR) return true;
+            }
         }
         return false;
     }

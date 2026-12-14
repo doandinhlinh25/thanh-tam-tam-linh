@@ -13,6 +13,9 @@ import org.springframework.stereotype.Service;
 /** Xử lý PDF sau reservation đã được cấp, không thực hiện ACK. */
 @Service
 public class DocumentExtractionProcessor {
+    private static final int HTTP_REQUEST_TIMEOUT = 408;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
     private final DocumentsRepository documents;
     private final ExtractionReservationService reservations;
     private final IDocumentObjectStore storage;
@@ -63,8 +66,7 @@ public class DocumentExtractionProcessor {
         byte[] content;
         try { content = storage.get(document.storageKey(), document.byteSize(), maxBytes); }
         catch (RuntimeException error) {
-            String reason = error instanceof com.linh.document.exception.DocumentException
-                    && error.getCause() instanceof java.net.ConnectException
+            String reason = transientStorageFailure(error)
                     ? "STORAGE_CONNECTION_UNAVAILABLE" : "STORAGE_UNRESOLVED";
             boolean decided = false;
             if ("STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) {
@@ -167,6 +169,21 @@ public class DocumentExtractionProcessor {
         for (Throwable current = error; current != null; current = current.getCause()) {
             if (current instanceof com.mongodb.MongoException mongoError
                     && mongoError.hasErrorLabel("UnknownTransactionCommitResult")) return true;
+        }
+        return false;
+    }
+
+    private boolean transientStorageFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.ConnectException || current instanceof java.net.SocketException
+                    || current instanceof java.net.SocketTimeoutException || current instanceof java.net.UnknownHostException
+                    || current instanceof java.net.NoRouteToHostException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
+            if (current instanceof software.amazon.awssdk.services.s3.model.S3Exception serviceError) {
+                int status = serviceError.statusCode();
+                if (status == HTTP_REQUEST_TIMEOUT || status == HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR) return true;
+            }
         }
         return false;
     }

@@ -72,7 +72,7 @@ class ExtractionProcessorRecoveryTest {
         assertEquals("OBSERVED", persisted.getString("decision"));
     }
 
-    @Test void connectionFailureRecordsUnresolvedSourceWithoutLosingReservation() {
+    @Test void transientSocketTimeoutSchedulesDurableRetryWithoutLosingReservation() {
         String document = UUID.randomUUID().toString();
         String tenant = "storage-connection-" + document;
         String job = IngestionJobIds.forIdentity(document, 1);
@@ -91,7 +91,7 @@ class ExtractionProcessorRecoveryTest {
         IDocumentObjectStore storage = mock(IDocumentObjectStore.class);
         var error = new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
                 "DOCUMENT_STORAGE_UNAVAILABLE", "Storage unavailable");
-        error.initCause(new java.net.ConnectException("Storage connection unavailable"));
+        error.initCause(new java.net.SocketTimeoutException("Storage read timed out"));
         when(storage.get(key, 10, 1048576)).thenThrow(error);
         IPdfTextExtractor extractor = mock(IPdfTextExtractor.class);
         var processor = new DocumentExtractionProcessor(documents, reservations, storage, extractor, commits, 1048576,
