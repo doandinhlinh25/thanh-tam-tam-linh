@@ -39,6 +39,8 @@ class DocumentOperationsMongoTest {
         tenant = "ops-" + UUID.randomUUID();
         IDocumentObjectStore store = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         operations = new DocumentOperationsService(mongo, transactions, store, true, true, true);
         lifecycle = new IngestionLifecycleService(mongo, transactions, operations, store);
@@ -207,6 +209,8 @@ class DocumentOperationsMongoTest {
         var row = failed();
         IDocumentObjectStore missing = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return false; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         var gated = new DocumentOperationsService(mongo, transactions, missing, true, true, false);
         assertEquals(false, ((Map<?, ?>) gated.processing(row).get("reprocess")).get("enabled"));
@@ -285,6 +289,8 @@ class DocumentOperationsMongoTest {
         var lease = lifecycle.claim((String) attempt.get("jobId"), (String) attempt.get("attemptId"));
         IDocumentObjectStore missingManifest = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return false; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         var guarded = new IngestionLifecycleService(mongo, transactions, operations, missingManifest);
         var error = assertThrows(DocumentException.class, () -> guarded.event((String) attempt.get("jobId"), (String) attempt.get("attemptId"),
