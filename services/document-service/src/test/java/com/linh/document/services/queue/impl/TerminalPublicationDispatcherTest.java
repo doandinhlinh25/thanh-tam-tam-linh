@@ -110,4 +110,45 @@ class TerminalPublicationDispatcherTest {
         assertTrue(redis.<String, String>opsForStream().range(TerminalStreamPublisher.TERMINAL_STREAM,
                 Range.closed("-", "+")).stream().noneMatch(record -> identity.equals(record.getValue().get("identity"))));
     }
+
+    @Test
+    void expiredTerminalClaimRecoversAfterRedisConnectionRefusal() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        String job = "terminal-recovery-" + suffix;
+        String identity = "terminal-recovery-event-" + suffix;
+        Document source = new Document("namespace", "document-service").append("stream", "document-ingestion")
+                .append("group", "terminal-recovery-group-" + suffix).append("messageId", "6-0");
+        mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).insertOne(new Document("_id", job)
+                .append("terminalPublication", new Document("identity", identity).append("state", "PENDING")
+                        .append("reason", "PDF_INVALID").append("source", source).append("tenantId", "tenant-" + suffix)
+                        .append("documentId", "document-" + suffix).append("documentVersion", 1).append("jobId", job)
+                        .append("reservationId", "reservation-" + suffix).append("fencingToken", 3L)));
+
+        var unavailableClient = LettuceClientConfiguration.builder().clientOptions(
+                io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build();
+        var unavailableFactory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(HOST, 1), unavailableClient);
+        unavailableFactory.setShareNativeConnection(false);
+        unavailableFactory.afterPropertiesSet();
+        try {
+            var unavailableRedis = new StringRedisTemplate(unavailableFactory);
+            unavailableRedis.afterPropertiesSet();
+            var unavailableDispatcher = new TerminalPublicationDispatcher(mongo, unavailableRedis,
+                    new ObjectMapper(), 100, 1000, 100);
+            assertEquals(0, unavailableDispatcher.dispatchPending(100));
+        } finally {
+            unavailableFactory.destroy();
+        }
+        Document claimed = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
+        assertEquals("CLAIMED", claimed.get("terminalPublication", Document.class).getString("state"));
+        Thread.sleep(1100L);
+        var recovery = new TerminalPublicationDispatcher(mongo, redis, new ObjectMapper(), 100, 1000, 3000);
+        assertTrue(recovery.dispatchPending(100) >= 1);
+        Document recovered = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document("_id", job)).first();
+        Document publication = recovered.get("terminalPublication", Document.class);
+        assertEquals("CONFIRMED", publication.getString("state"));
+        assertEquals(2L, ((Number) publication.get("claimFence")).longValue());
+        assertEquals(1L, redis.<String, String>opsForStream().range(TerminalStreamPublisher.TERMINAL_STREAM,
+                Range.closed("-", "+")).stream()
+                .filter(record -> identity.equals(record.getValue().get("identity"))).count());
+    }
 }
