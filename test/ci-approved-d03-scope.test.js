@@ -43,3 +43,20 @@ test("workflow pins gate implementations before executing them", () => {
       scope.indexOf("git hash-object --no-filters .github/scripts/" + file) < execution);
   assert.ok(scope.includes("set -euo pipefail"));
 });
+
+test("P1 recovery exception requires the exact pinned checkpoint and explicit paths", async () => {
+  const { isApprovedIntegrationFile } = await import("../.github/scripts/check-approved-d03-scope.mjs");
+  const file = "services/document-service/src/main/java/com/linh/document/services/queue/impl/PendingExtractionRecovery.java";
+  const calls = [];
+  const status = (args) => {
+    calls.push(args);
+    if (args[0] === "diff") return args[3] === "c33e144b3dcb774f07dba9dcfc4e882692212a61" ? 1 :
+      args[3] === "cf608f15a05140944c885a25bb0d1083b2d73258" ? 1 : 0;
+    return 0;
+  };
+  assert.equal(isApprovedIntegrationFile(file, status), true);
+  assert.ok(calls.some((args) => args.includes("0e8342a0b117a3806163ee2095c2d439aab1db7e")));
+  assert.equal(isApprovedIntegrationFile(file + ".other", status), false);
+  assert.equal(isApprovedIntegrationFile(file, (args) =>
+    args.includes("0e8342a0b117a3806163ee2095c2d439aab1db7e") ? 1 : status(args)), false);
+});
