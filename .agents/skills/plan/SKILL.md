@@ -33,7 +33,7 @@ If no direction has been approved and design choices remain open, stop and recom
 
 ## Approval gate
 
-Present the plan and ask for approval. Only after the user explicitly approves, set `Status: APPROVED (by <who>, <date>)` and record the approval in the handoff. If the user requests changes, revise the plan and ask again.
+If the user authorized end-to-end execution and the plan stays within that scope, set `Status: APPROVED (by user authorization, <date>)` and record the source in the handoff. Otherwise present the plan and wait for explicit approval. If a material change exceeds the approved scope, revise the plan and obtain authorization before dependent work.
 
 ## Completion criteria
 
@@ -45,7 +45,7 @@ Present the plan and ask for approval. Only after the user explicitly approves, 
 
 Report: the plan path, the key tasks and risks, the decisions needed, and your recommended next action. Options:
 
-- Approve and continue to `$cook`.
+- Continue automatically to `$cook` when the plan is approved by the request or standing authorization.
 - Revise the plan.
 - Return to `$brainstorm` if the approach itself is in question.
-- Stop here.
+- Stop only for an out-of-scope decision or a blocker with no independent work.
