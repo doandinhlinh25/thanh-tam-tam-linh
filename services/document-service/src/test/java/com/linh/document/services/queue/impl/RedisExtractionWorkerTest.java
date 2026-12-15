@@ -120,6 +120,7 @@ class RedisExtractionWorkerTest {
         container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
                 org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
                         org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    if (!payload.equals(message.getValue().get("payload"))) return;
                     try { listener.onMessage(message); }
                     catch (Throwable error) { failure.set(error); }
                     finally { delivered.countDown(); }
@@ -151,11 +152,13 @@ class RedisExtractionWorkerTest {
                 .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
         var restarted = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, restartedOptions);
         var restartedListener = new RedisExtractionStreamListener(worker, group, nextOwner);
+        String nextPayload = event("t", nextId, 1);
         CountDownLatch nextDelivered = new CountDownLatch(1);
         CountDownLatch pendingRedelivered = new CountDownLatch(1);
         restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
                 org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
                         org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    if (!nextPayload.equals(message.getValue().get("payload"))) return;
                     try { restartedListener.onMessage(message); }
                     catch (Throwable error) { failure.compareAndSet(null, error); }
                     finally { nextDelivered.countDown(); }
@@ -163,6 +166,7 @@ class RedisExtractionWorkerTest {
         restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
                 org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
                         org.springframework.data.redis.connection.stream.ReadOffset.from("0-0")), message -> {
+                    if (!payload.equals(message.getValue().get("payload"))) return;
                     try { restartedListener.onMessage(message); }
                     catch (Throwable error) { failure.compareAndSet(null, error); }
                     finally { pendingRedelivered.countDown(); }
@@ -173,7 +177,7 @@ class RedisExtractionWorkerTest {
             assertNull(failure.get());
             assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
             assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", event("t", nextId, 1))));
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", nextPayload)));
             assertTrue(nextDelivered.await(20, TimeUnit.SECONDS));
             assertNull(failure.get());
             assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
@@ -880,17 +884,19 @@ class RedisExtractionWorkerTest {
         var options = org.springframework.data.redis.connection.stream.StreamReadOptions.empty();
         var offset = org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
                 org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed());
+        var fixtureIds = new java.util.ArrayList<String>();
         redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
         try {
             String first = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}"))).getValue();
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
+            fixtureIds.add(first);
+            fixtureIds.add(redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}"))).getValue());
             assertEquals(2, redis.<String, String>opsForStream().read(consumer, options.count(2), offset).size());
             Thread.sleep(1100L);
             var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 1);
             recovery.scan();
             long firstDeliveryCount = redis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
                     .get(0).getTotalDeliveryCount();
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
+            fixtureIds.add(redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}"))).getValue());
             assertEquals(1, redis.<String, String>opsForStream().read(consumer, options.count(1), offset).size());
             recovery.scan();
             Thread.sleep(1100L);
@@ -901,6 +907,7 @@ class RedisExtractionWorkerTest {
             assertEquals(3, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
         } finally {
             redis.opsForStream().destroyGroup(stream, group);
+            if (!fixtureIds.isEmpty()) redis.opsForStream().delete(stream, fixtureIds.toArray(String[]::new));
         }
     }
 
