@@ -846,6 +846,21 @@ class RedisExtractionWorkerTest {
         assertEquals(0, jobBeforeRecovery.getInteger("attemptCount"));
         assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
 
+        // Repeated Redis delivery is independent of the application execution budget.
+        for (int delivery = 0; delivery < 32; delivery++) {
+            var redelivered = redis.<String, String>opsForStream().read(
+                    org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                    org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(1),
+                    org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                            org.springframework.data.redis.connection.stream.ReadOffset.from("0-0")));
+            assertNotNull(redelivered);
+            assertEquals(messageId, redelivered.get(0).getId().getValue());
+        }
+        var pending = redis.opsForStream().pending(stream, group, Range.unbounded(), 1);
+        assertTrue(pending.get(0).getTotalDeliveryCount() >= 33);
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+
         mongo.getCollection(DocumentsRepository.DOCUMENTS).insertOne(new Document("_id", id).append("tenantId", tenant)
                 .append("documentVersion", 1).append("status", "QUEUED"));
         var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
