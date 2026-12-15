@@ -2,12 +2,23 @@ import mongoose from "mongoose";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
+function assertReady(account, tenantId) {
+  const fields = ["usedBytes", "reservedBytes", "allocatedBytes", "fileCount"];
+  if (account.initialized !== true || account.tenantId !== tenantId || fields.some(field =>
+    !["Long", "Int32"].includes(account[field]?._bsontype) || !Number.isSafeInteger(Number(account[field])) || Number(account[field]) < 0) ||
+    Number(account.usedBytes) + Number(account.reservedBytes) !== Number(account.allocatedBytes))
+    throw new Error("Existing storage account is not ready; reconcile offline without resetting live counters");
+}
+
 /** Offline initialization only: uploads/cleanup must be paused, never reset a live account. */
 export async function initializeStorage(db, client, tenantId, apply = false) {
   if (!/^[a-f0-9]{24}$/.test(tenantId)) throw new Error("Invalid tenant selector");
   const accountId = `tenant:${tenantId}`; // avoid Spring's implicit ObjectId conversion of24-hex IDs
-  if (await db.collection("storage_accounts").findOne({ _id: accountId }))
+  const existing = await db.collection("storage_accounts").findOne({ _id: accountId }, { promoteValues: false });
+  if (existing) {
+    assertReady(existing, tenantId);
     return { tenantId, initialized: true, applied: false };
+  }
   const rows = [];
   for (const [collection, scope] of [["documents", "course"], ["personal_documents", "personal"]]) {
     const cursor = db.collection(collection).find({ tenantId, status: { $ne: "DELETED" } });
@@ -28,17 +39,20 @@ export async function initializeStorage(db, client, tenantId, apply = false) {
   }
   await db.collection("storage_entries").createIndex({ tenantId: 1, state: 1 }, { name: "storage_tenant_state" });
   const session = client.startSession();
+  let created = false;
   try {
-    await session.withTransaction(async () => {
-      if (await db.collection("storage_accounts").findOne({ _id: accountId }, { session })) return;
+    created = await session.withTransaction(async () => {
+      const observed = await db.collection("storage_accounts").findOne({ _id: accountId }, { session, promoteValues: false });
+      if (observed) { assertReady(observed, tenantId); return false; }
       for (const row of rows) await db.collection("storage_entries").insertOne(row, { session });
       const long = value => mongoose.mongo.Long.fromNumber(value);
       await db.collection("storage_accounts").insertOne({ _id: accountId, tenantId, initialized: true,
         usedBytes: long(usedBytes), reservedBytes: long(reservedBytes),
         allocatedBytes: long(usedBytes + reservedBytes), fileCount: long(rows.length), updatedAt: new Date() }, { session });
+      return true;
     });
   } finally { await session.endSession(); }
-  return { tenantId, initialized: true, applied: true, fileCount: rows.length };
+  return { tenantId, initialized: true, applied: created, ...(created ? { fileCount: rows.length } : {}) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

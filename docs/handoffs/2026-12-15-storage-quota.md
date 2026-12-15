@@ -75,3 +75,14 @@ Same-session self-review does not establish production readiness. No merge.
 User subsequently requested commit/push and PR creation into main on2026-12-15.
 Publish this scoped feature branch with the recorded test evidence and rollout
 boundaries. No merge or production migration/deployment is authorized here.
+
+## PR44 review follow-up
+
+User authorized fixes and push back to the same branch. Native reproduction
+confirmed migration incorrectly marked an existing unready account as ready.
+Fixed readiness checks and concurrent initialization applied status, preserving
+live counters. Focused11-test native suite passes; full npm test/build rerun132
+passed. Initial-head Auth/Gateway CI pass, Python557 pass/2 skip; Operations
+Java was blocked by Maven Central429, not a Java assertion failure. See
+docs/reports/2026-12-15/2026-12-15-pr44-review-fix.md. Frontend/other branches and
+unrelated Lavie files unchanged; no merge.

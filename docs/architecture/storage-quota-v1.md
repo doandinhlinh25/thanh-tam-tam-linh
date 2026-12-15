@@ -61,6 +61,9 @@ This is not a distributed transaction with Tenant policy edits.
    It creates collections/indexes and transactionally initializes entries/account.
    Each tenant, including empty/new tenants, requires initialization. Existing
    accounts are not overwritten. Do not reuse this command to reset a live ledger.
+   Existing accounts must pass integer/tenant/readiness/arithmetic validation;
+   a present but invalid record is never reported ready. Concurrent initialization
+   reports applied only for the transaction which actually created the account.
 5. Configure DOCUMENT_STORAGE_TENANT_URL as Tenant's HTTP(S) origin, e.g.
    `http://tenant-service:8080`. Existing DOCUMENT_SERVICE_TOKEN must match Tenant.
    Grant the Document runtime read/write on both new collections.
