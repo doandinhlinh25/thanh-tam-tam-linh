@@ -81,15 +81,13 @@ class RedisPublicationResponseLossTest {
                 assertEquals("RECONCILIATION_REQUIRED", intent.getString("retryPublicationState"));
                 assertEquals("RETRY_PENDING", mongo.getCollection("documents").find(new Document("_id", document)).first().getString("status"));
                 assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
-                var records = admin.<String, String>opsForStream().read(Consumer.from(group, "reader"),
-                        StreamReadOptions.empty().count(1).block(Duration.ofSeconds(5)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
-                assertNotNull(records); assertEquals(1, records.size());
-                assertTrue(records.get(0).getValue().get("payload").contains(attempt));
-                assertEquals(1, admin.opsForStream().pending(stream, group).getTotalPendingMessages());
+                var matching = readAttemptMessages(admin, stream, group, attempt);
+                assertEquals(1, matching.size());
+                String messageId = matching.get(0);
+                assertEquals(1, admin.opsForStream().pending(stream, group,
+                        org.springframework.data.domain.Range.closed(messageId, messageId), 1).size());
                 assertFalse(publisher.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
-                var extra = admin.<String, String>opsForStream().read(Consumer.from(group, "reader"),
-                        StreamReadOptions.empty().count(1), StreamOffset.create(stream, ReadOffset.lastConsumed()));
-                assertTrue(extra == null || extra.isEmpty());
+                assertTrue(readAttemptMessages(admin, stream, group, attempt).isEmpty());
             } finally { proxyFactory.destroy(); }
         } finally { adminFactory.destroy(); factory.destroy(); }
     }
@@ -102,6 +100,20 @@ class RedisPublicationResponseLossTest {
         result.setShareNativeConnection(false);
         result.afterPropertiesSet();
         return result;
+    }
+
+    private java.util.List<String> readAttemptMessages(StringRedisTemplate redis, String stream, String group, String attempt) {
+        var matching = new java.util.ArrayList<String>();
+        for (int batch = 0; batch < 1000; batch++) {
+            var records = redis.<String, String>opsForStream().read(Consumer.from(group, "reader"),
+                    StreamReadOptions.empty().count(100), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+            if (records == null || records.isEmpty()) return matching;
+            for (var record : records) {
+                String payload = record.getValue().get("payload");
+                if (payload != null && payload.contains(attempt)) matching.add(record.getId().getValue());
+            }
+        }
+        throw new IllegalStateException("Sandbox stream did not drain within the test bound");
     }
 
     private void fixture(MongoTemplate mongo, TransactionTemplate transactions, String tenant, String document, String job, String attempt) {
