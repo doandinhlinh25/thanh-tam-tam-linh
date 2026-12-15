@@ -63,6 +63,71 @@ class ExtractionCommitServiceTest {
         return id;
     }
 
+
+    @Test
+    void multiplePagesMayExceedOneBsonDocumentInTotal() {
+        int maximum = mongo.executeCommand(new Document("hello", 1)).getInteger("maxBsonObjectSize");
+        int pageCharacters = (maximum / 2 / 3) + 1024;
+        String text = "ệ".repeat(pageCharacters);
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(120));
+
+        service.commitSourceBound("tenant-a", id, 1, id, "token-a" + id, "worker-a", 1,
+                List.of(new ExtractedPage(1, text), new ExtractedPage(2, text)));
+
+        assertEquals(2, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals(2, mongo.getCollection("documents").find(new Document("_id", id)).first().getInteger("pageCount"));
+        assertEquals("EXTRACTED", mongo.getCollection("extraction_message_attempts")
+                .find(new Document("_id", id)).first().getString("state"));
+    }
+
+    @Test
+    void oversizedPageRollsBackAllWritesAndPreservesOwnership() {
+        int maximum = mongo.executeCommand(new Document("hello", 1)).getInteger("maxBsonObjectSize");
+        String oversized = "x".repeat(maximum);
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(120));
+        Document page = new Document("tenantId", "tenant-a").append("documentId", id)
+                .append("documentVersion", 1).append("pageNumber", 1).append("extractedText", "previous");
+        mongo.getCollection("extracted_pages").insertOne(page);
+
+        assertThrows(RuntimeException.class, () -> service.commitSourceBound("tenant-a", id, 1, id,
+                "token-a" + id, "worker-a", 1,
+                List.of(new ExtractedPage(1, "replacement"), new ExtractedPage(2, oversized))));
+
+        Document saved = mongo.getCollection("extracted_pages").find(new Document("documentId", id)).first();
+        assertEquals("previous", saved.getString("extractedText"));
+        assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
+        assertEquals("PROCESSING", attempt.getString("state"));
+        assertEquals(1L, attempt.getLong("fencingToken"));
+        assertEquals("worker-a", attempt.getString("ownerId"));
+        assertEquals(null, mongo.getCollection("documents").find(new Document("_id", id)).first().get("pageCount"));
+        assertEquals(0, mongo.getCollection("extraction_message_audit").countDocuments(new Document("documentId", id)));
+    }
+
+
+    @Test
+    void metadataAtBsonBoundaryPreservesPreviousDocumentOnTransactionFailure() {
+        int maximum = mongo.executeCommand(new Document("hello", 1)).getInteger("maxBsonObjectSize");
+        String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(120));
+        String metadata = "m".repeat(maximum - 4096);
+        var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
+        transactions.executeWithoutResult(status -> mongo.getCollection("documents").updateOne(
+                new Document("_id", id), new Document("$set", new Document("metadata", metadata))));
+
+        String oversized = "m".repeat(maximum);
+        assertThrows(RuntimeException.class, () -> transactions.executeWithoutResult(status -> {
+            mongo.getCollection("documents").updateOne(new Document("_id", id),
+                    new Document("$set", new Document("status", "DELETING")));
+            mongo.getCollection("documents").updateOne(new Document("_id", id),
+                    new Document("$set", new Document("metadata", oversized)));
+        }));
+        Document saved = mongo.getCollection("documents").find(new Document("_id", id)).first();
+        assertEquals("PROCESSING", saved.getString("status"));
+        assertEquals(metadata.length(), saved.getString("metadata").length());
+        assertEquals("PROCESSING", mongo.getCollection("extraction_message_attempts")
+                .find(new Document("_id", id)).first().getString("state"));
+    }
+
     @Test
     void successfulCommitStoresPagesAndKeepsProcessing() {
         String id = fixture("PROCESSING", "token-a", Instant.now().plusSeconds(60));
