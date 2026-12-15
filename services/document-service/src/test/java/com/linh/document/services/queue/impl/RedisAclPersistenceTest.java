@@ -125,6 +125,45 @@ class RedisAclPersistenceTest {
     }
 
     @Test
+    void linuxCandidateReplaysRestrictedTerminalScriptAfterGracefulRestart() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        Assumptions.assumeTrue(rootValue != null, "Dedicated Redis Linux candidate required");
+        Path root = Path.of(rootValue);
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), identity = UUID.randomUUID().toString();
+        String source = DocumentContract.INGEST_STREAM, group = "d03-replay-" + UUID.randomUUID();
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer)) {
+            try (var administrator = connection("admin", admin); var consumer = connection("worker", worker);
+                    var writer = connection("publisher", publisher)) {
+                template(administrator).opsForStream().add(source, Map.of("payload", "synthetic"));
+                template(administrator).opsForStream().createGroup(source, ReadOffset.latest(), group);
+                template(administrator).opsForStream().add(source, Map.of("payload", "pending"));
+                assertEquals(1, template(consumer).opsForStream().read(Consumer.from(group, "worker"),
+                        StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed())).size());
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity, "synthetic", 3000));
+            }
+            server.stop();
+            server.start();
+            try (var administrator = connection("admin", admin); var consumer = connection("worker", worker);
+                    var reader = connection("operator", operator); var writer = connection("publisher", publisher)) {
+                assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+                assertEquals(identity, template(administrator).opsForValue().get("document-terminal:published:" + identity));
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity, "synthetic", 3000));
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+                assertFalse(Files.readString(server.directory.resolve("redis.log")).contains("== CRITICAL =="));
+                var pending = template(consumer).opsForStream().pending(source, group, Range.unbounded(), 1);
+                assertEquals(1L, template(consumer).opsForStream().acknowledge(source, group, pending.get(0).getId()));
+                assertEquals(0L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+            }
+        }
+    }
+
+    @Test
     void linuxAofRewriteAndCrashPreservePendingAndTerminalState() throws Exception {
         String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
         Assumptions.assumeTrue(rootValue != null, "Dedicated Redis Linux candidate required");
