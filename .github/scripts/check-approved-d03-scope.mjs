@@ -13,6 +13,7 @@ export function isApprovedIntegrationFile(file, gitStatus = (args) => {
     return false;
   const pathspec = ":(literal)" + file;
   return gitStatus(["merge-base", "--is-ancestor", approvedBase, "origin/main"]) === 0 &&
+    gitStatus(["merge-base", "--is-ancestor", "origin/main", approvedBase]) === 0 &&
     gitStatus(["merge-base", "--is-ancestor", approvedCandidate, "HEAD"]) === 0 &&
     gitStatus(["diff", "--no-renames", "--quiet", approvedBase, approvedCandidate, "--", pathspec]) === 1 &&
     gitStatus(["diff", "--no-renames", "--quiet", approvedCandidate, "HEAD", "--", pathspec]) === 0;

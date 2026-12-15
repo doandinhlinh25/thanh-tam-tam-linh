@@ -47,7 +47,11 @@ export async function cleanupGatewayProject(project, envExists, docker, removeCr
 async function main() {
   const data = resolve(root, ".test-data");
   let entries;
-  try { entries = await readdir(data, { withFileTypes: true }); }
+  try {
+    const stat = await lstat(data);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Invalid gateway fixture root");
+    entries = await readdir(data, { withFileTypes: true });
+  }
   catch (error) { if (error.code === "ENOENT") return; throw error; }
   for (const entry of entries.filter((item) => item.name.startsWith("duy-tam-gateway-"))) {
     if (!projectPattern.test(entry.name) || !entry.isDirectory()) throw new Error("Invalid gateway fixture directory");
