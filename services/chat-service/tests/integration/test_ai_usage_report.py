@@ -33,6 +33,7 @@ async def reporting(mongo_uow, monkeypatch):
         calls=0,
         change=False,
         malformed=False,
+        wire_overrides={},
     )
 
     def authority(request):
@@ -92,6 +93,7 @@ async def reporting(mongo_uow, monkeypatch):
         }
         if state.malformed:
             data.pop("quota")
+        data.update(state.wire_overrides)
         return httpx.Response(200, json={"code": "success", "data": data})
 
     original_client = httpx.AsyncClient
@@ -358,3 +360,50 @@ async def test_timeout_and_storage_failure_are_sanitized(reporting, monkeypatch)
 
     monkeypatch.setattr(UsageReportService, "read", timeout)
     assert (await client.get(ROOT, params=DATES)).status_code == 504
+
+
+@pytest.mark.asyncio
+async def test_literal_model_filter_excludes_malformed_array_values(reporting):
+    client, _, seed, _, _ = reporting
+    await seed("scalar", model="model-a")
+    await seed("legacy-array", model=["model-a", "model-b"])
+    response = await client.get(
+        ROOT, params={**DATES, "model": "model-a", "groupBy": "model"}
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["totals"]["requestCount"] == 1
+    assert data["totals"]["modelUnavailableRequests"] == 0
+    unfiltered = (await client.get(ROOT, params={**DATES, "groupBy": "model"})).json()[
+        "data"
+    ]
+    assert unfiltered["totals"]["requestCount"] == 2
+    assert unfiltered["totals"]["modelUnavailableRequests"] == 1
+
+
+@pytest.mark.parametrize("role", [{}, ["tenant_admin"]])
+@pytest.mark.asyncio
+async def test_malformed_role_is_safe_dependency_error(reporting, role):
+    client, state, _, _, _ = reporting
+    state.wire_overrides = {"role": role}
+    response = await client.get(ROOT, params=DATES)
+    assert response.status_code == 502
+    assert response.json()["error"]["errorCode"] == "DEPENDENCY_RESPONSE_INVALID"
+
+
+@pytest.mark.parametrize("field", ["tenant", "course", "createdAt"])
+@pytest.mark.asyncio
+async def test_malformed_array_scope_is_excluded_from_aggregates(reporting, field):
+    client, _, seed, _, _ = reporting
+    await seed("valid-scope")
+    selector = (
+        {"tenant": [TENANT, OTHER]}
+        if field == "tenant"
+        else {"course": [COURSE, HIDDEN]}
+        if field == "course"
+        else {"createdAt": [datetime(2026, 12, 1, tzinfo=UTC)]}
+    )
+    await seed("malformed-scope", **selector)
+    response = await client.get(ROOT, params={**DATES, "groupBy": "model"})
+    assert response.status_code == 200
+    assert response.json()["data"]["totals"]["requestCount"] == 1

@@ -1,7 +1,8 @@
 # AI usage reporting
 
 Branch `feat/duy-tam-ai-usage-reporting-20261215`, base fresh main `c33e144`.
-Backend only. No frontend changes or automatic main integration/push.
+Backend only. Published in PR #49 after explicit authorization; no frontend
+changes or main merge/deployment. Initial implementation commit: `990137b`.
 
 ## API
 
@@ -47,6 +48,11 @@ Accounting survives conversation history deletion: reports do not join to or
 depend on conversation content. Only currently authorized course IDs are included;
 personal/no-course and deleted/unreadable-course records are excluded from course
 report totals. They can still affect the existing tenant-wide Chat limiter.
+
+Report scope requires scalar tenant/course strings and BSON date fields.
+Malformed legacy scope arrays are excluded rather than matching array elements.
+Exact model filtering also requires a scalar string model field; invalid models
+remain in the unfiltered unknown-model group only when their scope is valid.
 
 ## Remaining quota: two different ledgers
 

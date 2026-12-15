@@ -51,8 +51,20 @@ class UsageReportService:
                 "$lt": datetime.combine(end, time(), UTC),
             },
         }
+        scalar_fields = [
+            {"$eq": [{"$type": "$tenantId"}, "string"]},
+            {"$eq": [{"$type": "$courseId"}, "string"]},
+            {"$eq": [{"$type": "$createdAt"}, "date"]},
+        ]
         if model is not None:
             match["model"] = model
+            # Query equality also matches array elements. A named-model report
+            # must only count scalar model fields; malformed rows stay in the
+            # unfiltered unknown-model group instead.
+            scalar_fields.append({"$eq": [{"$type": "$model"}, "string"]})
+        # Mongo query predicates also match array elements. Reporting scope/time
+        # is defined by scalar fields, not by malformed legacy array values.
+        match["$expr"] = {"$and": scalar_fields}
         normalized = {
             key: {"$cond": [token_valid(key), "$" + key, 0]}
             for key in ("promptTokens", "completionTokens", "totalTokens")

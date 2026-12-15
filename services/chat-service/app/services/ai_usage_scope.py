@@ -109,6 +109,7 @@ async def usage_scope(request, tenant_id, course_id):
     if (
         data.get("tenantId") != tenant_id
         or data.get("action") != "usage:read"
+        or not isinstance(data.get("role"), str)
         or data.get("role") not in MANAGERS | {"lecturer"}
         or not isinstance(data.get("actorId"), str)
         or not OBJECT_ID.fullmatch(data["actorId"])

@@ -1,5 +1,10 @@
 # AI usage reporting — local verification
 
+Subsequent PR #49 review/fix run: **580 Chat tests passed, 2 existing skips**,
+48.93 seconds. See [post-publication report](pr49-ai-usage-review-fix.md). The
+implementation baseline below is preserved; fixes changed Python report type
+guards and regression cases, not Node/Java source or enforcement.
+
 Branch `feat/duy-tam-ai-usage-reporting-20261215`, base fresh main `c33e144`.
 The work was verified locally; no remote CI or production acceptance claimed.
 
