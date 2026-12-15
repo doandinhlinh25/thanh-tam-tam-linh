@@ -1,6 +1,8 @@
 # Duy Tâm — notification inbox
 
 Branch: `feat/duy-tam-notifications-20261215`. Base: explicit fresh main `1631873`.
+Published in [PR #48](https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/48)
+into main after subsequent user authorization. Initial commit: `8479275`.
 Worktree:
 `C:\Users\ASUS\.codex\worktrees\duy-tam-notify-20261215\thanh-tam-tam-linh`.
 Desktop worktree attachment returned Invalid app tool request; checkout is present
@@ -41,8 +43,21 @@ limitations are documented in the runtime guide and review report.
 
 ## Publication and operations
 
-Uncommitted, unpushed; no PR/merge/deployment authorized for this feature yet.
+User subsequently authorized commit, push, PR, review and same-branch fixes.
+PR #48 remains unmerged; no deployment or real-data migration performed.
 Flags default false. Configure paired Notification-to-Tenant and Notification-to-
 Document credentials outside Git; apply the additive owner/source indexes before
 enabling source events, worker, then public inbox. No real migration was run.
 Rollback disables flags and preserves durable data. No historical backfill.
+
+## PR review follow-up
+
+Three confirmed defects were reproduced and fixed: explicit database preflight
+for every migration URI, nonzero dry-run exit when migration is required, and
+strict string type for cursor IDs. Full Node/build regression after fix:144 passed;
+Notification suite:12 passed; typecheck passed. Java source remains unchanged
+from the verified 92-test native run (1 existing Redis-dependent skip).
+See [PR review report](../reports/2026-12-15/pr48-notifications-review-fix.md).
+Initial-head Auth CI also failed an unchanged Tenant/Course timeout assertion
+owned by Thanh-xyz; it is reported rather than edited outside the feature scope.
+Latest-head CI is recorded separately on the PR body.

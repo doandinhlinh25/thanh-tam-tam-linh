@@ -98,6 +98,10 @@ events before source flags were enabled.
 2. Apply additive indexes using `scripts/notification-migrate.mjs`; set explicit
    NOTIFICATION_MONGODB_URI, TENANT_MONGODB_URI and DOCUMENT_MONGODB_URI, each with
    its owning database in the URI. Dry-run is default; `--apply` creates indexes.
+   All three URI database names are validated before any DDL. Exit 0 means all
+   required indexes are ready, exit 2 means migration is required, and exit 1
+   means invalid configuration or a migration/storage error. Origin-only URIs are
+   rejected; no fallback to Mongo's default database.
 3. Deploy compatible Tenant/Document and Notification services; then set
    NOTIFICATION_EVENTS_ENABLED=true separately in both source services.
 4. Set NOTIFICATION_WORKER_ENABLED=true, verify queue draining; then enable

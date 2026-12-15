@@ -1,5 +1,9 @@
 # Notifications — discovery and implementation self-review
 
+This records the pre-publication implementation review. Subsequent authorization,
+PR #48 and confirmed fixes are recorded in
+[the follow-up review](pr48-notifications-review-fix.md).
+
 Request: document processing complete/failed, invitation alerts, inbox and read
 state. Direct implementation requested; backend only, frontend unchanged.
 

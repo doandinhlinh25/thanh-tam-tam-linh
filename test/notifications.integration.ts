@@ -3,6 +3,8 @@ import { before, after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { AddressInfo } from "node:net";
 import { Server } from "node:http";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import express from "express";
 import mongoose from "mongoose";
 import nodemailer from "nodemailer";
@@ -105,6 +107,9 @@ test("owner isolation, unread toggle, query validation and stable cursor", async
   const next = (await (await api("?limit=1&cursor=" + page.nextCursor)).json()).data;
   assert.equal(next.items.length, 1); assert.notEqual(page.items[0].id, next.items[0].id);
   assert.equal((await api("?unreadOnly=true&cursor=" + page.nextCursor)).status, 400);
+  const malformed = JSON.parse(Buffer.from(page.nextCursor, "base64url").toString("utf8"));
+  malformed[3] = [malformed[3]];
+  assert.equal((await api("?cursor=" + Buffer.from(JSON.stringify(malformed)).toString("base64url"))).status, 400);
   assert.equal((await api("?limit=100")).status, 400);
   assert.equal((await api("?actorId=spoof")).status, 400);
   assert.equal((await api("/" + own, { method: "PATCH", body: JSON.stringify({ read: true, recipientUserId: OTHER }) })).status, 400);
@@ -219,4 +224,33 @@ test("SMTP failure revokes invitation and does not create a notification event",
     assert.equal(await mongoose.connection.collection("notification_outbox").countDocuments(), 0);
     assert.equal((await mongoose.connection.collection("tenant_invitations").findOne({}))?.status, "revoked");
   } finally { AuthClient.provisionAccount = provision; nodemailer.createTransport = transport; }
+});
+
+async function migrationCli(uris: Record<string, string>, apply = false) {
+  const child = spawn(process.execPath, ["scripts/notification-migrate.mjs", ...(apply ? ["--apply"] : [])], {
+    env: { ...process.env, ...uris }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  child.stdout.on("data", (part) => { output += part.toString(); });
+  child.stderr.on("data", (part) => { output += part.toString(); });
+  const [code] = await once(child, "exit");
+  return { code, output };
+}
+
+test("migration CLI requires an explicit database for every URI before any write", async () => {
+  const names = { NOTIFICATION_MONGODB_URI: mongo.getUri("notification_explicit_check"), TENANT_MONGODB_URI: mongo.getUri("tenant_explicit_check"), DOCUMENT_MONGODB_URI: mongo.getUri("document_explicit_check") };
+  const result = await migrationCli({ ...names, DOCUMENT_MONGODB_URI: mongo.getUri("remove_database").replace("/remove_database", "/") }, true);
+  assert.notEqual(result.code, 0, "An origin-only URI must not be accepted as a database target");
+  const client = notificationConnection.getClient();
+  assert.equal((await client.db("notification_explicit_check").listCollections().toArray()).length, 0, "Validate all target URIs before creating any index");
+  assert.equal((await client.db("test").listCollections().toArray()).some((row) => row.name === "notification_outbox"), false);
+});
+
+test("migration CLI exits nonzero when dry-run requires indexes and zero only when ready", async () => {
+  const names = { NOTIFICATION_MONGODB_URI: mongo.getUri("notification_cli_ready"), TENANT_MONGODB_URI: mongo.getUri("tenant_cli_ready"), DOCUMENT_MONGODB_URI: mongo.getUri("document_cli_ready") };
+  const missing = await migrationCli(names);
+  assert.notEqual(missing.code, 0, "Missing required indexes cannot be a successful readiness gate");
+  assert.match(missing.output, /migration-required/);
+  assert.equal((await migrationCli(names, true)).code, 0);
+  assert.equal((await migrationCli(names)).code, 0);
 });

@@ -26,12 +26,24 @@ export async function ensureNotificationIndex(db, definition, apply = false) {
 
 async function main() {
   if (process.argv.slice(2).some((arg) => arg !== "--apply")) throw new Error("Only --apply is supported");
-  for (const [name, definition] of [["NOTIFICATION", notificationIndexes.inbox], ["TENANT", notificationIndexes.outbox], ["DOCUMENT", notificationIndexes.outbox]]) {
+  // Preflight every source before any connection/DDL: an origin-only URI would
+  // otherwise silently select Mongo's default "test" database.
+  const targets = [["NOTIFICATION", notificationIndexes.inbox], ["TENANT", notificationIndexes.outbox], ["DOCUMENT", notificationIndexes.outbox]].map(([name, definition]) => {
     const uri = process.env[name + "_MONGODB_URI"];
-    if (!uri) throw new Error("Missing " + name + "_MONGODB_URI; include the owning database in URI");
+    const match = typeof uri === "string" && uri.match(/^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?#]+)(?:\?[^#]*)?$/);
+    if (!match || !decodeURIComponent(match[1]).trim()) throw new Error("An explicit owning database is required in " + name + "_MONGODB_URI");
+    return { name, definition, uri };
+  });
+  let ready = true;
+  for (const { name, definition, uri } of targets) {
     const connection = await mongoose.createConnection(uri, { serverSelectionTimeoutMS: 3000 }).asPromise();
-    try { console.log(name + ": " + (await ensureNotificationIndex(connection.db, definition, process.argv.includes("--apply")) ? "ready" : "migration-required")); }
+    try {
+      const current = await ensureNotificationIndex(connection.db, definition, process.argv.includes("--apply"));
+      ready = ready && current;
+      console.log(name + ": " + (current ? "ready" : "migration-required"));
+    }
     finally { await connection.close(); }
   }
+  if (!ready) process.exitCode = 2;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(() => { console.error("NOTIFICATION_MIGRATION_FAILED; inspect explicit URI/index configuration"); process.exitCode = 1; });

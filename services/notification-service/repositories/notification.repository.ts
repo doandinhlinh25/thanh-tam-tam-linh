@@ -44,7 +44,7 @@ export class NotificationRepository {
         const payload = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
         if (!Array.isArray(payload) || payload.length !== 4) throw new Error();
         const [actor, filter, at, id] = payload;
-        if (actor !== owner || filter !== unread || !/^[a-f0-9]{64}$/.test(id) || typeof at !== "string" || new Date(at).toISOString() !== at) throw new Error();
+        if (actor !== owner || filter !== unread || typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id) || typeof at !== "string" || new Date(at).toISOString() !== at) throw new Error();
         query.$or = [{ createdAt: { $lt: new Date(at) } }, { createdAt: new Date(at), _id: { $lt: id } }];
       } catch { throw new HttpError(400, "VALIDATION_FAILED", "Cursor không hợp lệ"); }
     }

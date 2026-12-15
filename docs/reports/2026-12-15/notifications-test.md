@@ -1,5 +1,10 @@
 # Notifications — local test evidence
 
+Follow-up PR #48 fixes: final full Node/build regression **144 passed**, dedicated
+Notification suite **12 passed**, workspace typecheck passed. See
+[review/fix report](pr48-notifications-review-fix.md). Initial results below are
+preserved as the implementation baseline.
+
 Tested local uncommitted branch `feat/duy-tam-notifications-20261215`, base main
 `1631873`, 2026-12-15. No remote CI result is claimed.
 
