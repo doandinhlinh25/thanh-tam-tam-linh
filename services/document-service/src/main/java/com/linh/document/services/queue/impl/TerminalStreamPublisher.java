@@ -17,7 +17,11 @@ final class TerminalStreamPublisher {
     static final String DEAD_LETTER_STREAM = "document-ingestion-dlq";
     static final String TERMINAL_STREAM = "document-extraction-terminal";
     private static final String DEDUP_PREFIX = "document-terminal:published:";
-    private static final String PUBLISH_SCRIPT = "if redis.call('EXISTS',KEYS[1]) == 0 then "
+    // Redis scripts do not roll back earlier writes when a later command is denied.
+    private static final String PUBLISH_SCRIPT = "if not redis.acl_check_cmd('SET',KEYS[1],ARGV[1]) "
+            + "or not redis.acl_check_cmd('XADD',KEYS[2],'*','identity',ARGV[1],'payload',ARGV[2]) then "
+            + "return redis.error_reply('terminal publication permission denied') end "
+            + "if redis.call('EXISTS',KEYS[1]) == 0 then "
             + "redis.call('XADD',KEYS[2],'*','identity',ARGV[1],'payload',ARGV[2]) end "
             + "redis.call('SET',KEYS[1],ARGV[1]); return 1";
     private final StringRedisTemplate redis;

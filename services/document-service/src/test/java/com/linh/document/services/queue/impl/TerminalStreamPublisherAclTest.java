@@ -99,6 +99,29 @@ class TerminalStreamPublisherAclTest {
     }
 
     @Test
+    void missingDedupWritePermissionCannotLeaveAnUntrackedTerminalEntry() {
+        String user = USER_PREFIX + UUID.randomUUID().toString().replace("-", "");
+        String password = UUID.randomUUID().toString();
+        String identity = UUID.randomUUID().toString();
+        createUser(user, password, "-@all", "+ping", "+hello", "+client|setinfo", "+eval", "+exists", "+xadd", "+waitaof",
+                "~document-terminal:published:*", "~" + TerminalStreamPublisher.DEAD_LETTER_STREAM);
+        var restricted = connection(Integer.parseInt(System.getenv("P03_REDIS_PORT")), user, password);
+        restricted.afterPropertiesSet();
+        try {
+            var redis = new StringRedisTemplate(restricted);
+            redis.afterPropertiesSet();
+            assertThrows(RuntimeException.class, () -> new TerminalStreamPublisher(redis)
+                    .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 3000));
+            assertEquals(0L, administratorRedis.opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
+                    org.springframework.data.domain.Range.unbounded()).stream()
+                    .filter(record -> identity.equals(record.getValue().get("identity"))).count());
+        } finally {
+            restricted.destroy();
+            deleteUser(user);
+        }
+    }
+
+    @Test
     void extractionWorkerCanReadAndAcknowledgeOnlyItsSourceStream() {
         String worker = USER_PREFIX + UUID.randomUUID().toString().replace("-", "");
         String password = UUID.randomUUID().toString();
