@@ -258,14 +258,23 @@ export async function runGatewayIntegration() {
       if (result !== "PASS") { evidence.cleanup = "FAIL"; evidence.result = "FAIL"; }
     }
     const captured = redact(steps.join("\n"));
-    evidence.secretScan = Object.entries(env).filter(([key]) => /PASSWORD|SECRET|TOKEN|KEY/.test(key))
+    evidence.secretScan = Object.entries(env).filter(([key]) => /PASSWORD|SECRET|TOKEN|KEY|UPLOAD_CONFIG/.test(key))
       .every(([, value]) => !captured.includes(value) && !logs.output.includes(value)) ? "PASS" : "FAIL";
     if (evidence.secretScan !== "PASS") evidence.result = "FAIL";
+    if (evidence.cleanup === "PASS") {
+      try {
+        await Promise.all([".env", "key.pem", "cert.pem"].map((name) => rm(join(directory, name), { force: true })));
+        evidence.credentialCleanup = "PASS";
+      } catch {
+        evidence.credentialCleanup = "FAIL"; evidence.result = "FAIL";
+      }
+    } else evidence.credentialCleanup = "BLOCKED";
     evidence.finishedAt = new Date().toISOString();
     await writeFile(join(directory, "sanitized.log"), logs.output);
     await writeFile(join(directory, "steps.log"), captured);
     await writeFile(join(directory, "report.json"), JSON.stringify(evidence, null, 2) + "\n");
-    if (evidence.cleanup !== "PASS" || evidence.secretScan !== "PASS") throw new Error("Fixture cleanup/evidence check failed for project " + project);
+    if (evidence.cleanup !== "PASS" || evidence.secretScan !== "PASS" || evidence.credentialCleanup !== "PASS")
+      throw new Error("Fixture cleanup/evidence check failed for project " + project);
   }
   console.log("PASS: Kong HTTPS integration; evidence " + join(directory, "report.json"));
 }
