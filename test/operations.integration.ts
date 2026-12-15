@@ -253,6 +253,23 @@ test("evaluation management reuses active course scope and enforces service/CSRF
   } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
 });
 
+test("version purge reuses live course delete authority, Document caller and CSRF", async () => {
+  const endpoint = "/internal/reporting/authorize";
+  const body = { tenantId: ids.tenant, courseId: ids.course, action: "document:delete" };
+  const headers = { Authorization: "Bearer " + docKey };
+  const allowed = await request(tenantUrl, endpoint, body, owner, headers);
+  assert.equal(allowed.status, 200); assert.equal(allowed.body.data.action, "document:delete");
+  assert.equal((await request(tenantUrl, endpoint, body, student, headers)).status, 404);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { Authorization: "Bearer " + chatKey })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { ...headers, "X-CSRF-Token": "" })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { ...headers, Origin: "https://wrong.example" })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, { ...body, actorId: ids.owner }, owner, headers)).status, 400);
+  const signed = await request(authUrl, "/api/v1/auth/login", { email: "lecturer@operations.example.com", password });
+  const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+  assert.equal((await request(tenantUrl, endpoint, body, lecturer, headers)).status, 200);
+  assert.equal((await request(tenantUrl, endpoint, { ...body, courseId: ids.hidden }, lecturer, headers)).status, 404);
+});
+
 test("native Mongo migrations, Python review privacy and Java transaction/lease tests", { timeout: 600000 }, async () => {
   const root = resolve(".");
   const python = process.env.OPERATIONS_PYTHON || "python";

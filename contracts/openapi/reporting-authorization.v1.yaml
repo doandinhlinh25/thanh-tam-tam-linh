@@ -112,6 +112,7 @@ paths:
                   - feedback:read
                   - document:read
                   - document:upload
+                  - document:delete
                   - evaluation:read
                   - evaluation:write
 components:
