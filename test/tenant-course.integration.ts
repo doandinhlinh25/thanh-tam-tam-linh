@@ -194,7 +194,7 @@ before(async () => {
           res.setHeader("Content-Type", "application/json");
           if (mode === "slow-body") {
             res.flushHeaders();
-            const timer = setTimeout(() => res.end("{}"), 5000);
+            const timer = setTimeout(() => res.end("{}"), 7000);
             res.once("close", () => clearTimeout(timer)); return;
           }
           res.statusCode = mode === "credential" ? 401 : mode === "404" ? 404 : mode === "409" ? 409 : 200;
