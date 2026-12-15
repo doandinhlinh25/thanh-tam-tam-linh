@@ -1,0 +1,22 @@
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const approvedBase = "c33e144b3dcb774f07dba9dcfc4e882692212a61";
+const approvedCandidate = "cf608f15a05140944c885a25bb0d1083b2d73258";
+
+/** Check whether a changed file exactly matches the reviewed D03/P06 checkpoint. */
+export function isApprovedIntegrationFile(file, gitStatus = (args) => {
+  const result = spawnSync("git", args, { encoding: "utf8", windowsHide: true });
+  return result.error ? null : result.status;
+}) {
+  if (!file || file.startsWith("/") || file.includes("\\") || file.split("/").some((part) => !part || part === "." || part === ".."))
+    return false;
+  const pathspec = ":(literal)" + file;
+  return gitStatus(["merge-base", "--is-ancestor", approvedBase, "origin/main"]) === 0 &&
+    gitStatus(["merge-base", "--is-ancestor", approvedCandidate, "HEAD"]) === 0 &&
+    gitStatus(["diff", "--no-renames", "--quiet", approvedBase, approvedCandidate, "--", pathspec]) === 1 &&
+    gitStatus(["diff", "--no-renames", "--quiet", approvedCandidate, "HEAD", "--", pathspec]) === 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exitCode = isApprovedIntegrationFile(process.argv[2]) ? 0 : 1;
