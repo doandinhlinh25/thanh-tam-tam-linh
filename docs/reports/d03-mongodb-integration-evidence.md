@@ -1,6 +1,31 @@
 # D03 MongoDB integration — disposition and evidence
 
-## v5.1 current acceptance review — PARTIAL
+## v5.2 acceptance review — PARTIAL
+
+Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-gate matrix](d03-acceptance-matrix-v51.tsv). This is evidence mapping, not independent acceptance.
+
+| Group | PASS | PARTIAL | UNVERIFIED |
+|---|---:|---:|---:|
+| T | 30 | 1 | 0 |
+| ACL | 15 | 2 | 0 |
+| H | 6 | 1 | 0 |
+| A | 17 | 0 | 0 |
+| P | 17 | 3 | 0 |
+| M | 13 | 3 | 0 |
+| Total | 98 | 10 | 0 |
+
+Linux tests used official Redis 7.4.12 to reproduce ACL/AOF replay NOPERM and missing terminal data, then Redis 8.4.4 to verify graceful replay, AOF rewrite, process crash, pending state, terminal entries, dedup, restricted ACL, Lua preflight and WAITAOF. Candidate image index SHA-256: 43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b. The shared sandbox compose still specifies Redis 7.4; it has not been upgraded or verified with the candidate ACL. P02 remains partial. P17 lacks a controlled Linux fsync loss window; P19 needs a combined Linux queue/audit reconciliation run.
+
+MongoDB size tests cover server BSON boundaries, aggregate pages above a single BSON document limit and rollback. M11 remains partial: cumulative transaction cache exhaustion is not established. The three-node outage test stops only its own processes, verifies no allocation during outage, and resumes with one fenced reservation.
+
+Real OPA v1.3.0 was run with infrastructure/gateway/opa/policies/authz.rego: upload requests are denied by its default decision. infrastructure/gateway/kong/kong.yml exposes document GET/HEAD/OPTIONS and reprocess POST, but no upload POST route. The existing HTTP-to-pages test uses an upstream authorization stub. M13/M14 remain partial for real Gateway/OPA authorization; P06 must supply the approved upload route and allow/deny policy. No production was contacted.
+
+T14 and ACL14 still lack combined Linux terminal response-loss/ACK evidence. H02 lacks a sustained starvation bound. ACL04 distinguishes the restricted terminal publisher from the source worker, which cannot itself write terminal streams. LEGACY_MIGRATION_PROVENANCE_MISSING remains open: UNKNOWN stays fail-closed; no historical backfill was performed.
+
+Resource inventory: D03 Redis Linux native candidate and reproduction at C:/Users/User/MyProjects/tttl-workspace/d03-redis-linux-native-v52; D03 OPA test binary at C:/Users/User/MyProjects/tttl-workspace/d03-opa-v52. Owner D03/Codex, created 2026-12-15, KEEP for independent review; external manifests record source hashes and recovery. Retain until approved cleanup. Existing source disposition remains 31 files.
+
+
+## v5.1 historical acceptance review — PARTIAL
 
 Leader-approved reconstructed definitions: [baseline v5.1](d03-acceptance-baseline-v51.md). Current per-gate implementation, test, assertion, environment, SHA, limitation and remaining condition: [108-gate matrix](d03-acceptance-matrix-v51.tsv). The previous inventory below is historical and does not govern v5.1. Independent review is pending.
 
@@ -741,3 +766,9 @@ The bounded Docker check confirmed Docker CLI/server `29.3.1` on context `deskto
 HTTP authorization coverage was added in commit `351d97df3b607d36a255f94f871cf2474ee389dd`. `UploadHttpTest` exercises the upload controller/interceptor with MockMvc and a real loopback HTTP authorization stub: anonymous and denied requests do not invoke upload; an allowed response supplies trusted tenant/user identity and ignores attacker-supplied tenant header. Targeted `UploadHttpTest,HttpCourseAuthorizationGatewayImplTest`: **15 passed, 0 failed, 0 errors, 0 skipped**. This is not an inbound real-server HTTP upload-to-pages test and does not establish storage, publisher, worker or MinIO integration.
 
 Full Document Service regression on the combined v4.9 code snapshot: **250 tests, 244 passed, 0 failed, 0 errors, 6 skipped**, BUILD SUCCESS. The six skips remain MinIO-dependent; no skip condition or assertion was changed. Regression ran against the existing MongoDB `d03c01` single-node replica set and isolated Redis fixtures. It does not establish MongoDB multi-node primary failover or Redis ACL/AOF restart persistence. New evidence refines existing M07, M09 and M14 rows; it does not satisfy their remaining requirements. The 108-gate matrix remains **0 PASS, 11 PARTIAL, 97 UNVERIFIED, 0 FAIL, 0 BLOCKED**. Its inventory contains **92 explicit `DEFINITION_MISSING` rows**; repository search found no authoritative gate-table definitions for these IDs elsewhere. Similar short IDs in AI01 task/handbook documents are unrelated and were not reused. The remaining 16 M01–M16 entries have 11 PARTIAL and 5 UNVERIFIED; none is fully PASS. No gate definition was invented or promoted. `LEGACY_MIGRATION_PROVENANCE_MISSING` remains open.
+
+## M11 BSON boundary verification — PARTIAL — 2026-12-15
+
+On D03 snapshot `875bd7a93b407a45cd912100921106e5c16d9cc8`, `ExtractionCommitServiceTest` ran **14 tests, 0 failures, 0 errors, 0 skipped** against isolated MongoDB 7.0 replica set `d03c01`. Three tests cover multiple individually valid page BSON documents whose aggregate content exceeds one document, production-service rollback after an oversized extracted page, and rollback from an oversized metadata update in a transaction. The two failure tests assert BSON-too-large write codes (17419/17420 on MongoDB 7.0; 10334 is accepted for versions returning the newer code). The production-service rollback test also verifies page, attempt, ingestion job owner/fence/status, document page count and audit remain unchanged.
+
+Independent review approved the hardened assertions with a condition: M11 remains `PARTIAL` because cumulative transaction-size exhaustion is not exercised. The metadata transaction test uses `TransactionTemplate` directly. No full Document Service regression was run on this snapshot; the prior 246-test report with six skips is older. See `docs/reports/2026-12-15/2026-12-15-d03-m11-test.md` for command and detailed mapping.

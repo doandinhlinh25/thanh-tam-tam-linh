@@ -1,0 +1,78 @@
+# Handoff: 2026-12-15-d03-incremental-main
+
+## Task
+
+- Task ID: `2026-12-15-d03-incremental-main`
+- Original request: Continue D03 v5.1 autonomously; integrate each complete, independently safe feature with one commit to freshly fetched main, verify remote and CI, preserve D03 partial status, and update workflow governance to remove per-stage waits.
+- Branch / worktree: `integrate/d03-final-20261214` at `932cef733e468edcd488cad0f50cb7ce162cf023` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
+- Owner(s): Codex.
+
+## Approved decisions
+
+| Date | Decision | Approved by | Source |
+|---|---|---|---|
+| 2026-12-15 | Automatically complete all authorized workflow stages and push eligible features non-force to main; preserve mandatory test, independent review, security and branch protection gates. | User / Leader | GLOBAL EXECUTION / v5.2 in current conversation |
+| 2026-12-15 | D03 acceptance baseline uses reconstructed v5.1 gate definitions while retaining missing historical provenance and stricter approved controls. | User / Leader | GLOBAL EXECUTION / v5.2 in current conversation; `docs/reports/d03-acceptance-baseline-v51.md` |
+
+## Stage log
+
+### Workspace and remote verification — 2026-12-15 — Codex
+
+- Status: `DONE`
+- Inputs read: Git worktree/branch/common-dir status; v5.1 acceptance baseline and matrix; D03 evidence report; cook/test/review skills; current GitHub main ref and protection response.
+- Completed work and evidence: Correct D03 worktree exists at the requested path, branch `integrate/d03-final-20261214`. Latest `git fetch origin main` and `git ls-remote origin refs/heads/main` both verify main at `163187336fd7d7569cd1d51d1012b31cd0677ce9`. GitHub ruleset `Protect main` requires a PR and one approving review; direct push is disallowed. PR #45 is the isolated governance candidate, not D03 runtime code.
+- Existing D03 evidence: reconstructed v5.1 matrix at source HEAD `44fc101` reports 60 PASS, 44 PARTIAL, 4 UNVERIFIED; each PASS row still says independent review pending. Latest full regression located in the evidence report is 246 total, 240 passed, 0 failed, 0 errors, 6 skipped on `a1a575f4cf93815d1556e544109b99a8443ba911`, not the supplied 254 PASS claim. More recent code/tests exist, so rerun is required.
+- Files or modules affected: None in this stage.
+- Assumptions: None.
+- Open questions: Exact full regression outcome on current HEAD; complete independent review; whether repository rulesets or CI impose additional gates.
+- Risks and blockers: A separate test file became modified concurrently after initial clean status. Preserve it; it is outside governance scope. Existing `d03/main-candidate` worktree is heavily staged with unrelated changes and is not reusable.
+- Remaining work: Policy feature integration; establish clean candidate; classify D03 feature dependencies; current-code regression; independent review of any candidate feature; incremental main push/verification; D03 remains unaccepted.
+- Recommended next skill: `$test` for runtime D03 evidence after selecting a concrete feature candidate.
+
+### Governance policy feature — 2026-12-15 — Codex
+
+- Status: `DONE`
+- Inputs read: Current `AGENTS.md`, workflow guide and six stage skills; independent review of the exact scoped diff.
+- Completed work and evidence: Commit `e67b934d5362c54ab47a2117bcb56a5d986d7c19` (`docs(governance): enable authorized continuous delivery`) changes only `AGENTS.md`, `docs/workflow/README.md`, and the scout/brainstorm/plan/cook/test/review skill docs. `git diff --check` passed. Independent review returned APPROVE after fixes to Plan/Cook authorization wording. Commit is on D03 branch and not yet on remote main.
+- Files or modules affected: Eight workflow/governance documents.
+- Assumptions: The policy change is a coherent standalone governance feature suitable for an isolated main candidate.
+- Open questions: Candidate CI result and remote main after push.
+- Risks and blockers: None identified in scoped review. Concurrent modified test files remain unstaged and excluded.
+- Remaining work: Cherry-pick this policy commit into a clean candidate from current main, run candidate checks, obtain required integration review, push non-force, verify remote SHA and CI.
+- Recommended next skill: Candidate integration, then verify.
+
+### M11 evidence check — 2026-12-15 — Codex
+
+- Status: `DONE — PARTIAL ACCEPTANCE EVIDENCE`
+- Inputs read: commit `cbf362407eaa2957e0ea1030d1db87c698a76438` test diff and M11 row in `docs/reports/d03-acceptance-matrix-v51.tsv`.
+- Completed work and evidence: Source commit `875bd7a93b407a45cd912100921106e5c16d9cc8` adds reviewed M11 assertions and was tested with `.\mvnw.cmd -Dtest=ExtractionCommitServiceTest test` against isolated MongoDB 7.0 replica set `d03c01`: 14 tests, 0 failures, 0 errors, 0 skipped. Matrix row M11 now maps implementation/tests and remains `PARTIAL` because cumulative transaction-size exhaustion is not covered. Evidence report: `docs/reports/2026-12-15/2026-12-15-d03-m11-test.md`.
+- Files or modules affected: M11 acceptance matrix, Mongo integration evidence report, dated M11 test report.
+- Independent review: Final strengthened test diff APPROVED; reviewer confirmed M11 must remain PARTIAL pending aggregate transaction-size evidence.
+- Risks and blockers: Main baseline lacks D03 Mongo extraction implementation, so this is not independently integrable into main. No current full regression has been run.
+- Remaining work: Keep M11 PARTIAL; continue with independent D03 runtime test/evidence gaps.
+- Recommended next skill: `$test` for the next bounded recovery / Linux Redis candidates.
+
+### Concurrent D03 test commits — 2026-12-15 — Codex
+
+- Status: `COMMITTED; TARGETED RUNTIME EVIDENCE NOT YET VERIFIED`
+- Source commits observed: `597c8f69f9b0ae70492f4b77b9b3669b12a43c74` adds Linux Redis ACL/publication assertions; `93510bfc25ddbcbd1980b52db465f5f13a731830` adds bounded pending-recovery polling assertions; `932cef733e468edcd488cad0f50cb7ce162cf023` adds Linux Redis restart/replay/ACK assertions. They are source-branch commits by the concurrent owner and were not authored or amended here.
+- `D03_REDIS_LINUX_ROOT` is not set in this environment. The Linux-specific tests explicitly require a dedicated Linux Redis candidate, so Windows Redis must not be substituted and no Linux deployment PASS is claimed. The bounded recovery test has not yet been executed in this stage.
+- Current classification: implementation/test additions exist, but evidence remains incomplete until targeted Linux runtime and recovery tests execute and review is recorded. These commits are not candidates for main integration as an isolated feature.
+
+## Resource Inventory
+
+| RESOURCE_ID | TASK_ID | RESOURCE_TYPE | OWNER | PURPOSE | PATH | SOURCE | BRANCH | BASELINE_SHA | CREATED_AT | STATUS | SHARED_USAGE | RETENTION | CLEANUP_CONDITION | VERIFICATION | RECOVERY_METHOD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-15-d03-incremental-main-policy-candidate | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolated, clean main candidate for governance feature review and push | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-policy-candidate` | `origin/main` at `163187336fd7d7569cd1d51d1012b31cd0677ce9`; policy source commit `e67b934d5362c54ab47a2117bcb56a5d986d7c19` | `2026-12-15/d03-policy-candidate` | `163187336fd7d7569cd1d51d1012b31cd0677ce9` | `2026-12-15T05:13:01Z` | `KEEP` | None | Until remote verification and candidate handoff | Cleanup assessment after verified push; deletion needs separate specific approval | Git status, ancestry, candidate tests and remote SHA to be recorded | Original policy commit remains on D03 integration branch; recreate candidate from verified main if needed |
+| 2026-12-15-d03-incremental-main-m11-validation | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolate and verify newly committed M11 BSON/transaction-boundary tests | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-m11-review` | D03 branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:20:31Z` | `KEEP` | None | Retain until targeted test and review complete; then cleanup assessment | Git status, test log and test report to be recorded | Recreate from source branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` |
+| 2026-12-15-d03-incremental-main-m11-fixtures | 2026-12-15-d03-incremental-main | Generated test data | Codex | Synthetic UUID MongoDB records created by M11 boundary tests | `d03-c01-mongo / d03_pages_fixture` (loopback only) | `ExtractionCommitServiceTest` on `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:21:20Z` | `SHARED_IN_USE` | Existing D03 sandbox tests may use this fixture | Retain synthetic fixture records pending approved cleanup | No deletion authorized; verify by unique UUID scope in test output only | Existing sandbox container is isolated from production; no data recovery needed for synthetic records |
+| 2026-12-15-d03-incremental-main-m11-review-worktree | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolated M11 test hardening, targeted verification and independent review | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-m11-review` | D03 branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:20:31Z` | `KEEP` | None | Retain pending cleanup assessment | Targeted test report and review recorded | Recreate from source D03 commits `875bd7a` / `47b0cce` |
+
+## Cleanup record
+
+- CLEANUP status: `CLEANUP_PENDING`
+- Assessment and evidence: Candidate and M11 validation paths/branches checked absent before creation; an existing staged candidate worktree was found and preserved as unsuitable.
+- Approval reference (exact resources and operations): User authorized clean incremental integration candidates and non-force push under GLOBAL EXECUTION / v5.2; no deletion authorized.
+- Execution and verification evidence: Policy candidate branch created from verified `origin/main` and policy commit cherry-picked; PR #45 CI passes all three required checks but required GitHub approving review is outstanding. M11 isolated worktree, Mongo fixture and evidence retained; no cleanup/deletion authorized.
+- Retained/shared resources and accepted owner: Original D03 integration worktree remains intact; concurrent test-file edits are outside this task scope.
+- Blockers / task closure status: PR #45 awaits required human review; Linux Redis runtime root is unavailable; D03 acceptance remains incomplete. Do not mark task CLOSED.
