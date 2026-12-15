@@ -1,28 +1,38 @@
 # D03 MongoDB integration — disposition and evidence
 
-## v5.2 acceptance review — PARTIAL
+## v5.3 acceptance review — PARTIAL
 
-Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-gate matrix](d03-acceptance-matrix-v51.tsv). This is evidence mapping, not independent acceptance.
+Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-gate matrix](d03-acceptance-matrix-v51.tsv). This is implementation evidence for independent review.
 
 | Group | PASS | PARTIAL | UNVERIFIED |
 |---|---:|---:|---:|
 | T | 31 | 0 | 0 |
-| ACL | 16 | 1 | 0 |
+| ACL | 17 | 0 | 0 |
 | H | 7 | 0 | 0 |
 | A | 17 | 0 | 0 |
-| P | 18 | 2 | 0 |
-| M | 13 | 3 | 0 |
-| Total | 102 | 6 | 0 |
+| P | 19 | 1 | 0 |
+| M | 14 | 2 | 0 |
+| Total | 105 | 3 | 0 |
 
-Linux tests used official Redis 7.4.12 to reproduce ACL/AOF replay NOPERM and missing terminal data, then Redis 8.4.4 to verify graceful replay, AOF rewrite, process crash, pending state, terminal entries, dedup, restricted ACL, Lua preflight and WAITAOF. Candidate image index SHA-256: 43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b. The shared sandbox compose still specifies Redis 7.4; it has not been upgraded or verified with the candidate ACL. P02 remains partial. P17 lacks a controlled Linux fsync loss window; P19 is supported by the combined Linux quarantine/audit/ACK recovery test (afea8b3).
+ACL04: DEC-25 separates the source worker from the terminal publisher. Real Linux Redis and MongoDB tests verify the worker's durable intent, the publisher's confirmed write, denied direct terminal access and safe ACK; see 3e869886590f48b689a7c535e0710e0924b102af and f5894c517e32e2f9639bb81680cf84d39670b725. Restart ACL evidence remains in the existing Linux suite.
 
-MongoDB size tests cover server BSON boundaries, aggregate pages above a single BSON document limit and rollback. M11 remains partial: cumulative transaction cache exhaustion is not established. The three-node outage test stops only its own processes, verifies no allocation during outage, and resumes with one fenced reservation.
+P02: be100500c7b1d7acb10ad2eb4073a733584ff9d0 pins an isolated D03 target to the official Redis 8.4.4 Linux image index 43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b. Image pull, digest inspection and Compose configuration validation succeeded. Docker Desktop stalled during network creation and, on the isolated retry, left the container Created; the target did not start. Native Linux candidate tests do not prove the shared compose target (still 7.4) or the container runtime. Platform owner: restore Docker networking/start, run verify_d03_target.py with D03_REDIS_TARGET_ROOT set to an approved isolated directory, and approve adoption of the D03 target in the shared deployment configuration if required. Do not upgrade unrelated services or historical volumes.
 
-Real OPA v1.3.0 was run with infrastructure/gateway/opa/policies/authz.rego: upload requests are denied by its default decision. infrastructure/gateway/kong/kong.yml exposes document GET/HEAD/OPTIONS and reprocess POST, but no upload POST route. The existing HTTP-to-pages test uses an upstream authorization stub. M13/M14 remain partial for real Gateway/OPA authorization; P06 must supply the approved upload route and allow/deny policy. No production was contacted.
+P17: 4e4c04fdfc27ac01efa4981c48ba02711158d71c intercepts the Linux Redis incremental AOF fsync/fdatasync syscall at entry after file growth, then kills only the test child. The test verifies pending source state, durable MongoDB intent, no early ACK, reconciliation and one terminal entry. It complements real WAITAOF response-loss evidence (0088987). A process crash retains kernel page cache; host power loss and guaranteed byte loss are not established.
 
-Linux Redis 8.4.4 also returned an unconfirmed WAITAOF with appendfsync disabled and lost a real WAITAOF response through a loopback TCP proxy; the source remained pending across restart (0088987). The combined Linux quarantine dispatcher and ACK recovery test (afea8b3) verifies no early ACK and a single quarantine entry after recovery. ACL14 and P19 are mapped to PASS. Linux DLQ lost-response recovery is verified by f5894c5 and T14 is mapped to PASS. H02 is covered by bounded scan passes and the Linux Redis growing-pending regression (67ffb94, ddfaa25). ACL04 distinguishes the restricted terminal publisher from the source worker, which cannot itself write terminal streams. LEGACY_MIGRATION_PROVENANCE_MISSING remains open: UNKNOWN stays fail-closed; no historical backfill was performed.
+M11: 06f858523fe296505f77adf6f116fa30bf70366f exercises actual MongoDB error 388 (TransactionTooLargeForCache) in the extraction commit path on an isolated replica set with a 256 MiB WiredTiger cache. The threshold setting changes error/retry classification, not an injected error. The test checks rollback of pages and metadata, unchanged reservation history, ownership, count and fencing, and unresolved reconciliation. Prior BSON boundary evidence remains applicable. No universal transaction byte limit is assumed.
 
-Resource inventory: D03 Redis Linux native candidate and reproduction at C:/Users/User/MyProjects/tttl-workspace/d03-redis-linux-native-v52; D03 OPA test binary at C:/Users/User/MyProjects/tttl-workspace/d03-opa-v52. Owner D03/Codex, created 2026-12-15, KEEP for independent review; external manifests record source hashes and recovery. Retain until approved cleanup. Existing source disposition remains 31 files.
+### P06 dependency request — M13 and M14
+
+P06 owns the approved Gateway/OPA route and policy. Current kong.yml permits document reads and reprocess but has no course upload POST route; authz.rego returns the default deny. The HTTP server test uses an authorization stub. Do not replace the policy with allow-all.
+
+Request POST /api/v1/courses/{courseId}/documents (multipart file, Idempotency-Key; HTTPS, strip_path=false, course ID validated). Document Service requires the verified session cookie. UploadCourseAuthorizationInterceptor calls HttpCourseAuthorizationGatewayImpl, which posts {courseId} to DOCUMENT_UPLOAD_AUTH_URL (/internal/authorization/course) with the service bearer token and the original cookie. Tenant Service verifies service and user, resolves the course tenant and checks document:upload; it returns allowed, tenantId and userId. Do not trust client tenant headers. OPA's Kong plugin supplies request.http method/path/headers and optional verified consumer; approve the policy input and trusted identity propagation explicitly. Fail closed on denied, invalid, anonymous, cross-tenant or unavailable authorization.
+
+P06 should supply the approved route/policy commit and sandbox configuration. D03 will then exercise real HTTP through Gateway/OPA to upload, automatic publication, extraction, persisted pages, audit and safe ACK, including denial, outage and idempotency cases. M13/M14 remain PARTIAL until this evidence exists.
+
+LEGACY_MIGRATION_PROVENANCE_MISSING remains open for historical migration. A12 covers fail-closed runtime handling, not approval of historical data; no production backfill or readiness is asserted. D04–D10 remain LOCKED.
+
+Resource inventory: D03 target attempts d03-target-435c100b9d4049a399e2e4dc8ad27f34 and d03-target-9ada1684fcd24cdf82f544a4fcdc350a under the existing d03-redis-linux-native-v52 directory; owner D03/Codex, created 2026-12-15, KEEP pending approved cleanup. The latter Docker container remains Created and its named data volume is retained. Private ACL files are local only. Source: pinned official image and the D03 test harness. Existing 31-file disposition is unchanged.
 
 
 ## v5.1 historical acceptance review — PARTIAL
