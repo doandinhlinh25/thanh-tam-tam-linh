@@ -1,5 +1,27 @@
 # D03 MongoDB integration — disposition and evidence
 
+## v5.1 current acceptance review — PARTIAL
+
+Leader-approved reconstructed definitions: [baseline v5.1](d03-acceptance-baseline-v51.md). Current per-gate implementation, test, assertion, environment, SHA, limitation and remaining condition: [108-gate matrix](d03-acceptance-matrix-v51.tsv). The previous inventory below is historical and does not govern v5.1. Independent review is pending.
+
+| Group | PASS | PARTIAL | UNVERIFIED |
+|---|---:|---:|---:|
+| T | 27 | 4 | 0 |
+| ACL | 9 | 8 | 0 |
+| H | 3 | 4 | 0 |
+| A | 15 | 2 | 0 |
+| P | 2 | 15 | 3 |
+| M | 13 | 2 | 1 |
+| Total | 69 | 35 | 4 |
+
+The reconstructed baseline has 108 definitions; none are DEFINITION_MISSING. Historical original definitions remain unavailable. Redis deployment uses Linux in `infrastructure/sandbox/compose.yaml`; the Windows Cygwin tests do not establish Linux ACL/AOF behavior. Docker created the isolated Linux test container but its start/inspect requests timed out. No Linux test result is claimed. The real HTTP test uses an authorization stub; Gateway/OPA deployment integration remains unverified.
+
+A terminal Lua permission failure was reproduced on Redis: XADD succeeded before a denied dedup SET. The production script now checks both permissions before either write; the restricted-user regression verifies no orphan entry. This does not establish rollback for arbitrary Redis runtime failures. Targeted run: 12 passed, 0 failed/errors/skipped. Fix: `c39fccf8baa0188e371c214fa536a356f5f932bc`.
+
+Blockers: Linux Redis sandbox runtime; Gateway/OPA deployed integration; mandatory evidence gaps listed per row; `LEGACY_MIGRATION_PROVENANCE_MISSING`. Fresh install and synthetic verified legacy are distinct from historical migration. UNKNOWN remains fail-closed. Historical migration requires approved pre-cutover records linked to tenant/document/version/job and a verified migration procedure. D04–D10 remain LOCKED. No production access or acceptance is asserted.
+
+Resource inventory: `d03-redis-linux-acl-v51`, owner D03, created 2026-12-15 UTC, container `d03-redis-linux-acl-v51` and directory `tttl-workspace/d03-redis-linux-acl`; source local official Redis Linux image `redis@sha256:6ba19c50b56777f5c11c58eff8ddb69d0d5f27ba131cffb63f180ccfd43c66af`. Purpose isolated ACL/AOF acceptance tests on loopback port 16395. Status BLOCKED: create succeeded; start and inspect timed out. Last observed Created; current runtime state unverified. Preserve container and data pending approved cleanup. No clear credentials stored.
+
 Resource inventory: `D03-minio-native`, owner D03, created 2026-12-15 UTC, path `tttl-workspace/d03-minio-native`, source official MinIO Windows release `RELEASE.2025-12-20T04-58-37Z` (published SHA-256 `1e63ad6ff76cc9f9592e5f3bead3058024791b5c0a370338e0150e7eb9c8c1be`), purpose isolated loopback S3 integration tests. Status KEEP; retain test data until separately approved cleanup. No credentials are recorded here.
 
 Resource inventory: `D03-mongo-native-failover`, owner D03, created 2026-12-15 UTC, path `tttl-workspace/d03-mongo-native-failover`, source official MongoDB Windows Community 7.0.50 ZIP (published SHA-256 `7f38e36c17d83b3cdb41298c559c6cff5175ca2e984d3a6618ba4ff0262e9868`), purpose isolated loopback replica set failover tests. Status KEEP; retain test data until separately approved cleanup.
@@ -16,7 +38,7 @@ Native failover evidence: `MongoReplicaFailoverTest` starts three isolated Mongo
 
 `RedisAclPersistenceTest` uses an isolated Redis process, random test-only identities, a disabled default user, restricted producer/worker/publisher/operator roles, and AOF with `appendfsync always`. It restarts the process, verifies denied access, pending state, quarantine/DLQ entries and deduplication after replay, and ACKs the source entry. The production terminal publisher performs same-connection WAITAOF. Targeted result: 1 passed. This does not verify deployed ACL provisioning or Linux container persistence.
 
-Current working matrix: **0 PASS, 12 PARTIAL, 96 UNVERIFIED, 0 FAIL, 0 BLOCKED** (108). M16 moves to PARTIAL for the native three-node test; the original gate definition is still missing. The 92 explicitly missing definitions remain `DEFINITION_MISSING`; the 16 historical M mappings are not approved original definitions.
+Historical v5.0 working matrix: **0 PASS, 12 PARTIAL, 96 UNVERIFIED, 0 FAIL, 0 BLOCKED** (108). M16 moves to PARTIAL for the native three-node test; the original gate definition is still missing. The 92 explicitly missing definitions remain `DEFINITION_MISSING`; the 16 historical M mappings are not approved original definitions.
 
 Terminal network tests now drop the actual Redis `WAITAOF` response for both quarantine and DLQ, the MongoDB `update` response after DLQ confirmation, and the Redis `XACK` response after verified extraction. The tests independently inspect the stream, majority-visible confirmation and pending state; retrying the acknowledgment does not acknowledge a second time. `MongoCommitResponseLossTest`, `TerminalPublicationResponseLossTest` and `SafeExtractionAcknowledgerTest` passed 5 and 4 targeted cases respectively. This does not prove every possible network fault or external deployment configuration.
 
@@ -30,39 +52,39 @@ Baseline: 365ca45a34c609962f05836fb3ecd0b0118258b4. Evidence below is provisiona
 
 | Source file | Target path | Disposition | Reason / evidence |
 |---|---|---|---|
-| `infrastructure/sandbox/d03-compose.yaml` | Chưa port | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `infrastructure/sandbox/d03-redis-acl-init.sh` | Chưa port | ARCHIVE_ONLY | Giữ source làm tham chiếu; chưa tích hợp |
-| `infrastructure/sandbox/d03.env.example` | Chưa port | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/.env.example` | `services/document-service/.env.example` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/database/migrations/002_extracted_pages.sql` | Chưa port | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/database/migrations/003_extraction_message_audit.sql` | Chưa port | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/pom.xml` | `services/document-service/pom.xml` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/config/DocumentRedisConfiguration.java` | Chưa port | ARCHIVE_ONLY | Giữ source làm tham chiếu; chưa tích hợp |
-| `services/document-service/src/main/java/com/linh/document/constants/DocumentContract.java` | `services/document-service/src/main/java/com/linh/document/constants/DocumentContract.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/DocumentApplication.java` | `services/document-service/src/main/java/com/linh/document/DocumentApplication.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/repository/DocumentsRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/DocumentsRepository.java` | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/src/main/java/com/linh/document/repository/ExtractedPagesRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/ExtractedPagesRepository.java` | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | REIMPLEMENT_MONGODB | C01 partial source observation; decision classification, security audit and recovery remain incomplete |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/ExtractedPage.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/ExtractedPage.java` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessor.java` | REIMPLEMENT_MONGODB | v3.29 partial sandbox extraction through S3, PDFBox and fenced MongoDB pages; runtime, failure recovery and audit incomplete |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/ExtractionMessageDecisionService.java` | Chưa port | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractor.java` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/IPdfTextExtractor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/IPdfTextExtractor.java` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/main/java/com/linh/document/services/extraction/PdfExtractionException.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/PdfExtractionException.java` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisExtractionWorker.java` | `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisExtractionWorker.java` | ADAPT | v3.25 partial reservation entry point; listener, extraction, audit and ACK remain unimplemented |
-| `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisIngestionQueueImpl.java` | `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisIngestionQueueImpl.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/services/storage/IDocumentObjectStore.java` | `services/document-service/src/main/java/com/linh/document/services/storage/IDocumentObjectStore.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImpl.java` | `services/document-service/src/main/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImpl.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/java/com/linh/document/utils/IngestionJobIds.java` | `services/document-service/src/main/java/com/linh/document/utils/IngestionJobIds.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/main/resources/application.properties` | `services/document-service/src/main/resources/application.properties` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/test/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessorTest.java` | Chưa port | REIMPLEMENT_MONGODB | SQL cũ cần thay bằng MongoDB; kiểm tra target nếu có |
-| `services/document-service/src/test/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractorTest.java` | `services/document-service/src/test/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractorTest.java` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisExtractionWorkerTest.java` | `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisExtractionWorkerTest.java` | ADAPT | v3.25 MongoDB/Redis reservation tests; not full worker integration |
-| `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisIngestionQueueImplTest.java` | `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisIngestionQueueImplTest.java` | ADAPT | Cần đối chiếu main và tích hợp từng phần |
-| `services/document-service/src/test/resources/fonts/NotoSans.ttf` | `services/document-service/src/test/resources/fonts/NotoSans.ttf` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
-| `services/document-service/src/test/resources/fonts/OFL.txt` | `services/document-service/src/test/resources/fonts/OFL.txt` | REUSE | Đã port parser/fixture; đối chiếu mã trong worktree |
+| `infrastructure/sandbox/d03-compose.yaml` | `infrastructure/sandbox/compose.yaml` | ADAPT | Existing sandbox compose; D03 native fixtures used for acceptance |
+| `infrastructure/sandbox/d03-redis-acl-init.sh` | `infrastructure/sandbox` | ARCHIVE_ONLY | Legacy ACL initialization retained as reference; isolated ACL test provisions restricted users |
+| `infrastructure/sandbox/d03.env.example` | `infrastructure/sandbox/.env.example` | ADAPT | Sandbox variables retained without credentials |
+| `services/document-service/.env.example` | `services/document-service/.env.example` | ADAPT | Environment configuration retained; secrets supplied at runtime |
+| `services/document-service/database/migrations/002_extracted_pages.sql` | `services/document-service/src/main/java/com/linh/document/repository/ExtractedPagesRepository.java` | REIMPLEMENT_MONGODB | MongoDB pages and transaction tests replace SQL migration |
+| `services/document-service/database/migrations/003_extraction_message_audit.sql` | `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | REIMPLEMENT_MONGODB | MongoDB audit repository replaces SQL audit migration |
+| `services/document-service/pom.xml` | `services/document-service/pom.xml` | ADAPT | MongoDB runtime dependencies and test fixtures |
+| `services/document-service/src/main/java/com/linh/document/config/DocumentRedisConfiguration.java` | `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisIngestionQueueImpl.java` | ADAPT | Redis connection and publication handled by queue implementation; no direct configuration class port |
+| `services/document-service/src/main/java/com/linh/document/constants/DocumentContract.java` | `services/document-service/src/main/java/com/linh/document/constants/DocumentContract.java` | ADAPT | Existing public contract constants |
+| `services/document-service/src/main/java/com/linh/document/DocumentApplication.java` | `services/document-service/src/main/java/com/linh/document/DocumentApplication.java` | ADAPT | Existing application entry point |
+| `services/document-service/src/main/java/com/linh/document/repository/DocumentsRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/DocumentsRepository.java` | REIMPLEMENT_MONGODB | Durable registration and lifecycle fencing |
+| `services/document-service/src/main/java/com/linh/document/repository/ExtractedPagesRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/ExtractedPagesRepository.java` | REIMPLEMENT_MONGODB | Transactional page persistence |
+| `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | REIMPLEMENT_MONGODB | Durable source audit and terminal decisions |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/ExtractedPage.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/ExtractedPage.java` | REUSE | Page representation retained |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessor.java` | ADAPT | Runtime extraction and failure classification |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/ExtractionMessageDecisionService.java` | `services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java` | REIMPLEMENT_MONGODB | Decision behavior mapped to MongoDB audit and runtime worker |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractor.java` | REUSE | PDFBox implementation and fixtures |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/IPdfTextExtractor.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/IPdfTextExtractor.java` | REUSE | Extractor contract |
+| `services/document-service/src/main/java/com/linh/document/services/extraction/PdfExtractionException.java` | `services/document-service/src/main/java/com/linh/document/services/extraction/PdfExtractionException.java` | REUSE | Extraction failure contract |
+| `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisExtractionWorker.java` | `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisExtractionWorker.java` | ADAPT | Runtime worker with fenced reservation and acknowledgment |
+| `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisIngestionQueueImpl.java` | `services/document-service/src/main/java/com/linh/document/services/queue/impl/RedisIngestionQueueImpl.java` | ADAPT | Source publication with durability confirmation |
+| `services/document-service/src/main/java/com/linh/document/services/storage/IDocumentObjectStore.java` | `services/document-service/src/main/java/com/linh/document/services/storage/IDocumentObjectStore.java` | ADAPT | Storage abstraction retained |
+| `services/document-service/src/main/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImpl.java` | `services/document-service/src/main/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImpl.java` | ADAPT | S3 implementation used by MinIO integration |
+| `services/document-service/src/main/java/com/linh/document/utils/IngestionJobIds.java` | `services/document-service/src/main/java/com/linh/document/utils/IngestionJobIds.java` | ADAPT | Canonical job identity |
+| `services/document-service/src/main/resources/application.properties` | `services/document-service/src/main/resources/application.properties` | ADAPT | MongoDB and opt-in runtime configuration |
+| `services/document-service/src/test/java/com/linh/document/services/extraction/impl/DocumentExtractionProcessorTest.java` | `services/document-service/src/test/java/com/linh/document/services/extraction/impl/ExtractionCommitServiceTest.java` | REIMPLEMENT_MONGODB | Mongo transaction and extraction commit tests |
+| `services/document-service/src/test/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractorTest.java` | `services/document-service/src/test/java/com/linh/document/services/extraction/impl/PdfBoxTextExtractorTest.java` | REUSE | PDFBox text and page tests |
+| `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisExtractionWorkerTest.java` | `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisExtractionWorkerTest.java` | ADAPT | Real Redis and Mongo worker tests |
+| `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisIngestionQueueImplTest.java` | `services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisIngestionQueueImplTest.java` | ADAPT | Redis durability and connection tests |
+| `services/document-service/src/test/resources/fonts/NotoSans.ttf` | `services/document-service/src/test/resources/fonts/NotoSans.ttf` | REUSE | Vietnamese PDF fixture font |
+| `services/document-service/src/test/resources/fonts/OFL.txt` | `services/document-service/src/test/resources/fonts/OFL.txt` | REUSE | Fixture font license |
 
-## Mandatory gate inventory
+## Historical gate inventory (before v5.1 reconstructed baseline)
 
 Specific requirements must be mapped to assertions before acceptance. PARTIAL entries cite limited evidence; targeted tests do not establish complete gates.
 
