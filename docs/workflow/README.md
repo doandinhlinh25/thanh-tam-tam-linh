@@ -1,25 +1,25 @@
 # Project skills workflow
 
-Six Codex skills under [`.agents/skills/`](../../.agents/skills/README.md) split work into stages. Each stage has one job, writes its artifact to `docs/`, and stops for the user to choose the next step.
+Six Codex skills under [`.agents/skills/`](../../.agents/skills/README.md) split work into stages. For scope the user has authorized, continue through `SCOUT → BRAINSTORM → PLAN → COOK → TEST → REVIEW → COMMIT → INTEGRATE → PUSH → VERIFY` without pausing for another stage approval. Every mandatory test, independent review, security gate, and branch protection rule still applies.
 
 ```text
- $scout ──► $brainstorm ──► $plan ──► $cook ──► $test ──► $review
- (read)     (decide)        (approve)  (edit)    (verify)  (decide)
-    ▲            │  skip if agreed ▲      ▲         │ FAIL     │ REQUEST CHANGES
-    └─ stale ────┘─────────────────┘      └─────────┴──────────┘
-                                                               │ APPROVE
-                                                               ▼
-                                          accepted → commit/PR only if authorized
+ $scout ──► $brainstorm ──► $plan ──► $cook ──► $test ──► $review ──► commit
+    ▲            │              │       ▲          │          │           │
+    └── stale ───┘              └─ authorized ─────┘          │           ▼
+                                       scope                   │      integrate
+                                       FAIL ◄──────────────────┘           │
+                                   fix and retest                           ▼
+                                                          push → verify → next feature
 ```
 
 | Skill | Writes code? | Main artifact | Gate before the next stage |
 | --- | --- | --- | --- |
-| `$scout` | No | `docs/reports/YYYY-MM-DD/<task-id>-scout.md` | User chooses the next stage |
-| `$brainstorm` | No | `docs/reports/YYYY-MM-DD/<task-id>-brainstorm.md` | User approves a direction |
-| `$plan` | No | `docs/plans/YYYY-MM-DD/<short-task-name>.md` | Plan `Status: APPROVED` |
-| `$cook` | Yes | Code plus a Cook section in the handoff | All tasks done or reported as outstanding |
-| `$test` | Tests only, when authorized | `docs/reports/YYYY-MM-DD/<task-id>-test.md` | `PASS` or `PARTIAL` |
-| `$review` | No | `docs/reports/YYYY-MM-DD/<task-id>-review.md` | `APPROVE` |
+| `$scout` | No | `docs/reports/YYYY-MM-DD/<task-id>-scout.md` | Findings are current and scope is clear |
+| `$brainstorm` | No | `docs/reports/YYYY-MM-DD/<task-id>-brainstorm.md` | Required decisions are resolved within user authorization |
+| `$plan` | No | `docs/plans/YYYY-MM-DD/<short-task-name>.md` | Scope, dependencies and acceptance checks are actionable |
+| `$cook` | Yes | Code plus a Cook section in the handoff | Planned work is implemented or explicitly blocked |
+| `$test` | Tests only, when authorized | `docs/reports/YYYY-MM-DD/<task-id>-test.md` | Required checks pass; partial results cannot be pushed |
+| `$review` | No | `docs/reports/YYYY-MM-DD/<task-id>-review.md` | Required independent review approves the exact candidate |
 
 `task-id` is `YYYY-MM-DD-<short-slug>`, using the date the task starts. All stages share one living handoff at `docs/handoffs/<task-id>.md`. Directories are created on first use.
 
@@ -43,7 +43,7 @@ $test docs/plans/2026-10-23/course-roles.md
 $review the current branch against docs/plans/2026-10-23/course-roles.md
 ```
 
-Manual mode: invoke each skill yourself. Guided mode: each skill ends by listing what it did, its artifacts, any blockers, a recommended next step, and the valid options. It never starts the next stage on its own.
+Manual mode: invoke each skill yourself. Guided mode: each stage records its work, artifacts, blockers and next action, then continues automatically when the request authorizes the remaining stages. Stop only for an out-of-scope decision, an actual blocker with no independent work, or a required external approval such as PR review.
 
 ## Choosing a path
 
@@ -67,9 +67,11 @@ The following always require explicit user authorization:
 - Destructive file or data operations
 - Migrations on real data
 - Deploys or publishing
-- Push, merge, or history rewrites
+- Push or merge unless authorized by the task or the standing `ONE FEATURE — ONE COMMIT — PUSH TO MAIN` policy. Such authorization never permits force push or history rewrite.
 - Auth, security, or secrets changes beyond the approved scope
 - New paid services or operationally significant dependencies
 - Substantial scope expansion
+
+For each eligible feature, create one coherent commit, integrate only that feature and verified dependencies onto the freshly fetched `main`, rerun required candidate checks, and push non-force. If branch protection requires a pull request, use the protected process and wait for its required approvals and CI. Verify the remote main SHA and CI before advancing to a dependent feature. A partial feature, failed mandatory check, unresolved security finding, or incomplete required review is not pushable. Feature delivery does not imply package acceptance.
 
 Never put secrets in reports or handoffs.
