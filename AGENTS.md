@@ -8,6 +8,7 @@
 - For other non-trivial work (backend, infrastructure, bug fixes, refactors, investigations), use the stage skills `scout → brainstorm → plan → cook → test → review` described in the [workflow guide](docs/workflow/README.md). Continue automatically through the stages authorized by the request; retain every mandatory quality gate. `cook` requires an approved plan, and a fully specified, explicitly authorized execution request may serve as that plan.
 - The [skill index](.agents/skills/README.md) maps tasks to project skills and explains Codex discovery. Existing coding conventions under `docs/development/` govern Node services.
 
+
 ## One Feature — One Commit
 
 This policy applies to subsequent work across project branches, worktrees, Platform, DATA, Model AI, Retrieval, and participating agents. Implement, verify, and locally commit each independent feature separately without waiting for the entire task to finish. A local commit is not independent review or acceptance.
