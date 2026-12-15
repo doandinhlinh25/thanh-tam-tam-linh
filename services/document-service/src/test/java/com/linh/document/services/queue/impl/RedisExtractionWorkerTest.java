@@ -922,9 +922,23 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                 .find(new Document("_id", job)).first().getInteger("attemptCount"));
 
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        var scheduler = recovery.taskScheduler();
+        scheduler.initialize();
+        var scheduled = scheduler.scheduleWithFixedDelay(recovery::scan, java.time.Duration.ofSeconds(1));
+        try {
+            Thread.sleep(3200L);
+        } finally {
+            scheduled.cancel(false);
+            scheduler.shutdown();
+        }
+        long deliveriesDuringWait = redis.opsForStream().pending(stream, group, Range.unbounded(), 1)
+                .get(0).getTotalDeliveryCount() - pending.get(0).getTotalDeliveryCount();
+        assertTrue(deliveriesDuringWait >= 2 && deliveriesDuringWait <= 4, "Recovery must poll at a bounded rate");
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
         mongo.getCollection(DocumentsRepository.DOCUMENTS).insertOne(new Document("_id", id).append("tenantId", tenant)
                 .append("documentVersion", 1).append("status", "QUEUED"));
-        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
         recovery.scan();
         assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                 .find(new Document("_id", job)).first().getInteger("attemptCount"));
