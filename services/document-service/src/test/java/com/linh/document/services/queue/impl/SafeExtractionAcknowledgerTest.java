@@ -3,6 +3,7 @@ package com.linh.document.services.queue.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +16,7 @@ import com.linh.document.utils.IngestionJobIds;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
@@ -68,7 +70,7 @@ class SafeExtractionAcknowledgerTest {
     }
 
     @Test
-    void sourceRemainsPendingUntilMatchingCommittedPagesAndAuditAreDurable() {
+    void sourceRemainsPendingUntilMatchingCommittedPagesAndAuditAreDurable() throws Exception {
         String suffix = UUID.randomUUID().toString();
         String tenant = "ack-" + suffix;
         String document = suffix;
@@ -123,8 +125,22 @@ class SafeExtractionAcknowledgerTest {
                 new Document("$set", new Document("decision", "EXTRACTION_COMMITTED").append("verification", "VERIFIED")
                         .append("reservationId", attempt).append("ownerId", owner).append("fencingToken", 1L)));
 
-        listener.onMessage(message);
-        assertEquals(0, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(Integer.parseInt(System.getenv("P03_REDIS_PORT")), "XACK")) {
+            var proxied = new LettuceConnectionFactory(new org.springframework.data.redis.connection.RedisStandaloneConfiguration("127.0.0.1", proxy.port()),
+                    LettuceClientConfiguration.builder().clientOptions(io.lettuce.core.ClientOptions.builder().autoReconnect(false).build()).build());
+            proxied.setShareNativeConnection(false);
+            proxied.afterPropertiesSet();
+            try {
+                var proxyRedis = new StringRedisTemplate(proxied);
+                proxyRedis.afterPropertiesSet();
+                var uncertainAck = new SafeExtractionAcknowledger(proxyRedis, audits, mapper);
+                proxy.arm();
+                assertThrows(RuntimeException.class, () -> uncertainAck.acknowledgeCommitted(message, group));
+                assertTrue(proxy.droppedSignal().await(10, TimeUnit.SECONDS));
+                assertEquals(0, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+                assertFalse(acknowledger.acknowledgeCommitted(message, group));
+            } finally { proxied.destroy(); }
+        }
     }
 
     @Test

@@ -30,7 +30,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 
 /** Network response-loss fixture using a loopback-only proxy and isolated MongoDB database. */
-class MongoCommitResponseLossTest {
+public class MongoCommitResponseLossTest {
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
     private static final int HEADER_BYTES = 4;
 
@@ -142,22 +142,31 @@ class MongoCommitResponseLossTest {
         }
     }
 
-    private static final class ResponseDroppingProxy implements AutoCloseable {
+    /** Test-only loopback proxy that drops a selected MongoDB command response after the server replies. */
+    public static final class ResponseDroppingProxy implements AutoCloseable {
         private final ServerSocket server;
         private final int targetPort;
         private final java.util.concurrent.ExecutorService executor = Executors.newCachedThreadPool();
         private final List<Socket> sockets = new CopyOnWriteArrayList<>();
         private final AtomicBoolean armed = new AtomicBoolean();
         private final CountDownLatch dropped = new CountDownLatch(1);
+        private volatile String command = "commitTransaction";
 
-        ResponseDroppingProxy(int targetPort) throws Exception {
+        /** @param targetPort loopback MongoDB port */
+        public ResponseDroppingProxy(int targetPort) throws Exception {
             this.targetPort = targetPort;
             server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
             executor.submit(this::accept);
         }
 
-        int port() { return server.getLocalPort(); }
-        void arm() { armed.set(true); }
+        /** @return loopback proxy port */
+        public int port() { return server.getLocalPort(); }
+        /** Drop the next commit response. */
+        public void arm() { armCommand("commitTransaction"); }
+        /** @param name exact MongoDB command name to drop */
+        public void armCommand(String name) { command = name; armed.set(true); }
+        /** @return signal that a server response was dropped */
+        public CountDownLatch droppedSignal() { return dropped; }
 
         private void accept() {
             while (!server.isClosed()) {
@@ -182,7 +191,7 @@ class MongoCommitResponseLossTest {
                     byte[] request = frame(requests);
                     toServer.write(request); toServer.flush();
                     byte[] response = frame(replies);
-                    if (armed.get() && new String(request, StandardCharsets.ISO_8859_1).contains("commitTransaction")
+                    if (armed.get() && isCommand(request, command)
                             && armed.compareAndSet(true, false)) {
                         dropped.countDown();
                         return;
@@ -190,6 +199,15 @@ class MongoCommitResponseLossTest {
                     toClient.write(response); toClient.flush();
                 }
             } catch (Exception ignored) { /* Connections can close normally when the test ends or a response is dropped. */ }
+        }
+
+        private boolean isCommand(byte[] request, String name) {
+            // OP_MSG starts with flags, a kind-0 section and a BSON document whose first key is the command.
+            if (request.length < 27 || ByteBuffer.wrap(request, 12, 4).order(ByteOrder.LITTLE_ENDIAN).getInt() != 2013
+                    || request[20] != 0) return false;
+            int end = 26;
+            while (end < request.length && request[end] != 0) end++;
+            return end < request.length && name.equals(new String(request, 26, end - 26, StandardCharsets.UTF_8));
         }
 
         private byte[] frame(InputStream input) throws Exception {
