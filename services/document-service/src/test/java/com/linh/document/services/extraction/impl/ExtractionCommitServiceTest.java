@@ -2,13 +2,16 @@ package com.linh.document.services.extraction.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.linh.document.repository.ExtractedPagesRepository;
 import com.linh.document.services.extraction.ExtractedPage;
+import com.mongodb.MongoWriteException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.bson.Document;
 import org.junit.jupiter.api.AfterAll;
@@ -22,6 +25,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Integration tests trên replica set riêng, sử dụng dữ liệu tổng hợp. */
 class ExtractionCommitServiceTest {
+    private static final Set<Integer> BSON_OBJECT_TOO_LARGE_ERROR_CODES = Set.of(10334, 17419, 17420);
+    private static final String PROCESSING_STATUS = "PROCESSING";
+    private static final String WORKER_ID = "worker-a";
+    private static final long INITIAL_FENCING_TOKEN = 1L;
     private static SimpleMongoClientDatabaseFactory factory;
     private static MongoTemplate mongo;
     private static ExtractionCommitService service;
@@ -63,6 +70,18 @@ class ExtractionCommitServiceTest {
         return id;
     }
 
+    private static boolean hasMongoWriteErrorCode(Throwable failure, Set<Integer> errorCodes) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof MongoWriteException mongoWriteException
+                    && errorCodes.contains(mongoWriteException.getError().getCode())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
 
     @Test
     void multiplePagesMayExceedOneBsonDocumentInTotal() {
@@ -89,17 +108,22 @@ class ExtractionCommitServiceTest {
                 .append("documentVersion", 1).append("pageNumber", 1).append("extractedText", "previous");
         mongo.getCollection("extracted_pages").insertOne(page);
 
-        assertThrows(RuntimeException.class, () -> service.commitSourceBound("tenant-a", id, 1, id,
+        RuntimeException failure = assertThrows(RuntimeException.class, () -> service.commitSourceBound("tenant-a", id, 1, id,
                 "token-a" + id, "worker-a", 1,
                 List.of(new ExtractedPage(1, "replacement"), new ExtractedPage(2, oversized))));
+        assertTrue(hasMongoWriteErrorCode(failure, BSON_OBJECT_TOO_LARGE_ERROR_CODES), failure.toString());
 
         Document saved = mongo.getCollection("extracted_pages").find(new Document("documentId", id)).first();
         assertEquals("previous", saved.getString("extractedText"));
         assertEquals(1, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
         Document attempt = mongo.getCollection("extraction_message_attempts").find(new Document("_id", id)).first();
-        assertEquals("PROCESSING", attempt.getString("state"));
-        assertEquals(1L, attempt.getLong("fencingToken"));
-        assertEquals("worker-a", attempt.getString("ownerId"));
+        assertEquals(PROCESSING_STATUS, attempt.getString("state"));
+        assertEquals(INITIAL_FENCING_TOKEN, attempt.getLong("fencingToken"));
+        assertEquals(WORKER_ID, attempt.getString("ownerId"));
+        Document job = mongo.getCollection("ingestion_jobs").find(new Document("_id", id)).first();
+        assertEquals(PROCESSING_STATUS, job.getString("status"));
+        assertEquals(WORKER_ID, job.getString("ownerId"));
+        assertEquals(INITIAL_FENCING_TOKEN, job.getLong("fencingToken"));
         assertEquals(null, mongo.getCollection("documents").find(new Document("_id", id)).first().get("pageCount"));
         assertEquals(0, mongo.getCollection("extraction_message_audit").countDocuments(new Document("documentId", id)));
     }
@@ -115,15 +139,16 @@ class ExtractionCommitServiceTest {
                 new Document("_id", id), new Document("$set", new Document("metadata", metadata))));
 
         String oversized = "m".repeat(maximum);
-        assertThrows(RuntimeException.class, () -> transactions.executeWithoutResult(status -> {
+        RuntimeException failure = assertThrows(RuntimeException.class, () -> transactions.executeWithoutResult(status -> {
             mongo.getCollection("documents").updateOne(new Document("_id", id),
                     new Document("$set", new Document("status", "DELETING")));
             mongo.getCollection("documents").updateOne(new Document("_id", id),
                     new Document("$set", new Document("metadata", oversized)));
         }));
+        assertTrue(hasMongoWriteErrorCode(failure, BSON_OBJECT_TOO_LARGE_ERROR_CODES), failure.toString());
         Document saved = mongo.getCollection("documents").find(new Document("_id", id)).first();
         assertEquals("PROCESSING", saved.getString("status"));
-        assertEquals(metadata.length(), saved.getString("metadata").length());
+        assertEquals(metadata, saved.getString("metadata"));
         assertEquals("PROCESSING", mongo.getCollection("extraction_message_attempts")
                 .find(new Document("_id", id)).first().getString("state"));
     }
