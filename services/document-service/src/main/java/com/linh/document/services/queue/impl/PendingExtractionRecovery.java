@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.repository.ExtractionAttemptsRepository;
+import com.linh.document.utils.IngestionJobIds;
 import java.util.UUID;
 import java.math.BigInteger;
 import org.bson.Document;
@@ -46,6 +47,7 @@ class PendingExtractionRecovery {
     private final ObjectMapper mapper = new ObjectMapper();
     private final RedisExtractionStreamListener listener;
     private final Consumer consumer;
+    private final String group;
     private final int batchSize;
     private final long minIdleMs;
     private String cursor;
@@ -64,6 +66,7 @@ class PendingExtractionRecovery {
         this.mongo = mongo;
         this.listener = new RedisExtractionStreamListener(worker, processor, group, owner + ":" + UUID.randomUUID());
         this.consumer = Consumer.from(group, owner);
+        this.group = group;
         this.batchSize = batchSize;
         this.minIdleMs = minIdleMs;
     }
@@ -123,21 +126,42 @@ class PendingExtractionRecovery {
     private boolean eligible(MapRecord<String, String, String> message) {
         try {
             JsonNode event = mapper.readTree(message.getValue().get("payload"));
-            if (event == null || event.path("eventVersion").asInt() != PREPARED_EVENT_VERSION
+            if (event == null || !event.isObject() || !DocumentContract.INGEST_EVENT.equals(event.path("event").asText())
+                    || !event.path("eventVersion").isIntegralNumber() || !event.path("eventVersion").canConvertToInt()
                     || !event.path("documentVersion").isInt()) return false;
+            int eventVersion = event.path("eventVersion").asInt();
+            if (eventVersion != DocumentContract.EVENT_VERSION && eventVersion != PREPARED_EVENT_VERSION) return false;
             String job = event.path("jobId").asText();
             String tenant = event.path("tenantId").asText();
             String document = event.path("documentId").asText();
-            String attempt = event.path("attemptId").asText();
             int version = event.path("documentVersion").asInt();
+            if (tenant.isBlank() || document.isBlank() || version <= 0 || !IngestionJobIds.forIdentity(document, version).equals(job)) {
+                return false;
+            }
             Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
-                    .append("documentVersion", version).append("preparedAttemptId", attempt);
+                    .append("documentVersion", version);
+            String attempt = null;
+            if (eventVersion == PREPARED_EVENT_VERSION) {
+                if (!event.path("attemptId").isTextual() || event.path("attemptId").asText().isBlank()) return false;
+                attempt = event.path("attemptId").asText();
+                identity.append("preparedAttemptId", attempt);
+            }
             Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document(identity)
                     .append("registration", "D03_REGISTERED")
                     .append("state", new Document("$in", List.of("REGISTERED", "RETRY_WAIT")))).first();
             if (ledger == null) return false;
-            return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document(identity)
-                    .append("retryPublicationId", attempt).append("retryPublicationState", "CONFIRMED")).first() != null;
+            if (eventVersion == PREPARED_EVENT_VERSION) {
+                return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document(identity)
+                        .append("retryPublicationId", attempt).append("retryPublicationState", "CONFIRMED")).first() != null;
+            }
+            Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group)
+                    .append("messageId", message.getId().getValue());
+            Document unresolved = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)
+                    .append("tenantId", tenant).append("documentId", document).append("documentVersion", version)
+                    .append("jobId", job).append("decision", "OBSERVED")
+                    .append("classification", new Document("$in", List.of("DOCUMENT_MISSING", "FUTURE_DOCUMENT_VERSION",
+                            "DOCUMENT_DELETING", "DOCUMENT_STATE_UNKNOWN")))).first();
+            return unresolved != null;
         } catch (RuntimeException | java.io.IOException error) {
             LOGGER.warn("Pending extraction identity needs reconciliation: {}", error.getClass().getSimpleName());
             return false;
