@@ -1,6 +1,6 @@
 # D03 MongoDB integration — disposition and evidence
 
-## v5.3 acceptance review — PARTIAL
+## v5.5 acceptance review — PARTIAL
 
 Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-gate matrix](d03-acceptance-matrix-v51.tsv). This is implementation evidence for independent review.
 
@@ -10,13 +10,17 @@ Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-g
 | ACL | 17 | 0 | 0 |
 | H | 7 | 0 | 0 |
 | A | 17 | 0 | 0 |
-| P | 19 | 1 | 0 |
+| P | 20 | 0 | 0 |
 | M | 14 | 2 | 0 |
-| Total | 105 | 3 | 0 |
+| Total | 106 | 2 | 0 |
 
 ACL04: DEC-25 separates the source worker from the terminal publisher. Real Linux Redis and MongoDB tests verify the worker's durable intent, the publisher's confirmed write, denied direct terminal access and safe ACK; see 3e869886590f48b689a7c535e0710e0924b102af and f5894c517e32e2f9639bb81680cf84d39670b725. Restart ACL evidence remains in the existing Linux suite.
 
-P02: be100500c7b1d7acb10ad2eb4073a733584ff9d0 pins an isolated D03 target to the official Redis 8.4.4 Linux image index 43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b. Image pull, digest inspection and Compose configuration validation succeeded. Docker Desktop stalled during network creation and, on the isolated retry, left the container Created; the target did not start. Native Linux candidate tests do not prove the shared compose target (still 7.4) or the container runtime. Platform owner: restore Docker networking/start, run verify_d03_target.py with D03_REDIS_TARGET_ROOT set to an approved isolated directory, and approve adoption of the D03 target in the shared deployment configuration if required. Do not upgrade unrelated services or historical volumes.
+The P02 candidate has been verified on the standalone D03 target. Platform v1.5 recovered Docker Engine, and a fresh run of the unmodified verifier on bb3070e completed with exit code 0. The exact output was `PASS target=d03-target-c25a44cf9feb4682813d7174c0023ebf; ACL and AOF retained after restart`.
+
+The image is Redis 8.4.4 Linux/amd64 at `sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b`. Container logs recorded version 8.4.4 and AOF loading after restart. The verifier ran the production Lua twice, checked one DLQ entry, confirmed WAITAOF on the same connection, checked denied commands and retained ACL/stream data after restart. Container configuration confirms AOF with appendfsync always, a read-only ACL mount and loopback-only port binding. The general shared compose still uses Redis 7.4; the verified D03 target is the separate `d03-redis.compose.yaml` and must be selected explicitly.
+
+The Platform verifier fixture `d03-target-9f71501276df400b8c23c19ddb35df8e` and the D03 rerun fixture `d03-target-c25a44cf9feb4682813d7174c0023ebf` are stopped. Their named volumes, networks and private ACL files remain for independent review. Platform and D03 should assess removal of those exact resources after review. The older `d03-target-9ada1684fcd24cdf82f544a4fcdc350a` is a failed attempt with an obsolete ACL and is a cleanup candidate once Platform confirms ownership. The failed `d03-target-cce5de08a06e4ca58365c8cdec2d565e` has only a private ACL file. No resources were deleted. The Platform VHDX backup remains KEEP until the incident and data integrity review are complete.
 
 P17: 4e4c04fdfc27ac01efa4981c48ba02711158d71c intercepts the Linux Redis incremental AOF fsync/fdatasync syscall at entry after file growth, then kills only the test child. The test verifies pending source state, durable MongoDB intent, no early ACK, reconciliation and one terminal entry. It complements real WAITAOF response-loss evidence (0088987). A process crash retains kernel page cache; host power loss and guaranteed byte loss are not established.
 
