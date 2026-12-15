@@ -804,3 +804,5 @@ Cleanup on 2026-12-15 removed the D03-only Created container `52d71cc56f751f54fc
 The task-owned `d03-v55-final-regression` MongoDB and Redis data directories were removed after checking no matching processes were running and no reparse points existed. Their logical file sizes were 652,103,827 and 50,058 bytes respectively. Docker volume space was not measured. Other resources with unverified ownership were left untouched.
 
 `LEGACY_MIGRATION_PROVENANCE_MISSING` remains open. UNKNOWN remains fail-closed. Fresh-install and synthetic verified-legacy evidence do not establish historical migration readiness. Status remains `D03_MAIN_MONGODB_INTEGRATION_IN_PROGRESS`.
+
+Redundant D03 v53 bundles d03-v53-0d1226d.bundle and d03-v53-bb3070e.bundle were removed after checksum and ancestry verification against the retained complete fd27d9d bundle. Their historical manifests and regression evidence remain available. The retained bundle SHA-256 is 84bec507402fafd6ed41a0d3372844f61ebc8fa4cef88a96d713ca1de93002b3.
