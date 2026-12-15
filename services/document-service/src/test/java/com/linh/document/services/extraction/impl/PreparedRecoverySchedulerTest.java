@@ -56,16 +56,30 @@ class PreparedRecoverySchedulerTest {
             return batch;
         });
         when(processor.recoverPrepared(first)).thenThrow(new IllegalStateException("unavailable"));
-        when(processor.recoverPrepared(second)).thenReturn(DocumentExtractionProcessor.RecoveryState.FENCED_FOR_RETRY);
+        when(processor.recoverPrepared(second)).thenReturn(DocumentExtractionProcessor.RecoveryState.FENCED_FOR_RETRY)
+                .thenReturn(DocumentExtractionProcessor.RecoveryState.CURRENT_OUTCOME_UNKNOWN);
         PreparedRecoveryScheduler scheduler = new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 1000, 1);
 
-        scheduler.scan();
-        scheduler.scan();
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PreparedRecoveryScheduler.class);
+        var warnings = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        warnings.start();
+        logger.addAppender(warnings);
+        try {
+            scheduler.scan();
+            scheduler.scan();
+            scheduler.scan();
+        } finally {
+            logger.detachAppender(warnings);
+            warnings.stop();
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(warnings.list.stream().anyMatch(event ->
+                event.getLevel() == ch.qos.logback.classic.Level.WARN
+                        && event.getFormattedMessage().contains("remains unresolved")));
 
         verify(processor).recoverPrepared(first);
-        verify(processor).recoverPrepared(second);
+        verify(processor, times(2)).recoverPrepared(second);
         org.mockito.ArgumentCaptor<Bson> queries = org.mockito.ArgumentCaptor.forClass(Bson.class);
-        verify(collection, times(2)).find(queries.capture());
+        verify(collection, times(3)).find(queries.capture());
         org.junit.jupiter.api.Assertions.assertEquals(new Document("$gt", "a"),
                 ((Document) queries.getAllValues().get(1)).get("_id"));
     }
