@@ -97,6 +97,35 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
     }
 
+    @Test void pendingRecoveryRetriesInitialDeliveryAfterDocumentBecomesQueued() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "initial-race-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "UPLOADED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "UPLOADED")));
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(stream, group, message, payload, owner, reservation));
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
     @org.junit.jupiter.api.BeforeAll
     static void startNativeMinio() throws Exception {
         NativeMinioFixture.start();

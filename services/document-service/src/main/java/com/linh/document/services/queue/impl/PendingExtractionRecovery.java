@@ -184,8 +184,16 @@ class PendingExtractionRecovery {
                     .append("tenantId", tenant).append("documentId", document).append("documentVersion", version)
                     .append("jobId", job).append("decision", "OBSERVED")
                     .append("classification", new Document("$in", List.of("DOCUMENT_MISSING", "FUTURE_DOCUMENT_VERSION",
-                            "DOCUMENT_DELETING", "DOCUMENT_STATE_UNKNOWN")))).first();
-            return unresolved != null;
+                            "DOCUMENT_DELETING", "DOCUMENT_STATE_UNKNOWN", "DOCUMENT_PRESENT")))).first();
+            if (unresolved == null) return false;
+            if ("DOCUMENT_PRESENT".equals(unresolved.getString("classification"))) {
+                // Initial publication can arrive before markQueued. Retry only after both projections are queued.
+                Document queued = new Document("tenantId", tenant).append("documentVersion", version).append("status", "QUEUED");
+                return mongo.getCollection(DocumentsRepository.DOCUMENTS).find(new Document(queued).append("_id", document)).first() != null
+                        && mongo.getCollection(DocumentsRepository.JOBS).find(new Document(queued).append("_id", job)
+                                .append("documentId", document)).first() != null;
+            }
+            return true;
         } catch (RuntimeException | java.io.IOException error) {
             LOGGER.warn("Pending extraction identity needs reconciliation: {}", error.getClass().getSimpleName());
             return false;
