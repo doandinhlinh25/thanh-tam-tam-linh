@@ -92,6 +92,7 @@ public final class WorkerRestartProbe {
             context.registerBean(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class, () -> processor);
             context.registerBean(com.linh.document.services.extraction.impl.PreparedAttemptService.class,
                     () -> new com.linh.document.services.extraction.impl.PreparedAttemptService(mongo, transactions));
+            context.registerBean(com.linh.document.services.extraction.impl.ExtractionReservationService.class, () -> reservations);
             context.register(Class.forName("com.linh.document.services.extraction.impl.PreparedRecoveryScheduler"));
             context.refresh();
             long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();

@@ -221,6 +221,7 @@ class AutomaticStorageRetryIntegrationTest {
                 runtime.registerBean(MongoTemplate.class, () -> mongo);
                 runtime.registerBean(DocumentExtractionProcessor.class, () -> processor);
                 runtime.registerBean(PreparedAttemptService.class, () -> new PreparedAttemptService(mongo, transactions));
+                runtime.registerBean(ExtractionReservationService.class, () -> reservations);
                 runtime.registerBean(PreparedRetryPublisher.class, () -> retryPublisher);
                 runtime.registerBean(StringRedisTemplate.class, () -> redis);
                 runtime.registerBean(RedisExtractionWorker.class, () -> worker);

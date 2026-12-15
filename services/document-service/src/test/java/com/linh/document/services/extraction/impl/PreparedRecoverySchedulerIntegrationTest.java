@@ -80,6 +80,7 @@ class PreparedRecoverySchedulerIntegrationTest {
                     .withBean(MongoTemplate.class, () -> mongo)
                     .withBean(DocumentExtractionProcessor.class, () -> processor)
                     .withBean(PreparedAttemptService.class, () -> preparedService)
+                    .withBean(ExtractionReservationService.class, () -> reservations)
                     .withPropertyValues("document.extraction.recovery.enabled=true", "document.extraction.recovery.delay-ms=1000")
                     .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertNotNull(
                             mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getString("preparedAttemptId"))));
@@ -140,6 +141,7 @@ class PreparedRecoverySchedulerIntegrationTest {
                     .withBean(MongoTemplate.class, () -> mongo)
                     .withBean(DocumentExtractionProcessor.class, () -> processor)
                     .withBean(PreparedAttemptService.class, () -> new PreparedAttemptService(mongo, transactions))
+                    .withBean(ExtractionReservationService.class, () -> reservations)
                     .withPropertyValues("document.extraction.recovery.enabled=true", "document.extraction.recovery.delay-ms=1000")
                     .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertEquals("FENCED",
                             mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getString("commitPhase"))));
