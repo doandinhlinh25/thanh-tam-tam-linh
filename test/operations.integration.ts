@@ -288,6 +288,17 @@ test("activity API isolates tenant history, filters literal actions and exports 
   const migration = await import("../scripts/activity-audit-migrate.mjs");
   assert.equal((await migration.migrateActivity(tenantDb.db!, true)).ready, true);
   assert.equal((await migration.migrateActivity(tenantDb.db!)).ready, true);
+  await tenantDb.db!.command({ collMod: "tenant_audit_logs", index: { name: "activity_actor_time", hidden: true } });
+  try { await assert.rejects(migration.migrateActivity(tenantDb.db!), /mismatch/); }
+  finally { await tenantDb.db!.command({ collMod: "tenant_audit_logs", index: { name: "activity_actor_time", hidden: false } }); }
+  await tenantDb.collection("tenant_audit_logs").dropIndex("activity_actor_time");
+  await tenantDb.collection("tenant_audit_logs").createIndex({ tenantId: 1, userId: 1, createdAt: -1, _id: -1 },
+    { name: "activity_actor_time", partialFilterExpression: { version: 2 } });
+  try { await assert.rejects(migration.migrateActivity(tenantDb.db!), /mismatch/); }
+  finally {
+    await tenantDb.collection("tenant_audit_logs").dropIndex("activity_actor_time");
+    await migration.migrateActivity(tenantDb.db!, true);
+  }
 });
 
 test("activity events commit atomically with course operations and remain readable after course deletion", async () => {

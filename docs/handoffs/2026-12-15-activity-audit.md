@@ -69,3 +69,14 @@ Disable reads for rollback, retain history. See test/review report for evidence.
 User subsequently authorized commit/push, PR creation into main, review and
 fixes pushed to the same feature branch. Preserve frontend and unrelated work;
 no merge, real-data migration or deployment requested.
+
+## PR46 review follow-up
+
+Initial commit92619ff pushed and PR46 opened into main. Native reproduction found
+migration accepted hidden/partial indexes as ready. Fixed index option validation;
+3 unit/contract +3 native activity checks and typecheck pass. Full npm test/build
+rerun137 passed. Initial CI: Gateway passed; Auth Java dependency fetch
+hit Maven Central429; Operations failed an unchanged public Tenant/Course timeout
+reason test authored by Thanh-xyz. That unrelated boundary was not modified or
+bypassed. See docs/reports/2026-12-15/2026-12-15-pr46-review-fix.md. Check new-head
+CI after pushing the fix; no merge or frontend change.

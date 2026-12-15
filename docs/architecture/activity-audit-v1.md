@@ -78,6 +78,9 @@ node scripts/activity-audit-migrate.mjs --apply
 
 Migration only adds named tenant/time, actor/time and course/time indexes. It
 rejects a mismatched existing index definition and never rewrites legacy rows.
+Hidden, sparse, partial, TTL or non-simple-collation variants are not considered
+ready substitutes. Migration reports the mismatch rather than dropping/unhiding
+an existing production index; an operator must resolve the definition explicitly.
 Mongoose's existing autoIndex deployment behavior remains as configured; operators
 should run migrations explicitly under their normal production index policy.
 Set ACTIVITY_AUDIT_ENABLED=true to enable reads after verification. The flag does
