@@ -33,12 +33,12 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Static routing and topology checks
-        run: node --test test/gateway-auth-config.test.js
+        run: node --test test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
       - name: Docker and TLS prerequisites
         run: |
           npm run gateway:auth:check
           openssl version
-      - name: Real Kong Auth HTTPS and fault integration
+      - name: Real Kong Auth and Tenant HTTPS and fault integration
         run: |
           mkdir -p .test-data/ci-gateway-auth
           git rev-parse HEAD > .test-data/ci-gateway-auth/head.txt
@@ -51,7 +51,7 @@ jobs:
             [ -d "$runtime" ] || continue
             project="${runtime##*/}"
             [[ "$project" =~ ^duy-tam-gateway-[a-f0-9]{12}$ ]] || exit 1
-            docker compose --project-name "$project" --env-file "$runtime/.env" -f infrastructure/gateway/test/compose.yaml down --volumes --remove-orphans --timeout 10
+            docker compose --profile test --project-name "$project" --env-file "$runtime/.env" -f infrastructure/gateway/test/compose.yaml down --volumes --remove-orphans --timeout 10
           done
       - uses: actions/upload-artifact@v4
         if: always()

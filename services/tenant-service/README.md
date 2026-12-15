@@ -23,9 +23,7 @@ Auth nằm trong services/auth-service của cùng repository. Cài dependencies
 
 ## Public Tenant/course reads v1 — direct service
 
-PR 2A bổ sung bốn API đọc dưới đây. Contract và handler direct-service đã có;
-publish qua Kong HTTPS và kiểm chứng cookie/CORS qua gateway thuộc PR 2B.
-Chưa bật tích hợp FE chỉ từ kết quả test direct HTTP.
+PR 2A bổ sung bốn API đọc dưới đây. Contract/handler direct-service và service gateway entries đã được cấu hình, kiểm thử qua fixture Auth/Tenant/Kong HTTPS trong PR 2B. Chưa có nghĩa production deployment hoặc browser/SameSite đã được xác minh; FE adapter/live activation vẫn thuộc PR riêng.
 
 | GET path | `data` trong shared `ApiResponse` | Query |
 | --- | --- | --- |

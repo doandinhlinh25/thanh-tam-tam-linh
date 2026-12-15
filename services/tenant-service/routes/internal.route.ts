@@ -1,10 +1,19 @@
 import { Router } from "express";
-import { verifyService, verifyContextCsrf } from "../middlewares/security.middleware";
+import { verifyService, verifyContextCsrf, verifyOrigin, verifyCsrf } from "../middlewares/security.middleware";
 import { verifyToken } from "../middlewares/admin/auth.middleware";
 import * as internalController from "../controllers/internal.controller";
 import * as internalValidate from "../validates/internal.validate";
 
 const router = Router();
+router.post(
+  "/authorization/gateway-document-upload",
+  verifyService("GATEWAY_TENANT_TOKEN"),
+  verifyOrigin,
+  verifyToken,
+  verifyCsrf,
+  internalValidate.gatewayUploadAuthorization,
+  internalController.authorizeGatewayUpload
+);
 router.post(
   "/authorization/personal-documents",
   verifyService("DOCUMENT_SERVICE_TOKEN"),
