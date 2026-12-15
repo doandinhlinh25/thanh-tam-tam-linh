@@ -491,9 +491,21 @@ class PreparedRetryPublisherTest {
                 assertEquals(1L, localMongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getLong("fencingToken"));
             }
         } finally {
-            allowConfirmation.countDown(); container.stop(); executor.shutdown();
-            assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
-            localFactory.destroy();
+            allowConfirmation.countDown();
+            try {
+                try {
+                    container.stop();
+                } finally {
+                    executor.shutdown();
+                }
+                assertTrue(executor.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+            } finally {
+                try {
+                    redis.opsForStream().destroyGroup(DocumentContract.INGEST_STREAM, group);
+                } finally {
+                    localFactory.destroy();
+                }
+            }
         }
         assertNull(failure.get());
     }

@@ -138,9 +138,19 @@ class WorkerProcessRestartTest {
                 assertEquals("synthetic committed page", page.getString("extractedText"));
             }
         } finally {
-            if (first != null && first.isAlive()) { first.destroyForcibly(); first.waitFor(20, TimeUnit.SECONDS); }
-            if (second != null && second.isAlive()) { second.destroyForcibly(); second.waitFor(20, TimeUnit.SECONDS); }
-            redisFactory.destroy(); factory.destroy();
+            try {
+                try {
+                    if (first != null && first.isAlive()) { first.destroyForcibly(); first.waitFor(20, TimeUnit.SECONDS); }
+                } finally {
+                    if (second != null && second.isAlive()) { second.destroyForcibly(); second.waitFor(20, TimeUnit.SECONDS); }
+                }
+            } finally {
+                try {
+                    redis.opsForStream().destroyGroup(DocumentContract.INGEST_STREAM, group);
+                } finally {
+                    redisFactory.destroy(); factory.destroy();
+                }
+            }
         }
     }
 
