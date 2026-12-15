@@ -15,7 +15,10 @@
 | Isolated method | `-Dtest=PreparedRetryPublisherTest#earlyStreamDeliveryWaitsForDurableConfirmation test` | 1 test, 0 failures/errors/skips. |
 | Isolated class | `-Dtest=PreparedRetryPublisherTest test` | 14 tests, 0 failures/errors, 3 skipped. |
 | Full run 2 | `mvnw.cmd test` | 226 tests, 0 failures, 0 errors, 15 skipped; BUILD SUCCESS. |
+| Settled full run | `mvnw.cmd test` | 227 tests, 0 failures, 0 errors, 16 skipped; BUILD SUCCESS (2026-12-15 13:00:26 ICT), on source code snapshot `28f5c606ccb69f4dd8ae7076c53c78ba95010e32`. Linux-specific tests were skipped because `D03_REDIS_LINUX_ROOT` was unset. |
+| Linux terminal recovery | `-Dtest=RedisAclPersistenceTest#linuxTerminalRecoveryAndAckRespectDurableQuarantine test` | 1 test, 0 failures/errors/skips; BUILD SUCCESS against the official Redis 8.4.4 Linux candidate via WSL and isolated D03 MongoDB fixture. |
+| Response-loss tests | `-Dtest=RedisPublicationResponseLossTest test` | 2 tests, 0 failures/errors/skips; BUILD SUCCESS. |
 
-The isolated method/class passed after the first full-run failure. The second full run overlapped concurrent changes on the shared D03 branch: commit `3b9dade50cef9b7b1bbe21a0cb426bf22fb8c491` updated recovery test isolation while the run was underway, and a Redis ACL test file was also being edited concurrently. Therefore the second result is recorded as a successful regression run on the shared checkout, not as a reproducible clean-snapshot result. The first failure remains an intermittent regression signal requiring a follow-up run after concurrent edits settle.
+The isolated method/class passed after the first full-run failure. Full run 2 overlapped concurrent source changes and is not treated as a clean-snapshot result. The settled full run at `28f5c60` passed with 16 skips and no failures. The later terminal recovery and response-loss targeted tests also passed on Linux Redis 8.4.4 and the existing Redis/Mongo fixtures. Linux-only tests were skipped by the settled full run and separately exercised with their dedicated Linux candidate.
 
 These results do not establish full D03 acceptance, Linux Redis deployment configuration, MongoDB multi-node behavior, or Gateway/OPA upload integration.

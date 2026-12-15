@@ -4,7 +4,7 @@
 
 - Task ID: `2026-12-15-d03-incremental-main`
 - Original request: Continue D03 v5.1 autonomously; integrate each complete, independently safe feature with one commit to freshly fetched main, verify remote and CI, preserve D03 partial status, and update workflow governance to remove per-stage waits.
-- Branch / worktree: `integrate/d03-final-20261214` at `a9dc0706ce36497e63adab4f44ae15426e2924d0` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
+- Branch / worktree: `integrate/d03-final-20261214` at `f4459c6e820eacd2d786a9e453bc5a66026568a3` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
 - Owner(s): Codex.
 
 ## Approved decisions
@@ -68,6 +68,14 @@
 - Independent review: `APPROVE`; reviewer confirmed the race was removed and assertions still cover bounded polling and safe recovery.
 - Disposition: test/evidence only; D03 worker/runtime dependency closure is not present on main, so this is not independently pushable as a runtime feature.
 
+### Linux terminal recovery and fixture cleanup — 2026-12-15 — Codex
+
+- Status: `TARGETED LINUX TEST PASS; INDEPENDENT REVIEW APPROVED`
+- Source test commit: `afea8b3103840f3f1c90c640166d066fcd4f034c` adds Linux terminal recovery/safe ACK coverage; `9bdfcf92f4132df960592deff4f6633e2abfa43d` scopes publication response-loss checks to the source attempt. Cleanup commit `f4459c6e820eacd2d786a9e453bc5a66026568a3` drops only the UUID-scoped test Mongo database and destroys the test-owned publication-response consumer group.
+- Linux test: `RedisAclPersistenceTest#linuxTerminalRecoveryAndAckRespectDurableQuarantine`, using the official Redis 8.4.4 Linux candidate via WSL and MongoDB `d03c01`: **1 test, 0 failures, 0 errors, 0 skipped**. The test observes an unconfirmed `WAITAOF`, leaves source pending, retries and confirms the deduplicated quarantine publication, then verifies lost `XACK` response handling.
+- Publication response-loss class: **2 tests, 0 failures, 0 errors, 0 skipped**. Independent review approved the test scope and cleanup; Linux candidate evidence applies to the tested behavior only, not all Linux ACL gates or deployment configuration.
+- A unique AOF/ACL run directory is retained under the existing candidate root. Its path and retention are recorded below; no deletion was performed.
+
 ### Document Service full regression — 2026-12-15 — Codex
 
 - Status: `PASS WITH INTERMITTENT FIRST-RUN FAILURE; CLEAN-SNAPSHOT CONFIRMATION PENDING`
@@ -76,10 +84,11 @@
 
 ### Current matrix and integration status — 2026-12-15 — Codex
 
-- Reconstructed v5.1 matrix currently counts **98 PASS, 10 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
+- Reconstructed v5.1 matrix currently counts **100 PASS, 8 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
+- Settled full Document Service run on code snapshot `28f5c606ccb69f4dd8ae7076c53c78ba95010e32`: **227 tests, 0 failures, 0 errors, 16 skipped**, BUILD SUCCESS. The earlier first run had one intermittent early-delivery failure; an isolated rerun passed, and the settled full rerun passed. Linux-only tests were separately exercised with the official candidate.
 - Latest verified `origin/main`: `163187336fd7d7569cd1d51d1012b31cd0677ce9`.
 - Governance candidate PR #45 (`353cc1a3c6c34639ebddbe57ecc055ad63e1abd7`) remains OPEN. Checks `auth-features`, `operations`, and `gateway-auth` pass; required GitHub human approval is still outstanding (`REVIEW_REQUIRED`). Branch protection forbids direct main push or bypass.
-- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push. The current D03 regression has an intermittent first-run failure; rerun after shared branch edits settle before using it as a clean integration checkpoint.
+- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push. A first full-run intermittent failure passed isolated rerun; the settled full regression then passed on code snapshot `28f5c60`. Linux candidate tests were run separately.
 
 | Priority feature | Classification | Evidence / blocker |
 |---|---|---|
@@ -92,12 +101,12 @@
 | Pending recovery | `TEST_EVIDENCE_INCOMPLETE` | Bounded poll test 1/1 and H01/H03–H07 PASS; H02 lacks a sustained starvation bound. |
 | Automatic retry | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T11/T21/T24 PASS; runtime closure depends on D03 worker/publication code. |
 | Durable terminal decision | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T12 PASS; T14/P19 remain PARTIAL for ambiguous publication and combined reconciliation. |
-| Quarantine | `TEST_EVIDENCE_INCOMPLETE` | Terminal persistence evidence exists; ACL04/P17/P19 leave role-boundary and failure-window evidence open. |
+| Quarantine | `TEST_EVIDENCE_INCOMPLETE` | Linux recovery and safe ACK passed; ACL04/P17 leave worker terminal-role and fsync loss-window evidence open. |
 | DLQ | `TEST_EVIDENCE_INCOMPLETE` | T13 PASS but terminal publication uncertainty and actual D03 end-to-end Linux recovery remain incomplete. |
-| Safe ACK | `TEST_EVIDENCE_INCOMPLETE` | T23 PASS; T14/ACL14/P19 still PARTIAL for ambiguous result, publication failure and combined reconciliation. |
+| Safe ACK | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | ACL14/P19 and the Linux targeted test pass for the tested path; D03 runtime dependency closure is absent from main. |
 | HTTP upload integration | `IMPLEMENTATION_INCOMPLETE` | M13/M14 PARTIAL; tests use upstream authorization stub; deployed Gateway/OPA integration is missing. |
 | Lifecycle reconciliation | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T20/T22 and M05 PASS; D03 runtime dependencies prevent independent extraction to main. |
-| Redis ACL/AOF | `TEST_EVIDENCE_INCOMPLETE` | Linux candidate verifies replay/rewrite, but P02 is PARTIAL and ACL/deployment configuration adoption is unverified. |
+| Redis ACL/AOF | `TEST_EVIDENCE_INCOMPLETE` | Linux candidate verifies replay/rewrite and terminal recovery, but P02/P17 are PARTIAL and deployed ACL configuration adoption is unverified. |
 | MongoDB multi-node failover | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M16 PASS on three-node primary stepdown; D03 Mongo runtime closure is not on main. |
 
 These classifications describe feature evidence and integration closure only. They do not constitute D03 acceptance; reconstructed gate IDs retain missing historical provenance.
@@ -109,6 +118,7 @@ These classifications describe feature evidence and integration closure only. Th
 | 2026-12-15-d03-incremental-main-policy-candidate | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolated, clean main candidate for governance feature review and push | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-policy-candidate` | `origin/main` at `163187336fd7d7569cd1d51d1012b31cd0677ce9`; policy source commit `e67b934d5362c54ab47a2117bcb56a5d986d7c19` | `2026-12-15/d03-policy-candidate` | `163187336fd7d7569cd1d51d1012b31cd0677ce9` | `2026-12-15T05:13:01Z` | `KEEP` | None | Until remote verification and candidate handoff | Cleanup assessment after verified push; deletion needs separate specific approval | Git status, ancestry, candidate tests and remote SHA to be recorded | Original policy commit remains on D03 integration branch; recreate candidate from verified main if needed |
 | 2026-12-15-d03-incremental-main-m11-validation | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolate and verify newly committed M11 BSON/transaction-boundary tests | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-m11-review` | D03 branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:20:31Z` | `KEEP` | None | Retain until targeted test and review complete; then cleanup assessment | Git status, test log and test report to be recorded | Recreate from source branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` |
 | 2026-12-15-d03-incremental-main-m11-fixtures | 2026-12-15-d03-incremental-main | Generated test data | Codex | Synthetic UUID MongoDB records created by M11 boundary tests | `d03-c01-mongo / d03_pages_fixture` (loopback only) | `ExtractionCommitServiceTest` on `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:21:20Z` | `SHARED_IN_USE` | Existing D03 sandbox tests may use this fixture | Retain synthetic fixture records pending approved cleanup | No deletion authorized; verify by unique UUID scope in test output only | Existing sandbox container is isolated from production; no data recovery needed for synthetic records |
+| 2026-12-15-d03-linux-terminal-aof-run | 2026-12-15-d03-incremental-main | Generated Redis AOF/ACL test data | Codex | Preserve the Linux quarantine/recovery test's generated ACL and AOF files for review | `C:/Users/User/MyProjects/tttl-workspace/d03-redis-linux-native-v52/data/723718e5-1639-49c9-bde6-d1eb75e781e5` | `RedisAclPersistenceTest#linuxTerminalRecoveryAndAckRespectDurableQuarantine` on `afea8b3103840f3f1c90c640166d066fcd4f034c` | `integrate/d03-final-20261214` | `163187336fd7d7569cd1d51d1012b31cd0677ce9` | `2026-12-15T06:04:01Z` | `KEEP` | Shared Linux Redis candidate root; one candidate process during test only | Retain pending review and cleanup assessment | Cleanup requires specific approval; test-created ACL contains only ephemeral hashed passwords | `redis.log`, `users.acl`, and `appendonlydir` exist; test process stopped; integrity may be checked without altering files | Recreate using the recorded test and source commit; candidate root manifest retained |
 
 ## Cleanup record
 
