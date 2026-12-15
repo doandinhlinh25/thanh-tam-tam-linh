@@ -14,9 +14,9 @@ const schema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-schema.index({ tenantId: 1, createdAt: -1, _id: -1 }, { name: "activity_tenant_time" });
-schema.index({ tenantId: 1, userId: 1, createdAt: -1, _id: -1 }, { name: "activity_actor_time" });
-schema.index({ tenantId: 1, courseId: 1, createdAt: -1, _id: -1 }, { name: "activity_course_time" });
+schema.index({ tenantId: 1, createdAt: -1, _id: -1 }, { name: "activity_tenant_time", collation: { locale: "simple" } });
+schema.index({ tenantId: 1, userId: 1, createdAt: -1, _id: -1 }, { name: "activity_actor_time", collation: { locale: "simple" } });
+schema.index({ tenantId: 1, courseId: 1, createdAt: -1, _id: -1 }, { name: "activity_course_time", collation: { locale: "simple" } });
 
 // Audit chỉ lưu metadata; không ghi token, email hoặc nội dung tài liệu.
 const TenantAudit = mongoose.model("TenantAudit", schema, "tenant_audit_logs");

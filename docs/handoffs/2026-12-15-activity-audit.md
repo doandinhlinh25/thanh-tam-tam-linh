@@ -80,3 +80,10 @@ hit Maven Central429; Operations failed an unchanged public Tenant/Course timeou
 reason test authored by Thanh-xyz. That unrelated boundary was not modified or
 bypassed. See docs/reports/2026-12-15/2026-12-15-pr46-review-fix.md. Check new-head
 CI after pushing the fix; no merge or frontend change.
+
+Further index review reproduced collection-default collation being inherited
+by new indexes, conflicting with the readiness validator. Migration and all
+Mongoose index definitions now explicitly select simple collation; apply/dry-run
+against a non-simple-collation fixture and all6 activity tests pass. Details:
+docs/reports/2026-12-15/2026-12-15-pr46-collation-followup.md. Verify CI on the
+final head rather than reusing the previous commit's results.

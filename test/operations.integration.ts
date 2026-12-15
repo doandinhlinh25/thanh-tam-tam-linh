@@ -299,6 +299,10 @@ test("activity API isolates tenant history, filters literal actions and exports 
     await tenantDb.collection("tenant_audit_logs").dropIndex("activity_actor_time");
     await migration.migrateActivity(tenantDb.db!, true);
   }
+  const collationDb = tenantDb.getClient().db("activity_collation_fixture");
+  await collationDb.createCollection("tenant_audit_logs", { collation: { locale: "en", strength: 2 } });
+  assert.equal((await migration.migrateActivity(collationDb, true)).ready, true);
+  assert.equal((await migration.migrateActivity(collationDb)).ready, true);
 });
 
 test("activity events commit atomically with course operations and remain readable after course deletion", async () => {

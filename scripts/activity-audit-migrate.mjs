@@ -14,7 +14,7 @@ export async function migrateActivity(db, apply = false) {
     if (found && (JSON.stringify(found.key) !== JSON.stringify(index.key) || found.unique || found.hidden || found.sparse ||
       found.partialFilterExpression || found.expireAfterSeconds !== undefined || (found.collation && found.collation.locale !== "simple")))
       throw new Error("Activity index definition mismatch");
-    if (!found) { missing.push(index.name); if (apply) await db.collection("tenant_audit_logs").createIndex(index.key, { name: index.name }); }
+    if (!found) { missing.push(index.name); if (apply) await db.collection("tenant_audit_logs").createIndex(index.key, { name: index.name, collation: { locale: "simple" } }); }
   }
   return { applied: apply, missing, ready: apply || missing.length === 0 };
 }
