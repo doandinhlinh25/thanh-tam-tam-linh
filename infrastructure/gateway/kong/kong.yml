@@ -104,7 +104,8 @@ services:
         plugins:
           - name: opa-authorizer
             config:
-              opa_url: http://opa:8181/v1/data/saas/authz/decision
+              opa_url: http://opa:8181/v1/data/saas/upload/decision
+              upload_lookup: true
       - name: tenant-document-search
         paths: ['~/api/v1/tenants/[a-f0-9]{24}/documents$']
         methods: [GET, HEAD, OPTIONS]
