@@ -2,9 +2,15 @@
 
 Resource inventory: `D03-minio-native`, owner D03, created 2026-12-15 UTC, path `tttl-workspace/d03-minio-native`, source official MinIO Windows release `RELEASE.2025-12-20T04-58-37Z` (published SHA-256 `1e63ad6ff76cc9f9592e5f3bead3058024791b5c0a370338e0150e7eb9c8c1be`), purpose isolated loopback S3 integration tests. Status KEEP; retain test data until separately approved cleanup. No credentials are recorded here.
 
+Resource inventory: `D03-mongo-native-failover`, owner D03, created 2026-12-15 UTC, path `tttl-workspace/d03-mongo-native-failover`, source official MongoDB Windows Community 7.0.50 ZIP (published SHA-256 `7f38e36c17d83b3cdb41298c559c6cff5175ca2e984d3a6618ba4ff0262e9868`), purpose isolated loopback replica set failover tests. Status KEEP; retain test data until separately approved cleanup.
+
 The first binary identifies itself as AIStor licensed and was not used. For a community sandbox, the same resource also holds the official `minio/minio` GitHub release asset for `RELEASE.2025-09-07T16-13-09Z`, verified against its release SHA-256 `af709e6ba68488404e85acdd22a3030d0f5e56a108d4b27d744f18ceb50861b4`. It is retained with the resource until approved cleanup.
 
 ## v5.0 native S3 verification and definition provenance — PARTIAL
+
+Authenticated HTTP evidence (`df872b2`): `DurableUploadExtractionIntegrationTest` uses a loopback embedded HTTP server, real upload controller and authorization interceptor, HTTP authorization gateway with a sandbox authorization stub, real MongoDB, Redis, MinIO and PDFBox. It checks 401/403 without storage or registration side effects, HTTP 202, duplicate upload, one reservation and persisted pages, PROCESSING lifecycle, durable audit and zero pending messages. Targeted result: 1 passed. The upstream authorization service itself is stubbed.
+
+Native failover evidence: `MongoReplicaFailoverTest` starts three isolated MongoDB nodes and steps down the actual primary. It verifies majority-visible pages, audit, terminal intent, reservation history and fencing; a transaction open during stepdown cannot commit, and a prepared operation can commit only with its original owner and fence. This is a primary stepdown test, not proof of a lost commit response. Targeted result: 1 passed. The test uses separate per-run data directories under the registered resource.
 
 The opt-in `NativeMinioFixture` owns a loopback-only MinIO community process on ports 19091/19092 with random process-local credentials and a separate data directory under the registered resource. It never controls the historical container. The six formerly skipped tests passed on the native fixture: real bucket/object operations, PDF extraction and page persistence, guarded ACK, pending recovery and two actual MinIO outages. Targeted result: **6 passed, 0 failed, 0 errors, 0 skipped**. The outage test now waits for the durable second retry decision rather than a listener callback, which can be bypassed by scheduled pending recovery; all attempt/fence/deadline assertions remain.
 
