@@ -55,12 +55,14 @@ const read = (path, name = 'student', options = {}) => send(path, { session: ses
 function streamLength() {
   return new Promise((resolve, reject) => {
     const socket = connect(6379, 'redis');
-    const commands = ['AUTH', process.env.DOCUMENT_REDIS_PASSWORD, 'XLEN', 'document-ingestion'];
+    const auth = process.env.D03_OPERATOR_PASSWORD
+      ? ['AUTH', 'operator', process.env.D03_OPERATOR_PASSWORD] : ['AUTH', process.env.DOCUMENT_REDIS_PASSWORD];
+    const commands = ['XLEN', 'document-ingestion'];
     const resp = (parts) => '*' + parts.length + '\r\n' + parts.map((part) => '$' + Buffer.byteLength(part) + '\r\n' + part + '\r\n').join('');
     let response = '';
     socket.setTimeout(5000, () => socket.destroy(new Error('Redis timeout')));
     socket.on('error', reject);
-    socket.on('connect', () => socket.write(resp(commands.slice(0, 2)) + resp(commands.slice(2))));
+    socket.on('connect', () => socket.write(resp(auth) + resp(commands)));
     socket.on('data', (chunk) => {
       response += chunk.toString();
       if (response.includes('\r\n:')) {

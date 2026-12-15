@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { mkdir, writeFile, readFile, chmod, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -99,6 +99,7 @@ export async function prepareGatewayFixture(directory, env, binary = opensslBina
 
 /** Run a unique fixture and remove only resources owned by that exact project. */
 export async function runGatewayIntegration() {
+  const d03 = process.env.GATEWAY_D03_E2E === "1";
   const abortAfter = process.env.GATEWAY_TEST_ABORT_AFTER_PHASE;
   if (abortAfter && abortAfter !== "tenant-functional") throw new Error("Unknown fixture abort phase");
   requireDocker();
@@ -124,11 +125,22 @@ export async function runGatewayIntegration() {
     DOCUMENT_SERVICE_TOKEN: secret(), DOCUMENT_MONGO_USERNAME: "document_" + id,
     DOCUMENT_MONGO_PASSWORD: secret(), REDIS_PASSWORD: secret(),
     S3_ACCESS_KEY: "gateway" + id, S3_SECRET_KEY: secret(),
+    D03_PRODUCER_PASSWORD: secret(), D03_WORKER_PASSWORD: secret(), D03_OPERATOR_PASSWORD: secret(),
     GATEWAY_UPLOAD_CONFIG: Buffer.from(JSON.stringify({ token: gatewayTenantToken, origins: ["https://kong:8443"] })).toString("base64"),
     GATEWAY_TEST_PASSWORD: secret(), AUTH_REGISTRATION_ENABLED: "false"
   };
   const envFile = join(directory, ".env");
   await prepareGatewayFixture(directory, env);
+  if (d03) {
+    const hash = (value) => createHash("sha256").update(value).digest("hex");
+    const acl = [
+      "user default off",
+      `user producer on #${hash(env.D03_PRODUCER_PASSWORD)} +ping +hello +client|setinfo +eval +evalsha +script|load +exists +xadd +set +waitaof ~document-ingestion:published:* ~document-ingestion`,
+      `user worker on #${hash(env.D03_WORKER_PASSWORD)} +ping +hello +client|setinfo +xgroup|create +xreadgroup +xack +xpending +xclaim +xautoclaim +xrange ~document-ingestion`,
+      `user operator on #${hash(env.D03_OPERATOR_PASSWORD)} +ping +hello +client|setinfo +xlen +xrange +xpending +xinfo +get ~document-ingestion* `
+    ].join("\n");
+    await writeFile(join(directory, "users.acl"), acl + "\n", { mode: 0o600 });
+  }
   const git = (args) => spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout?.trim();
   const evidence = { project, commit: git(["rev-parse", "HEAD"]), dirty: Boolean(git(["status", "--porcelain"])),
     result: "RUNNING", phases: [], startedAt: new Date().toISOString() };
@@ -142,11 +154,12 @@ export async function runGatewayIntegration() {
       .replace(/(tokenAdmin=)[^;\s]+/g, "$1[REDACTED]");
   };
   const docker = (args, { allowFailure = false, captureOnly = false } = {}) => {
-    const run = spawnSync("docker", ["compose", "--profile", "test", "--project-name", project, "--env-file", envFile, "-f", composeFile, ...args],
+    const run = spawnSync("docker", ["compose", "--profile", "test", "--project-name", project, "--env-file", envFile, "-f", composeFile,
+      ...(d03 ? ["-f", resolve(root, "infrastructure/gateway/test/d03.compose.yaml")] : []), ...args],
       { cwd: root, env: { ...process.env, ...env }, encoding: "utf8", windowsHide: true, timeout: args[0] === "build" ? 600000 : 180000, maxBuffer: 16 * 1024 * 1024 });
     const output = redact((run.stdout || "") + (run.stderr || ""));
     steps.push("Step: " + args.join(" ") + "\n" + output);
-    if (!captureOnly && run.stdout) process.stdout.write(redact(run.stdout));
+    if (!captureOnly && args[0] !== "build" && run.stdout) process.stdout.write(redact(run.stdout));
     if (!allowFailure && (run.error || run.status !== 0)) throw new Error("Gateway fixture Docker step failed; inspect sanitized evidence");
     return { status: run.status, output };
   };
@@ -177,6 +190,7 @@ export async function runGatewayIntegration() {
     docker(["build", "document-service"]);
     docker(["build", "s3"]);
     docker(["build", "s3-init"]);
+    if (d03) docker(["build", "d03-e2e"]);
     evidence.images = ["gateway-auth-node", "gateway-auth-kong", "gateway-auth-document", "gateway-auth-s3", "gateway-auth-mc"].map((prefix) => {
       const name = prefix + ":" + id;
       const result = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", name], { encoding: "utf8", timeout: 15000 });
@@ -197,6 +211,20 @@ export async function runGatewayIntegration() {
     docker(["up", "-d", "--no-build", "redis", "s3"]);
     docker(["run", "--rm", "--no-deps", "s3-init"]);
     docker(["up", "-d", "--no-build", "document-service"]);
+    if (d03) {
+      docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "180", "document-service"]);
+      const started = Date.now();
+      docker(["run", "--rm", "--no-deps", "d03-e2e"]);
+      evidence.phases.push({ name: "d03-real-gateway-upload-extraction", result: "PASS", durationMs: Date.now() - started });
+      docker(["up", "-d", "--no-build", "fault"]);
+      tenantPhase("upload-faults");
+      docker(["run", "--rm", "--no-deps", "client2", "node", "/app/test/gateway-auth.e2e.mjs", "upload-direct"]);
+      docker(["stop", "tenant-service"]);
+      try { tenantPhase("upload-dependency-failure"); } finally { restartTenant(); }
+      docker(["stop", "opa"]);
+      try { tenantPhase("upload-dependency-failure"); } finally { docker(["start", "opa"]); }
+    }
+    if (!d03) {
     tenantPhase("upload-authorization");
     docker(["run", "--rm", "--no-deps", "client2", "node", "/app/test/gateway-auth.e2e.mjs", "upload-direct"]);
     tenantPhase("tenant-http");
@@ -228,6 +256,7 @@ export async function runGatewayIntegration() {
     tenantPhase("tenant-recovery");
     docker(["stop", "mongo"]);
     phase("mongo-down");
+    }
     evidence.result = "PASS";
   } catch (error) {
     evidence.result = "FAIL";
@@ -246,7 +275,7 @@ export async function runGatewayIntegration() {
       evidence.cleanup = "FAIL"; evidence.result = "FAIL";
     }
     evidence.imageCleanup = [];
-    for (const prefix of ["gateway-auth-node", "gateway-auth-kong", "gateway-auth-document", "gateway-auth-s3", "gateway-auth-mc"]) {
+    for (const prefix of ["gateway-auth-node", "gateway-auth-kong", "gateway-auth-document", "gateway-auth-s3", "gateway-auth-mc", ...(d03 ? ["gateway-auth-d03"] : [])]) {
       const name = prefix + ":" + id;
       const inspected = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", name], { encoding: "utf8", timeout: 15000 });
       if (inspected.status !== 0) continue;
@@ -263,7 +292,7 @@ export async function runGatewayIntegration() {
     if (evidence.secretScan !== "PASS") evidence.result = "FAIL";
     if (evidence.cleanup === "PASS") {
       try {
-        await Promise.all([".env", "key.pem", "cert.pem"].map((name) => rm(join(directory, name), { force: true })));
+        await Promise.all([".env", "key.pem", "cert.pem", ...(d03 ? ["users.acl"] : [])].map((name) => rm(join(directory, name), { force: true })));
         evidence.credentialCleanup = "PASS";
       } catch {
         evidence.credentialCleanup = "FAIL"; evidence.result = "FAIL";
