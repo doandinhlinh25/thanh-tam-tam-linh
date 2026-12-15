@@ -1,0 +1,106 @@
+{
+  "project": "duy-tam-gateway-5580c7ea92d2",
+  "commit": "d0d33b12900ea53bb9c1333affb0dd19fbe35949",
+  "dirty": true,
+  "result": "PASS",
+  "phases": [
+    {
+      "name": "gate",
+      "result": "PASS",
+      "durationMs": 2058
+    },
+    {
+      "name": "functional",
+      "result": "PASS",
+      "durationMs": 2852
+    },
+    {
+      "name": "rate-client1",
+      "result": "PASS",
+      "durationMs": 3469
+    },
+    {
+      "name": "client-ips",
+      "result": "PASS",
+      "durationMs": 1597
+    },
+    {
+      "name": "tenant-functional",
+      "result": "PASS",
+      "durationMs": 5376
+    },
+    {
+      "name": "d03-real-gateway-upload-extraction",
+      "result": "PASS",
+      "durationMs": 9939
+    },
+    {
+      "name": "upload-faults",
+      "result": "PASS",
+      "durationMs": 6184
+    },
+    {
+      "name": "upload-dependency-failure",
+      "result": "PASS",
+      "durationMs": 5052
+    },
+    {
+      "name": "upload-dependency-failure",
+      "result": "PASS",
+      "durationMs": 4926
+    }
+  ],
+  "startedAt": "2026-12-15T18:43:03.677Z",
+  "images": [
+    {
+      "name": "gateway-auth-node:5580c7ea92d2",
+      "id": "sha256:a055873e91d3dd87be6a9e30f49982e79c1003b7a020c8fb14aaeb35666bc2b0"
+    },
+    {
+      "name": "gateway-auth-kong:5580c7ea92d2",
+      "id": "sha256:3e328e0ee9a0f26e5aa8ac9cf25daba3c77ab8d976445ae472a07e990515ec3c"
+    },
+    {
+      "name": "gateway-auth-document:5580c7ea92d2",
+      "id": "sha256:74b92263b53534b18099790e01e7eca4dc9bc3b51ea9635b8b59798b7df7274c"
+    },
+    {
+      "name": "gateway-auth-s3:5580c7ea92d2",
+      "id": "sha256:dde11f05b3e175c22693eb2203a2b158d05c6e43ba24fa156698e482232d99c5"
+    },
+    {
+      "name": "gateway-auth-mc:5580c7ea92d2",
+      "id": "sha256:541409ffc1bd7f4aea436efab4c9cbbedde15221e512a72d6e9d31d4e0ad86b9"
+    }
+  ],
+  "cleanup": "PASS",
+  "imageCleanup": [
+    {
+      "name": "gateway-auth-node:5580c7ea92d2",
+      "result": "PASS"
+    },
+    {
+      "name": "gateway-auth-kong:5580c7ea92d2",
+      "result": "PASS"
+    },
+    {
+      "name": "gateway-auth-document:5580c7ea92d2",
+      "result": "PASS"
+    },
+    {
+      "name": "gateway-auth-s3:5580c7ea92d2",
+      "result": "PASS"
+    },
+    {
+      "name": "gateway-auth-mc:5580c7ea92d2",
+      "result": "PASS"
+    },
+    {
+      "name": "gateway-auth-d03:5580c7ea92d2",
+      "result": "PASS"
+    }
+  ],
+  "secretScan": "PASS",
+  "credentialCleanup": "PASS",
+  "finishedAt": "2026-12-15T18:45:30.718Z"
+}
