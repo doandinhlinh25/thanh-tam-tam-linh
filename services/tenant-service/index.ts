@@ -9,6 +9,7 @@ import { connectDB } from "./config/database";
 import adminRoutes from "./routes/admin/index.route";
 import internalRoutes from "./routes/internal.route";
 import reportingRoutes from "./routes/reporting.route";
+import storageRoutes from "./routes/storage.route";
 import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
 import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
 import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
@@ -49,6 +50,7 @@ app.use("/admin", adminRoutes);
 app.use("/internal", actorDelegationRoutes);
 app.use("/internal", internalRoutes);
 app.use(reportingRoutes);
+app.use(storageRoutes);
 registerHealthRoutes(app, SERVICE_NAME);
 app.get("/health/live", (_req, res) => res.json({ code: "success", service: SERVICE_NAME }));
 app.get("/health/ready", async (_req, res) => {

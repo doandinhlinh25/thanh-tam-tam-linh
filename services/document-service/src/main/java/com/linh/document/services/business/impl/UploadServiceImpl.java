@@ -31,6 +31,9 @@ public class UploadServiceImpl implements IUploadService {
     private final IDocumentObjectStore objectStore;
     private final IIngestionQueue queue;
     private final Validator validator;
+    private com.linh.document.services.storage.StorageQuotaService storageQuota;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setStorageQuota(com.linh.document.services.storage.StorageQuotaService storageQuota) { this.storageQuota = storageQuota; }
 
     /**
      * Kết nối quy trình tải lên với các bộ kết nối hạ tầng.
@@ -79,20 +82,28 @@ public class UploadServiceImpl implements IUploadService {
         if (!violations.isEmpty()) {
             throw new ConstraintViolationException(violations);
         }
-        objectStore.put(storageKey, bytes);
+        if (storageQuota != null) storageQuota.reserve(uploader.tenantId(), "course", documentId, bytes.length);
+        try { objectStore.put(storageKey, bytes); }
+        catch (RuntimeException error) {
+            if (storageQuota != null && storageQuota.enabled()) {
+                try { removeAndRelease(document); } catch (RuntimeException cleanupError) { error.addSuppressed(cleanupError); }
+            }
+            throw error;
+        }
         Documents created;
         try {
             created = repository.createIfAbsent(document);
         } catch (RuntimeException error) {
-            try {
-                objectStore.remove(storageKey);
-            } catch (RuntimeException cleanupError) {
-                error.addSuppressed(cleanupError);
+            // The insert outcome may be ambiguous: retain both object and reservation.
+            // A successful retry repairs accounting through reuseExisting; reconcile orphans offline.
+            if (storageQuota == null || !storageQuota.enabled()) {
+                try { objectStore.remove(storageKey); }
+                catch (RuntimeException cleanupError) { error.addSuppressed(cleanupError); }
             }
             throw error;
         }
         if (created == null) {
-            objectStore.remove(storageKey);
+            removeAndRelease(document);
             Documents concurrent = repository.findByTenantIdAndCourseIdAndUploaderUserIdAndIdempotencyKey(
                     uploader.tenantId(), courseId, uploader.userId(), idempotencyKey).orElse(null);
             if (concurrent == null) {
@@ -100,6 +111,7 @@ public class UploadServiceImpl implements IUploadService {
             }
             return reuseExisting(concurrent, checksum);
         }
+        if (storageQuota != null) storageQuota.commit(uploader.tenantId(), "course", documentId);
         return enqueueIfRequired(created);
     }
 
@@ -107,7 +119,13 @@ public class UploadServiceImpl implements IUploadService {
         if (!hasSameContent(record, checksum)) {
             throw new DocumentException(HttpStatus.CONFLICT, KEY_CONFLICT_CODE, KEY_CONFLICT_MESSAGE);
         }
+        if (storageQuota != null) storageQuota.commit(record.tenantId(), "course", record.documentId());
         return enqueueIfRequired(record);
+    }
+
+    private void removeAndRelease(Documents document) {
+        objectStore.remove(document.storageKey());
+        if (storageQuota != null) storageQuota.release(document.tenantId(), "course", document.documentId());
     }
 
     private Documents enqueueIfRequired(Documents record) {

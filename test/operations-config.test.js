@@ -3,6 +3,20 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("storage usage gateway is an exact HTTPS read route with no private policy exposure", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "document-storage-quota");
+  assert.equal(service.retries, 0);
+  const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/storage";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]);
+  assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(route.strip_path, false);
+  assert.ok(pattern.test(path));
+  for (const invalid of ["/prefix" + path, path + "/extra", "/internal/storage/policy", path.replace("a".repeat(24), "wrong")])
+    assert.equal(pattern.test(invalid), false);
+});
+
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const service = kong.services.find((s) => s.name === "chat-evaluation-service");

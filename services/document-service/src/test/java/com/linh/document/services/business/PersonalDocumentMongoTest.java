@@ -151,6 +151,29 @@ class PersonalDocumentMongoTest {
         var cleanup = mongo.findById(id, Document.class, PersonalDocumentService.CLEANUP);
         assertTrue(cleanup.getDate("nextAt").after(new Date()));
     }
+    @Test void storageQuotaIsRetainedUntilS3CleanupActuallyCompletes() {
+        var policy = org.mockito.Mockito.mock(com.linh.document.services.storage.StoragePolicyGateway.class);
+        org.mockito.Mockito.when(policy.limit(owner.tenantId())).thenReturn(1048576L);
+        var quota = new com.linh.document.services.storage.StorageQuotaService(mongo, transactions, policy, true);
+        library.setStorageQuota(quota);
+        mongo.insert(new Document("_id", "tenant:" + owner.tenantId()).append("initialized", true).append("usedBytes", 0L).append("reservedBytes", 0L)
+                .append("allocatedBytes", 0L).append("fileCount", 0L), com.linh.document.services.storage.StorageQuotaService.ACCOUNTS);
+        try {
+            String id = upload("quota-delete");
+            upload("quota-delete"); // a retry must not consume storage twice
+            assertEquals((long) pdf.length, quota.summary(owner.tenantId()).get("usedBytes"));
+            library.delete(owner, id); store.failDelete = true; lifecycle.cleanup();
+            assertEquals((long) pdf.length, quota.summary(owner.tenantId()).get("allocatedBytes"));
+            store.failDelete = false;
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("nextAt", new Date(0)), PersonalDocumentService.CLEANUP);
+            lifecycle.cleanup(); lifecycle.cleanup();
+            assertEquals(0L, quota.summary(owner.tenantId()).get("allocatedBytes"));
+            assertEquals("DELETED", library.deletion(owner, id).get("status"));
+        } finally {
+            mongo.remove(Query.query(Criteria.where("_id").is("tenant:" + owner.tenantId())), com.linh.document.services.storage.StorageQuotaService.ACCOUNTS);
+            mongo.remove(Query.query(Criteria.where("tenantId").is(owner.tenantId())), com.linh.document.services.storage.StorageQuotaService.ENTRIES);
+        }
+    }
     @Test void lateUploadAfterDeletionReopensDurableCleanupWithoutResurrectingReads() throws Exception {
         store.entered = new CountDownLatch(1); store.release = new CountDownLatch(1);
         try (var executor = Executors.newSingleThreadExecutor()) {
