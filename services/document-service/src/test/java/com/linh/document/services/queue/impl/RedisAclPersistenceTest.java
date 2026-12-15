@@ -386,7 +386,11 @@ class RedisAclPersistenceTest {
             var audit = mongo.getCollection("extraction_message_audit").find().first();
             assertEquals("CONFIRMED", audit.get("quarantinePublication", org.bson.Document.class).getString("state"));
         } finally {
-            factory.destroy();
+            try {
+                factory.getMongoDatabase().drop();
+            } finally {
+                factory.destroy();
+            }
         }
     }
 

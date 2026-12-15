@@ -89,7 +89,14 @@ class RedisPublicationResponseLossTest {
                 assertFalse(publisher.publish(tenant, document, 1, job, attempt, "new-" + document, 60000, 3000));
                 assertTrue(readAttemptMessages(admin, stream, group, attempt).isEmpty());
             } finally { proxyFactory.destroy(); }
-        } finally { adminFactory.destroy(); factory.destroy(); }
+        } finally {
+            try {
+                admin.opsForStream().destroyGroup(DocumentContract.INGEST_STREAM, group);
+            } finally {
+                try { adminFactory.destroy(); }
+                finally { factory.destroy(); }
+            }
+        }
     }
 
     private LettuceConnectionFactory connection(int port) {
