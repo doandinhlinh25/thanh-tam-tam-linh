@@ -1,7 +1,8 @@
 # Duy Tâm — conversation history utilities
 
 Branch `feat/duy-tam-conversation-history-tools-20261215`, based on main `1631873`.
-Implementation remains uncommitted and unpushed, with frontend unchanged.
+Published as [PR #47](https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/47)
+into main. Initial implementation commit: `b981666`. Frontend unchanged; not merged.
 
 Worktree:
 `C:\Users\ASUS\.codex\worktrees\duy-tam-conversation-20261215\thanh-tam-tam-linh`.
@@ -22,7 +23,16 @@ threads are hidden in normal history and retain ID access/restore.
 ## Review
 
 Self-review: APPROVE WITH CONDITIONS for publication/review, deployment gates
-remain. No independent approval or GitHub CI result claimed. Local Chat native
+remain. No independent approval claimed. Local Chat native
 Mongo regression, Node/build, typecheck and gateway config checks passed.
 No migration was run against real data, no branch of another author was edited,
-and no merge or push was performed.
+and no merge was performed. Push and PR creation were subsequently authorized.
+
+## PR follow-up
+
+Post-publication review reproduced a Low-severity query-contract defect for a
+legal conversation ID `export`: detail/PATCH incorrectly accepted the export
+`format` query because validation inspected URL suffixes. The fix uses the
+registered route template and adds a real Mongo/HTTP regression. See
+[PR #47 review](../reports/2026-12-15/pr47-conversation-history-followup.md).
+Remote CI states are reported on the PR for the exact checked head.

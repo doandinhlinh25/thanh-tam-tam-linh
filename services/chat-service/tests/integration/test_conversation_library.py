@@ -241,6 +241,22 @@ async def test_origin_csrf_and_query_validation(library):
 
 
 @pytest.mark.asyncio
+async def test_export_named_conversation_does_not_accept_export_query_on_detail(
+    library,
+):
+    client, _, _, seed, _ = library
+    await seed("export")
+    assert (await client.get(ROOT + "/export")).status_code == 200
+    assert (await client.get(ROOT + "/export?format=json")).status_code == 400
+    assert (
+        await client.patch(
+            ROOT + "/export?format=json", json={"revision": 0, "title": "New"}
+        )
+    ).status_code == 400
+    assert (await client.get(ROOT + "/export/export?format=txt")).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_export_json_txt_labels_only_and_delete(library):
     client, _, uow, seed, _ = library
     row = await seed(courseId=None)

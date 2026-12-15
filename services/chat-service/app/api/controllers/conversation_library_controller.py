@@ -46,13 +46,20 @@ async def context(request, write=False):
         error = ForbiddenException("Conversation library is disabled")
         error.error_code = "FEATURE_DISABLED"
         raise error
-    allowed_keys = (
-        {"q", "courseId", "archived", "pinned", "limit", "cursor"}
-        if request.url.path.rstrip("/") == "/api/v1/conversation-library"
-        else {"format"}
-        if request.url.path.endswith("/export")
-        else set()
-    )
+    # A legal conversation ID can itself be "export". Match the registered
+    # route template rather than a suffix of the caller-controlled URL.
+    route_path = request.scope["route"].path
+    allowed_keys = {
+        "/api/v1/conversation-library": {
+            "q",
+            "courseId",
+            "archived",
+            "pinned",
+            "limit",
+            "cursor",
+        },
+        "/api/v1/conversation-library/{conversationId}/export": {"format"},
+    }.get(route_path, set())
     for key in request.query_params:
         if key not in allowed_keys or len(request.query_params.getlist(key)) != 1:
             raise ValidationException("Unknown or duplicate conversation library query")

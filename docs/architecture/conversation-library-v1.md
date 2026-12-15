@@ -1,7 +1,8 @@
 # Owner conversation history utilities
 
 Implementation branch: `feat/duy-tam-conversation-history-tools-20261215`, based
-directly on main `1631873`. Local implementation; no implementation commit yet.
+directly on main `1631873`. Initial implementation: `b981666`, published in
+[PR #47](https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/47); not merged.
 
 Contract: [OpenAPI](../../contracts/openapi/conversation-library.v1.yaml) and
 [JSON requests](../../contracts/examples/conversation-library.v1.json).

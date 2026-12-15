@@ -1,5 +1,9 @@
 # Conversation history — local validation
 
+Subsequent PR #47 review/fix full rerun: **579 passed, 2 skipped**, 59.85 seconds;
+see [follow-up report](pr47-conversation-history-followup.md). Results below
+describe the initial implementation run.
+
 Branch: `feat/duy-tam-conversation-history-tools-20261215`; base main `1631873`.
 Tests run on uncommitted working-tree implementation, not a published commit.
 
