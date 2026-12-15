@@ -6,13 +6,13 @@ Leader-approved reconstructed [baseline](d03-acceptance-baseline-v51.md); [108-g
 
 | Group | PASS | PARTIAL | UNVERIFIED |
 |---|---:|---:|---:|
-| T | 30 | 1 | 0 |
+| T | 31 | 0 | 0 |
 | ACL | 16 | 1 | 0 |
 | H | 7 | 0 | 0 |
 | A | 17 | 0 | 0 |
 | P | 18 | 2 | 0 |
 | M | 13 | 3 | 0 |
-| Total | 101 | 7 | 0 |
+| Total | 102 | 6 | 0 |
 
 Linux tests used official Redis 7.4.12 to reproduce ACL/AOF replay NOPERM and missing terminal data, then Redis 8.4.4 to verify graceful replay, AOF rewrite, process crash, pending state, terminal entries, dedup, restricted ACL, Lua preflight and WAITAOF. Candidate image index SHA-256: 43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b. The shared sandbox compose still specifies Redis 7.4; it has not been upgraded or verified with the candidate ACL. P02 remains partial. P17 lacks a controlled Linux fsync loss window; P19 is supported by the combined Linux quarantine/audit/ACK recovery test (afea8b3).
 
@@ -20,7 +20,7 @@ MongoDB size tests cover server BSON boundaries, aggregate pages above a single 
 
 Real OPA v1.3.0 was run with infrastructure/gateway/opa/policies/authz.rego: upload requests are denied by its default decision. infrastructure/gateway/kong/kong.yml exposes document GET/HEAD/OPTIONS and reprocess POST, but no upload POST route. The existing HTTP-to-pages test uses an upstream authorization stub. M13/M14 remain partial for real Gateway/OPA authorization; P06 must supply the approved upload route and allow/deny policy. No production was contacted.
 
-Linux Redis 8.4.4 also returned an unconfirmed WAITAOF with appendfsync disabled and lost a real WAITAOF response through a loopback TCP proxy; the source remained pending across restart (0088987). The combined Linux quarantine dispatcher and ACK recovery test (afea8b3) verifies no early ACK and a single quarantine entry after recovery. ACL14 and P19 are mapped to PASS; T14 remains partial pending combined Linux DLQ lost-response recovery. H02 is covered by a bounded scan pass and a real Redis growing-pending regression. ACL04 distinguishes the restricted terminal publisher from the source worker, which cannot itself write terminal streams. LEGACY_MIGRATION_PROVENANCE_MISSING remains open: UNKNOWN stays fail-closed; no historical backfill was performed.
+Linux Redis 8.4.4 also returned an unconfirmed WAITAOF with appendfsync disabled and lost a real WAITAOF response through a loopback TCP proxy; the source remained pending across restart (0088987). The combined Linux quarantine dispatcher and ACK recovery test (afea8b3) verifies no early ACK and a single quarantine entry after recovery. ACL14 and P19 are mapped to PASS. Linux DLQ lost-response recovery is verified by f5894c5 and T14 is mapped to PASS. H02 is covered by bounded scan passes and the Linux Redis growing-pending regression (67ffb94, ddfaa25). ACL04 distinguishes the restricted terminal publisher from the source worker, which cannot itself write terminal streams. LEGACY_MIGRATION_PROVENANCE_MISSING remains open: UNKNOWN stays fail-closed; no historical backfill was performed.
 
 Resource inventory: D03 Redis Linux native candidate and reproduction at C:/Users/User/MyProjects/tttl-workspace/d03-redis-linux-native-v52; D03 OPA test binary at C:/Users/User/MyProjects/tttl-workspace/d03-opa-v52. Owner D03/Codex, created 2026-12-15, KEEP for independent review; external manifests record source hashes and recovery. Retain until approved cleanup. Existing source disposition remains 31 files.
 
