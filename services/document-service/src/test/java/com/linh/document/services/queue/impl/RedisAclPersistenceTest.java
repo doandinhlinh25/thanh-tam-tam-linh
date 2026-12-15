@@ -35,7 +35,8 @@ class RedisAclPersistenceTest {
     @Test void restartPreservesAclPendingTerminalEntriesAndDeduplication() throws Exception {
         String binary = System.getenv("D03_REDIS_BINARY");
         String data = System.getenv("D03_REDIS_DATA_DIR");
-        Assumptions.assumeTrue(binary != null && data != null, "Dedicated native Redis required");
+        String linux = System.getenv("D03_REDIS_LINUX_ROOT");
+        Assumptions.assumeTrue(linux != null || (binary != null && data != null), "Dedicated native Redis required");
         String adminPassword = UUID.randomUUID().toString();
         String workerPassword = UUID.randomUUID().toString();
         String publisherPassword = UUID.randomUUID().toString();
@@ -44,8 +45,9 @@ class RedisAclPersistenceTest {
         String source = DocumentContract.INGEST_STREAM;
         String group = "d03-persistence-" + UUID.randomUUID();
         String identity = UUID.randomUUID().toString();
-        try (var server = NativeRedis.start(Path.of(binary), Path.of(data), adminPassword, workerPassword,
-                publisherPassword, operatorPassword, producerPassword)) {
+        try (var server = NativeRedis.start(linux == null ? Path.of(binary) : Path.of(linux, "runtime", "usr", "local", "bin", "redis-server"),
+                linux == null ? Path.of(data) : Path.of(linux, "data"), linux == null ? null : Path.of(linux),
+                adminPassword, workerPassword, publisherPassword, operatorPassword, producerPassword)) {
             try (var admin = connection("admin", adminPassword); var worker = connection("worker", workerPassword);
                     var publisher = connection("publisher", publisherPassword); var operator = connection("operator", operatorPassword);
                     var producer = connection("producer", producerPassword); var anonymous = connection(null, null)) {
@@ -59,8 +61,11 @@ class RedisAclPersistenceTest {
                 var records = workerRedis.opsForStream().read(Consumer.from(group, "worker"),
                         StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed()));
                 assertEquals(1, records.size());
+                assertEquals(1, workerRedis.opsForStream().claim(source, group, "worker-next",
+                        Duration.ZERO, records.get(0).getId()).size());
                 assertEquals(1L, workerRedis.opsForStream().pending(source, group).getTotalPendingMessages());
                 assertDenied(workerRedis);
+                assertRoleBoundaries(workerRedis, template(producer), operatorRedis, source, group, records.get(0).getId());
                 var terminal = new TerminalStreamPublisher(template(publisher));
                 assertTrue(terminal.publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity, "synthetic", 3000));
                 assertTrue(terminal.publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity + "-dlq", "synthetic", 3000));
@@ -70,7 +75,8 @@ class RedisAclPersistenceTest {
             server.stop();
             server.start();
             try (var worker = connection("worker", workerPassword); var publisher = connection("publisher", publisherPassword);
-                    var operator = connection("operator", operatorPassword); var anonymous = connection(null, null)) {
+                    var operator = connection("operator", operatorPassword); var producer = connection("producer", producerPassword);
+                    var anonymous = connection(null, null)) {
                 var workerRedis = template(worker);
                 var operatorRedis = template(operator);
                 assertThrows(RuntimeException.class, () -> anonymous.getConnection().ping());
@@ -85,10 +91,104 @@ class RedisAclPersistenceTest {
                 assertEquals(1, operatorRedis.opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
                 var pending = workerRedis.opsForStream().pending(source, group, org.springframework.data.domain.Range.unbounded(), 1);
                 assertEquals(1, pending.size());
+                assertRoleBoundaries(workerRedis, template(producer), operatorRedis, source, group, pending.get(0).getId());
                 assertEquals(1L, workerRedis.opsForStream().acknowledge(source, group, pending.get(0).getId()));
                 assertEquals(0L, workerRedis.opsForStream().pending(source, group).getTotalPendingMessages());
             }
         }
+    }
+
+
+    @Test
+    void linuxReproducesRestrictedDefaultUserAofReplayFailure() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_REPRO_ROOT");
+        Assumptions.assumeTrue(rootValue != null, "Dedicated Redis 7.4 Linux reproduction required");
+        Path root = Path.of(rootValue);
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), identity = UUID.randomUUID().toString();
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer)) {
+            try (var writer = connection("publisher", publisher); var reader = connection("operator", operator)) {
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity, "synthetic", 3000));
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+            }
+            server.stop();
+            server.start();
+            try (var reader = connection("operator", operator); var administrator = connection("admin", admin)) {
+                assertTrue(Files.readString(server.directory.resolve("redis.log")).contains("NOPERM ACLs rules changed"));
+                assertEquals(0, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+                assertEquals(null, template(administrator).opsForValue().get("document-terminal:published:" + identity));
+            }
+        }
+    }
+
+    @Test
+    void linuxAofRewriteAndCrashPreservePendingAndTerminalState() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        Assumptions.assumeTrue(rootValue != null, "Dedicated Redis Linux candidate required");
+        Path root = Path.of(rootValue);
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), identity = UUID.randomUUID().toString();
+        String source = DocumentContract.INGEST_STREAM, group = "d03-rewrite-" + UUID.randomUUID();
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer)) {
+            try (var administrator = connection("admin", admin); var sender = connection("producer", producer);
+                    var consumer = connection("worker", worker); var writer = connection("publisher", publisher)) {
+                var a = template(administrator);
+                a.opsForStream().add(source, Map.of("payload", "synthetic"));
+                a.opsForStream().createGroup(source, ReadOffset.latest(), group);
+                template(sender).opsForStream().add(source, Map.of("payload", "pending"));
+                assertEquals(1, template(consumer).opsForStream().read(Consumer.from(group, "worker"),
+                        StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed())).size());
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 3000));
+                long before;
+                try (var c = administrator.getConnection()) {
+                    before = Long.parseLong(c.serverCommands().info("persistence").getProperty("aof_rewrites"));
+                    c.execute("BGREWRITEAOF");
+                }
+                long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+                boolean rewritten = false;
+                while (System.nanoTime() < deadline) {
+                    try (var c = administrator.getConnection()) {
+                        var info = c.serverCommands().info("persistence");
+                        rewritten = Long.parseLong(info.getProperty("aof_rewrites")) > before
+                                && "0".equals(info.getProperty("aof_rewrite_in_progress"))
+                                && "ok".equals(info.getProperty("aof_last_bgrewrite_status"));
+                    }
+                    if (rewritten) break;
+                    Thread.sleep(100);
+                }
+                assertTrue(rewritten, "AOF rewrite must complete successfully");
+            }
+            server.crash();
+            server.start();
+            try (var consumer = connection("worker", worker); var reader = connection("operator", operator);
+                    var writer = connection("publisher", publisher)) {
+                assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 3000));
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
+                assertFalse(Files.readString(server.directory.resolve("redis.log")).contains("== CRITICAL =="));
+            }
+        }
+    }
+
+    private void assertRoleBoundaries(StringRedisTemplate worker, StringRedisTemplate producer,
+            StringRedisTemplate operator, String source, String group,
+            org.springframework.data.redis.connection.stream.RecordId id) {
+        assertThrows(RuntimeException.class, () -> producer.opsForStream().range(
+                TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()));
+        assertThrows(RuntimeException.class, () -> producer.opsForStream().add(
+                TerminalStreamPublisher.QUARANTINE_STREAM, Map.of("payload", "forbidden")));
+        assertThrows(RuntimeException.class, () -> worker.opsForStream().add(source, Map.of("payload", "forbidden")));
+        assertThrows(RuntimeException.class, () -> worker.execute((org.springframework.data.redis.core.RedisCallback<Object>)
+                c -> c.execute("CONFIG", "GET".getBytes(StandardCharsets.UTF_8), "*".getBytes(StandardCharsets.UTF_8))));
+        assertThrows(RuntimeException.class, () -> operator.opsForStream().acknowledge(source, group, id));
     }
 
     private void assertDenied(StringRedisTemplate worker) {
@@ -131,18 +231,23 @@ class RedisAclPersistenceTest {
         private final Path directory;
         private final Path acl;
         private Process process;
+        private final Path linuxRoot;
+        private final String adminPassword;
 
-        private NativeRedis(Path binary, Path directory, Path acl) {
+        private NativeRedis(Path binary, Path directory, Path acl, Path linuxRoot, String adminPassword) {
             this.binary = binary;
             this.directory = directory;
             this.acl = acl;
+            this.linuxRoot = linuxRoot;
+            this.adminPassword = adminPassword;
         }
 
-        static NativeRedis start(Path binaryPath, Path dataPath, String admin, String worker, String publisher,
+        static NativeRedis start(Path binaryPath, Path dataPath, Path linuxRoot, String admin, String worker, String publisher,
                 String operator, String producer) throws Exception {
             Path binary = binaryPath.toAbsolutePath().normalize();
             Path data = dataPath.toAbsolutePath().normalize();
-            if (!Files.isRegularFile(binary) || !data.startsWith(binary.getParent()) || data.equals(binary.getParent())) {
+            Path resource = linuxRoot == null ? binary.getParent() : linuxRoot.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(binary) || !binary.startsWith(resource) || !data.startsWith(resource) || data.equals(resource)) {
                 throw new IllegalStateException("Native Redis requires a separate data directory beside its binary");
             }
             try (var socket = new Socket()) {
@@ -161,7 +266,7 @@ class RedisAclPersistenceTest {
                     + "user publisher on #" + hash(publisher) + " -@all +ping +hello +client|setinfo +eval +exists +set +xadd +waitaof ~document-terminal:published:* ~" + TerminalStreamPublisher.QUARANTINE_STREAM + " ~" + TerminalStreamPublisher.DEAD_LETTER_STREAM + "\n"
                     + "user operator on #" + hash(operator) + " -@all +ping +hello +client|setinfo +xrange ~" + TerminalStreamPublisher.QUARANTINE_STREAM + " ~" + TerminalStreamPublisher.DEAD_LETTER_STREAM + "\n";
             Files.writeString(acl, aclText, StandardCharsets.UTF_8);
-            var server = new NativeRedis(binary, run, acl);
+            var server = new NativeRedis(binary, run, acl, linuxRoot, admin);
             server.start();
             return server;
         }
@@ -171,16 +276,49 @@ class RedisAclPersistenceTest {
         }
 
         void start() throws Exception {
-            process = new ProcessBuilder(binary.toString(), "--bind", "127.0.0.1", "--port", Integer.toString(PORT),
-                    "--dir", directory.toString(), "--aclfile", acl.toString(), "--appendonly", "yes", "--appendfsync", "always")
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            ProcessBuilder builder;
+            if (linuxRoot == null) {
+                builder = new ProcessBuilder(binary.toString(), "--bind", "127.0.0.1", "--port", Integer.toString(PORT),
+                        "--dir", directory.toString(), "--aclfile", acl.toString(), "--appendonly", "yes", "--appendfsync", "always");
+            } else {
+                String runtime = wslPath(linuxRoot.resolve("runtime"));
+                builder = new ProcessBuilder("wsl.exe", "-d", "Ubuntu", "--exec", runtime + "/lib/ld-musl-x86_64.so.1",
+                        "--library-path", runtime + "/lib:" + runtime + "/usr/lib", wslPath(binary),
+                        "--bind", "127.0.0.1", "--port", Integer.toString(PORT), "--dir", wslPath(directory),
+                        "--aclfile", wslPath(acl), "--appendonly", "yes", "--appendfsync", "always",
+                        "--logfile", wslPath(directory.resolve("redis.log")));
+            }
+            process = builder.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
             while (process.isAlive() && System.nanoTime() < deadline) {
                 if (listening()) return;
                 Thread.sleep(100);
             }
             stop();
             throw new IllegalStateException("Native Redis did not become ready");
+        }
+
+        private static String wslPath(Path path) {
+            String absolute = path.toAbsolutePath().normalize().toString().replace('\\', '/');
+            if (!absolute.matches("^[A-Za-z]:/.*")) throw new IllegalArgumentException("WSL requires a local drive path");
+            return "/mnt/" + Character.toLowerCase(absolute.charAt(0)) + absolute.substring(2);
+        }
+
+        void crash() throws Exception {
+            if (linuxRoot == null) throw new IllegalStateException("Linux fixture required");
+            long pid;
+            try (var admin = connection("admin", adminPassword); var c = admin.getConnection()) {
+                pid = Long.parseLong(c.serverCommands().info("server").getProperty("process_id"));
+            }
+            if (pid <= 1) throw new IllegalStateException("Invalid test Redis process");
+            Process kill = new ProcessBuilder("wsl.exe", "-d", "Ubuntu", "--exec", "/bin/kill", "-KILL", Long.toString(pid))
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (!kill.waitFor(20, TimeUnit.SECONDS) || kill.exitValue() != 0 || !process.waitFor(20, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Test Redis process did not terminate");
+            }
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (listening() && System.nanoTime() < deadline) Thread.sleep(100);
+            if (listening()) throw new IllegalStateException("Test Redis listener survived crash");
         }
 
         private boolean listening() {
@@ -194,8 +332,16 @@ class RedisAclPersistenceTest {
 
         void stop() throws Exception {
             if (process == null || !process.isAlive()) return;
-            process.destroy();
-            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            if (linuxRoot != null) {
+                try (var admin = connection("admin", adminPassword); var connection = admin.getConnection()) {
+                    connection.execute("SHUTDOWN", "NOSAVE".getBytes(StandardCharsets.UTF_8));
+                } catch (RuntimeException expectedDisconnect) {
+                    // Redis closes the connection during shutdown.
+                }
+            } else {
+                process.destroy();
+            }
+            if (!process.waitFor(15, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 if (!process.waitFor(10, TimeUnit.SECONDS)) throw new IllegalStateException("Native Redis did not stop");
             }
