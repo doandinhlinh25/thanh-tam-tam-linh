@@ -51,6 +51,7 @@ class PendingExtractionRecovery {
     private final int batchSize;
     private final long minIdleMs;
     private String cursor;
+    private String scanEnd;
 
     PendingExtractionRecovery(StringRedisTemplate redis, MongoTemplate mongo, RedisExtractionWorker worker, DocumentExtractionProcessor processor,
             @Value("${document.extraction.pending-recovery.group:}") String group,
@@ -85,10 +86,17 @@ class PendingExtractionRecovery {
     @Scheduled(fixedDelayString = "${document.extraction.pending-recovery.delay-ms:30000}", scheduler = "pendingExtractionTaskScheduler")
     synchronized void scan() {
         try {
-            Range<String> range = cursor == null ? Range.unbounded()
-                    : Range.rightUnbounded(Range.Bound.exclusive(cursor));
+            if (scanEnd == null) {
+                var summary = redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group);
+                if (summary == null || summary.getTotalPendingMessages() == 0) return;
+                // Freeze the end of this pass so a growing pending list cannot prevent wrapping.
+                scanEnd = summary.maxMessageId();
+                if (scanEnd == null) return;
+            }
+            Range<String> range = cursor == null ? Range.leftUnbounded(Range.Bound.inclusive(scanEnd))
+                    : Range.of(Range.Bound.exclusive(cursor), Range.Bound.inclusive(scanEnd));
             PendingMessages pending = redis.opsForStream().pending(DocumentContract.INGEST_STREAM, consumer, range, batchSize);
-            if (pending == null || pending.isEmpty()) { cursor = null; return; }
+            if (pending == null || pending.isEmpty()) { cursor = null; scanEnd = null; return; }
             PendingMessage entry;
             List<MapRecord<String, String, String>> records;
             for (int index = 0; index < pending.size(); index++) {
@@ -104,7 +112,7 @@ class PendingExtractionRecovery {
                     LOGGER.warn("Pending extraction requires reconciliation: {}", error.getClass().getSimpleName());
                 }
             }
-            if (pending.size() < batchSize) cursor = null;
+            if (pending.size() < batchSize || scanEnd.equals(cursor)) { cursor = null; scanEnd = null; }
         } catch (RuntimeException error) {
             LOGGER.warn("Pending extraction scan unavailable: {}", error.getClass().getSimpleName());
         }
