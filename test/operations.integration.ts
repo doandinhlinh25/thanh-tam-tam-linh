@@ -253,6 +253,40 @@ test("evaluation management reuses active course scope and enforces service/CSRF
   } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
 });
 
+test("AI usage reporting scope reuses live course rights and limits quota visibility to managers", async () => {
+  const endpoint = "/internal/reporting/authorize";
+  const payload = { tenantId: ids.tenant, action: "usage:read" };
+  const headers = { Authorization: "Bearer " + chatKey };
+  const date = new Date().toISOString().slice(0, 10);
+  await tenantDb.collection("daily_usage").updateOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), date }, { $set: { chatCount: 7 } }, { upsert: true });
+  const manager = await request(tenantUrl, endpoint, payload, owner, headers);
+  assert.equal(manager.status, 200);
+  assert.equal(manager.body.data.quota.source, "tenant.daily_usage");
+  assert.equal(manager.body.data.quota.limit, 100); // same effective default as existing QuotaService
+  assert.equal(manager.body.data.quota.consumed, 7);
+  assert.equal(manager.body.data.quota.day, date);
+  assert.equal(manager.body.data.quota.remaining, Math.max(0, manager.body.data.quota.limit - 7));
+  await tenantDb.collection("tenants").updateOne({ _id: new mongoose.Types.ObjectId(ids.tenant) }, { $set: { "quota.maxDailyChats": 42 } });
+  const changedLimit = await request(tenantUrl, endpoint, payload, owner, headers);
+  assert.equal(changedLimit.body.data.quota.limit, 42);
+  assert.equal(changedLimit.body.data.quota.remaining, 35);
+  assert.equal((await request(tenantUrl, endpoint, payload, student, headers)).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, payload, owner, { Authorization: "Bearer " + docKey })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, { ...payload, actorId: ids.owner }, owner, headers)).status, 400);
+  const signed = await request(authUrl, "/api/v1/auth/login", { email: "lecturer@operations.example.com", password });
+  const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+  const scoped = await request(tenantUrl, endpoint, payload, lecturer, headers);
+  assert.equal(scoped.status, 200); assert.equal(scoped.body.data.quota, null);
+  assert.deepEqual(scoped.body.data.courses.map((item: any) => item.id), [ids.course]);
+  assert.equal((await request(tenantUrl, endpoint, { ...payload, courseId: ids.hidden }, lecturer, headers)).status, 404);
+  const selector = { tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.lecturer) };
+  await tenantDb.collection("tenant_memberships").updateOne(selector, { $set: { status: "revoked" } });
+  try { assert.equal((await request(tenantUrl, endpoint, payload, lecturer, headers)).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne(selector, { $set: { status: "active" } }); }
+  const unchanged = await request(tenantUrl, endpoint, { ...payload, action: "feedback:read" }, owner, headers);
+  assert.equal(unchanged.status, 200); assert.equal(Object.hasOwn(unchanged.body.data, "quota"), false);
+});
+
 test("native Mongo migrations, Python review privacy and Java transaction/lease tests", { timeout: 600000 }, async () => {
   const root = resolve(".");
   const python = process.env.OPERATIONS_PYTHON || "python";

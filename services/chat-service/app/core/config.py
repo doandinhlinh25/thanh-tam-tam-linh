@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     # Per-tenant chat requests per UTC day; 0 disables enforcement.
     # Usage is always recorded in tt_chat_db.model_usage.
     CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
+    AI_USAGE_REPORTS_ENABLED: bool = False
 
     # Readiness: ping MongoDB (bounded and cached). Set READINESS_CHECK_MONGODB
     # to false only as an emergency switch to restore config-only readiness.

@@ -5,6 +5,11 @@ info:
 paths:
   /internal/reporting/authorize:
     post:
+      description: |
+        usage:read is accepted only for CHAT_SERVICE_TOKEN with a current reporting
+        actor. Its data.quota is required: null for lecturers, current Tenant daily
+        reservation counters for owner/admin. Other actions omit quota entirely.
+        Existing CourseService.canAccessCourse determines the live course scope.
       summary: Current actor + tenant membership + course scope; service credential
         alone never supplies actor
       security:
@@ -73,6 +78,9 @@ paths:
                       scopeFingerprint:
                         type: string
                         pattern: ^[a-f0-9]{64}$
+                      quota:
+                        $ref: './ai-usage.v1.yaml#/components/schemas/TenantQuota'
+                        description: Present only for usage:read; null for lecturer, current Tenant reservation ledger for owner/admin
         '400':
           description: VALIDATION_FAILED
         '401':
@@ -114,6 +122,7 @@ paths:
                   - document:upload
                   - evaluation:read
                   - evaluation:write
+                  - usage:read
 components:
   securitySchemes:
     serviceCredential:

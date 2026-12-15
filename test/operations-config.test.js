@@ -3,6 +3,18 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("AI usage report gateway exposes only exact scoped HTTPS reads", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((item) => item.name === "chat-ai-usage-service");
+  assert.equal(service.retries, 0);
+  assert.equal(service.read_timeout, 25000);
+  const matches = (path, method) => service.routes.some((route) => route.protocols.includes("https") && route.strip_path === false && route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path)));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/ai-usage";
+  assert.ok(matches(path, "GET")); assert.equal(matches(path, "POST"), false);
+  for (const bad of ["/prefix" + path, path + "/extra", "/internal/reporting/authorize"]) assert.equal(matches(bad, "GET"), false);
+  assert.match(readFileSync("services/chat-service/.env.example", "utf8"), /AI_USAGE_REPORTS_ENABLED=false/);
+});
+
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const service = kong.services.find((s) => s.name === "chat-evaluation-service");

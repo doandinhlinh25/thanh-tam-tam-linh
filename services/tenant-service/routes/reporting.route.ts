@@ -10,7 +10,7 @@ import { ServiceError, errorResponse } from "../helpers/error.helper";
 const router = Router();
 const id = Joi.string().hex().length(24).lowercase().required();
 const schema = Joi.object({ tenantId: id, courseId: id.optional(),
-  action: Joi.string().valid("dashboard:read", "feedback:read", "document:read", "document:upload", "evaluation:read", "evaluation:write").required() }).required();
+  action: Joi.string().valid("dashboard:read", "feedback:read", "document:read", "document:upload", "evaluation:read", "evaluation:write", "usage:read").required() }).required();
 
 router.post("/internal/reporting/authorize", async (req, res) => {
   try {
@@ -21,7 +21,7 @@ router.post("/internal/reporting/authorize", async (req, res) => {
     if (callers.length !== 1) throw new ServiceError("Service chưa xác thực!", 401, "SERVICE_CREDENTIAL_INVALID");
     const { value, error } = schema.validate(req.body);
     if (error) throw new ServiceError("Scope không hợp lệ!", 400, "VALIDATION_FAILED");
-    if ((callers[0] === "CHAT_SERVICE_TOKEN" && !["feedback:read", "evaluation:read", "evaluation:write"].includes(value.action)) ||
+    if ((callers[0] === "CHAT_SERVICE_TOKEN" && !["feedback:read", "evaluation:read", "evaluation:write", "usage:read"].includes(value.action)) ||
       (callers[0] === "DOCUMENT_SERVICE_TOKEN" && !["document:read", "document:upload"].includes(value.action)))
       throw new ServiceError("Caller không có quyền này!", 403, "ACCESS_DENIED");
     const reference = req.get("x-actor-delegation");
