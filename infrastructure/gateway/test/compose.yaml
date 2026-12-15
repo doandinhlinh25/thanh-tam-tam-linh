@@ -175,8 +175,8 @@ services:
     networks: [document-edge, database]
 
   redis:
-    image: redis:7.4-alpine
-    command: [redis-server, --requirepass, "${REDIS_PASSWORD}"]
+    image: redis@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    command: [redis-server, --appendonly, "yes", --appendfsync, always, --requirepass, "${REDIS_PASSWORD}"]
     networks: [database]
 
   s3:

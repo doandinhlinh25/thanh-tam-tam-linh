@@ -1,6 +1,7 @@
 package com.linh.document.services.queue.impl;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.configuration.MongoPersistenceConfiguration;
@@ -187,13 +188,19 @@ class GatewayUploadExtractionIT {
                     new ExtractionCommitService(mongo, transactions, pages), 1048576, audits);
             String group = "d03-gateway-worker";
             workerRedis.opsForStream().createGroup(STREAM, ReadOffset.from("0-0"), group);
-            var records = workerRedis.<String, String>opsForStream().read(Consumer.from(group, "worker"),
-                    StreamOffset.create(STREAM, ReadOffset.lastConsumed()));
-            assertNotNull(records);
-            assertEquals(1, records.size());
             var listener = new RedisExtractionStreamListener(new RedisExtractionWorker(attempts, reservations, json, audits),
                     processor, group, "worker", new SafeExtractionAcknowledger(workerRedis, audits, json));
-            listener.onMessage(records.get(0));
+            var container = StreamMessageListenerContainer.create(workerFactory);
+            container.receive(Consumer.from(group, "worker"), StreamOffset.create(STREAM, ReadOffset.lastConsumed()), listener);
+            container.start();
+            try {
+                await().atMost(Duration.ofSeconds(30)).until(() -> mongo.getCollection("extraction_message_audit")
+                        .countDocuments(new Document("tenantId", TENANT).append("jobId", job)
+                                .append("decision", "EXTRACTION_COMMITTED").append("verification", "VERIFIED")) > 0
+                        && operator.opsForStream().pending(STREAM, group).getTotalPendingMessages() == 0);
+            } finally {
+                container.stop();
+            }
             var extracted = mongo.getCollection(ExtractedPagesRepository.COLLECTION)
                     .find(new Document("tenantId", TENANT).append("documentId", document)).first();
             assertNotNull(extracted);
