@@ -4,7 +4,7 @@
 
 - Task ID: `2026-12-15-d03-incremental-main`
 - Original request: Continue D03 v5.1 autonomously; integrate each complete, independently safe feature with one commit to freshly fetched main, verify remote and CI, preserve D03 partial status, and update workflow governance to remove per-stage waits.
-- Branch / worktree: `integrate/d03-final-20261214` at `f4459c6e820eacd2d786a9e453bc5a66026568a3` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
+- Branch / worktree: `integrate/d03-final-20261214` at `acd400bdbd49af19109c9f69d93205cfe7ab6b47` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
 - Owner(s): Codex.
 
 ## Approved decisions
@@ -76,19 +76,27 @@
 - Publication response-loss class: **2 tests, 0 failures, 0 errors, 0 skipped**. Independent review approved the test scope and cleanup; Linux candidate evidence applies to the tested behavior only, not all Linux ACL gates or deployment configuration.
 - A unique AOF/ACL run directory is retained under the existing candidate root. Its path and retention are recorded below; no deletion was performed.
 
+### Pending recovery fairness bound — 2026-12-15 — Codex
+
+- Status: `IMPLEMENTED; TARGETED AND FULL REGRESSION PASS; INDEPENDENT REVIEW APPROVED`
+- Source commit `67ffb949d065922f908e0fedfff6b1839d415efb` freezes a pending-scan end ID so newly arriving pending entries cannot extend the current pass indefinitely; it adds a Redis-backed fairness regression. Evidence mapping commit `acd400bdbd49af19109c9f69d93205cfe7ab6b47` marks reconstructed gate H02 PASS.
+- Independent review approved the cursor bounds and fairness test. `RedisExtractionWorkerTest`: **20 tests, 0 failures, 0 errors, 2 skipped**. The test verifies an older pending entry is revisited while new pending messages arrive; it does not claim a quantitative processing-latency guarantee.
+- Full Document Service regression on code snapshot `acd400bdbd49af19109c9f69d93205cfe7ab6b47`: **228 tests, 0 failures, 0 errors, 16 skipped**, BUILD SUCCESS (2026-12-15 13:13:50 ICT). Linux-only tests were skipped in this run and separately exercised against the dedicated Linux candidate.
+- Disposition: `COMPLETE_BUT_DEPENDENCY_BLOCKED`; D03 worker/recovery runtime dependency closure is absent from main.
+
 ### Document Service full regression — 2026-12-15 — Codex
 
-- Status: `PASS WITH INTERMITTENT FIRST-RUN FAILURE; CLEAN-SNAPSHOT CONFIRMATION PENDING`
-- Evidence: `docs/reports/2026-12-15/2026-12-15-d03-regression.md`. First full run: 226 tests, 1 failure, 0 errors, 15 skipped. The sole failure was `PreparedRetryPublisherTest.earlyStreamDeliveryWaitsForDurableConfirmation` with `Invalid ingestion event`. Immediate isolated method and class runs passed (1/1; 14 tests with 3 skipped). A second full run passed 226 tests with 0 failures/errors and 15 skips.
-- Limitation: second full run overlapped concurrent branch changes, including commit `3b9dade50cef9b7b1bbe21a0cb426bf22fb8c491` updating recovery test isolation; an ACL test file was also being edited. Treat the pass as shared-checkout evidence, not a reproducible clean-snapshot result. Repeat after concurrent edits settle.
+- Status: `PASS ON SETTLED SNAPSHOT; EARLIER FLAKE RECORDED`
+- Evidence: `docs/reports/2026-12-15/2026-12-15-d03-regression.md`. The latest full run on code snapshot `acd400bdbd49af19109c9f69d93205cfe7ab6b47` passed **228 tests, 0 failures, 0 errors, 16 skipped**. An earlier run's single early-delivery failure passed isolated rerun and did not recur in subsequent full runs.
+- Linux-only Redis tests were skipped in the full run because the Linux root variable was unset; the targeted terminal recovery Linux test passed separately on Redis 8.4.4 via WSL.
 
 ### Current matrix and integration status — 2026-12-15 — Codex
 
-- Reconstructed v5.1 matrix currently counts **100 PASS, 8 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
-- Settled full Document Service run on code snapshot `28f5c606ccb69f4dd8ae7076c53c78ba95010e32`: **227 tests, 0 failures, 0 errors, 16 skipped**, BUILD SUCCESS. The earlier first run had one intermittent early-delivery failure; an isolated rerun passed, and the settled full rerun passed. Linux-only tests were separately exercised with the official candidate.
+- Reconstructed v5.1 matrix currently counts **101 PASS, 7 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
+- Latest full Document Service regression on code snapshot `acd400bdbd49af19109c9f69d93205cfe7ab6b47`: **228 tests, 0 failures, 0 errors, 16 skipped**, BUILD SUCCESS. An earlier run had one intermittent early-delivery failure; its isolated rerun and subsequent full runs passed. Linux-only tests were separately exercised with the official candidate.
 - Latest verified `origin/main`: `163187336fd7d7569cd1d51d1012b31cd0677ce9`.
 - Governance candidate PR #45 (`353cc1a3c6c34639ebddbe57ecc055ad63e1abd7`) remains OPEN. Checks `auth-features`, `operations`, and `gateway-auth` pass; required GitHub human approval is still outstanding (`REVIEW_REQUIRED`). Branch protection forbids direct main push or bypass.
-- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push. A first full-run intermittent failure passed isolated rerun; the settled full regression then passed on code snapshot `28f5c60`. Linux candidate tests were run separately.
+- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push. The latest full regression passed on code snapshot `acd400b`; Linux candidate tests were run separately.
 
 | Priority feature | Classification | Evidence / blocker |
 |---|---|---|
@@ -98,9 +106,9 @@
 | Attempt authority | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M09 PASS; tied to D03 ingestion ledger and worker runtime. |
 | Reservation and fencing | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M05/M09 and lifecycle race evidence PASS; dependency closure not on main. |
 | Redis publication | `TEST_EVIDENCE_INCOMPLETE` | P02/P17 PARTIAL; candidate fix passes Linux persistence checks, but fsync loss window and deployed sandbox adoption remain open. |
-| Pending recovery | `TEST_EVIDENCE_INCOMPLETE` | Bounded poll test 1/1 and H01/H03–H07 PASS; H02 lacks a sustained starvation bound. |
+| Pending recovery | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | H01–H07 PASS; bounded Redis cursor pass and growing-pending test pass; runtime dependency closure is not on main. |
 | Automatic retry | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T11/T21/T24 PASS; runtime closure depends on D03 worker/publication code. |
-| Durable terminal decision | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T12 PASS; T14/P19 remain PARTIAL for ambiguous publication and combined reconciliation. |
+| Durable terminal decision | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T12/P19 PASS; T14 remains PARTIAL for combined Linux DLQ lost-response recovery. |
 | Quarantine | `TEST_EVIDENCE_INCOMPLETE` | Linux recovery and safe ACK passed; ACL04/P17 leave worker terminal-role and fsync loss-window evidence open. |
 | DLQ | `TEST_EVIDENCE_INCOMPLETE` | T13 PASS but terminal publication uncertainty and actual D03 end-to-end Linux recovery remain incomplete. |
 | Safe ACK | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | ACL14/P19 and the Linux targeted test pass for the tested path; D03 runtime dependency closure is absent from main. |
@@ -110,6 +118,8 @@
 | MongoDB multi-node failover | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M16 PASS on three-node primary stepdown; D03 Mongo runtime closure is not on main. |
 
 These classifications describe feature evidence and integration closure only. They do not constitute D03 acceptance; reconstructed gate IDs retain missing historical provenance.
+
+Upload integration remains blocked on the real Gateway/OPA contract. The implemented controller path is `/api/v1/courses/{courseId}/documents`; Kong currently exposes course-document reads/reprocess and a separate `/api/v1/personal-documents` route, while the Rego policy defaults to deny-all and the OpenAPI common contract has no paths. No allow policy or public route was invented.
 
 ## Resource Inventory
 
@@ -127,4 +137,4 @@ These classifications describe feature evidence and integration closure only. Th
 - Approval reference (exact resources and operations): User authorized clean incremental integration candidates and non-force push under GLOBAL EXECUTION / v5.2; no deletion authorized.
 - Execution and verification evidence: Policy candidate branch created from verified `origin/main` and policy commit cherry-picked; PR #45 CI passes all three required checks but required GitHub approving review is outstanding. M11 isolated worktree, Mongo fixture and evidence retained; no cleanup/deletion authorized.
 - Retained/shared resources and accepted owner: Original D03 integration worktree remains intact; concurrent test-file edits are outside this task scope.
-- Blockers / task closure status: PR #45 awaits required human review; Linux Redis runtime root is unavailable; D03 acceptance remains incomplete. Do not mark task CLOSED.
+- Blockers / task closure status: PR #45 awaits required GitHub approval; Gateway/OPA upload allow/deny contract and route remain undefined; M11 transaction-size, T14, ACL04, P02/P17 and historical provenance blockers remain. Linux Redis candidate is available and its targeted terminal test passed. D03 acceptance remains incomplete. Do not mark task CLOSED.
