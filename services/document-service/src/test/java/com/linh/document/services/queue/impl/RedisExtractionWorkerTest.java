@@ -811,6 +811,67 @@ class RedisExtractionWorkerTest {
         assertEquals(0L, ledger.getLong("fencingToken"));
     }
 
+    @Test void futurePendingDoesNotBlockAnEligibleMessageAndRecoversOnlyAfterVersionCatchesUp() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String tenant = "future-" + id;
+        String job = IngestionJobIds.forIdentity(id, 2);
+        String next = fixture();
+        String group = "future-group-" + id;
+        String owner = "future-worker-" + id;
+        String stream = DocumentContract.INGEST_STREAM;
+        var documents = new DocumentsRepository(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        Documents registered = documents.createIfAbsent(new Documents(id, tenant, "course", "uploader", id,
+                "synthetic.pdf", 16, "a".repeat(64), tenant + "/" + id + ".pdf", "COURSE", "UPLOADED", 2,
+                null, null, null, null));
+        documents.markQueued(registered);
+        // Simulate a source event ahead of the currently visible document version.
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("documentVersion", 1)));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        String payload = event(tenant, id, 2);
+        String futureMessage = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+        String nextPayload = event("t", next, 1);
+        String nextMessage = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", nextPayload))).getValue();
+        var delivered = redis.<String, String>opsForStream().read(
+                org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(2),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()));
+        assertEquals(2, delivered.size());
+        assertThrows(IllegalStateException.class,
+                () -> worker.reserveMessage(stream, group, futureMessage, payload, owner, "future-" + id));
+        assertEquals("FUTURE_DOCUMENT_VERSION", mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", new Document("stream", stream).append("group", group)
+                        .append("messageId", futureMessage))).first().getString("classification"));
+        Document nextDocument = mongo.getCollection(DocumentsRepository.DOCUMENTS).find(new Document("_id", next)).first();
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).deleteOne(new Document("_id", next));
+        assertThrows(IllegalStateException.class,
+                () -> worker.reserveMessage(stream, group, nextMessage, nextPayload, owner, "missing-" + next));
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).insertOne(nextDocument);
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 1);
+        recovery.scan();
+        Thread.sleep(1100L);
+        recovery.scan();
+        recovery.scan();
+        recovery.scan();
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", IngestionJobIds.forIdentity(next, 1))).first().getInteger("attemptCount"));
+        assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("documentVersion", 2)));
+        Thread.sleep(1100L);
+        recovery.scan();
+        recovery.scan();
+        recovery.scan();
+        var recovered = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(1, recovered.getInteger("attemptCount"));
+        assertEquals(1L, recovered.getLong("fencingToken"));
+        assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+    }
+
     @Test void pendingMissingDocumentIsReconciledAfterBoundedIdleWithoutAckOrEarlyAttempt() throws Exception {
         String id = UUID.randomUUID().toString();
         String tenant = "pending-missing-" + id;
