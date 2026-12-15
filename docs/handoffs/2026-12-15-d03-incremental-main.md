@@ -4,7 +4,7 @@
 
 - Task ID: `2026-12-15-d03-incremental-main`
 - Original request: Continue D03 v5.1 autonomously; integrate each complete, independently safe feature with one commit to freshly fetched main, verify remote and CI, preserve D03 partial status, and update workflow governance to remove per-stage waits.
-- Branch / worktree: `integrate/d03-final-20261214` at `932cef733e468edcd488cad0f50cb7ce162cf023` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
+- Branch / worktree: `integrate/d03-final-20261214` at `a9dc0706ce36497e63adab4f44ae15426e2924d0` at this update, `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-d03-final`.
 - Owner(s): Codex.
 
 ## Approved decisions
@@ -54,10 +54,26 @@
 
 ### Concurrent D03 test commits — 2026-12-15 — Codex
 
-- Status: `COMMITTED; TARGETED RUNTIME EVIDENCE NOT YET VERIFIED`
+- Status: `COMMITTED; PARTLY VERIFIED`
 - Source commits observed: `597c8f69f9b0ae70492f4b77b9b3669b12a43c74` adds Linux Redis ACL/publication assertions; `93510bfc25ddbcbd1980b52db465f5f13a731830` adds bounded pending-recovery polling assertions; `932cef733e468edcd488cad0f50cb7ce162cf023` adds Linux Redis restart/replay/ACK assertions. They are source-branch commits by the concurrent owner and were not authored or amended here.
-- `D03_REDIS_LINUX_ROOT` is not set in this environment. The Linux-specific tests explicitly require a dedicated Linux Redis candidate, so Windows Redis must not be substituted and no Linux deployment PASS is claimed. The bounded recovery test has not yet been executed in this stage.
-- Current classification: implementation/test additions exist, but evidence remains incomplete until targeted Linux runtime and recovery tests execute and review is recorded. These commits are not candidates for main integration as an isolated feature.
+- The source worktree does not have `D03_REDIS_LINUX_ROOT`; Linux Redis runtime evidence is recorded in the committed matrix and Mongo integration report against official Linux images. No Windows Redis was substituted. Bounded recovery polling was run here against the isolated D03 MongoDB/Redis fixture and the final test adjustment was independently approved.
+- Current classification: Linux persistence evidence is candidate-only and deployment ACL adoption remains partial; bounded recovery poll test passes but the broader D03 runtime dependency is not on main. These commits are not candidates for main integration as isolated runtime features.
+
+### Bounded recovery polling — 2026-12-15 — Codex
+
+- Status: `TESTED; INDEPENDENT REVIEW APPROVED`
+- Source fix commit: `336365e6a6742fd9ea4eef4a05a2fdcb186477c2` (`test(data): stabilize bounded recovery polling`), isolated to `RedisExtractionWorkerTest`.
+- Targeted test: `RedisExtractionWorkerTest#pendingMissingDocumentIsReconciledAfterBoundedIdleWithoutAckOrEarlyAttempt`; MongoDB `d03c01` plus existing isolated Redis on 16393. Result: **1 test, 0 failures, 0 errors, 0 skipped**.
+- Fix awaits scheduler termination before taking the delivery-count snapshot and tolerates 1–5 deliveries over the measured interval while retaining no-attempt-before-document-return and eventual single-attempt recovery assertions.
+- Independent review: `APPROVE`; reviewer confirmed the race was removed and assertions still cover bounded polling and safe recovery.
+- Disposition: test/evidence only; D03 worker/runtime dependency closure is not present on main, so this is not independently pushable as a runtime feature.
+
+### Current matrix and integration status — 2026-12-15 — Codex
+
+- Reconstructed v5.1 matrix currently counts **98 PASS, 10 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
+- Latest verified `origin/main`: `163187336fd7d7569cd1d51d1012b31cd0677ce9`.
+- Governance candidate PR #45 (`353cc1a3c6c34639ebddbe57ecc055ad63e1abd7`) remains OPEN. Checks `auth-features`, `operations`, and `gateway-auth` pass; required GitHub human approval is still outstanding (`REVIEW_REQUIRED`). Branch protection forbids direct main push or bypass.
+- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push.
 
 ## Resource Inventory
 
@@ -66,7 +82,6 @@
 | 2026-12-15-d03-incremental-main-policy-candidate | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolated, clean main candidate for governance feature review and push | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-policy-candidate` | `origin/main` at `163187336fd7d7569cd1d51d1012b31cd0677ce9`; policy source commit `e67b934d5362c54ab47a2117bcb56a5d986d7c19` | `2026-12-15/d03-policy-candidate` | `163187336fd7d7569cd1d51d1012b31cd0677ce9` | `2026-12-15T05:13:01Z` | `KEEP` | None | Until remote verification and candidate handoff | Cleanup assessment after verified push; deletion needs separate specific approval | Git status, ancestry, candidate tests and remote SHA to be recorded | Original policy commit remains on D03 integration branch; recreate candidate from verified main if needed |
 | 2026-12-15-d03-incremental-main-m11-validation | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolate and verify newly committed M11 BSON/transaction-boundary tests | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-m11-review` | D03 branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:20:31Z` | `KEEP` | None | Retain until targeted test and review complete; then cleanup assessment | Git status, test log and test report to be recorded | Recreate from source branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` |
 | 2026-12-15-d03-incremental-main-m11-fixtures | 2026-12-15-d03-incremental-main | Generated test data | Codex | Synthetic UUID MongoDB records created by M11 boundary tests | `d03-c01-mongo / d03_pages_fixture` (loopback only) | `ExtractionCommitServiceTest` on `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:21:20Z` | `SHARED_IN_USE` | Existing D03 sandbox tests may use this fixture | Retain synthetic fixture records pending approved cleanup | No deletion authorized; verify by unique UUID scope in test output only | Existing sandbox container is isolated from production; no data recovery needed for synthetic records |
-| 2026-12-15-d03-incremental-main-m11-review-worktree | 2026-12-15-d03-incremental-main | Git worktree + branch | Codex | Isolated M11 test hardening, targeted verification and independent review | `C:/Users/User/MyProjects/tttl-workspace/worktrees/tttl-2026-12-15-d03-m11-review` | D03 branch commit `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15/d03-m11-review` | `cbf362407eaa2957e0ea1030d1db87c698a76438` | `2026-12-15T05:20:31Z` | `KEEP` | None | Retain pending cleanup assessment | Targeted test report and review recorded | Recreate from source D03 commits `875bd7a` / `47b0cce` |
 
 ## Cleanup record
 
