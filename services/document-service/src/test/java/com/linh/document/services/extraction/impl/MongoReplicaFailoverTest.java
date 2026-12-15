@@ -36,6 +36,66 @@ class MongoReplicaFailoverTest {
     private static final String SET = "d03-failover";
     private static final String SEEDS = "127.0.0.1:27151,127.0.0.1:27152,127.0.0.1:27153";
 
+    @Test void transactionCachePressureRollsBackExtractionWithoutChangingOwnership() throws Exception {
+        String binary = System.getenv("D03_MONGO_BINARY");
+        String data = System.getenv("D03_MONGO_DATA_DIR");
+        Assumptions.assumeTrue(binary != null && data != null, "Dedicated native MongoDB required");
+        try (var replica = NativeReplica.startSingle(Path.of(binary), Path.of(data));
+                var client = MongoClients.create("mongodb://127.0.0.1:27154/?replicaSet=" + SET
+                        + "&serverSelectionTimeoutMS=30000&readConcernLevel=majority")) {
+            var admin = client.getDatabase("admin");
+            // This parameter changes retry classification, not the cache capacity or the injected error.
+            admin.runCommand(new Document("setParameter", 1).append("transactionTooLargeForCacheThreshold", 0.0));
+            String database = "d03_cache_" + UUID.randomUUID().toString().replace("-", "");
+            var factory = new SimpleMongoClientDatabaseFactory(client, database);
+            var mongo = new MongoTemplate(factory);
+            var config = new MongoPersistenceConfiguration();
+            var transactions = config.documentTransactions(config.documentTransactionManager(factory));
+            var documents = new DocumentsRepository(mongo, transactions);
+            documents.initializeIndexes();
+            var pages = new ExtractedPagesRepository(mongo);
+            pages.initializeIndexes();
+            var reservations = new ExtractionReservationService(mongo, transactions);
+            var commits = new ExtractionCommitService(mongo, transactions, pages);
+            String document = register(documents);
+            String job = IngestionJobIds.forIdentity(document, 1);
+            String operation = "cache-" + document;
+            reservations.reserveWithSource("tenant", document, 1, job, "worker", operation,
+                    300000, 5000, 5, "document-ingestion", "group", "1-0").orElseThrow();
+            assertTrue(reservations.prepareCommit("tenant", document, 1, job, "worker", operation, 1));
+            var db = client.getDatabase(database);
+            var ledger = db.getCollection("extraction_message_attempts");
+            Document before = ledger.find(new Document("_id", job)).first();
+            byte[] bytes = new byte[384 * 1024];
+            new java.util.Random(17).nextBytes(bytes);
+            String content = java.util.Base64.getEncoder().encodeToString(bytes);
+            List<ExtractedPage> extracted = new ArrayList<>();
+            int page = 1;
+            for (; page <= 320; page++) {
+                extracted.add(new ExtractedPage(page, content));
+            }
+            RuntimeException failure = assertThrows(RuntimeException.class, () ->
+                    commits.commitSourceBound("tenant", document, 1, job, operation, "worker", 1, extracted));
+            boolean cacheFailure = false;
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof MongoException error && error.getCode() == 388) cacheFailure = true;
+            }
+            assertTrue(cacheFailure, "Expected a real TransactionTooLargeForCache error");
+            Document after = ledger.find(new Document("_id", job)).first();
+            assertEquals(before.get("reservationHistory"), after.get("reservationHistory"));
+            assertEquals(before.get("attemptCount"), after.get("attemptCount"));
+            assertEquals(before.get("fencingToken"), after.get("fencingToken"));
+            assertEquals(before.get("ownerId"), after.get("ownerId"));
+            assertEquals("PREPARED", after.getString("commitPhase"));
+            assertEquals(0, db.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+            Document current = db.getCollection(DocumentsRepository.DOCUMENTS).find(new Document("_id", document)).first();
+            assertEquals("PROCESSING", current.getString("status"));
+            assertNull(current.get("pageCount"));
+            assertEquals(ExtractionCommitService.CommitResolution.UNKNOWN,
+                    commits.reconcileCommitted("tenant", document, 1, job, operation, "worker", 1));
+        }
+    }
+
     @Test void committedPagesAndTerminalIntentSurvivePrimaryStepdown() throws Exception {
         String binary = System.getenv("D03_MONGO_BINARY");
         String data = System.getenv("D03_MONGO_DATA_DIR");
@@ -161,6 +221,35 @@ class MongoReplicaFailoverTest {
         private final List<Process> processes = new ArrayList<>();
         private Path binary;
         private Path run;
+
+        static NativeReplica startSingle(Path binaryPath, Path dataPath) throws Exception {
+            Path binary = binaryPath.toAbsolutePath().normalize();
+            Path data = dataPath.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(binary) || !data.startsWith(binary.getParent()) || data.equals(binary.getParent())) {
+                throw new IllegalStateException("Native MongoDB requires a separate data directory beside the binary");
+            }
+            requireUnusedPort(27154);
+            Files.createDirectories(data);
+            var replica = new NativeReplica();
+            replica.binary = binary;
+            replica.run = Files.createDirectory(data.resolve(UUID.randomUUID().toString()));
+            try {
+                replica.startNode(binary, replica.run, 27154);
+                try (var direct = MongoClients.create("mongodb://127.0.0.1:27154/?directConnection=true&serverSelectionTimeoutMS=1000")) {
+                    await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(500)).ignoreExceptionsInstanceOf(MongoException.class)
+                            .until(() -> direct.getDatabase("admin").runCommand(new Document("ping", 1)).getDouble("ok") == 1.0);
+                    direct.getDatabase("admin").runCommand(new Document("replSetInitiate", new Document("_id", SET)
+                            .append("members", List.of(new Document("_id", 0).append("host", "127.0.0.1:27154")))));
+                    await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(500)).ignoreExceptionsInstanceOf(MongoException.class)
+                            .until(() -> Boolean.TRUE.equals(direct.getDatabase("admin").runCommand(new Document("hello", 1))
+                                    .getBoolean("isWritablePrimary")));
+                }
+                return replica;
+            } catch (Exception | AssertionError error) {
+                replica.close();
+                throw error;
+            }
+        }
 
         static NativeReplica start(Path binaryPath, Path dataPath) throws Exception {
             Path binary = binaryPath.toAbsolutePath().normalize();
