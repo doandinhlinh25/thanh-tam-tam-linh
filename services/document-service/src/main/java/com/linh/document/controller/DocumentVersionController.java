@@ -82,4 +82,9 @@ public class DocumentVersionController {
             throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần expectedVersion nguyên dương");
         return body.path("expectedVersion").asInt();
     }
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<ApiResponse<Void>> missingPart(org.springframework.web.multipart.support.MissingServletRequestPartException ignored) {
+        return ResponseEntity.badRequest().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.failure(new ApiResponse.ApiError("VALIDATION_FAILED", "Cần multipart file PDF", Map.of())));
+    }
 }

@@ -48,3 +48,24 @@ are outstanding before activation; remote CI is not verified until a separately
 authorized push. This review does not authorize push, merge or deployment.
 Review-stage writes were limited to reports/handoff; implementation fixes were
 completed in Cook and re-tested before this final review.
+
+## PR #50 follow-up review
+
+User subsequently authorized push, PR creation, review and fixing defects on this
+branch. Initial head `73fa98f` was pushed and PR #50 targets main. Fresh fetch
+confirmed main remains `c33e144`, with no rebase needed.
+
+Confirmed Medium — `DocumentVersionController` multipart argument binding:
+missing `file`, or supplying only `attachment`, raises
+MissingServletRequestPartException before the method runs. The existing generic
+advice converted this invalid client request into HTTP500. Reproduced by the new
+missingMultipartFileIsAClientErrorAndNeverAcceptsARevision test: expected400,
+actual500. A controller-local exception handler now returns400 VALIDATION_FAILED
+with no-store; other controllers' contracts are unchanged. This fix was made in
+Cook, then the full Java/native Mongo suite passed (104pass, 1skip). The test
+also verifies replacement is never called for either malformed request.
+
+Re-review of the fix, scope and related authorization/receipt/cleanup paths found
+no further confirmed defect. Activation conditions above still apply. This is a
+local implementation review, not independent human approval. GitHub CI and exact
+remote head verification are recorded on the PR after the corrective push.

@@ -64,6 +64,16 @@ class DocumentVersionHttpTest {
         mvc.perform(multipart(root).file(file()).param("expectedVersion", "1").header("Cookie", "tokenAdmin=valid").header("X-Tenant-Id", tenant)
                 .header("Origin", "https://web.test").header("X-CSRF-Token", "csrf").header("Idempotency-Key", "replace")).andExpect(status().isUnauthorized());
     }
+    @Test void missingMultipartFileIsAClientErrorAndNeverAcceptsARevision() throws Exception {
+        for (boolean wrongName : List.of(false, true)) {
+            var request = multipart(root);
+            request.param("expectedVersion", "1").header("Cookie", "tokenAdmin=valid").header("X-Tenant-Id", tenant)
+                    .header("Origin", "https://web.test").header("X-CSRF-Token", "csrf").header("Idempotency-Key", "missing-file");
+            if (wrongName) request.file(new MockMultipartFile("attachment", "two.pdf", "application/pdf", "%PDF-test".getBytes()));
+            mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.errorCode").value("VALIDATION_FAILED"));
+        }
+        verify(versions, never()).replace(any(), any(), any(), any(), any(), anyInt(), any(), any(), any());
+    }
     @Test void purgeRequiresDeletePermissionAndStrictBody() throws Exception {
         mvc.perform(post(root + "/1/purge").contentType("application/json").content("{\"expectedVersion\":2}").header("Cookie", "tokenAdmin=valid")
                 .header("X-Tenant-Id", tenant).header("Origin", "https://web.test").header("X-CSRF-Token", "csrf"))

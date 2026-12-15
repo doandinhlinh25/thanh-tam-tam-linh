@@ -52,3 +52,15 @@ E2E. Redis test skip is the pre-existing environment-conditional container test.
 External vector owner, current-generation search fence, stale-writer fencing,
 quota integration if enabled later, independent review and real infrastructure
 E2E remain rollout gates. Scoped backend checks PASS; system rollout PARTIAL.
+
+## PR #50 corrective regression
+
+After initial push, new HTTP test reproduced missing/wrong-name multipart file
+as500 (expected400): `.test-data/document-version-missing-part-before.log`.
+The controller-local missing-part handler fixes this validation path without
+changing global exception handling. Final full Java/native Mongo regression:
+105 total, 104pass, 1 existing environment skip, 0 failures/errors, BUILD SUCCESS
+at21:53:53 local time. Evidence: `.test-data/notification-java-native.log` from
+`node .test-data/version-java.cjs`. No Node source changed in this follow-up;
+previous Node131/typecheck/operations7/Python557pass2skip evidence remains valid.
+Remote CI is separately verified on the new PR head; no production deployment.

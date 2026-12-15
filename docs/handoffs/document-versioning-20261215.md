@@ -2,7 +2,8 @@
 
 User Duy Tâm requested backend document replacement/history/restore/reprocessing
 and related cleanup, and explicitly selected course documents first. Frontend
-and personal library unchanged. No push/PR/merge/deploy for this request.
+and personal library unchanged. Initial implementation was local only;
+the later follow-up authorizes push, PR and corrective review, without merging.
 
 Branch: `feat/duy-tam-document-versioning-20261215`.
 Baseline: freshly fetched main `c33e144b3dcb774f07dba9dcfc4e882692212a61`.
@@ -56,3 +57,14 @@ scope/secret scan and exact local commit evidence recorded under ignored
 `.test-data/document-version-commit-evidence.json` after committing. No push,
 PR or main merge. Next handoff should use this exact feature branch/commit,
 preserve frontend and leave readiness flags false until dependencies are proven.
+
+## Authorized PR follow-up
+
+Initial commit `73fa98f` is pushed; PR
+[50](https://github.com/doandinhlinh25/thanh-tam-tam-linh/pull/50) targets main.
+Review reproduced HTTP500 for missing/wrong-name multipart file. Scoped handler
+and regression test now return400 VALIDATION_FAILED and never accept a version.
+Full Java/native Mongo after fix:104pass1skip (105 total), no failures/errors.
+Corrective commit/push evidence is recorded in ignored
+`.test-data/document-version-review-fix-evidence.json`; exact-head CI/review
+results are recorded on PR #50. No frontend changes, main merge or deployment.
