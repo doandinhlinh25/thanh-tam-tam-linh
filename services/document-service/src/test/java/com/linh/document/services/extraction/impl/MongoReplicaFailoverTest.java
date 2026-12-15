@@ -115,6 +115,36 @@ class MongoReplicaFailoverTest {
             Document recovered = db.getCollection("extraction_message_attempts").find(new Document("_id", preparedJob)).first();
             assertEquals(1, recovered.getInteger("attemptCount"));
             assertEquals(1L, recovered.getLong("fencingToken"));
+
+            String unavailable = register(documents);
+            String unavailableJob = IngestionJobIds.forIdentity(unavailable, 1);
+            Document beforeOutage = db.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", unavailableJob)).first();
+            assertNotNull(beforeOutage);
+            replica.stopNodes();
+            try (MongoClient disconnected = MongoClients.create("mongodb://" + SEEDS + "/?replicaSet=" + SET
+                    + "&serverSelectionTimeoutMS=1500&connectTimeoutMS=1000")) {
+                var offlineFactory = new SimpleMongoClientDatabaseFactory(disconnected, database);
+                var offlineMongo = new MongoTemplate(offlineFactory);
+                var offlineTransactions = config.documentTransactions(config.documentTransactionManager(offlineFactory));
+                var offlineReservations = new ExtractionReservationService(offlineMongo, offlineTransactions);
+                assertThrows(RuntimeException.class, () -> offlineReservations.reserveWithSource("tenant", unavailable, 1,
+                        unavailableJob, "worker", "outage-" + unavailable, 60000, 5000, 5,
+                        "document-ingestion", "group", "4-0"));
+            }
+            replica.restartNodes();
+            Document afterOutage = db.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", unavailableJob)).first();
+            assertNotNull(afterOutage);
+            assertEquals(beforeOutage.get("attemptCount"), afterOutage.get("attemptCount"));
+            assertEquals(beforeOutage.get("fencingToken"), afterOutage.get("fencingToken"));
+            assertEquals(beforeOutage.get("reservationHistory"), afterOutage.get("reservationHistory"));
+            assertEquals(0, db.getCollection("extracted_pages").countDocuments(new Document("documentId", unavailable)));
+            reservations.reserveWithSource("tenant", unavailable, 1, unavailableJob, "worker", "outage-" + unavailable,
+                    60000, 5000, 5, "document-ingestion", "group", "4-0").orElseThrow();
+            Document resumed = db.getCollection("extraction_message_attempts").find(new Document("_id", unavailableJob)).first();
+            assertEquals(1, resumed.getInteger("attemptCount"));
+            assertEquals(1L, resumed.getLong("fencingToken"));
         }
     }
 
@@ -129,6 +159,8 @@ class MongoReplicaFailoverTest {
     /** Owns only the three processes and data directory explicitly assigned to this test. */
     private static final class NativeReplica implements AutoCloseable {
         private final List<Process> processes = new ArrayList<>();
+        private Path binary;
+        private Path run;
 
         static NativeReplica start(Path binaryPath, Path dataPath) throws Exception {
             Path binary = binaryPath.toAbsolutePath().normalize();
@@ -140,6 +172,8 @@ class MongoReplicaFailoverTest {
             Files.createDirectories(data);
             Path run = Files.createDirectory(data.resolve(UUID.randomUUID().toString()));
             var replica = new NativeReplica();
+            replica.binary = binary;
+            replica.run = run;
             try {
                 for (Integer port : PORTS) replica.startNode(binary, run, port);
                 try (MongoClient direct = MongoClients.create("mongodb://127.0.0.1:27151/?directConnection=true&serverSelectionTimeoutMS=1000")) {
@@ -162,7 +196,7 @@ class MongoReplicaFailoverTest {
         }
 
         private void startNode(Path binary, Path run, int port) throws Exception {
-            Path node = Files.createDirectory(run.resolve("node-" + port));
+            Path node = Files.createDirectories(run.resolve("node-" + port));
             processes.add(new ProcessBuilder(binary.toString(), "--dbpath", node.toString(), "--bind_ip", "127.0.0.1",
                     "--port", Integer.toString(port), "--replSet", SET, "--wiredTigerCacheSizeGB", "0.25",
                     "--setParameter", "diagnosticDataCollectionEnabled=false", "--quiet")
@@ -180,7 +214,21 @@ class MongoReplicaFailoverTest {
             }
         }
 
-        @Override public void close() throws Exception {
+        void restartNodes() throws Exception {
+            for (Integer port : PORTS) {
+                requireUnusedPort(port);
+                startNode(binary, run, port);
+            }
+            try (MongoClient client = MongoClients.create("mongodb://" + SEEDS + "/?replicaSet=" + SET
+                    + "&serverSelectionTimeoutMS=1000")) {
+                await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(500))
+                        .ignoreExceptionsInstanceOf(MongoException.class)
+                        .until(() -> Boolean.TRUE.equals(client.getDatabase("admin")
+                                .runCommand(new Document("hello", 1)).getBoolean("isWritablePrimary")));
+            }
+        }
+
+        void stopNodes() throws Exception {
             for (Process process : processes) {
                 process.destroy();
                 if (!process.waitFor(15, TimeUnit.SECONDS)) {
@@ -188,6 +236,11 @@ class MongoReplicaFailoverTest {
                     if (!process.waitFor(10, TimeUnit.SECONDS)) throw new IllegalStateException("MongoDB sandbox did not stop");
                 }
             }
+            processes.clear();
+        }
+
+        @Override public void close() throws Exception {
+            stopNodes();
         }
     }
 }
