@@ -96,6 +96,15 @@ services:
     write_timeout: 10000
     retries: 0
     routes:
+      - name: course-document-upload
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        plugins:
+          - name: opa-authorizer
+            config:
+              opa_url: http://opa:8181/v1/data/saas/authz/decision
       - name: tenant-document-search
         paths: ['~/api/v1/tenants/[a-f0-9]{24}/documents$']
         methods: [GET, HEAD, OPTIONS]
