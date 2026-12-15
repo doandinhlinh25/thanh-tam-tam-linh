@@ -1,0 +1,195 @@
+openapi: 3.0.3
+info:
+  title: Notification inbox and source outbox
+  version: 1.0.0
+  description: |
+    Backend inbox; no SSE, websocket, push/SMS or frontend wiring. Owner identity
+    comes from Auth through Tenant, never an input userId. Feature flags default
+    off. Historical backfill is not performed. Document notifications target the
+    original uploader; invitation notifications target the provisioned recipient.
+servers:
+  - url: /
+paths:
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      security: [{sessionCookie: []}]
+      description: |
+        Owner-scoped creation-time/ID descending cursor page. Current tenant and
+        course permission or pending invitation recipient is verified after read.
+        Denied rows are omitted: a short/empty page can still have nextCursor.
+        Continue until nextCursor is null. No unfiltered global unread count.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {in: query, name: unreadOnly, schema: {type: string, enum: ['true', 'false'], default: 'false'}}
+        - {in: query, name: cursor, schema: {type: string, maxLength: 512}}
+      responses:
+        '200':
+          description: No-store page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  successful: {type: boolean, enum: [true]}
+                  error: {nullable: true}
+                  data:
+                    type: object
+                    properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+                      nextCursor: {type: string, nullable: true}
+        default: {$ref: '#/components/responses/Failure'}
+  /api/v1/notifications/{notificationId}:
+    parameters:
+      - {in: path, name: notificationId, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
+    get:
+      operationId: getNotification
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Item'}
+        default: {$ref: '#/components/responses/Failure'}
+    patch:
+      operationId: setNotificationRead
+      description: |
+        Idempotent read/unread toggle, owner-only. Repeated read=true keeps the
+        first readAt. Requires exact approved Origin and current session-bound
+        CSRF. Authority is rechecked before update and before returning metadata.
+      security: [{sessionCookie: [], csrfToken: []}]
+      parameters:
+        - {in: header, name: Origin, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [read], properties: {read: {type: boolean}}}
+      responses:
+        '200': {$ref: '#/components/responses/Item'}
+        default: {$ref: '#/components/responses/Failure'}
+  /internal/notifications/context:
+    post:
+      operationId: resolveNotificationContext
+      description: |
+        Tenant-only endpoint. Notification's dedicated Tenant bearer credential
+        plus forwarded tokenAdmin cookie; optional X-CSRF-Token is verified by
+        existing Tenant middleware. course:read reuses CourseService. Pending
+        invitation recipient binding permits access before membership. Any other
+        owner is denied by Notification's database scope before this call.
+      security: [{serviceCredential: [], sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resources]
+              properties:
+                resources:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [id, kind, tenantId, courseId, resourceId]
+                    properties:
+                      id: {type: string, pattern: '^[a-f0-9]{64}$'}
+                      kind: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+                      tenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
+                      courseId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+                      resourceId: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+      responses:
+        '200':
+          description: code=success, data.userId, data.csrfVerified boolean, data.allowedIds array of supplied IDs
+        default: {$ref: '#/components/responses/Failure'}
+  /internal/notifications/pending:
+    post:
+      operationId: getSourcePendingNotifications
+      description: |
+        Implemented separately by Tenant and Document. Distinct source credential,
+        no browser cookie. Returns oldest 10 unsent outbox events; duplicates are
+        expected across pollers. Notification inserts with majority write concern
+        and acknowledges only afterwards. Disabled event source returns no items.
+      security: [{serviceCredential: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, additionalProperties: false}}}
+      responses:
+        '200':
+          description: code=success, data.items with at most 10 events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: [success]}
+                  data:
+                    type: object
+                    properties:
+                      items: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/Event'}}
+        default: {$ref: '#/components/responses/Failure'}
+  /internal/notifications/ack:
+    post:
+      operationId: acknowledgeSourceNotification
+      description: Source-owned idempotent sent marker. Never exposed through Kong.
+      security: [{serviceCredential: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [id], properties: {id: {type: string, maxLength: 128}}}
+      responses:
+        '200': {description: 'code=success, data.accepted=true (also for an already acknowledged event)'}
+        default: {$ref: '#/components/responses/Failure'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: tokenAdmin}
+    csrfToken: {type: apiKey, in: header, name: X-CSRF-Token}
+    serviceCredential: {type: http, scheme: bearer}
+  responses:
+    Item:
+      description: No-store owner metadata
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              successful: {type: boolean, enum: [true]}
+              data: {$ref: '#/components/schemas/Notification'}
+              error: {nullable: true}
+    Failure:
+      description: |
+        Public envelope successful=false/data=null/error.errorCode/error.errorMessage/fieldErrors.
+        400 VALIDATION_FAILED; 401 SESSION_INVALID; 403 FEATURE_DISABLED, CSRF_INVALID,
+        ORIGIN_INVALID; 404 RESOURCE_NOT_FOUND for wrong owner or revoked scope;
+        413 PAYLOAD_TOO_LARGE; 502 DEPENDENCY_RESPONSE_INVALID or SOURCE_RESPONSE_INVALID;
+        503 DEPENDENCY_UNAVAILABLE, SERVICE_CONFIGURATION_INVALID or STORAGE_UNAVAILABLE;
+        504 DEPENDENCY_TIMEOUT. Internal producer errors retain code=error/reasonCode;
+        wrong service credentials are SERVICE_CREDENTIAL_INVALID, not SESSION_INVALID.
+        Upstream wrong credentials are sanitized to public 503.
+  schemas:
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, kind, recipientUserId, tenantId, courseId, resourceId, occurredAt]
+      properties:
+        id: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+        kind: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+        recipientUserId: {type: string, pattern: '^[a-f0-9]{24}$'}
+        tenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
+        resourceId: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
+        courseId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+        occurredAt: {type: string, format: date-time}
+    Notification:
+      type: object
+      required: [id, type, message, tenantId, courseId, resourceId, occurredAt, createdAt, read, readAt]
+      properties:
+        id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        type: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+        message: {type: string}
+        tenantId: {type: string}
+        courseId: {type: string, nullable: true}
+        resourceId: {type: string}
+        occurredAt: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+        read: {type: boolean}
+        readAt: {type: string, format: date-time, nullable: true}

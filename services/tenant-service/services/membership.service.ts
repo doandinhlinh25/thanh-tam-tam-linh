@@ -8,6 +8,7 @@ import { createToken, hashToken } from "../helpers/token.helper";
 import { sendMail } from "../helpers/mail.helper";
 import { ServiceError } from "../helpers/error.helper";
 import { withTenant } from "../helpers/tenant.helper";
+import { enqueueInvitationNotification } from "../helpers/notification-outbox.helper";
 
 export class MembershipService {
   static async resendInvitation(tenantId: string, invitationId: string, actorId: string) {
@@ -285,6 +286,15 @@ export class MembershipService {
         "Lời mời tham gia Tenant",
         [process.env.APP_URL, "/accept-invitation#token=", token].join("")
       );
+      if (process.env.NOTIFICATION_EVENTS_ENABLED === "true") {
+        await mongoose.connection.transaction(async (session) => {
+          const bound = await TenantInvitation.updateOne(
+            { _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } },
+            { $set: { recipientUserId: account.id } }, { session }
+          );
+          if (bound.matchedCount === 1) await enqueueInvitationNotification({ id: invitation.id, tenantId: invitation.tenantId }, account.id, session);
+        });
+      }
     } catch (error) {
       // Không để lời mời gửi thất bại chiếm quota pending mãi mãi.
       await TenantInvitation.updateOne(

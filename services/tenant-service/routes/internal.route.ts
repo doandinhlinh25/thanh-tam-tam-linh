@@ -3,8 +3,10 @@ import { verifyService, verifyContextCsrf } from "../middlewares/security.middle
 import { verifyToken } from "../middlewares/admin/auth.middleware";
 import * as internalController from "../controllers/internal.controller";
 import * as internalValidate from "../validates/internal.validate";
+import { notificationInternalRouter } from "./notification.route";
 
 const router = Router();
+router.use(notificationInternalRouter);
 router.post(
   "/authorization/personal-documents",
   verifyService("DOCUMENT_SERVICE_TOKEN"),
