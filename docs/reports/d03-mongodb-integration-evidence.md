@@ -7,12 +7,12 @@ Leader-approved reconstructed definitions: [baseline v5.1](d03-acceptance-baseli
 | Group | PASS | PARTIAL | UNVERIFIED |
 |---|---:|---:|---:|
 | T | 27 | 4 | 0 |
-| ACL | 9 | 8 | 0 |
+| ACL | 1 | 16 | 0 |
 | H | 3 | 4 | 0 |
 | A | 15 | 2 | 0 |
-| P | 2 | 15 | 3 |
+| P | 1 | 16 | 3 |
 | M | 13 | 2 | 1 |
-| Total | 69 | 35 | 4 |
+| Total | 60 | 44 | 4 |
 
 The reconstructed baseline has 108 definitions; none are DEFINITION_MISSING. Historical original definitions remain unavailable. Redis deployment uses Linux in `infrastructure/sandbox/compose.yaml`; the Windows Cygwin tests do not establish Linux ACL/AOF behavior. Docker created the isolated Linux test container but its start/inspect requests timed out. No Linux test result is claimed. The real HTTP test uses an authorization stub; Gateway/OPA deployment integration remains unverified.
 
