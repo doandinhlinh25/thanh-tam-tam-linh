@@ -34,6 +34,94 @@ class RedisAclPersistenceTest {
     private static final int PORT = 16395;
 
     @Test
+    void linuxCrashBeforeAofSyncReconcilesWithoutEarlyAck() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        String mongoUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        Assumptions.assumeTrue(rootValue != null && mongoUri != null, "Linux Redis and MongoDB sandbox required");
+        var uri = java.net.URI.create(mongoUri);
+        assertEquals("127.0.0.1", uri.getHost());
+        assertEquals("/d03_pages_fixture", uri.getPath());
+        String suffix = UUID.randomUUID().toString();
+        var factory = new org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory(
+                mongoUri.replace("/d03_pages_fixture", "/d03_fsync_" + suffix.replace("-", "")));
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), group = "fsync-" + suffix;
+        String tenant = "declared-" + suffix, document = "document-" + suffix;
+        String job = com.linh.document.utils.IngestionJobIds.forIdentity(document, 1);
+        String source = DocumentContract.INGEST_STREAM;
+        Path root = Path.of(rootValue);
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer);
+                var consumer = connection("worker", worker); var writer = connection("publisher", publisher);
+                var sender = connection("producer", producer); var reader = connection("operator", operator)) {
+            var mongo = new org.springframework.data.mongodb.core.MongoTemplate(factory);
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+            var workerRedis = template(consumer);
+            try (var administrator = connection("admin", admin)) {
+                var redis = template(administrator);
+                redis.opsForStream().add(source, Map.of("payload", "bootstrap"));
+                redis.opsForStream().createGroup(source, ReadOffset.latest(), group);
+            }
+            String payload = mapper.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT,
+                    "eventVersion", DocumentContract.EVENT_VERSION, "tenantId", tenant, "documentId", document,
+                    "documentVersion", 1, "jobId", job));
+            String messageId = template(sender).opsForStream().add(MapRecord.create(source, Map.of("payload", payload))).getValue();
+            var records = workerRedis.<String, String>opsForStream().read(Consumer.from(group, "worker"),
+                    StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed()));
+            assertEquals(messageId, records.get(0).getId().getValue());
+            var message = records.get(0);
+            mongo.getCollection("documents").insertOne(new org.bson.Document("_id", document)
+                    .append("tenantId", "actual-" + suffix).append("documentVersion", 1).append("status", "PROCESSING"));
+            var transactions = new org.springframework.transaction.support.TransactionTemplate(
+                    new org.springframework.data.mongodb.MongoTransactionManager(factory));
+            var extractionWorker = new RedisExtractionWorker(new com.linh.document.repository.ExtractionAttemptsRepository(mongo),
+                    new com.linh.document.services.extraction.impl.ExtractionReservationService(mongo, transactions), mapper, audits);
+            assertTrue(extractionWorker.reserveMessage(source, group, messageId, payload, "worker", "reservation-" + suffix).isEmpty());
+            var acknowledger = new SafeExtractionAcknowledger(workerRedis, audits, mapper);
+            assertFalse(acknowledger.acknowledgeTerminal(message, group));
+            server.stop();
+            Path arm = server.directory.resolve("fsync.arm");
+            Path evidence = server.directory.resolve("fsync.evidence");
+            Path tracer = Path.of(getClass().getResource("/redis/trace_aof_fsync.py").toURI());
+            server.startTraced(tracer, arm, evidence);
+            long baseline;
+            try (var files = Files.list(server.directory.resolve("appendonlydir"))) {
+                baseline = Files.size(files.filter(path -> path.toString().endsWith(".incr.aof")).findFirst().orElseThrow());
+            }
+            Files.writeString(arm, Long.toString(baseline));
+            assertEquals(0, new QuarantinePublicationDispatcher(mongo, template(writer), mapper, 10, 1000, 3000)
+                    .dispatchPending(10));
+            assertTrue(server.process.waitFor(20, TimeUnit.SECONDS), "Traced Redis did not crash");
+            assertTrue(Files.exists(evidence), "No AOF sync syscall was intercepted");
+            var sync = Files.readAllLines(evidence);
+            assertTrue("74".equals(sync.get(0)) || "75".equals(sync.get(0)));
+            assertTrue(Long.parseLong(sync.get(1)) > Long.parseLong(sync.get(2)));
+            assertFalse(acknowledger.acknowledgeTerminal(message, group));
+            server.start();
+            try (var recoveredConsumer = connection("worker", worker); var recoveredWriter = connection("publisher", publisher);
+                    var recoveredReader = connection("operator", operator)) {
+                var recoveredRedis = template(recoveredConsumer);
+                var recoveredAck = new SafeExtractionAcknowledger(recoveredRedis, audits, mapper);
+                assertEquals(1, recoveredRedis.opsForStream().pending(source, group, Range.closed(messageId, messageId), 1).size());
+                long restored = template(recoveredReader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size();
+                assertTrue(restored <= 1, "Recovery must not duplicate the terminal record");
+                Thread.sleep(1100);
+                assertEquals(1, new QuarantinePublicationDispatcher(mongo, template(recoveredWriter), mapper, 10, 1000, 3000)
+                        .dispatchPending(10));
+                assertEquals(1, template(recoveredReader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+                assertTrue(recoveredAck.acknowledgeTerminal(message, group));
+                assertEquals(0, recoveredRedis.opsForStream().pending(source, group, Range.closed(messageId, messageId), 1).size());
+            }
+            assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments());
+        } finally {
+            try { factory.getMongoDatabase().drop(); }
+            finally { factory.destroy(); }
+        }
+    }
+
+    @Test
     void linuxPendingScanWrapsEvenWhenNewMessagesKeepArriving() throws Exception {
         String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
         Assumptions.assumeTrue(rootValue != null, "Dedicated Linux Redis required");
@@ -645,10 +733,32 @@ class RedisAclPersistenceTest {
                         "--aclfile", wslPath(acl), "--appendonly", "yes", "--appendfsync", "always",
                         "--logfile", wslPath(directory.resolve("redis.log")));
             }
+            launch(builder);
+        }
+
+        void startTraced(Path tracer, Path arm, Path evidence) throws Exception {
+            if (linuxRoot == null) throw new IllegalStateException("Linux fixture required");
+            String runtime = wslPath(linuxRoot.resolve("runtime"));
+            var builder = new ProcessBuilder("wsl.exe", "-d", "Ubuntu", "--exec", "python3", wslPath(tracer),
+                    wslPath(arm), wslPath(evidence), runtime + "/lib/ld-musl-x86_64.so.1",
+                    "--library-path", runtime + "/lib:" + runtime + "/usr/lib", wslPath(binary),
+                    "--bind", "127.0.0.1", "--port", Integer.toString(PORT), "--dir", wslPath(directory),
+                    "--aclfile", wslPath(acl), "--appendonly", "yes", "--appendfsync", "always",
+                    "--logfile", wslPath(directory.resolve("redis.log")));
+            launch(builder);
+        }
+
+        private void launch(ProcessBuilder builder) throws Exception {
             process = builder.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
             while (process.isAlive() && System.nanoTime() < deadline) {
-                if (listening()) return;
+                if (listening()) {
+                    try (var admin = connection("admin", adminPassword); var connection = admin.getConnection()) {
+                        if ("PONG".equals(connection.ping())) return;
+                    } catch (RuntimeException notReady) {
+                        // WSL port forwarding can become visible before Redis accepts authentication.
+                    }
+                }
                 Thread.sleep(100);
             }
             stop();
