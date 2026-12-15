@@ -78,6 +78,7 @@ class PreparedRecoveryScheduler {
     synchronized void scan() {
         try {
             Document query = new Document("commitPhase", "PREPARED")
+                    .append("leaseUntil", new Document("$type", "date"))
                     .append("$expr", new Document("$lte", List.of("$leaseUntil", "$$NOW")));
             if (cursor != null) query.append("_id", new Document("$gt", cursor));
             List<Document> attempts = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)

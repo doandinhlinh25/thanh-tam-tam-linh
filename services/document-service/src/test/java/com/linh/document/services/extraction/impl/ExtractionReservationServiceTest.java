@@ -389,11 +389,51 @@ class ExtractionReservationServiceTest {
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
         Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
         assertEquals("OBSERVED", audit.getString("decision"));
-        assertTrue(audit.getList("unresolvedReasons", String.class).contains("OPERATION_FENCED"));
+        assertTrue(audit.getList("unresolvedReasons", String.class).contains("WORKER_LEASE_EXPIRED"));
+        assertEquals("RETRY_WAIT", audit.get("retryDecision", Document.class).getString("outcome"));
         Document next = service.reserveWithSource("t", id, 1, job(id), "new", "new-" + id, 60000, 0, 5,
                 "document-ingestion", "g-" + id, "2-0").orElseThrow();
         assertEquals(2, next.getInteger("attemptCount"));
         assertEquals(2L, next.getLong("fencingToken"));
+    }
+
+    @Test void expiredPreparedFifthAttemptCreatesTerminalObligationWithoutSixthExecution() {
+        String id = registeredFixture();
+        String job = job(id);
+        String group = "fifth-prepared-" + id;
+        for (int attempt = 1; attempt < 5; attempt++) {
+            String reservation = "reservation-" + id + "-" + attempt;
+            String message = attempt + "-0";
+            Document reserved = service.reserveWithSource("t", id, 1, job, "worker-" + attempt, reservation, 60000, 0, 5,
+                    "document-ingestion", group, message).orElseThrow();
+            mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                    new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+            assertTrue(service.recoverExpiredUnprepared(reserved));
+            mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                    new Document("$set", new Document("nextEligibleAt", new java.util.Date(0))));
+        }
+        String token = "reservation-" + id + "-5";
+        Document source = new Document("stream", "document-ingestion").append("group", group).append("messageId", "5-0");
+        service.reserveWithSource("t", id, 1, job, "worker-5", token, 60000, 0, 5,
+                "document-ingestion", group, "5-0").orElseThrow();
+        assertTrue(service.prepareCommit("t", id, 1, job, "worker-5", token, 5));
+        mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0))));
+        mongo.getCollection("extraction_publication_intents").insertOne(new Document("_id", job)
+                .append("tenantId", "t").append("documentId", id).append("documentVersion", 1).append("jobId", job));
+
+        assertTrue(service.fenceExpiredPrepared("t", id, 1, job, "worker-5", token, 5, source));
+        assertFalse(service.fenceExpiredPrepared("t", id, 1, job, "worker-5", token, 5, source));
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        Document intent = mongo.getCollection("extraction_publication_intents").find(new Document("_id", job)).first();
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("FAILED", ledger.getString("state"));
+        assertEquals("RETRY_EXHAUSTED", ledger.getString("terminalReason"));
+        assertEquals(5, ledger.getInteger("attemptCount"));
+        assertEquals("PENDING", intent.get("terminalPublication", Document.class).getString("state"));
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertTrue(service.reserve("t", id, 1, job, "next-worker", "sixth-" + id, 60000, 0, 5).isEmpty());
     }
 
     @Test void restartedProcessorFencesPreparedWithoutS3OrNewAttempt() {

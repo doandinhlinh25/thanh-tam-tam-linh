@@ -403,15 +403,29 @@ public class ExtractionReservationService {
         if (!valid(tenant, document, version, job, owner, reservationId, 1, 1) || fence < 1
                 || source == null || source.getString("stream") == null || source.getString("group") == null
                 || source.getString("messageId") == null) throw new IllegalArgumentException("Invalid recovery identity");
+        Document identity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
+                .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
+                .append("commitPhase", "PREPARED").append("commitOperationId", reservationId);
+        Document current = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(identity).first();
+        if (current == null) return false;
+        Object count = current.get("attemptCount");
+        if (!(count instanceof Number number) || number.intValue() < 1 || number.intValue() > POLICY_MAX_ATTEMPTS) return false;
+        if (number.intValue() == POLICY_MAX_ATTEMPTS) {
+            return decideTerminalExtractionFailure(current, "RETRY_EXHAUSTED", true, true);
+        }
         Boolean fenced = transactions.execute(status -> {
-            Document filter = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
-                    .append("documentVersion", version).append("registration", "D03_REGISTERED")
-                    .append("state", "PROCESSING").append("reservationId", reservationId).append("attemptToken", reservationId)
-                    .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
-                    .append("commitPhase", "PREPARED").append("commitOperationId", reservationId)
+            Document filter = new Document(identity)
+                    .append("attemptCount", new Document("$gte", 1).append("$lt", POLICY_MAX_ATTEMPTS))
+                    .append("leaseUntil", new Document("$type", "date"))
                     .append("$expr", new Document("$lte", List.of("$leaseUntil", "$$NOW")));
             var result = mongo.updateFirst(new org.springframework.data.mongodb.core.query.BasicQuery(filter),
-                    new Update().set("commitPhase", "FENCED").set("state", "RETRY_WAIT").currentDate("commitFencedAt"),
+                    new Update().set("commitPhase", "FENCED").set("state", "RETRY_WAIT")
+                            .set("retryFailureReason", "WORKER_LEASE_EXPIRED")
+                            .set("retryFailureReservationId", reservationId)
+                            .set("retryFailureFencingToken", fence)
+                            .currentDate("retryDecisionAt").currentDate("commitFencedAt"),
                     ExtractionAttemptsRepository.COLLECTION);
             if (!result.wasAcknowledged() || result.getMatchedCount() != 1) return false;
             Document fencedLedger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
@@ -436,8 +450,14 @@ public class ExtractionReservationService {
             Document auditFilter = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
                     .append("documentVersion", version).append("jobId", job).append("reservationId", reservationId)
                     .append("decision", "OBSERVED");
+            Document decision = new Document("reason", "WORKER_LEASE_EXPIRED").append("reservationId", reservationId)
+                    .append("ownerId", owner).append("fencingToken", fence).append("outcome", "RETRY_WAIT")
+                    .append("at", fencedLedger.getDate("retryDecisionAt"));
             var audit = mongo.getCollection("extraction_message_audit").updateOne(auditFilter,
-                    new Document("$addToSet", new Document("unresolvedReasons", "OPERATION_FENCED"))
+                    new Document("$addToSet", new Document("unresolvedReasons",
+                            new Document("$each", List.of("OPERATION_FENCED", "WORKER_LEASE_EXPIRED")))
+                            .append("retryDecisions", decision))
+                            .append("$set", new Document("retryDecision", decision))
                             .append("$currentDate", new Document("lastUnresolvedAt", true)));
             if (!audit.wasAcknowledged() || audit.getMatchedCount() != 1) throw new IllegalStateException("Recovery audit unavailable");
             return true;
@@ -548,6 +568,10 @@ public class ExtractionReservationService {
     }
 
     private boolean decideTerminalExtractionFailure(Document attempt, String reason, boolean expired) {
+        return decideTerminalExtractionFailure(attempt, reason, expired, false);
+    }
+
+    private boolean decideTerminalExtractionFailure(Document attempt, String reason, boolean expired, boolean preparedExpired) {
         if (!List.of("PDF_INVALID", "PDF_NO_TEXT", "CHECKSUM_MISMATCH", "RETRY_EXHAUSTED").contains(reason)) {
             throw new IllegalArgumentException("Invalid terminal extraction reason");
         }
@@ -573,11 +597,15 @@ public class ExtractionReservationService {
                     .append("ownerId", owner).append("fencingToken", fence).append("reservationSource", source)
                     .append("attemptCount", "RETRY_EXHAUSTED".equals(reason) ? POLICY_MAX_ATTEMPTS
                             : new Document("$gte", 1).append("$lte", POLICY_MAX_ATTEMPTS))
-                    .append("$or", List.of(new Document("commitPhase", new Document("$exists", false)),
-                            new Document("commitPhase", "FENCED")))
-                    .append("$expr", expired ? new Document("$and", List.of(
-                            new Document("$lte", List.of("$leaseUntil", "$$NOW")),
-                            new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))))
+                    .append("$or", preparedExpired
+                            ? List.of(new Document("commitPhase", "PREPARED").append("commitOperationId", reservation))
+                            : List.of(new Document("commitPhase", new Document("$exists", false)),
+                                    new Document("commitPhase", "FENCED")))
+                    .append("leaseUntil", expired ? new Document("$type", "date") : new Document("$exists", true))
+                    .append("$expr", expired
+                            ? preparedExpired ? new Document("$lte", List.of("$leaseUntil", "$$NOW"))
+                                    : new Document("$and", List.of(new Document("$lte", List.of("$leaseUntil", "$$NOW")),
+                                            new Document("$lte", List.of("$nextEligibleAt", "$$NOW"))))
                             : new Document("$gt", List.of("$leaseUntil", "$$NOW")));
             Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(guard,
                     List.of(new Document("$set", new Document("state", "FAILED").append("commitPhase", "FENCED")

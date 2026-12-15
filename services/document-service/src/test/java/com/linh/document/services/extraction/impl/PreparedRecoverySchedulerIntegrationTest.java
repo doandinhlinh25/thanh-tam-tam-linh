@@ -104,7 +104,7 @@ class PreparedRecoverySchedulerIntegrationTest {
     }
 
     @Test
-    void enabledSchedulerFencesExpiredPreparedIntentWithoutNewAttempt() throws Exception {
+    void enabledSchedulerFencesExpiredPreparedIntentAndPreparesRetryWithoutNewExecution() throws Exception {
         String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
         Assumptions.assumeTrue(uri != null, "Dedicated MongoDB fixture required");
         assertEquals("127.0.0.1", URI.create(uri).getHost());
@@ -136,19 +136,37 @@ class PreparedRecoverySchedulerIntegrationTest {
                     "document-ingestion", "g-" + id, "1-0").orElseThrow();
             assertTrue(reservations.prepareCommit("t", id, 1, job(id), "worker", token, 1));
             mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job(id)),
-                    new Document("$set", new Document("leaseUntil", new Date(0))));
+                    new Document("$set", new Document("leaseUntil", new Date(0)).append("nextEligibleAt", new Date(0))));
+            mongo.getCollection("extraction_publication_intents").insertOne(new Document("_id", job(id))
+                    .append("tenantId", "t").append("documentId", id).append("documentVersion", 1)
+                    .append("jobId", job(id)).append("state", "CONFIRMED"));
             new ApplicationContextRunner().withUserConfiguration(PreparedRecoveryScheduler.class)
                     .withBean(MongoTemplate.class, () -> mongo)
                     .withBean(DocumentExtractionProcessor.class, () -> processor)
                     .withBean(PreparedAttemptService.class, () -> new PreparedAttemptService(mongo, transactions))
                     .withBean(ExtractionReservationService.class, () -> reservations)
                     .withPropertyValues("document.extraction.recovery.enabled=true", "document.extraction.recovery.delay-ms=1000")
-                    .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertEquals("FENCED",
-                            mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first().getString("commitPhase"))));
+                    .run(context -> await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+                        Document recovered = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first();
+                        assertNotNull(recovered.getString("preparedAttemptId"));
+                        assertNotEquals(token, recovered.getString("preparedAttemptId"));
+                        assertEquals("RETRY_WAIT", recovered.getString("state"));
+                    }));
             Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job(id))).first();
             assertEquals("RETRY_WAIT", ledger.getString("state"));
+            assertEquals("FENCED", ledger.getString("commitPhase"));
+            assertEquals("WORKER_LEASE_EXPIRED", ledger.getString("retryFailureReason"));
+            assertEquals(token, ledger.getString("retryFailureReservationId"));
+            assertEquals(1L, ledger.getLong("retryFailureFencingToken"));
             assertEquals(1, ledger.getInteger("attemptCount"));
             assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("PREPARED", mongo.getCollection("ingestion_attempts")
+                    .find(new Document("_id", ledger.getString("preparedAttemptId"))).first().getString("status"));
+            Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+            assertEquals("OBSERVED", audit.getString("decision"));
+            assertTrue(audit.getList("retryDecisions", Document.class).stream()
+                    .anyMatch(decision -> "WORKER_LEASE_EXPIRED".equals(decision.getString("reason"))
+                            && "RETRY_WAIT".equals(decision.getString("outcome"))));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
             assertEquals("OBSERVED", mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first().getString("decision"));
             assertThrows(IllegalStateException.class, () -> commits.commitSourceBound("t", id, 1, job(id), token,
