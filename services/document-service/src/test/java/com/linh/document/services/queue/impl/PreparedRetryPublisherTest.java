@@ -410,6 +410,7 @@ class PreparedRetryPublisherTest {
         var processor = org.mockito.Mockito.mock(com.linh.document.services.extraction.impl.DocumentExtractionProcessor.class);
         var listener = new RedisExtractionStreamListener(worker, processor, group, owner);
         var received = new java.util.concurrent.CountDownLatch(2);
+        var seenJobs = new java.util.concurrent.ConcurrentHashMap<String, String>();
         var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
         var options = org.springframework.data.redis.stream.StreamMessageListenerContainer.StreamMessageListenerContainerOptions.builder()
@@ -417,8 +418,15 @@ class PreparedRetryPublisherTest {
                 .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
         var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
         container.receive(Consumer.from(group, owner), StreamOffset.create(stream, ReadOffset.lastConsumed()), message -> {
+            String sourceJob;
+            try {
+                sourceJob = new ObjectMapper().readTree(message.getValue().get("payload")).path("jobId").asText();
+            } catch (Exception unrelated) {
+                return;
+            }
+            if (!job.equals(sourceJob) && !secondJob.equals(sourceJob)) return;
             try { listener.onMessage(message); } catch (Throwable error) { failure.compareAndSet(null, error); }
-            finally { received.countDown(); }
+            finally { if (seenJobs.putIfAbsent(sourceJob, message.getId().getValue()) == null) received.countDown(); }
         });
         try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
                 var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
@@ -456,7 +464,12 @@ class PreparedRetryPublisherTest {
             assertEquals(1, ledger.getInteger("attemptCount"));
             assertEquals(1L, ledger.getLong("fencingToken"));
             assertEquals(attempt, ledger.getString("reservationId"));
-            assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            for (String sourceJob : java.util.List.of(job, secondJob)) {
+                String messageId = seenJobs.get(sourceJob);
+                assertNotNull(messageId);
+                assertEquals(1, redis.opsForStream().pending(stream, group,
+                        org.springframework.data.domain.Range.closed(messageId, messageId), 1).size());
+            }
             context.close();
             org.mockito.Mockito.clearInvocations(worker, processor);
             var observedMongo = org.mockito.Mockito.spy(localMongo);

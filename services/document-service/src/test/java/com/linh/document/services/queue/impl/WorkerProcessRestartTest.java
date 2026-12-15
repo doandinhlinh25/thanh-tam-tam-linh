@@ -70,11 +70,18 @@ class WorkerProcessRestartTest {
             String payload = new ObjectMapper().writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT,
                     "eventVersion", DocumentContract.EVENT_VERSION, "tenantId", tenant, "documentId", id,
                     "documentVersion", 1, "jobId", job));
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
-            var records = redis.<String, String>opsForStream().read(Consumer.from(group, owner),
-                    StreamReadOptions.empty().count(1).block(Duration.ofSeconds(5)), StreamOffset.create(stream, ReadOffset.lastConsumed()));
-            assertNotNull(records); assertEquals(1, records.size());
-            String message = records.get(0).getId().getValue();
+            String message = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+            boolean delivered = false;
+            long deliveryDeadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (!delivered && System.nanoTime() < deliveryDeadline) {
+                var records = redis.<String, String>opsForStream().read(Consumer.from(group, owner),
+                        StreamReadOptions.empty().count(100).block(Duration.ofSeconds(1)),
+                        StreamOffset.create(stream, ReadOffset.lastConsumed()));
+                if (records != null) {
+                    delivered = records.stream().anyMatch(record -> message.equals(record.getId().getValue()));
+                }
+            }
+            assertTrue(delivered, "The test's source message must be delivered");
             first = start(uri, tenant, id, job, owner, group, message, mode);
             String ready = prepared ? "PREPARED_READY" : committed ? "COMMITTED_READY" : "RESERVATION_READY";
             assertTrue(awaitLine(first, ready, Duration.ofSeconds(30)),
@@ -86,7 +93,8 @@ class WorkerProcessRestartTest {
             assertEquals(1, afterCrash.getInteger("attemptCount"));
             assertEquals(1L, afterCrash.getLong("fencingToken"));
             assertEquals(1, afterCrash.getList("reservationHistory", Document.class).size());
-            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            assertEquals(1, redis.opsForStream().pending(stream, group,
+                    org.springframework.data.domain.Range.closed(message, message), 1).size());
             if (prepared) {
                 assertEquals("PREPARED", afterCrash.getString("commitPhase"));
                 mongo.getCollection("extraction_message_attempts").updateOne(new Document("_id", job),
@@ -115,7 +123,8 @@ class WorkerProcessRestartTest {
                         afterCrash.getString("reservationId"), owner, 1,
                         java.util.List.of(new com.linh.document.services.extraction.ExtractedPage(1, "stale"))));
             }
-            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            assertEquals(1, redis.opsForStream().pending(stream, group,
+                    org.springframework.data.domain.Range.closed(message, message), 1).size());
             assertEquals(committed ? 1 : 0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
             if (committed) {
                 assertEquals("EXTRACTED", afterRestart.getString("state"));
