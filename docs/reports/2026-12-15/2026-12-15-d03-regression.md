@@ -17,6 +17,8 @@
 | Full run 2 | `mvnw.cmd test` | 226 tests, 0 failures, 0 errors, 15 skipped; BUILD SUCCESS. |
 | Settled full run | `mvnw.cmd test` | 227 tests, 0 failures, 0 errors, 16 skipped; BUILD SUCCESS (2026-12-15 13:00:26 ICT), on source code snapshot `28f5c606ccb69f4dd8ae7076c53c78ba95010e32`. Linux-specific tests were skipped because `D03_REDIS_LINUX_ROOT` was unset. |
 | Linux terminal recovery | `-Dtest=RedisAclPersistenceTest#linuxTerminalRecoveryAndAckRespectDurableQuarantine test` | 1 test, 0 failures/errors/skips; BUILD SUCCESS against the official Redis 8.4.4 Linux candidate via WSL and isolated D03 MongoDB fixture. |
+| Linux pending recovery fairness | `-Dtest=RedisAclPersistenceTest#linuxPendingScanWrapsEvenWhenNewMessagesKeepArriving test` | 1 test, 0 failures/errors/skips; BUILD SUCCESS. Each scan iteration adds and delivers another pending entry until the earliest entry is revisited. |
+| Linux DLQ lost-response recovery | `-Dtest=RedisAclPersistenceTest#linuxDeadLetterRecoveryDeduplicatesLostWaitaofResponse test` | 1 test, 0 failures/errors/skips; BUILD SUCCESS against the official Redis 8.4.4 Linux candidate and isolated MongoDB fixture. Lost WAITAOF response leaves source pending; lease recovery confirms the intent and deduplicates the DLQ record. |
 | Response-loss tests | `-Dtest=RedisPublicationResponseLossTest test` | 2 tests, 0 failures/errors/skips; BUILD SUCCESS. |
 | Pending recovery feature regression | `-Dtest=RedisExtractionWorkerTest test` | 20 tests, 0 failures/errors, 2 skipped; BUILD SUCCESS, including the growing-pending fairness case. |
 | Listener fixture isolation | Two targeted `RedisExtractionWorkerTest` methods | 2 tests, each 1/1 with 0 failures/errors/skips. |
