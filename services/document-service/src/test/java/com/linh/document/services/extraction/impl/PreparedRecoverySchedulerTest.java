@@ -28,6 +28,7 @@ class PreparedRecoverySchedulerTest {
                 .withBean(MongoTemplate.class, () -> mock(MongoTemplate.class))
                 .withBean(DocumentExtractionProcessor.class, () -> mock(DocumentExtractionProcessor.class))
                 .withBean(PreparedAttemptService.class, () -> mock(PreparedAttemptService.class))
+                .withBean(ExtractionReservationService.class, () -> mock(ExtractionReservationService.class))
                 .withPropertyValues("document.extraction.recovery.enabled=true")
                 .run(context -> org.junit.jupiter.api.Assertions.assertEquals(1,
                         context.getBeansOfType(PreparedRecoveryScheduler.class).size()));
@@ -58,7 +59,7 @@ class PreparedRecoverySchedulerTest {
         when(processor.recoverPrepared(first)).thenThrow(new IllegalStateException("unavailable"));
         when(processor.recoverPrepared(second)).thenReturn(DocumentExtractionProcessor.RecoveryState.FENCED_FOR_RETRY)
                 .thenReturn(DocumentExtractionProcessor.RecoveryState.CURRENT_OUTCOME_UNKNOWN);
-        PreparedRecoveryScheduler scheduler = new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 1000, 1);
+        PreparedRecoveryScheduler scheduler = new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), mock(ExtractionReservationService.class), 1000, 1);
 
         var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PreparedRecoveryScheduler.class);
         var warnings = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
@@ -88,7 +89,7 @@ class PreparedRecoverySchedulerTest {
     void invalidScanRateOrBatchIsRejected() {
         MongoTemplate mongo = mock(MongoTemplate.class);
         DocumentExtractionProcessor processor = mock(DocumentExtractionProcessor.class);
-        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 0, 1));
-        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), 1000, 101));
+        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), mock(ExtractionReservationService.class), 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new PreparedRecoveryScheduler(mongo, processor, mock(PreparedAttemptService.class), mock(ExtractionReservationService.class), 1000, 101));
     }
 }

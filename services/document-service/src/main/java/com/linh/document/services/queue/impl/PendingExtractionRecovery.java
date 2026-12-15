@@ -45,7 +45,8 @@ class PendingExtractionRecovery {
     private final StringRedisTemplate redis;
     private final MongoTemplate mongo;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final RedisExtractionStreamListener listener;
+    private final RedisExtractionWorker worker;
+    private final DocumentExtractionProcessor processor;
     private final Consumer consumer;
     private final String group;
     private final int batchSize;
@@ -65,7 +66,8 @@ class PendingExtractionRecovery {
         }
         this.redis = redis;
         this.mongo = mongo;
-        this.listener = new RedisExtractionStreamListener(worker, processor, group, owner + ":" + UUID.randomUUID());
+        this.worker = worker;
+        this.processor = processor;
         this.consumer = Consumer.from(group, owner);
         this.group = group;
         this.batchSize = batchSize;
@@ -107,7 +109,12 @@ class PendingExtractionRecovery {
                     records = redis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(1),
                             StreamOffset.create(DocumentContract.INGEST_STREAM, ReadOffset.from(previousId(cursor))));
                     if (records != null && records.size() == 1 && cursor.equals(records.get(0).getId().getValue())
-                            && eligible(records.get(0))) listener.onMessage(records.get(0));
+                            && eligible(records.get(0))) {
+                        // A fresh owner gives each retry a distinct reservation identity. The reservation service
+                        // atomically checks the lease, retry deadline, fencing and attempt budget.
+                        new RedisExtractionStreamListener(worker, processor, group, consumer.getName() + ":" + UUID.randomUUID())
+                                .onMessage(records.get(0));
+                    }
                 } catch (RuntimeException error) {
                     LOGGER.warn("Pending extraction requires reconciliation: {}", error.getClass().getSimpleName());
                 }
@@ -154,16 +161,25 @@ class PendingExtractionRecovery {
                 attempt = event.path("attemptId").asText();
                 identity.append("preparedAttemptId", attempt);
             }
+            Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group)
+                    .append("messageId", message.getId().getValue());
+            Document expired = new Document("state", "PROCESSING").append("reservationSource", source)
+                    .append("preparedAttemptId", new Document("$exists", false))
+                    .append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("attemptCount", new Document("$gte", 1).append("$lt", 5))
+                    .append("$expr", new Document("$and", List.of(
+                            new Document("$lte", List.of("$leaseUntil", "$$NOW")),
+                            new Document("$lte", List.of("$nextEligibleAt", "$$NOW")))));
             Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document(identity)
                     .append("registration", "D03_REGISTERED")
-                    .append("state", new Document("$in", List.of("REGISTERED", "RETRY_WAIT")))).first();
+                    .append("$or", List.of(new Document("state", new Document("$in", List.of("REGISTERED", "RETRY_WAIT"))), expired))).first();
             if (ledger == null) return false;
+            // The expired branch is bound to this source and checked again atomically by the reservation service.
+            if ("PROCESSING".equals(ledger.getString("state"))) return eventVersion == DocumentContract.EVENT_VERSION;
             if (eventVersion == PREPARED_EVENT_VERSION) {
                 return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document(identity)
                         .append("retryPublicationId", attempt).append("retryPublicationState", "CONFIRMED")).first() != null;
             }
-            Document source = new Document("stream", DocumentContract.INGEST_STREAM).append("group", group)
-                    .append("messageId", message.getId().getValue());
             Document unresolved = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)
                     .append("tenantId", tenant).append("documentId", document).append("documentVersion", version)
                     .append("jobId", job).append("decision", "OBSERVED")

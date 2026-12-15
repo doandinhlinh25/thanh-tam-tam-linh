@@ -26,11 +26,14 @@ class PreparedRecoveryScheduler {
     private final MongoTemplate mongo;
     private final DocumentExtractionProcessor processor;
     private final PreparedAttemptService preparedAttempts;
+    private final ExtractionReservationService reservations;
     private final int batchSize;
     private String cursor;
     private String retryCursor;
+    private String unpreparedCursor;
 
     PreparedRecoveryScheduler(MongoTemplate mongo, DocumentExtractionProcessor processor, PreparedAttemptService preparedAttempts,
+            ExtractionReservationService reservations,
             @Value("${document.extraction.recovery.delay-ms:30000}") long delay,
             @Value("${document.extraction.recovery.batch-size:25}") int batchSize) {
         if (delay < MIN_DELAY_MS || delay > MAX_DELAY_MS || batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
@@ -39,7 +42,35 @@ class PreparedRecoveryScheduler {
         this.mongo = mongo;
         this.processor = processor;
         this.preparedAttempts = preparedAttempts;
+        this.reservations = reservations;
         this.batchSize = batchSize;
+    }
+
+    /** Fence expired reservations that never entered commit preparation. */
+    @Scheduled(fixedDelayString = "${document.extraction.recovery.delay-ms:30000}")
+    synchronized void scanUnprepared() {
+        try {
+            Document filter = new Document("state", "PROCESSING")
+                    .append("commitPhase", new Document("$ne", "PREPARED"))
+                    .append("attemptCount", new Document("$gte", 1).append("$lte", MAX_EXECUTION_ATTEMPTS))
+                    .append("leaseUntil", new Document("$type", "date"))
+                    .append("nextEligibleAt", new Document("$type", "date"))
+                    .append("$expr", new Document("$and", List.of(
+                            new Document("$lte", List.of("$leaseUntil", "$$NOW")),
+                            new Document("$lte", List.of("$nextEligibleAt", "$$NOW")))));
+            if (unpreparedCursor != null) filter.append("_id", new Document("$gt", unpreparedCursor));
+            List<Document> attempts = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                    .withReadConcern(ReadConcern.MAJORITY).find(filter).sort(new Document("_id", 1))
+                    .limit(batchSize).into(new java.util.ArrayList<>());
+            for (Document attempt : attempts) {
+                unpreparedCursor = attempt.getString("_id");
+                try { reservations.recoverExpiredUnprepared(attempt); }
+                catch (RuntimeException error) { LOGGER.warn("Expired reservation requires reconciliation: {}", error.getClass().getSimpleName()); }
+            }
+            if (attempts.size() < batchSize) unpreparedCursor = null;
+        } catch (RuntimeException error) {
+            LOGGER.warn("Expired reservation scan unavailable: {}", error.getClass().getSimpleName());
+        }
     }
 
     /** Quét theo vòng hữu hạn để một intent chưa giải quyết không chặn job khác. */
@@ -80,7 +111,7 @@ class PreparedRecoveryScheduler {
         try {
             Document filter = new Document("state", "RETRY_WAIT").append("commitPhase", "FENCED")
                     .append("attemptCount", new Document("$gte", 1).append("$lt", MAX_EXECUTION_ATTEMPTS))
-                    .append("retryFailureReason", "STORAGE_CONNECTION_UNAVAILABLE")
+                    .append("retryFailureReason", new Document("$in", List.of("STORAGE_CONNECTION_UNAVAILABLE", "WORKER_LEASE_EXPIRED")))
                     .append("nextEligibleAt", new Document("$type", "date"))
                     .append("$or", List.of(new Document("preparedAttemptId", new Document("$exists", false)),
                             new Document("$expr", new Document("$eq", List.of("$preparedAttemptId", "$reservationId")))))

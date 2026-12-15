@@ -57,7 +57,9 @@ public class PreparedAttemptService {
         String prior = failure.getString("reservationId");
         String owner = failure.getString("ownerId");
         if (version == null || !(fencing instanceof Number) || prior == null || prior.isBlank()
-                || owner == null || owner.isBlank() || !"STORAGE_CONNECTION_UNAVAILABLE".equals(failure.getString("retryFailureReason"))
+                || owner == null || owner.isBlank() || failure.getString("retryFailureReason") == null
+                || !java.util.List.of("STORAGE_CONNECTION_UNAVAILABLE", "WORKER_LEASE_EXPIRED")
+                        .contains(failure.getString("retryFailureReason"))
                 || !prior.equals(failure.getString("retryFailureReservationId"))
                 || !java.util.Objects.equals(fencing, failure.get("retryFailureFencingToken"))) return false;
         String stable = java.util.UUID.nameUUIDFromBytes(("d03-auto-retry:" + job + ":" + fencing)
@@ -103,7 +105,7 @@ public class PreparedAttemptService {
                         .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED")
                         .append("retryDecisions", new Document("$elemMatch", new Document("reservationId", automaticFailure.getString("reservationId"))
                                 .append("ownerId", automaticFailure.getString("ownerId")).append("fencingToken", automaticFailure.get("fencingToken"))
-                                .append("reason", "STORAGE_CONNECTION_UNAVAILABLE").append("outcome", "RETRY_WAIT")));
+                                .append("reason", automaticFailure.getString("retryFailureReason")).append("outcome", "RETRY_WAIT")));
                 if (mongo.getCollection("extraction_message_audit").find(audit).first() == null) return false;
             }
             retireFencedPreparation(tenant, document, version, job);
@@ -121,7 +123,7 @@ public class PreparedAttemptService {
                 eligible.put("reservationId", automaticFailure.getString("reservationId"));
                 eligible.put("ownerId", automaticFailure.getString("ownerId"));
                 eligible.put("fencingToken", automaticFailure.get("fencingToken"));
-                eligible.put("retryFailureReason", "STORAGE_CONNECTION_UNAVAILABLE");
+                eligible.put("retryFailureReason", automaticFailure.getString("retryFailureReason"));
                 eligible.put("retryFailureReservationId", automaticFailure.getString("reservationId"));
                 eligible.put("retryFailureFencingToken", automaticFailure.get("fencingToken"));
             }

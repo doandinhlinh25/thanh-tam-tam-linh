@@ -27,6 +27,76 @@ import com.linh.document.utils.IngestionJobIds;
 
 /** Kiểm tra worker reservation bằng MongoDB và Redis sandbox độc lập. */
 class RedisExtractionWorkerTest {
+    private String pendingRecord(String group, String owner, String payload) {
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        String message = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+        var delivered = redis.<String, String>opsForStream().read(
+                org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(1),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()));
+        assertNotNull(delivered);
+        assertEquals(message, delivered.get(0).getId().getValue());
+        return message;
+    }
+
+    @Test void pendingRecoveryReclaimsOnlyExpiredUnpreparedReservation() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "expired-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        assertTrue(worker.reserveMessage(stream, group, message, payload, owner, reservation).isPresent());
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var expired = new java.util.Date(0);
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", expired).append("nextEligibleAt", expired)));
+        Thread.sleep(1100L);
+        recovery.scan();
+        Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(2, ledger.getInteger("attemptCount"));
+        assertEquals(2L, ledger.getLong("fencingToken"));
+        assertNotEquals(reservation, ledger.getString("reservationId"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void expiredUnpreparedDecisionFencesOnceAndPreservesBudget() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "fence-expired-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        Document active = worker.reserveMessage(stream, group, message, payload, owner, reservation).orElseThrow();
+        var service = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertFalse(service.recoverExpiredUnprepared(active), "A live lease cannot be fenced");
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(service.recoverExpiredUnprepared(active));
+        assertFalse(service.recoverExpiredUnprepared(active), "A stale worker cannot decide twice");
+        Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals("RETRY_WAIT", ledger.getString("state"));
+        assertEquals("WORKER_LEASE_EXPIRED", ledger.getString("retryFailureReason"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertNotEquals(ExtractionReservationService.ReservationResolution.CURRENT,
+                service.reconcile("t", id, 1, job, owner, reservation));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
     @org.junit.jupiter.api.BeforeAll
     static void startNativeMinio() throws Exception {
         NativeMinioFixture.start();
