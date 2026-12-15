@@ -20,7 +20,7 @@ while IFS= read -r file; do
     services/tenant-service/configs/public-tenant-course.config.ts|services/tenant-service/controllers/public-tenant-course.controller.ts|services/tenant-service/dto/request/public-tenant-course.request.ts|services/tenant-service/dto/response/public-tenant-course.response.ts|services/tenant-service/exceptions/public-tenant-course.exception.ts|services/tenant-service/helpers/public-tenant-course.helper.ts) ;;
     services/tenant-service/middlewares/public-tenant-course.middleware.ts|services/tenant-service/repositories/public-tenant-course.repository.ts|services/tenant-service/routes/public-tenant-course.route.ts|services/tenant-service/services/public-tenant-course.service.ts|services/tenant-service/test/public-tenant-course.test.ts|services/tenant-service/test/public-tenant-course.integration.test.ts) ;;
     services/document-service/.env.example|services/document-service/README.md|services/document-service/src/main/resources/application.properties|services/document-service/src/*/java/com/linh/document/services/authorization/*DelegatedCourseAuthorizationGateway*|services/document-service/src/main/java/com/linh/document/services/authorization/AuthorizedActor.java) ;;
-  .github/scripts/check-auth-scope.sh|.github/scripts/check-approved-d03-scope.mjs|test/ci-approved-d03-scope.test.js) ;;
+  .github/scripts/check-auth-scope.sh|.github/scripts/check-approved-d03-scope.mjs|test/ci-approved-d03-scope.test.js|scripts/gateway-auth-cleanup.mjs|test/gateway-auth-cleanup.test.js|.github/workflows/gateway-auth.yml) ;;
   *) if ! node .github/scripts/check-approved-d03-scope.mjs "$file"; then
        echo "Outside dependency scope: $file"; exit 1
      fi ;;
