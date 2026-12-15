@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import mongoose from 'mongoose';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import YAML from 'yaml';
 import argon2 from 'argon2';
 import { requestGateway as send } from './helpers/gateway-https-client.mjs';
@@ -49,6 +50,119 @@ async function login(name) {
   return sessions[name];
 }
 const read = (path, name = 'student', options = {}) => send(path, { session: sessions[name], ...options });
+
+/** Read the isolated fixture stream length without exposing its credential. */
+function streamLength() {
+  return new Promise((resolve, reject) => {
+    const socket = connect(6379, 'redis');
+    const commands = ['AUTH', process.env.DOCUMENT_REDIS_PASSWORD, 'XLEN', 'document-ingestion'];
+    const resp = (parts) => '*' + parts.length + '\r\n' + parts.map((part) => '$' + Buffer.byteLength(part) + '\r\n' + part + '\r\n').join('');
+    let response = '';
+    socket.setTimeout(5000, () => socket.destroy(new Error('Redis timeout')));
+    socket.on('error', reject);
+    socket.on('connect', () => socket.write(resp(commands.slice(0, 2)) + resp(commands.slice(2))));
+    socket.on('data', (chunk) => {
+      response += chunk.toString();
+      if (response.includes('\r\n:')) {
+        socket.end();
+        const match = response.match(/^\+OK\r\n:(\d+)\r\n/);
+        if (match) resolve(Number(match[1])); else reject(new Error('Invalid Redis response'));
+      } else if (response.includes('-ERR') || response.includes('-NOAUTH')) {
+        socket.end(); reject(new Error('Redis command failed'));
+      }
+    });
+  });
+}
+
+async function uploadAuthorization() {
+  const documentDb = await mongoose.createConnection(process.env.DOCUMENT_MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).asPromise();
+  const path = '/api/v1/courses/' + course.active + '/documents';
+  const boundary = 'gateway-pdf-boundary';
+  const pdf = Buffer.from('%PDF-1.4\nGateway fixture\n%%EOF\n');
+  const rawBody = Buffer.concat([Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="test.pdf"\r\nContent-Type: application/pdf\r\n\r\n'), pdf, Buffer.from('\r\n--' + boundary + '--\r\n')]);
+  const headers = { 'Content-Type': 'multipart/form-data; boundary=' + boundary, 'Idempotency-Key': 'gateway-upload-test' };
+  const upload = (name, overrides = {}) => send(path, { method: 'POST', rawBody, session: sessions[name], headers: { ...headers, ...overrides } });
+  const count = () => documentDb.collection('documents').countDocuments({});
+  try {
+    for (const name of ['owner', 'student', 'outsider']) await login(name);
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const ready = await fetch('http://document-service:8080/health/ready').catch(() => null);
+      if (ready?.ok) break;
+      if (attempt === 89) throw new Error('Document readiness timeout');
+      await new Promise((done) => setTimeout(done, 2000));
+    }
+    const before = [await count(), await streamLength()];
+    assert.equal((await upload()).status, 401);
+    assert.equal((await send(path, { method: 'POST', rawBody, headers, session: { cookie: 'tokenAdmin=invalid', csrfToken: 'invalid' } })).status, 401);
+    assert.equal((await upload('student', { 'X-User-Id': String(users.owner), 'X-Role': 'tenant_owner', 'X-Tenant-Id': String(tenantA), 'X-Authorization-Facts': 'allow' })).status, 403);
+    assert.equal((await upload('outsider')).status, 403);
+    assert.equal((await upload('owner', { Origin: 'https://evil.example' })).status, 403);
+    assert.equal((await send(path, { method: 'POST', rawBody, headers, session: { cookie: sessions.owner.cookie, csrfToken: 'invalid' } })).status, 403);
+    const missing = await send(path, { method: 'POST', rawBody, session: { cookie: sessions.owner.cookie }, headers });
+    assert.equal(missing.status, 403);
+    const preflight = await send(path, { method: 'OPTIONS', headers: { 'Access-Control-Request-Method': 'POST' } });
+    assert.equal(preflight.status, 204);
+    assert.deepEqual([await count(), await streamLength()], before, 'Denied requests and preflight must have no side effects');
+    const accepted = await upload('owner');
+    assert.equal(accepted.status, 202, 'Authorized multipart must reach Document');
+    assert.equal(await count(), before[0] + 1);
+    assert.equal(await streamLength(), before[1] + 1);
+    assert.equal((await upload('owner')).status, 202);
+    assert.equal(await count(), before[0] + 1);
+    assert.equal((await send('/api/v1/auth/logout', { method: 'POST', session: sessions.owner })).status, 200);
+    assert.equal((await upload('owner')).status, 401, 'Revoked session must not authorize upload');
+    assert.deepEqual([await count(), await streamLength()], [before[0] + 1, before[1] + 1]);
+  } finally { await documentDb.close(); }
+}
+
+async function uploadDependencyFailure() {
+  await login('owner');
+  const documentDb = await mongoose.createConnection(process.env.DOCUMENT_MONGODB_URI).asPromise();
+  try {
+    const count = await documentDb.collection('documents').countDocuments({});
+    const events = await streamLength();
+    const result = await send('/api/v1/courses/' + course.active + '/documents', {
+      method: 'POST', session: sessions.owner, rawBody: Buffer.from('unforwarded'),
+      headers: { 'Content-Type': 'application/octet-stream' }, rawStatuses: [502, 503, 504]
+    });
+    assert.equal(result.status, 503);
+    assert.equal(await documentDb.collection('documents').countDocuments({}), count);
+    assert.equal(await streamLength(), events);
+  } finally { await documentDb.close(); }
+}
+
+async function uploadFaults() {
+  await login('owner');
+  const documentDb = await mongoose.createConnection(process.env.DOCUMENT_MONGODB_URI).asPromise();
+  const original = YAML.parse(readFileSync('/run/production-kong.yml', 'utf8'));
+  const reload = async (configuration) => {
+    const response = await fetch('http://kong:8001/config', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: YAML.stringify(configuration) }),
+      signal: AbortSignal.timeout(5000) });
+    assert.ok(response.ok, 'Fixture reload failed');
+    await new Promise((done) => setTimeout(done, 400));
+  };
+  try {
+    const before = [await documentDb.collection('documents').countDocuments({}), await streamLength()];
+    for (const [field, fault, status] of [
+      ['tenant_url', 'malformed', 503], ['tenant_url', 'mismatch', 503], ['tenant_url', 'timeout', 503],
+      ['opa_url', 'deny', 403], ['opa_url', 'malformed', 503], ['opa_url', 'undefined', 503], ['opa_url', 'timeout', 503]
+    ]) {
+      const config = structuredClone(original);
+      const plugin = config.services.find((service) => service.name === 'document-operations-service')
+        .routes.find((route) => route.name === 'course-document-upload').plugins[0].config;
+      plugin[field] = 'http://fault:8080/upload-fault/' + fault;
+      plugin.timeout = 300;
+      await reload(config);
+      const result = await send('/api/v1/courses/' + course.active + '/documents', {
+        method: 'POST', session: sessions.owner, rawBody: Buffer.from('unforwarded'),
+        headers: { 'Content-Type': 'application/octet-stream' }
+      });
+      assert.equal(result.status, status, field + ' ' + fault);
+      assert.deepEqual([await documentDb.collection('documents').countDocuments({}), await streamLength()], before);
+    }
+  } finally { await reload(original); await documentDb.close(); }
+}
 async function preflights() {
   for (const path of paths) {
     const result = await send(path, { method: 'OPTIONS', headers: { 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'content-type,x-csrf-token' } });
@@ -319,7 +433,10 @@ async function main() {
   auth = await mongoose.createConnection(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).asPromise();
   tenant = await mongoose.createConnection(process.env.TENANT_MONGODB_URI, { serverSelectionTimeoutMS: 5000 }).asPromise();
   await auth.collection('rate_limits').deleteMany({});
-  if (mode === 'tenant-functional') await functional();
+  if (mode === 'upload-authorization') await uploadAuthorization();
+  else if (mode === 'upload-faults') await uploadFaults();
+  else if (mode === 'upload-dependency-failure') await uploadDependencyFailure();
+  else if (mode === 'tenant-functional') await functional();
   else if (mode === 'tenant-http') await httpBoundary();
   else if (mode === 'tenant-auth-faults') await authFaults();
   else if (mode === 'tenant-upstream-faults') await upstreamFaults();

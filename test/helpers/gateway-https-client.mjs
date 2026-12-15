@@ -7,14 +7,15 @@ import { MAX_GATEWAY_TEST_RESPONSE_BYTES, decodeGatewayTestResponse } from '../g
  * @param {string} path Raw path/query. @param {object} options Fixture request options.
  * @returns {Promise<object>} Bounded response. Credentials are never sent over HTTP.
  */
-export function requestGateway(path, { method = 'GET', session, body, headers = {}, http = false, rawStatuses = [] } = {}) {
+export function requestGateway(path, { method = 'GET', session, body, rawBody, headers = {}, http = false, rawStatuses = [] } = {}) {
   if (!path.startsWith('/') || /[\r\n]/.test(path)) throw new Error('Invalid fixture request target');
-  const encoded = body === undefined ? undefined : JSON.stringify(body);
+  const encoded = rawBody ?? (body === undefined ? undefined : JSON.stringify(body));
   const requestHeaders = { Origin: 'https://kong:8443', ...headers };
-  if (encoded !== undefined) {
+  if (encoded !== undefined && rawBody === undefined) {
     requestHeaders['Content-Type'] = 'application/json';
     requestHeaders['Content-Length'] = Buffer.byteLength(encoded);
   }
+  if (rawBody !== undefined) requestHeaders['Content-Length'] = rawBody.length;
   if (session?.cookie && !http) requestHeaders.Cookie = session.cookie;
   if (session?.csrfToken && !http) requestHeaders['X-CSRF-Token'] = session.csrfToken;
   if (http) for (const key of Object.keys(requestHeaders)) {

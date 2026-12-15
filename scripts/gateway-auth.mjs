@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomBytes, randomUUID, randomInt } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, chmod, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -37,6 +37,31 @@ function requireDocker() {
     const result = spawnSync("docker", args, { encoding: "utf8", windowsHide: true, timeout: 15000 });
     if (result.error || result.status !== 0) throw new Error("Docker Engine + Compose unavailable; Kong HTTPS integration is BLOCKED");
   }
+}
+
+/** Select a private subnet that does not overlap any existing Docker network. */
+function availableTestSubnet() {
+  const listed = spawnSync("docker", ["network", "ls", "-q"], { encoding: "utf8", timeout: 15000 });
+  if (listed.status !== 0) throw new Error("Cannot inspect Docker networks");
+  const ids = listed.stdout.trim().split(/\s+/).filter(Boolean);
+  const inspected = ids.length ? spawnSync("docker", ["network", "inspect", ...ids], {
+    encoding: "utf8", timeout: 15000, maxBuffer: 8 * 1024 * 1024
+  }) : null;
+  if (inspected && inspected.status !== 0) throw new Error("Cannot inspect Docker network subnets");
+  const number = (address) => address.split(".").reduce((total, octet) => total * 256 + Number(octet), 0);
+  const ranges = (inspected ? JSON.parse(inspected.stdout) : []).flatMap((network) =>
+    (network.IPAM?.Config || []).map((entry) => entry.Subnet).filter((cidr) => cidr && !cidr.includes(":")))
+    .map((cidr) => {
+      const [address, prefix] = cidr.split("/");
+      const size = 2 ** (32 - Number(prefix));
+      return [Math.floor(number(address) / size) * size, size];
+    });
+  const candidates = Array.from({ length: 1024 }, (_, index) =>
+    `10.${240 + Math.floor(index / 256)}.${index % 256}.0`);
+  const selected = candidates.find((address) => ranges.every(([start, size]) =>
+    number(address) + 256 <= start || number(address) >= start + size));
+  if (!selected) throw new Error("No free gateway test subnet");
+  return selected.slice(0, -2);
 }
 
 function opensslBinary() {
@@ -80,8 +105,9 @@ export async function runGatewayIntegration() {
   const id = randomUUID().replaceAll("-", "").slice(0, 12);
   const project = "duy-tam-gateway-" + id;
   const directory = resolve(root, ".test-data", project);
-  const networkPrefix = `172.${randomInt(28, 32)}.${randomInt(20, 240)}`;
+  const networkPrefix = availableTestSubnet();
   const secret = () => randomBytes(32).toString("hex");
+  const gatewayTenantToken = secret();
   const env = {
     GATEWAY_TEST_ID: id, GATEWAY_TEST_DATA: directory.replaceAll("\\", "/"),
     GATEWAY_TEST_SUBNET: networkPrefix + ".0/24", GATEWAY_TEST_KONG_IP: networkPrefix + ".2",
@@ -94,6 +120,11 @@ export async function runGatewayIntegration() {
     MONGO_USERNAME: "bootstrap_" + id, MONGO_PASSWORD: secret(), MONGO_REPLICA_KEY: secret(),
     AUTH_MONGO_USERNAME: "auth_" + id, AUTH_MONGO_PASSWORD: secret(),
     JWT_SECRET: secret(), AUTH_TENANT_TOKEN: secret(), AUTH_MFA_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+    GATEWAY_TENANT_TOKEN: gatewayTenantToken,
+    DOCUMENT_SERVICE_TOKEN: secret(), DOCUMENT_MONGO_USERNAME: "document_" + id,
+    DOCUMENT_MONGO_PASSWORD: secret(), REDIS_PASSWORD: secret(),
+    S3_ACCESS_KEY: "gateway" + id, S3_SECRET_KEY: secret(),
+    GATEWAY_UPLOAD_CONFIG: Buffer.from(JSON.stringify({ token: gatewayTenantToken, origins: ["https://kong:8443"] })).toString("base64"),
     GATEWAY_TEST_PASSWORD: secret(), AUTH_REGISTRATION_ENABLED: "false"
   };
   const envFile = join(directory, ".env");
@@ -105,7 +136,7 @@ export async function runGatewayIntegration() {
   const redact = (value) => {
     let safe = value;
     for (const [key, secretValue] of Object.entries(env)) {
-      if (/PASSWORD|SECRET|TOKEN|KEY/.test(key)) safe = safe.split(secretValue).join("[REDACTED]");
+      if (/PASSWORD|SECRET|TOKEN|KEY|UPLOAD_CONFIG/.test(key)) safe = safe.split(secretValue).join("[REDACTED]");
     }
     return safe.replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[JWT]")
       .replace(/(tokenAdmin=)[^;\s]+/g, "$1[REDACTED]");
@@ -143,7 +174,11 @@ export async function runGatewayIntegration() {
     docker(["config", "--quiet"]);
     docker(["build", "auth-service"]);
     docker(["build", "kong"]);
-    evidence.images = ["gateway-auth-node:" + id, "gateway-auth-kong:" + id].map((name) => {
+    docker(["build", "document-service"]);
+    docker(["build", "s3"]);
+    docker(["build", "s3-init"]);
+    evidence.images = ["gateway-auth-node", "gateway-auth-kong", "gateway-auth-document", "gateway-auth-s3", "gateway-auth-mc"].map((prefix) => {
+      const name = prefix + ":" + id;
       const result = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", name], { encoding: "utf8", timeout: 15000 });
       if (result.status !== 0) throw new Error("Fixture image inspection failed");
       return { name, id: result.stdout.trim() };
@@ -159,6 +194,11 @@ export async function runGatewayIntegration() {
     docker(["run", "--rm", "--no-deps", "client2"]);
     phase("client-ips");
     tenantPhase("tenant-functional");
+    docker(["up", "-d", "--no-build", "redis", "s3"]);
+    docker(["run", "--rm", "--no-deps", "s3-init"]);
+    docker(["up", "-d", "--no-build", "document-service"]);
+    tenantPhase("upload-authorization");
+    docker(["run", "--rm", "--no-deps", "client2", "node", "/app/test/gateway-auth.e2e.mjs", "upload-direct"]);
     tenantPhase("tenant-http");
     docker(["up", "-d", "--no-build", "tenant-auth-probe"]);
     tenantPhase("tenant-save-session");
@@ -167,7 +207,7 @@ export async function runGatewayIntegration() {
     finally { docker(["up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "90", "auth-service"]); }
     tenantPhase("tenant-recovery");
     docker(["stop", "tenant-service"]);
-    try { tenantPhase("tenant-upstream-down"); }
+    try { tenantPhase("tenant-upstream-down"); tenantPhase("upload-dependency-failure"); }
     finally { restartTenant(); }
     tenantPhase("tenant-recovery");
     env.GATEWAY_TEST_TENANT_AUTH_URL = "http://tenant-auth-probe:8080";
@@ -179,9 +219,10 @@ export async function runGatewayIntegration() {
     finally { mongoFault("off"); }
     tenantPhase("tenant-recovery");
     docker(["stop", "opa"]);
-    try { phase("opa-down"); tenantPhase("tenant-opa-down"); }
+    try { phase("opa-down"); tenantPhase("tenant-opa-down"); tenantPhase("upload-dependency-failure"); }
     finally { docker(["start", "opa"]); }
     docker(["up", "-d", "--no-build", "fault"]);
+    tenantPhase("upload-faults");
     phase("faults");
     tenantPhase("tenant-upstream-faults");
     tenantPhase("tenant-recovery");
@@ -203,6 +244,18 @@ export async function runGatewayIntegration() {
     const resources = ["container", "network", "volume"].map(owned);
     if (resources.some((result) => result.error || result.status !== 0 || result.stdout.trim())) {
       evidence.cleanup = "FAIL"; evidence.result = "FAIL";
+    }
+    evidence.imageCleanup = [];
+    for (const prefix of ["gateway-auth-node", "gateway-auth-kong", "gateway-auth-document", "gateway-auth-s3", "gateway-auth-mc"]) {
+      const name = prefix + ":" + id;
+      const inspected = spawnSync("docker", ["image", "inspect", "--format", "{{.Id}}", name], { encoding: "utf8", timeout: 15000 });
+      if (inspected.status !== 0) continue;
+      const users = spawnSync("docker", ["ps", "-aq", "--filter", "ancestor=" + inspected.stdout.trim()], { encoding: "utf8", timeout: 15000 });
+      const removed = users.status === 0 && !users.stdout.trim()
+        ? spawnSync("docker", ["image", "rm", name], { encoding: "utf8", timeout: 30000 }) : null;
+      const result = removed?.status === 0 ? "PASS" : "BLOCKED";
+      evidence.imageCleanup.push({ name, result });
+      if (result !== "PASS") { evidence.cleanup = "FAIL"; evidence.result = "FAIL"; }
     }
     const captured = redact(steps.join("\n"));
     evidence.secretScan = Object.entries(env).filter(([key]) => /PASSWORD|SECRET|TOKEN|KEY/.test(key))

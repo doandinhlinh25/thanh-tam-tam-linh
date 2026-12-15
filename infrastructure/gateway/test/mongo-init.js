@@ -21,7 +21,8 @@ const connection = new Mongo("mongodb://mongo:27017/?directConnection=true");
 connection.getDB("admin").auth(process.env.MONGO_USERNAME, process.env.MONGO_PASSWORD);
 for (const [name, username, password] of [
   ["auth_gateway", process.env.AUTH_MONGO_USERNAME, process.env.AUTH_MONGO_PASSWORD],
-  ["tenant_gateway", process.env.TENANT_MONGO_USERNAME, process.env.TENANT_MONGO_PASSWORD]
+  ["tenant_gateway", process.env.TENANT_MONGO_USERNAME, process.env.TENANT_MONGO_PASSWORD],
+  ["document_gateway", process.env.DOCUMENT_MONGO_USERNAME, process.env.DOCUMENT_MONGO_PASSWORD]
 ]) {
   const database = connection.getDB(name);
   const existing = database.getUser(username);

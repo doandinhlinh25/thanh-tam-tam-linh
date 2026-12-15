@@ -34,6 +34,8 @@ services:
       AUTH_MONGO_PASSWORD: ${AUTH_MONGO_PASSWORD}
       TENANT_MONGO_USERNAME: ${TENANT_MONGO_USERNAME}
       TENANT_MONGO_PASSWORD: ${TENANT_MONGO_PASSWORD}
+      DOCUMENT_MONGO_USERNAME: ${DOCUMENT_MONGO_USERNAME}
+      DOCUMENT_MONGO_PASSWORD: ${DOCUMENT_MONGO_PASSWORD}
     entrypoint: [mongosh, --quiet, --nodb, --file, /bootstrap/mongo-init.js]
     volumes: [./mongo-init.js:/bootstrap/mongo-init.js:ro]
     networks: [database]
@@ -83,6 +85,8 @@ services:
       MONGODB_URI: mongodb://${TENANT_MONGO_USERNAME}:${TENANT_MONGO_PASSWORD}@mongo:27017/tenant_gateway?authSource=tenant_gateway&replicaSet=gateway-rs&appName=gateway-tenant-service
       AUTH_SERVICE_URL: ${GATEWAY_TEST_TENANT_AUTH_URL:-http://auth-service:8080}
       AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN}
+      GATEWAY_TENANT_TOKEN: ${GATEWAY_TENANT_TOKEN}
+      DOCUMENT_SERVICE_TOKEN: ${DOCUMENT_SERVICE_TOKEN}
       ALLOWED_ORIGINS: https://kong:8443
       APP_URL: https://kong:8443
       DASHBOARD_ENABLED: "false"
@@ -90,6 +94,7 @@ services:
       edge:
         ipv4_address: ${GATEWAY_TEST_TENANT_IP}
       database: {}
+      document-edge: {}
     healthcheck:
       test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
       interval: 3s
@@ -107,6 +112,8 @@ services:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
       KONG_PLUGINS: bundled,opa-authorizer
+      KONG_NGINX_MAIN_ENV: GATEWAY_UPLOAD_CONFIG
+      GATEWAY_UPLOAD_CONFIG: ${GATEWAY_UPLOAD_CONFIG}
       KONG_ROUTER_FLAVOR: traditional_compatible
       KONG_NGINX_WORKER_PROCESSES: "1"
       KONG_ADMIN_LISTEN: 0.0.0.0:8001
@@ -127,6 +134,7 @@ services:
     networks:
       edge:
         ipv4_address: ${GATEWAY_TEST_KONG_IP}
+      document-edge: {}
     healthcheck:
       test: [CMD, kong, health]
       interval: 3s
@@ -144,6 +152,58 @@ services:
     networks:
       edge:
         ipv4_address: ${GATEWAY_TEST_OPA_IP}
+
+  document-service:
+    image: gateway-auth-document:${GATEWAY_TEST_ID}
+    build:
+      context: ../../..
+      dockerfile: services/document-service/Dockerfile
+    environment:
+      PORT: 8080
+      MAX_UPLOAD_BYTES: 10485760
+      DOCUMENT_MONGODB_URI: mongodb://${DOCUMENT_MONGO_USERNAME}:${DOCUMENT_MONGO_PASSWORD}@mongo:27017/document_gateway?authSource=document_gateway&replicaSet=gateway-rs
+      DOCUMENT_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      DOCUMENT_S3_BUCKET: document-gateway-private
+      DOCUMENT_S3_REGION: us-east-1
+      DOCUMENT_S3_ENDPOINT: http://s3:9000
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_EC2_METADATA_DISABLED: "true"
+      DOCUMENT_UPLOAD_AUTH_URL: http://tenant-service:8080/internal/authorization/course
+      DOCUMENT_SERVICE_TOKEN: ${DOCUMENT_SERVICE_TOKEN}
+      DOCUMENT_AUTH_TIMEOUT_MS: 5000
+    networks: [document-edge, database]
+
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --requirepass, "${REDIS_PASSWORD}"]
+    networks: [database]
+
+  s3:
+    image: gateway-auth-s3:${GATEWAY_TEST_ID}
+    build:
+      context: ../../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: minio
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    networks: [database]
+
+  s3-init:
+    image: gateway-auth-mc:${GATEWAY_TEST_ID}
+    build:
+      context: ../../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: mc
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      DOCUMENT_S3_BUCKET: document-gateway-private
+    entrypoint: [/bin/sh, /bootstrap/s3-init.sh]
+    volumes: [../../sandbox/s3-init.sh:/bootstrap/s3-init.sh:ro]
+    networks: [database]
 
   fault:
     image: gateway-auth-node:${GATEWAY_TEST_ID}
@@ -166,6 +226,8 @@ services:
       GATEWAY_TEST_PASSWORD: ${GATEWAY_TEST_PASSWORD}
       GATEWAY_TEST_NODE: "1"
       TENANT_MONGODB_URI: mongodb://${TENANT_MONGO_USERNAME}:${TENANT_MONGO_PASSWORD}@mongo:27017/tenant_gateway?authSource=tenant_gateway&replicaSet=gateway-rs
+      DOCUMENT_MONGODB_URI: mongodb://${DOCUMENT_MONGO_USERNAME}:${DOCUMENT_MONGO_PASSWORD}@mongo:27017/document_gateway?authSource=document_gateway&replicaSet=gateway-rs
+      DOCUMENT_REDIS_PASSWORD: ${REDIS_PASSWORD}
       GATEWAY_TEST_CONTROL_TOKEN: ${GATEWAY_TEST_CONTROL_TOKEN}
     volumes: &runner-volumes
       - ../../../test:/app/test:ro
@@ -203,6 +265,8 @@ services:
     profiles: [test]
 
 networks:
+  document-edge:
+    internal: true
   edge:
     internal: true
     ipam:
