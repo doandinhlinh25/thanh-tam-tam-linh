@@ -19,6 +19,8 @@
 | Linux terminal recovery | `-Dtest=RedisAclPersistenceTest#linuxTerminalRecoveryAndAckRespectDurableQuarantine test` | 1 test, 0 failures/errors/skips; BUILD SUCCESS against the official Redis 8.4.4 Linux candidate via WSL and isolated D03 MongoDB fixture. |
 | Response-loss tests | `-Dtest=RedisPublicationResponseLossTest test` | 2 tests, 0 failures/errors/skips; BUILD SUCCESS. |
 | Pending recovery feature regression | `-Dtest=RedisExtractionWorkerTest test` | 20 tests, 0 failures/errors, 2 skipped; BUILD SUCCESS, including the growing-pending fairness case. |
+| Listener fixture isolation | Two targeted `RedisExtractionWorkerTest` methods | 2 tests, each 1/1 with 0 failures/errors/skips. |
+| Fairness fixture cleanup | `-Dtest=RedisExtractionWorkerTest#pendingScanWrapsEvenWhenNewMessagesKeepArriving test` | 1 test, 0 failures/errors/skips. Unique group destroyed; three synthetic entries retained to avoid global `XDEL`. |
 | Latest full regression | `mvnw.cmd test` | 228 tests, 0 failures, 0 errors, 16 skipped; BUILD SUCCESS (2026-12-15 13:13:50 ICT), on code snapshot `acd400bdbd49af19109c9f69d93205cfe7ab6b47`. Linux-only tests were separately exercised with the official candidate. |
 
 The isolated method/class passed after the first full-run failure. Full run 2 overlapped concurrent source changes and is not treated as a clean-snapshot result. The settled full run at `28f5c60` passed with 16 skips and no failures. After the bounded pending-scan feature landed, `RedisExtractionWorkerTest` passed 20/20 executed cases and the latest full run at `acd400b` passed 228 tests with 16 skips. The Linux terminal recovery and response-loss targeted tests also passed on Redis 8.4.4 Linux and the existing Redis/Mongo fixtures.
