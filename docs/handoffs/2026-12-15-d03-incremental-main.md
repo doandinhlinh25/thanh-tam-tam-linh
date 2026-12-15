@@ -75,6 +75,27 @@
 - Governance candidate PR #45 (`353cc1a3c6c34639ebddbe57ecc055ad63e1abd7`) remains OPEN. Checks `auth-features`, `operations`, and `gateway-auth` pass; required GitHub human approval is still outstanding (`REVIEW_REQUIRED`). Branch protection forbids direct main push or bypass.
 - No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push.
 
+| Priority feature | Classification | Evidence / blocker |
+|---|---|---|
+| PDF extraction | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T03/T04 PASS; extractor and document-service runtime dependency closure is absent from main. |
+| MongoDB extracted pages | `TEST_EVIDENCE_INCOMPLETE` | M11 PARTIAL: BSON rollback tests pass; cumulative transaction-size exhaustion/operational ceiling is not verified. |
+| Durable registration | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T01 and M02/M03 PASS; relies on D03 MongoDB schema/runtime changes not on main. |
+| Attempt authority | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M09 PASS; tied to D03 ingestion ledger and worker runtime. |
+| Reservation and fencing | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M05/M09 and lifecycle race evidence PASS; dependency closure not on main. |
+| Redis publication | `TEST_EVIDENCE_INCOMPLETE` | P02/P17 PARTIAL; candidate fix passes Linux persistence checks, but fsync loss window and deployed sandbox adoption remain open. |
+| Pending recovery | `TEST_EVIDENCE_INCOMPLETE` | Bounded poll test 1/1 and H01/H03–H07 PASS; H02 lacks a sustained starvation bound. |
+| Automatic retry | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T11/T21/T24 PASS; runtime closure depends on D03 worker/publication code. |
+| Durable terminal decision | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T12 PASS; T14/P19 remain PARTIAL for ambiguous publication and combined reconciliation. |
+| Quarantine | `TEST_EVIDENCE_INCOMPLETE` | Terminal persistence evidence exists; ACL04/P17/P19 leave role-boundary and failure-window evidence open. |
+| DLQ | `TEST_EVIDENCE_INCOMPLETE` | T13 PASS but terminal publication uncertainty and actual D03 end-to-end Linux recovery remain incomplete. |
+| Safe ACK | `TEST_EVIDENCE_INCOMPLETE` | T23 PASS; T14/ACL14/P19 still PARTIAL for ambiguous result, publication failure and combined reconciliation. |
+| HTTP upload integration | `IMPLEMENTATION_INCOMPLETE` | M13/M14 PARTIAL; tests use upstream authorization stub; deployed Gateway/OPA integration is missing. |
+| Lifecycle reconciliation | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | T20/T22 and M05 PASS; D03 runtime dependencies prevent independent extraction to main. |
+| Redis ACL/AOF | `TEST_EVIDENCE_INCOMPLETE` | Linux candidate verifies replay/rewrite, but P02 is PARTIAL and ACL/deployment configuration adoption is unverified. |
+| MongoDB multi-node failover | `COMPLETE_BUT_DEPENDENCY_BLOCKED` | M16 PASS on three-node primary stepdown; D03 Mongo runtime closure is not on main. |
+
+These classifications describe feature evidence and integration closure only. They do not constitute D03 acceptance; reconstructed gate IDs retain missing historical provenance.
+
 ## Resource Inventory
 
 | RESOURCE_ID | TASK_ID | RESOURCE_TYPE | OWNER | PURPOSE | PATH | SOURCE | BRANCH | BASELINE_SHA | CREATED_AT | STATUS | SHARED_USAGE | RETENTION | CLEANUP_CONDITION | VERIFICATION | RECOVERY_METHOD |
