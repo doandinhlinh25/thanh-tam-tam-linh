@@ -3,7 +3,6 @@ package com.linh.document.services.queue.impl;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.configuration.MongoPersistenceConfiguration;
@@ -16,6 +15,7 @@ import com.linh.document.repository.IngestionPublicationClaims;
 import com.linh.document.controller.UploadController;
 import com.linh.document.exception.DocumentErrorHandler;
 import com.linh.document.services.authorization.UploadCourseAuthorizationInterceptor;
+import com.linh.document.services.authorization.UploadCourseAuthorizationConfiguration;
 import com.linh.document.services.authorization.impl.HttpCourseAuthorizationGatewayImpl;
 import com.linh.document.services.business.impl.UploadServiceImpl;
 import com.linh.document.services.extraction.impl.DocumentExtractionProcessor;
@@ -31,6 +31,9 @@ import com.linh.document.utils.IngestionJobIds;
 import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
@@ -59,9 +62,13 @@ import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.stream.StreamMessageListenerContainer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -138,6 +145,7 @@ class DurableUploadExtractionIntegrationTest {
         var listenerExecutor = Executors.newSingleThreadExecutor();
         StreamMessageListenerContainer<String, MapRecord<String, String, String>> listenerContainer = null;
         HttpServer authorizationServer = null;
+        ConfigurableApplicationContext httpContext = null;
         var bucketCreated = false;
         try {
             await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(200)).until(() -> {
@@ -194,30 +202,42 @@ class DurableUploadExtractionIntegrationTest {
                     + "/internal/authorization/course";
             var authorizationGateway = new HttpCourseAuthorizationGatewayImpl(authorizationUrl,
                     AUTH_SERVICE_TOKEN, 2000, mapper);
-            MockMvc mvc = MockMvcBuilders.standaloneSetup(new UploadController(uploadService))
-                    .setControllerAdvice(new DocumentErrorHandler())
-                    .addInterceptors(new UploadCourseAuthorizationInterceptor(authorizationGateway)).build();
+            httpContext = new SpringApplicationBuilder(SandboxHttpConfiguration.class)
+                    .web(WebApplicationType.SERVLET)
+                    .properties("server.address=127.0.0.1", "server.port=0", "spring.main.banner-mode=off",
+                            "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration,"
+                            + "org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration,"
+                            + "org.springframework.boot.autoconfigure.data.mongo.MongoRepositoriesAutoConfiguration,"
+                            + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
+                            + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration")
+                    .initializers(context -> {
+                        context.getBeanFactory().registerSingleton("sandboxUploadService", uploadService);
+                        context.getBeanFactory().registerSingleton("sandboxAuthorizationGateway", authorizationGateway);
+                    }).run("--server.port=0", "--server.address=127.0.0.1",
+                            "--spring.servlet.multipart.max-file-size=10MB");
             String uploadPath = DocumentContract.UPLOAD_PREFIX + COURSE_ID + DocumentContract.UPLOAD_SUFFIX;
-            MockMultipartFile uploadFile = new MockMultipartFile(DocumentContract.FILE_FIELD, "fixture.pdf",
-                    DocumentContract.PDF_MIME, pdf);
-            var anonymous = mvc.perform(multipart(uploadPath).file(uploadFile)
-                    .header(DocumentContract.IDEMPOTENCY_HEADER, idempotencyKey)).andReturn();
-            assertEquals(401, anonymous.getResponse().getStatus());
+            URI uploadUri = URI.create("http://127.0.0.1:"
+                    + ((ServletWebServerApplicationContext) httpContext).getWebServer().getPort() + uploadPath);
+            var anonymous = uploadHttp(uploadUri, null, idempotencyKey, pdf);
+            assertEquals(401, anonymous.statusCode());
             assertEquals(0, authorizationCalls.get(), "missing session must be rejected before the authorization call");
             assertEquals(streamSizeBeforeTest + 1L, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
-            var accepted = mvc.perform(multipart(uploadPath).file(uploadFile)
-                    .header(DocumentContract.IDEMPOTENCY_HEADER, idempotencyKey)
-                    .header("Cookie", AUTH_SESSION_COOKIE)
-                    .param("tenantId", "forged-tenant").param("userId", "forged-user")).andReturn();
-            assertEquals(202, accepted.getResponse().getStatus());
-            var responseBody = mapper.readTree(accepted.getResponse().getContentAsString());
+            var denied = uploadHttp(uploadUri, "tokenAdmin=other-tenant", idempotencyKey, pdf);
+            assertEquals(403, denied.statusCode());
+            assertEquals(1, authorizationCalls.get());
+            assertEquals(streamSizeBeforeTest + 1L, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
+            assertEquals(0L, mongo.getCollection(DocumentsRepository.DOCUMENTS).countDocuments());
+            assertEquals(0, s3.listObjectsV2(request -> request.bucket(bucket)).keyCount().intValue());
+            var accepted = uploadHttp(uploadUri, AUTH_SESSION_COOKIE, idempotencyKey, pdf);
+            assertEquals(202, accepted.statusCode());
+            var responseBody = mapper.readTree(accepted.body());
             assertEquals(true, responseBody.path("successful").asBoolean());
             var uploadedData = responseBody.path("data");
             String document = uploadedData.path("documentId").asText();
             assertNotNull(document);
             assertEquals(tenant, uploadedData.path("tenantId").asText());
             assertEquals(DocumentContract.QUEUED, uploadedData.path("status").asText());
-            assertEquals(1, authorizationCalls.get());
+            assertEquals(2, authorizationCalls.get());
             String job = IngestionJobIds.forIdentity(document, DocumentContract.INITIAL_DOCUMENT_VERSION);
             assertNotNull(attempts.findVerified(tenant, document, DocumentContract.INITIAL_DOCUMENT_VERSION, job).orElse(null));
             Document intent = mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
@@ -276,11 +296,9 @@ class DurableUploadExtractionIntegrationTest {
             assertEquals(0, redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group).getTotalPendingMessages());
 
             long streamSizeAfterExtraction = redis.opsForStream().size(DocumentContract.INGEST_STREAM);
-            var duplicateResponse = mvc.perform(multipart(uploadPath).file(uploadFile)
-                    .header(DocumentContract.IDEMPOTENCY_HEADER, idempotencyKey)
-                    .header("Cookie", AUTH_SESSION_COOKIE)).andReturn();
-            assertEquals(202, duplicateResponse.getResponse().getStatus());
-            var duplicateBody = mapper.readTree(duplicateResponse.getResponse().getContentAsString());
+            var duplicateResponse = uploadHttp(uploadUri, AUTH_SESSION_COOKIE, idempotencyKey, pdf);
+            assertEquals(202, duplicateResponse.statusCode());
+            var duplicateBody = mapper.readTree(duplicateResponse.body());
             assertEquals(document, duplicateBody.path("data").path("documentId").asText());
             assertEquals(tenant, duplicateBody.path("data").path("tenantId").asText());
             assertEquals(streamSizeAfterExtraction, redis.opsForStream().size(DocumentContract.INGEST_STREAM),
@@ -289,6 +307,7 @@ class DurableUploadExtractionIntegrationTest {
                     .countDocuments(new Document("tenantId", tenant).append("documentId", document)));
         } finally {
             if (listenerContainer != null) listenerContainer.stop();
+            if (httpContext != null) httpContext.close();
             if (authorizationServer != null) authorizationServer.stop(0);
             listenerExecutor.shutdown();
             if (!listenerExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -302,6 +321,31 @@ class DurableUploadExtractionIntegrationTest {
             s3.close();
             redisFactory.destroy();
             mongoFactory.destroy();
+        }
+    }
+
+    /** Starts the real MVC endpoint with the same authorization interceptor used by the application. */
+    @Configuration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    @Import({UploadController.class, DocumentErrorHandler.class, UploadCourseAuthorizationInterceptor.class,
+            UploadCourseAuthorizationConfiguration.class})
+    static class SandboxHttpConfiguration {}
+
+    private static HttpResponse<String> uploadHttp(URI uri, String cookie, String key, byte[] pdf) throws Exception {
+        String boundary = "d03-" + UUID.randomUUID();
+        var body = new ByteArrayOutputStream();
+        body.writeBytes(("--" + boundary + "\r\nContent-Disposition: form-data; name=\""
+                + DocumentContract.FILE_FIELD + "\"; filename=\"fixture.pdf\"\r\nContent-Type: "
+                + DocumentContract.PDF_MIME + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.writeBytes(pdf);
+        body.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .header(DocumentContract.IDEMPOTENCY_HEADER, key).header("X-Tenant-Id", "forged-tenant")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
+        if (cookie != null) request.header("Cookie", cookie);
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 
