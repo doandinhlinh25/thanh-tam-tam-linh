@@ -141,10 +141,20 @@ class RedisAclPersistenceTest {
                 a.opsForStream().add(source, Map.of("payload", "synthetic"));
                 a.opsForStream().createGroup(source, ReadOffset.latest(), group);
                 template(sender).opsForStream().add(source, Map.of("payload", "pending"));
-                assertEquals(1, template(consumer).opsForStream().read(Consumer.from(group, "worker"),
-                        StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed())).size());
+                var delivered = template(consumer).opsForStream().read(Consumer.from(group, "worker"),
+                        StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed()));
+                assertEquals(1, delivered.size());
+                var claimed = template(consumer).opsForStream().claim(source, group, "worker-next",
+                        Duration.ZERO, delivered.get(0).getId());
+                assertEquals(1, claimed.size());
+                try (var reader = connection("operator", operator)) {
+                    assertRoleBoundaries(template(consumer), template(sender), template(reader), source, group,
+                            delivered.get(0).getId());
+                }
                 assertTrue(new TerminalStreamPublisher(template(writer))
                         .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 3000));
+                assertTrue(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity + "-quarantine", "synthetic", 3000));
                 long before;
                 try (var c = administrator.getConnection()) {
                     before = Long.parseLong(c.serverCommands().info("persistence").getProperty("aof_rewrites"));
@@ -167,13 +177,40 @@ class RedisAclPersistenceTest {
             server.crash();
             server.start();
             try (var consumer = connection("worker", worker); var reader = connection("operator", operator);
-                    var writer = connection("publisher", publisher)) {
+                    var writer = connection("publisher", publisher); var administrator = connection("admin", admin);
+                    var sender = connection("producer", producer)) {
                 assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+                var pending = template(consumer).opsForStream().pending(source, group, Range.unbounded(), 1);
+                assertRoleBoundaries(template(consumer), template(sender), template(reader), source, group, pending.get(0).getId());
+                assertEquals(2, template(consumer).opsForStream().range(source, Range.unbounded()).size());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
                 assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
                 assertTrue(new TerminalStreamPublisher(template(writer))
                         .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 3000));
                 assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
                 assertFalse(Files.readString(server.directory.resolve("redis.log")).contains("== CRITICAL =="));
+                // Denying SET must fail before XADD, even though the script can run.
+                String restrictedPassword = UUID.randomUUID().toString();
+                String[] acl = {"SETUSER", "restricted", "on", "#" + NativeRedis.hash(restrictedPassword),
+                        "-@all", "+ping", "+hello", "+client|setinfo", "+eval", "+exists", "+xadd", "+waitaof",
+                        "~document-terminal:published:*", "~" + TerminalStreamPublisher.DEAD_LETTER_STREAM};
+                byte[][] encoded = java.util.Arrays.stream(acl).map(value -> value.getBytes(StandardCharsets.UTF_8))
+                        .toArray(byte[][]::new);
+                template(administrator).execute((org.springframework.data.redis.core.RedisCallback<Object>)
+                        c -> c.execute("ACL", encoded));
+                String denied = UUID.randomUUID().toString();
+                try (var restricted = connection("restricted", restrictedPassword)) {
+                    assertThrows(RuntimeException.class, () -> new TerminalStreamPublisher(template(restricted))
+                            .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, denied, "synthetic", 3000));
+                }
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
+                assertEquals(null, template(administrator).opsForValue().get("document-terminal:published:" + denied));
+                // A wrong-type stream must not leave a dedup marker for a publication that failed.
+                template(administrator).opsForValue().set(TerminalStreamPublisher.QUARANTINE_STREAM, "synthetic-wrong-type");
+                String failed = UUID.randomUUID().toString();
+                assertThrows(RuntimeException.class, () -> new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.QUARANTINE_STREAM, failed, "synthetic", 3000));
+                assertEquals(null, template(administrator).opsForValue().get("document-terminal:published:" + failed));
             }
         }
     }
