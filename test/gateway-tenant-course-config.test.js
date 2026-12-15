@@ -106,7 +106,10 @@ test('fault controls stay private, scope Mongo to Tenant and enforce cleanup on 
   const workflow = YAML.parse(read('.github/workflows/gateway-auth.yml'));
   const steps = workflow.jobs['gateway-auth'].steps;
   assert.ok(steps.some((step) => step.run?.includes('test/gateway-tenant-course-config.test.js')));
-  assert.ok(steps.some((step) => step.if === 'always()' && step.run?.includes('docker compose --profile test --project-name')));
+  assert.ok(steps.some((step) => step.if === 'always()' && step.run?.includes('node scripts/gateway-auth-cleanup.mjs')));
+  const cleanup = read('scripts/gateway-auth-cleanup.mjs');
+  assert.match(cleanup, /com\.docker\.compose\.project=/);
+  assert.match(cleanup, /resources remain after cleanup/);
   const artifact = steps.find((step) => step.uses?.startsWith('actions/upload-artifact'));
   assert.doesNotMatch(artifact.with.path, /\.env|key\.pem|tenant-session/);
 });

@@ -55,12 +55,10 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
     ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe') : 'bash';
   const syntax = spawnSync(bash, ['-n'], { input: script, encoding: 'utf8' });
   assert.ifError(syntax.error); assert.equal(syntax.status, 0, syntax.stderr);
-  const source = 'git diff --name-only origin/main...HEAD';
-  assert.ok(script.includes(source));
-  // Change only the file-list source; execute the workflow's real case/default logic.
-  const fixtureScript = script.replace(source, 'printf \'%s\\n\' "$TENANT_COURSE_SCOPE_FILES"');
-  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', fixtureScript], {
-    env: { ...process.env, TENANT_COURSE_SCOPE_FILES: files.join('\n') }, encoding: 'utf8'
+  assert.ok(script.includes('bash .github/scripts/check-auth-scope.sh'));
+  // Execute the same scope checker used by the workflow with a controlled file list.
+  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '.github/scripts/check-auth-scope.sh'], {
+    input: files.join('\n') + '\n', encoding: 'utf8'
   });
   const accepted = check([
     'test/gateway-tenant-course-config.test.js', 'test/gateway-tenant-course.e2e.mjs',
