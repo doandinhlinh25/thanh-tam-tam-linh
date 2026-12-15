@@ -86,7 +86,8 @@ before(async () => {
       email: role + "@operations.example.com", password: await bcrypt.hash(password, 10), platformRole: "user", status: "active", deleted: false, authVersion: 0 });
   }
   ids.tenant = new mongoose.Types.ObjectId().toString(); ids.course = new mongoose.Types.ObjectId().toString(); ids.hidden = new mongoose.Types.ObjectId().toString();
-  await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false });
+  await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false,
+    quota: { maxUsers: 50, maxCourses: 10, maxStorageMB: 500, maxDailyChats: 100 } });
   for (const role of ["owner", "admin", "student", "lecturer"]) await tenantDb.collection("tenant_memberships").insertOne({
     tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids[role]),
     role: role === "owner" ? "tenant_owner" : role === "admin" ? "tenant_admin" : role, status: "active", deleted: false });
@@ -95,7 +96,7 @@ before(async () => {
   await tenantDb.collection("lecturer_assignments").insertOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), courseId: new mongoose.Types.ObjectId(ids.course), userId: new mongoose.Types.ObjectId(ids.lecturer) });
   authUrl = await service("auth-service", mongo.getUri("operations_auth"), {});
   const documentUrl = await bind(docServer), chatUrl = await bind(chatServer);
-  tenantUrl = await service("tenant-service", mongo.getUri("operations_tenant"), { AUTH_SERVICE_URL: authUrl, DOCUMENT_SERVICE_URL: documentUrl, CHAT_SERVICE_URL: chatUrl });
+  tenantUrl = await service("tenant-service", mongo.getUri("operations_tenant"), { AUTH_SERVICE_URL: authUrl, DOCUMENT_SERVICE_URL: documentUrl, CHAT_SERVICE_URL: chatUrl, ACTIVITY_AUDIT_ENABLED: "true" });
   for (const role of ["owner", "student"]) {
     const signed = await request(authUrl, "/api/v1/auth/login", { email: role + "@operations.example.com", password });
     assert.equal(signed.status, 200);
@@ -251,6 +252,83 @@ test("evaluation management reuses active course scope and enforces service/CSRF
   try {
     assert.equal((await request(tenantUrl, endpoint, write, lecturer, headers)).status, 404);
   } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
+});
+
+test("activity API isolates tenant history, filters literal actions and exports only safe metadata", async () => {
+  const path = `/api/v1/tenants/${ids.tenant}/activity`;
+  const headers = { "X-Tenant-Id": ids.tenant };
+  const now = new Date(Date.now() - 1000), first = new mongoose.Types.ObjectId(), second = new mongoose.Types.ObjectId();
+  await tenantDb.collection("tenant_audit_logs").insertMany([
+    { _id: first, tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner), action: "course:update", version: 2,
+      courseId: new mongoose.Types.ObjectId(ids.course), resourceType: "course", resourceId: new mongoose.Types.ObjectId(ids.course), createdAt: now,
+      cookie: "tokenAdmin=never-return", email: "private@example.com", details: { password: "secret" } },
+    { _id: second, tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner), action: "tenant_write", createdAt: now },
+    { tenantId: new mongoose.Types.ObjectId(), userId: new mongoose.Types.ObjectId(ids.owner), action: "course:update", createdAt: now }
+  ]);
+  const query = `?userId=${ids.owner}&pageSize=1`;
+  const page = await request(tenantUrl, path + query, undefined, owner, headers);
+  assert.equal(page.status, 200); assert.equal(page.body.data.total, 2);
+  assert.equal(page.body.data.items[0].id, second.toString()); assert.equal(page.body.data.items[0].version, 1);
+  assert.equal(page.body.data.items[0].courseId, null);
+  assert.equal((await request(tenantUrl, path + query + "&page=2", undefined, owner, headers)).body.data.items[0].id, first.toString());
+  const filtered = await request(tenantUrl, path + `?courseId=${ids.course}&action=course:update`, undefined, owner, headers);
+  assert.equal(filtered.body.data.total, 1); assert.ok(!JSON.stringify(filtered.body).includes("never-return"));
+  assert.equal((await request(tenantUrl, path + "?q=.*", undefined, owner, headers)).body.data.total, 0);
+  for (const suffix of ["?page=0", "?pageSize=101", "?q=one&q=two", "?from=2026-12-01", "?userId[$ne]=x", "?actorId=spoof", "?format=csv"])
+    assert.equal((await request(tenantUrl, path + suffix, undefined, owner, headers)).status, 400, suffix);
+  assert.equal((await request(tenantUrl, path, undefined, student, headers)).status, 403);
+  assert.equal((await request(tenantUrl, path, undefined, undefined, headers)).status, 401);
+  assert.equal((await request(tenantUrl, path, undefined, owner, { "X-Tenant-Id": ids.hidden })).status, 400);
+  const csv = await fetch(tenantUrl + path + `/export?courseId=${ids.course}&format=csv`, { headers: { ...headers, Cookie: owner.cookie, Origin: origin } });
+  assert.equal(csv.status, 200); assert.ok(csv.headers.get("content-disposition")?.includes("attachment"));
+  assert.equal(csv.headers.get("cache-control"), "no-store");
+  const text = await csv.text(); assert.ok(text.includes("course:update") && !text.includes("private@example.com") && !text.includes("secret"));
+  const preflight = await fetch(tenantUrl + path, { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "x-tenant-id" } });
+  assert.equal(preflight.status, 204); assert.ok(preflight.headers.get("access-control-allow-headers")?.toLowerCase().includes("x-tenant-id"));
+  const migration = await import("../scripts/activity-audit-migrate.mjs");
+  assert.equal((await migration.migrateActivity(tenantDb.db!, true)).ready, true);
+  assert.equal((await migration.migrateActivity(tenantDb.db!)).ready, true);
+});
+
+test("activity events commit atomically with course operations and remain readable after course deletion", async () => {
+  const endpoint = `/admin/tenant/${ids.tenant}/courses/create`;
+  const created = await request(tenantUrl, endpoint, { code: "AUDIT", name: "Audit course" }, owner);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const courseId = String(created.body.course._id || created.body.course.id);
+  const audit = await tenantDb.collection("tenant_audit_logs").findOne({ courseId: new mongoose.Types.ObjectId(courseId), action: "course:create" });
+  assert.ok(audit); assert.equal(String(audit.userId), ids.owner); assert.equal(audit.version, 2);
+  const count = await tenantDb.collection("tenant_audit_logs").countDocuments({ tenantId: new mongoose.Types.ObjectId(ids.tenant) });
+  assert.equal((await request(tenantUrl, endpoint, { code: "AUDIT", name: "duplicate" }, owner)).status, 409);
+  assert.equal(await tenantDb.collection("tenant_audit_logs").countDocuments({ tenantId: new mongoose.Types.ObjectId(ids.tenant) }), count);
+  await tenantDb.db!.command({ collMod: "tenant_audit_logs", validator: { $jsonSchema: { required: ["testRejectAudit"] } }, validationLevel: "strict" });
+  try {
+    assert.equal((await request(tenantUrl, endpoint, { code: "AUDITFAIL", name: "Must roll back" }, owner)).status, 500);
+    assert.equal(await tenantDb.collection("courses").countDocuments({ tenantId: new mongoose.Types.ObjectId(ids.tenant), code: "AUDITFAIL" }), 0);
+  } finally { await tenantDb.db!.command({ collMod: "tenant_audit_logs", validator: {} }); }
+  assert.equal((await request(tenantUrl, `/admin/tenant/${ids.tenant}/courses/delete/${courseId}`, {}, owner, {}, "PATCH")).status, 200);
+  const history = await request(tenantUrl, `/api/v1/tenants/${ids.tenant}/activity?courseId=${courseId}`, undefined, owner, { "X-Tenant-Id": ids.tenant });
+  assert.equal(history.status, 200); assert.equal(history.body.data.total, 2);
+  const detail = await request(tenantUrl, `/api/v1/tenants/${ids.tenant}/activity/${audit._id}`, undefined, owner, { "X-Tenant-Id": ids.tenant });
+  assert.equal(detail.status, 200);
+});
+
+test("activity export is bounded, protects CSV formulas and denies revoked membership", async () => {
+  const path = `/api/v1/tenants/${ids.tenant}/activity`;
+  const headers = { "X-Tenant-Id": ids.tenant, Cookie: owner.cookie, Origin: origin };
+  const legacy = { tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner), createdAt: new Date(Date.now() - 1000) };
+  await tenantDb.collection("tenant_audit_logs").insertOne({ ...legacy, action: "=SUM(1)" });
+  const csv = await fetch(tenantUrl + path + "/export?format=csv&q=%3DSUM", { headers });
+  assert.equal(csv.status, 200); assert.ok((await csv.text()).includes("\"'=SUM(1)\""));
+  const bulk = Array.from({ length: 5001 }, () => ({ ...legacy, action: "tenant_write" }));
+  const inserted = await tenantDb.collection("tenant_audit_logs").insertMany(bulk);
+  try {
+    assert.equal((await fetch(tenantUrl + path + "/export?action=tenant_write", { headers })).status, 413);
+  } finally { await tenantDb.collection("tenant_audit_logs").deleteMany({ _id: { $in: Object.values(inserted.insertedIds) } }); }
+  const member = await tenantDb.collection("tenant_memberships").findOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner) });
+  assert.ok(member);
+  await tenantDb.collection("tenant_memberships").updateOne({ _id: member._id }, { $set: { status: "revoked" } });
+  try { assert.equal((await fetch(tenantUrl + path + "/export", { headers })).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne({ _id: member._id }, { $set: { status: member.status } }); }
 });
 
 test("native Mongo migrations, Python review privacy and Java transaction/lease tests", { timeout: 600000 }, async () => {

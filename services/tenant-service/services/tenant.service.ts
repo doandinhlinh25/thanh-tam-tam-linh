@@ -1,4 +1,4 @@
-import { withTenant } from "../helpers/tenant.helper";
+import { withTenant, recordActivity } from "../helpers/tenant.helper";
 import mongoose from "mongoose";
 import slugify from "slugify";
 import Tenant from "../models/tenant.model";
@@ -63,7 +63,7 @@ export class TenantService {
       });
       await tenant.save({ session });
       return tenant;
-    });
+    }, { action: "tenant:settings:update", resourceType: "tenant", resourceId: tenantId });
   }
 
   /** Tạo tenant và owner trong cùng transaction. */
@@ -106,6 +106,8 @@ export class TenantService {
         [{ tenantId: tenant._id, userId: ownerId, role: "tenant_owner", status: "active" }],
         { session }
       );
+      if (data.createdBy) await recordActivity(String(tenant._id), data.createdBy,
+        { action: "tenant:create", resourceType: "tenant", resourceId: String(tenant._id), targetUserId: ownerId }, session);
       return tenant;
     });
   }
@@ -145,7 +147,7 @@ export class TenantService {
     return tenant;
   }
 
-  static async updateTenant(tenantId: string, data: Partial<TenantInput>) {
+  static async updateTenant(tenantId: string, data: Partial<TenantInput>, actorId?: string) {
     if (!mongoose.Types.ObjectId.isValid(tenantId))
       throw new ServiceError("ID Tenant không hợp lệ!");
     return mongoose.connection.transaction(async (session) => {
@@ -186,20 +188,26 @@ export class TenantService {
         replacement: " "
       });
       await tenant.save({ session });
+      if (actorId) await recordActivity(tenantId, actorId, { action: "tenant:update", resourceType: "tenant", resourceId: tenantId }, session);
       return tenant;
     });
   }
 
-  static async changeStatus(tenantId: string, status: "active" | "inactive" | "suspended") {
+  static async changeStatus(tenantId: string, status: "active" | "inactive" | "suspended", actorId?: string) {
     await this.getTenantById(tenantId);
-    return Tenant.findOneAndUpdate(
+    return mongoose.connection.transaction(async (session) => {
+      const tenant = await Tenant.findOneAndUpdate(
       { _id: tenantId, deleted: false },
       { $set: { status }, $inc: { revision: 1 } },
-      { new: true, runValidators: true }
-    );
+      { new: true, runValidators: true, session }
+      );
+      if (!tenant) throw new ServiceError("Không tìm thấy Tenant!", 404);
+      if (actorId) await recordActivity(tenantId, actorId, { action: "tenant:status", resourceType: "tenant", resourceId: tenantId }, session);
+      return tenant;
+    });
   }
 
-  static async deleteTenant(tenantId: string) {
+  static async deleteTenant(tenantId: string, actorId?: string) {
     await this.getTenantById(tenantId);
     await mongoose.connection.transaction(async (session) => {
       await Tenant.updateOne(
@@ -217,6 +225,7 @@ export class TenantService {
         { status: "revoked" },
         { session }
       );
+      if (actorId) await recordActivity(tenantId, actorId, { action: "tenant:delete", resourceType: "tenant", resourceId: tenantId }, session);
     });
   }
 
