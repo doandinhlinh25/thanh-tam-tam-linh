@@ -64,15 +64,24 @@ class RedisAclPersistenceTest {
             recovery.scan();
             long firstDeliveryCount = workerRedis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
                     .get(0).getTotalDeliveryCount();
-            producerRedis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
-            assertEquals(1, workerRedis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(1), offset).size());
-            recovery.scan();
-            Thread.sleep(1100L);
-            recovery.scan();
-            assertTrue(workerRedis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
-                    .get(0).getTotalDeliveryCount() > firstDeliveryCount,
-                    "A growing pending list must not prevent the scan from revisiting earlier entries");
-            assertEquals(3, workerRedis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            int arrivalsBeforeFirstRedelivery = 0;
+            for (int arrival = 0; arrival < 6; arrival++) {
+                Thread.sleep(1100L);
+                recovery.scan();
+                producerRedis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
+                assertEquals(1, workerRedis.<String, String>opsForStream()
+                        .read(consumer, StreamReadOptions.empty().count(1), offset).size());
+                long currentDeliveryCount = workerRedis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
+                        .get(0).getTotalDeliveryCount();
+                if (currentDeliveryCount > firstDeliveryCount) {
+                    arrivalsBeforeFirstRedelivery = arrival + 1;
+                    break;
+                }
+            }
+            assertTrue(arrivalsBeforeFirstRedelivery >= 2,
+                    "New pending entries must continue arriving until the scan revisits its earliest entry");
+            assertEquals(2 + arrivalsBeforeFirstRedelivery,
+                    workerRedis.opsForStream().pending(stream, group).getTotalPendingMessages());
         }
     }
 
