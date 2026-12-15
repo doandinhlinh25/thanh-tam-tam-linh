@@ -405,8 +405,17 @@ class RedisAclPersistenceTest {
             assertNotNull(message);
             mongo.getCollection("documents").insertOne(new org.bson.Document("_id", document)
                     .append("tenantId", "actual-" + suffix).append("documentVersion", 1).append("status", "PROCESSING"));
-            audits.observe(source, group, messageId, tenant, document, 1, job);
-            audits.classifyDocument(source, group, messageId, tenant, document, 1, job);
+            var transactions = new org.springframework.transaction.support.TransactionTemplate(
+                    new org.springframework.data.mongodb.MongoTransactionManager(factory));
+            var extractionWorker = new RedisExtractionWorker(
+                    new com.linh.document.repository.ExtractionAttemptsRepository(mongo),
+                    new com.linh.document.services.extraction.impl.ExtractionReservationService(mongo, transactions),
+                    mapper, audits);
+            assertTrue(extractionWorker.reserveMessage(source, group, messageId, payload, "worker", "reservation-" + suffix).isEmpty());
+            assertThrows(RuntimeException.class, () -> workerRedis.opsForStream().add(
+                    TerminalStreamPublisher.QUARANTINE_STREAM, Map.of("payload", "forbidden")));
+            assertThrows(RuntimeException.class, () -> workerRedis.opsForStream().add(
+                    TerminalStreamPublisher.DEAD_LETTER_STREAM, Map.of("payload", "forbidden")));
             var acknowledger = new SafeExtractionAcknowledger(workerRedis, audits, mapper);
             assertFalse(acknowledger.acknowledgeTerminal(message, group));
             try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(PORT, "WAITAOF");
