@@ -68,12 +68,18 @@
 - Independent review: `APPROVE`; reviewer confirmed the race was removed and assertions still cover bounded polling and safe recovery.
 - Disposition: test/evidence only; D03 worker/runtime dependency closure is not present on main, so this is not independently pushable as a runtime feature.
 
+### Document Service full regression — 2026-12-15 — Codex
+
+- Status: `PASS WITH INTERMITTENT FIRST-RUN FAILURE; CLEAN-SNAPSHOT CONFIRMATION PENDING`
+- Evidence: `docs/reports/2026-12-15/2026-12-15-d03-regression.md`. First full run: 226 tests, 1 failure, 0 errors, 15 skipped. The sole failure was `PreparedRetryPublisherTest.earlyStreamDeliveryWaitsForDurableConfirmation` with `Invalid ingestion event`. Immediate isolated method and class runs passed (1/1; 14 tests with 3 skipped). A second full run passed 226 tests with 0 failures/errors and 15 skips.
+- Limitation: second full run overlapped concurrent branch changes, including commit `3b9dade50cef9b7b1bbe21a0cb426bf22fb8c491` updating recovery test isolation; an ACL test file was also being edited. Treat the pass as shared-checkout evidence, not a reproducible clean-snapshot result. Repeat after concurrent edits settle.
+
 ### Current matrix and integration status — 2026-12-15 — Codex
 
 - Reconstructed v5.1 matrix currently counts **98 PASS, 10 PARTIAL** (108 rows). This is reconstructed evidence, not recovered historical gate definitions or D03 package acceptance.
 - Latest verified `origin/main`: `163187336fd7d7569cd1d51d1012b31cd0677ce9`.
 - Governance candidate PR #45 (`353cc1a3c6c34639ebddbe57ecc055ad63e1abd7`) remains OPEN. Checks `auth-features`, `operations`, and `gateway-auth` pass; required GitHub human approval is still outstanding (`REVIEW_REQUIRED`). Branch protection forbids direct main push or bypass.
-- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push.
+- No D03 runtime feature has been shown to have its complete dependency closure on main. Do not push the integration branch wholesale or report a runtime feature push. The current D03 regression has an intermittent first-run failure; rerun after shared branch edits settle before using it as a clean integration checkpoint.
 
 | Priority feature | Classification | Evidence / blocker |
 |---|---|---|
