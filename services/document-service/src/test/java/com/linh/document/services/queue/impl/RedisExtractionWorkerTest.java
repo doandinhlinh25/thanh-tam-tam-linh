@@ -550,7 +550,7 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", job)));
     }
 
-    @Test void documentClassificationsUseAuthoritativeMetadataWithoutTerminalDecision() throws Exception {
+    @Test void documentClassificationsCreateOnlyVerifiedStaleAndDeletedSkipDecisions() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
         String group = "classify-" + UUID.randomUUID();
@@ -578,20 +578,32 @@ class RedisExtractionWorkerTest {
         assertEquals("FUTURE_DOCUMENT_VERSION", audit.getString("classification"));
         assertEquals("UNVERIFIED", audit.getString("verification"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 2)));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                group, "2-0", event("t", id, 1), "w", "stale"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "2-0", event("t", id, 1), "w", "stale").isEmpty());
         auditId.put("messageId", "2-0");
-        assertEquals("STALE_DOCUMENT_VERSION", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("STALE_DOCUMENT_VERSION", audit.getString("classification"));
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("STALE_DOCUMENT_VERSION", audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("SKIPPED", audit.get("terminalDecision", Document.class).getString("outcome"));
+        assertEquals(2, mongo.getCollection("documents").find(new Document("_id", id)).first().getInteger("documentVersion"));
+        assertFalse(mongo.getCollection("documents").find(new Document("_id", id)).first().containsKey("_d03LifecycleDecisionGuard"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                group, "3-0", event("t", id, 1), "w", "deleted"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "3-0", event("t", id, 1), "w", "deleted").isEmpty());
         auditId.put("messageId", "3-0");
-        assertEquals("DOCUMENT_DELETED", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("DOCUMENT_DELETED", audit.getString("classification"));
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("DOCUMENT_DELETED", audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("SKIPPED", audit.get("terminalDecision", Document.class).getString("outcome"));
+        assertFalse(mongo.getCollection("documents").find(new Document("_id", id)).first().containsKey("_d03LifecycleDecisionGuard"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 group, "4-0", event("t", id, 1), "w", "deleting"));
         auditId.put("messageId", "4-0");
         assertEquals("DOCUMENT_DELETING", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        assertEquals("OBSERVED", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("decision"));
         mongo.getCollection("documents").deleteOne(new Document("_id", id));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 group, "5-0", event("t", id, 1), "w", "missing"));
@@ -757,12 +769,12 @@ class RedisExtractionWorkerTest {
                 "worker", "future").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 2)));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g-" + UUID.randomUUID(), "8-0", event("t", id, 1), "worker", "stale"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                "g-" + UUID.randomUUID(), "8-0", event("t", id, 1), "worker", "stale").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g-" + UUID.randomUUID(), "9-0", event("t", id, 1), "worker", "deleted"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                "g-" + UUID.randomUUID(), "9-0", event("t", id, 1), "worker", "deleted").isEmpty());
         mongo.getCollection("documents").deleteOne(new Document("_id", id));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 "g-" + UUID.randomUUID(), "10-0", event("t", id, 1), "worker", "missing"));

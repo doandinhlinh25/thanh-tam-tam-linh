@@ -98,6 +98,9 @@ public class RedisExtractionWorker {
         if (registration.isEmpty() || !"D03_REGISTERED".equals(registration.get().getString("registration"))) {
             return Optional.empty();
         }
+        if (audits.decideVerifiedLifecycleSkip(stream, group, messageId, tenant, document, version, job)) {
+            return Optional.empty();
+        }
         String duplicate = "DUPLICATE_OUTCOME_UNKNOWN";
         if ("EXTRACTED".equals(registration.get().getString("state"))
                 || "PROCESSING".equals(registration.get().getString("state"))) {

@@ -63,6 +63,7 @@ public final class RedisExtractionStreamListener implements StreamListener<Strin
         if (acknowledger != null && acknowledger.acknowledgeTerminal(message, group)) return;
         String reservationId = worker.reservationIdentity(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner);
         var reservation = worker.reserveMessage(stream, group, id, message.getValue().get(PAYLOAD_FIELD), owner, reservationId);
+        if (reservation.isEmpty() && acknowledger != null && acknowledger.acknowledgeTerminal(message, group)) return;
         if (processor != null && reservation.isPresent() && processor.process(reservation.get()) && acknowledger != null) {
             acknowledger.acknowledgeCommitted(message, group);
         }

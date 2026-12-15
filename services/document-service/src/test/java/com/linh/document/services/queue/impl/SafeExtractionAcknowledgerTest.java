@@ -208,6 +208,59 @@ class SafeExtractionAcknowledgerTest {
         assertNotNull(mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first());
     }
 
+    @Test
+    void verifiedStaleAndDeletedMessagesAreSkippedAndAcknowledgedWithoutReservations() {
+        assertLifecycleSkipAcknowledged("PROCESSING", 2, "STALE_DOCUMENT_VERSION");
+        assertLifecycleSkipAcknowledged("DELETED", 1, "DOCUMENT_DELETED");
+    }
+
+    private void assertLifecycleSkipAcknowledged(String documentStatus, int currentVersion, String expectedReason) {
+        String suffix = UUID.randomUUID().toString();
+        String tenant = "lifecycle-skip-" + suffix;
+        String document = "lifecycle-document-" + suffix;
+        String job = IngestionJobIds.forIdentity(document, 1);
+        String group = "lifecycle-skip-group-" + suffix;
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = "{\"event\":\"" + DocumentContract.INGEST_EVENT + "\",\"eventVersion\":1,"
+                + "\"tenantId\":\"" + tenant + "\",\"documentId\":\"" + document
+                + "\",\"documentVersion\":1,\"jobId\":\"" + job + "\"}";
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+        var messageId = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+        var records = redis.<String, String>opsForStream().read(Consumer.from(group, "lifecycle-skip-worker"),
+                StreamReadOptions.empty().count(1), StreamOffset.create(stream, ReadOffset.lastConsumed()));
+        assertEquals(1, records.size());
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId.getValue());
+        mongo.getCollection("documents").insertOne(new Document("_id", document).append("tenantId", tenant)
+                .append("documentVersion", currentVersion).append("status", documentStatus).append("pageCount", 0));
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).insertOne(new Document("_id", job).append("tenantId", tenant)
+                .append("documentId", document).append("documentVersion", 1).append("registration", "D03_REGISTERED")
+                .append("state", "REGISTERED").append("attemptCount", 0).append("fencingToken", 0L));
+
+        var audits = new ExtractionMessageAuditRepository(mongo);
+        var mapper = new ObjectMapper();
+        var worker = new RedisExtractionWorker(new ExtractionAttemptsRepository(mongo),
+                new ExtractionReservationService(mongo,
+                        new TransactionTemplate(new MongoTransactionManager(mongoFactory))), mapper, audits);
+        var acknowledger = new SafeExtractionAcknowledger(redis, audits, mapper);
+        new RedisExtractionStreamListener(worker, null, group, "lifecycle-skip-worker", acknowledger).onMessage(records.get(0));
+
+        Document audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("VERIFIED", audit.getString("verification"));
+        assertEquals(expectedReason, audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("SKIPPED", audit.get("terminalDecision", Document.class).getString("outcome"));
+        assertEquals(0L, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        Document attempt = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(0, attempt.getInteger("attemptCount"));
+        assertEquals(0L, ((Number) attempt.get("fencingToken")).longValue());
+        Document persistedDocument = mongo.getCollection("documents").find(new Document("_id", document)).first();
+        assertEquals(currentVersion, persistedDocument.getInteger("documentVersion"));
+        assertEquals(documentStatus, persistedDocument.getString("status"));
+        assertFalse(persistedDocument.containsKey("_d03LifecycleDecisionGuard"));
+        assertEquals(0L, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", document)));
+    }
+
     private PendingTerminal terminalMessage(String terminalPublicationState) {
         String suffix = UUID.randomUUID().toString();
         String tenant = "terminal-ack-" + suffix;
