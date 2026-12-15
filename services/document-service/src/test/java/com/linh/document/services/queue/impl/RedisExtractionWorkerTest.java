@@ -876,38 +876,6 @@ class RedisExtractionWorkerTest {
         assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
     }
 
-    @Test void pendingScanWrapsEvenWhenNewMessagesKeepArriving() throws Exception {
-        String group = "fairness-" + UUID.randomUUID();
-        String owner = "fairness-worker-" + UUID.randomUUID();
-        String stream = DocumentContract.INGEST_STREAM;
-        var consumer = org.springframework.data.redis.connection.stream.Consumer.from(group, owner);
-        var options = org.springframework.data.redis.connection.stream.StreamReadOptions.empty();
-        var offset = org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
-                org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed());
-        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
-        try {
-            String first = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}"))).getValue();
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
-            assertEquals(2, redis.<String, String>opsForStream().read(consumer, options.count(2), offset).size());
-            Thread.sleep(1100L);
-            var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 1);
-            recovery.scan();
-            long firstDeliveryCount = redis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
-                    .get(0).getTotalDeliveryCount();
-            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
-            assertEquals(1, redis.<String, String>opsForStream().read(consumer, options.count(1), offset).size());
-            recovery.scan();
-            Thread.sleep(1100L);
-            recovery.scan();
-            assertTrue(redis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
-                    .get(0).getTotalDeliveryCount() > firstDeliveryCount,
-                    "A growing pending list must not prevent the scan from revisiting earlier entries");
-            assertEquals(3, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
-        } finally {
-            redis.opsForStream().destroyGroup(stream, group);
-        }
-    }
-
     @Test void pendingMissingDocumentIsReconciledAfterBoundedIdleWithoutAckOrEarlyAttempt() throws Exception {
         String id = UUID.randomUUID().toString();
         String tenant = "pending-missing-" + id;

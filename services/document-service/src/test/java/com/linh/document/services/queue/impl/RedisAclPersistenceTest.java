@@ -33,6 +33,49 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 class RedisAclPersistenceTest {
     private static final int PORT = 16395;
 
+    @Test
+    void linuxPendingScanWrapsEvenWhenNewMessagesKeepArriving() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        Assumptions.assumeTrue(rootValue != null, "Dedicated Linux Redis required");
+        Path root = Path.of(rootValue);
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), group = "fairness-" + UUID.randomUUID();
+        String owner = "fairness-worker-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer);
+                var administrator = connection("admin", admin); var consumerConnection = connection("worker", worker);
+                var sender = connection("producer", producer)) {
+            var administratorRedis = template(administrator);
+            var workerRedis = template(consumerConnection);
+            var producerRedis = template(sender);
+            var consumer = Consumer.from(group, owner);
+            var offset = StreamOffset.create(stream, ReadOffset.lastConsumed());
+            administratorRedis.opsForStream().add(stream, Map.of("payload", "bootstrap"));
+            administratorRedis.opsForStream().createGroup(stream, ReadOffset.latest(), group);
+            String first = producerRedis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}"))).getValue();
+            producerRedis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
+            assertEquals(2, workerRedis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(2), offset).size());
+            Thread.sleep(1100L);
+            var recovery = new PendingExtractionRecovery(workerRedis,
+                    org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class),
+                    org.mockito.Mockito.mock(RedisExtractionWorker.class), null, group, owner, 1000, 1000, 1);
+            recovery.scan();
+            long firstDeliveryCount = workerRedis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
+                    .get(0).getTotalDeliveryCount();
+            producerRedis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "{}")));
+            assertEquals(1, workerRedis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(1), offset).size());
+            recovery.scan();
+            Thread.sleep(1100L);
+            recovery.scan();
+            assertTrue(workerRedis.opsForStream().pending(stream, group, Range.closed(first, first), 1)
+                    .get(0).getTotalDeliveryCount() > firstDeliveryCount,
+                    "A growing pending list must not prevent the scan from revisiting earlier entries");
+            assertEquals(3, workerRedis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        }
+    }
+
     @Test void restartPreservesAclPendingTerminalEntriesAndDeduplication() throws Exception {
         String binary = System.getenv("D03_REDIS_BINARY");
         String data = System.getenv("D03_REDIS_DATA_DIR");
