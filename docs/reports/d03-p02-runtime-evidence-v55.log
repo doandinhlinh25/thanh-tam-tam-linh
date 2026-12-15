@@ -1,0 +1,339 @@
+D03 P02 runtime evidence captured 2026-12-15
+Source checkpoint fd27d9d5d110a615dca292fd8b19d05bcf457fda
+Compose infrastructure/sandbox/d03-redis.compose.yaml
+Verifier services/document-service/src/test/resources/redis/verify_d03_target.py
+Platform report quoted verifier stdout
+PASS target=d03-target-9f71501276df400b8c23c19ddb35df8e; ACL and AOF retained after restart
+D03 verifier stdout captured on bb3070e
+PASS target=d03-target-c25a44cf9feb4682813d7174c0023ebf; ACL and AOF retained after restart
+D03 rerun exit code 0. Original Platform stdout is available as transcribed in the Platform report.
+Container metadata
+{"status":"exited","image":"sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b","composeService":"redis","mounts":[{"readWrite":true,"source":"d03-target-9f71501276df400b8c23c19ddb35df8e_d03-data","type":"volume","destination":"/data"},{"readWrite":false,"source":"project users.acl","type":"bind","destination":"/etc/redis/users.acl"}],"project":"d03-target-9f71501276df400b8c23c19ddb35df8e","networks":["d03-target-9f71501276df400b8c23c19ddb35df8e_default"],"command":["redis-server","--bind","0.0.0.0","--protected-mode","yes","--appendonly","yes","--appendfsync","always","--aclfile","/etc/redis/users.acl"],"id":"4a6ba33f211354743124db8193d1a0102c934cb4929d726780656610aeaf4088","composeProject":"d03-target-9f71501276df400b8c23c19ddb35df8e"}
+Redis container log
+Starting Redis Server
+1:C 15 Dec 2026 13:11:58.379 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+1:C 15 Dec 2026 13:11:58.379 * Redis version=8.4.4, bits=64, commit=00000000, modified=1, pid=1, just started
+1:C 15 Dec 2026 13:11:58.379 * Configuration loaded
+1:M 15 Dec 2026 13:11:58.380 * monotonic clock: POSIX clock_gettime
+1:M 15 Dec 2026 13:11:58.382 * Running mode=standalone, port=6379.
+1:M 15 Dec 2026 13:11:58.385 * <bf> RedisBloom version 8.4.5 (Git=unknown)
+1:M 15 Dec 2026 13:11:58.385 * <bf> Registering configuration options: [
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ bf-error-rate       :      0.01 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ bf-initial-size     :       100 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ bf-expansion-factor :         2 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ cf-bucket-size      :         2 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ cf-initial-size     :      1024 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ cf-max-iterations   :        20 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ cf-expansion-factor :         1 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> 	{ cf-max-expansions   :        32 }
+1:M 15 Dec 2026 13:11:58.385 * <bf> ]
+1:M 15 Dec 2026 13:11:58.385 * Module 'bf' loaded from /usr/local/lib/redis/modules//redisbloom.so
+1:M 15 Dec 2026 13:11:58.411 * <search> Redis version found by RedisSearch : 8.4.4 - oss
+1:M 15 Dec 2026 13:11:58.411 * <search> RediSearch version 8.4.10 (Git=9373b90)
+1:M 15 Dec 2026 13:11:58.411 * <search> Low level api version 1 initialized successfully
+1:M 15 Dec 2026 13:11:58.412 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD,
+1:M 15 Dec 2026 13:11:58.412 * <search> Initialized thread pools!
+1:M 15 Dec 2026 13:11:58.412 * <search> Disabled workers threadpool of size 0
+1:M 15 Dec 2026 13:11:58.413 * <search> Subscribe to config changes
+1:M 15 Dec 2026 13:11:58.413 * <search> Subscribe to cluster slot migration events
+1:M 15 Dec 2026 13:11:58.413 * <search> Enabled role change notification
+1:M 15 Dec 2026 13:11:58.414 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+1:M 15 Dec 2026 13:11:58.415 * Module 'search' loaded from /usr/local/lib/redis/modules//redisearch.so
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> RedisTimeSeries version 80409, git_sha=dd373064a855e56d5ebf53921227bcfddfb5f901
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> Redis version found by RedisTimeSeries : 8.4.4 - oss
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> Registering configuration options: [
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-compaction-policy   :              }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-num-threads         :            3 }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-retention-policy    :            0 }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-duplicate-policy    :        block }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-encoding            :   compressed }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+1:M 15 Dec 2026 13:11:58.418 * <timeseries> ]
+1:M 15 Dec 2026 13:11:58.419 * <timeseries> Detected redis oss
+1:M 15 Dec 2026 13:11:58.419 * <timeseries> Subscribe to ASM events
+1:M 15 Dec 2026 13:11:58.420 * <timeseries> Enabled diskless replication
+1:M 15 Dec 2026 13:11:58.420 * Module 'timeseries' loaded from /usr/local/lib/redis/modules//redistimeseries.so
+1:M 15 Dec 2026 13:11:58.426 * <ReJSON> Created new data type 'ReJSON-RL'
+1:M 15 Dec 2026 13:11:58.428 * <ReJSON> version: 80402 git sha: unknown branch: unknown
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V1 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V2 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V3 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V4 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V5 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Exported RedisJSON_V6 API
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Enabled diskless replication
+1:M 15 Dec 2026 13:11:58.429 * <ReJSON> Initialized shared string cache, thread safe: true.
+1:M 15 Dec 2026 13:11:58.429 * Module 'ReJSON' loaded from /usr/local/lib/redis/modules//rejson.so
+1:M 15 Dec 2026 13:11:58.429 * <search> Acquired RedisJSON_V6 API
+1:M 15 Dec 2026 13:11:58.434 * Server initialized
+1:M 15 Dec 2026 13:11:58.435 * BGSAVE done, 0 keys saved, 0 keys skipped, 88 bytes written.
+1:M 15 Dec 2026 13:11:58.438 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+1:M 15 Dec 2026 13:11:58.442 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+1:M 15 Dec 2026 13:11:58.442 * Ready to accept connections tcp
+1:signal-handler (1797340318) Received SIGTERM scheduling shutdown...
+1:M 15 Dec 2026 13:11:59.045 * User requested shutdown...
+1:M 15 Dec 2026 13:11:59.046 * Calling fsync() on the AOF file.
+1:M 15 Dec 2026 13:11:59.046 * Saving the final RDB snapshot before exiting.
+1:M 15 Dec 2026 13:11:59.047 * BGSAVE done, 2 keys saved, 0 keys skipped, 266 bytes written.
+1:M 15 Dec 2026 13:11:59.053 * DB saved on disk
+1:M 15 Dec 2026 13:11:59.058 # Redis is now ready to exit, bye bye...
+Starting Redis Server
+1:C 15 Dec 2026 13:11:59.691 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+1:C 15 Dec 2026 13:11:59.691 * Redis version=8.4.4, bits=64, commit=00000000, modified=1, pid=1, just started
+1:C 15 Dec 2026 13:11:59.691 * Configuration loaded
+1:M 15 Dec 2026 13:11:59.692 * monotonic clock: POSIX clock_gettime
+1:M 15 Dec 2026 13:11:59.694 * Running mode=standalone, port=6379.
+1:M 15 Dec 2026 13:11:59.695 * <bf> RedisBloom version 8.4.5 (Git=unknown)
+1:M 15 Dec 2026 13:11:59.695 * <bf> Registering configuration options: [
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ bf-error-rate       :      0.01 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ bf-initial-size     :       100 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ bf-expansion-factor :         2 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ cf-bucket-size      :         2 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ cf-initial-size     :      1024 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ cf-max-iterations   :        20 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ cf-expansion-factor :         1 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> 	{ cf-max-expansions   :        32 }
+1:M 15 Dec 2026 13:11:59.695 * <bf> ]
+1:M 15 Dec 2026 13:11:59.696 * Module 'bf' loaded from /usr/local/lib/redis/modules//redisbloom.so
+1:M 15 Dec 2026 13:11:59.701 * <search> Redis version found by RedisSearch : 8.4.4 - oss
+1:M 15 Dec 2026 13:11:59.702 * <search> RediSearch version 8.4.10 (Git=9373b90)
+1:M 15 Dec 2026 13:11:59.702 * <search> Low level api version 1 initialized successfully
+1:M 15 Dec 2026 13:11:59.702 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD,
+1:M 15 Dec 2026 13:11:59.702 * <search> Initialized thread pools!
+1:M 15 Dec 2026 13:11:59.702 * <search> Disabled workers threadpool of size 0
+1:M 15 Dec 2026 13:11:59.702 * <search> Subscribe to config changes
+1:M 15 Dec 2026 13:11:59.702 * <search> Subscribe to cluster slot migration events
+1:M 15 Dec 2026 13:11:59.702 * <search> Enabled role change notification
+1:M 15 Dec 2026 13:11:59.702 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+1:M 15 Dec 2026 13:11:59.703 * Module 'search' loaded from /usr/local/lib/redis/modules//redisearch.so
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> RedisTimeSeries version 80409, git_sha=dd373064a855e56d5ebf53921227bcfddfb5f901
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> Redis version found by RedisTimeSeries : 8.4.4 - oss
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> Registering configuration options: [
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-compaction-policy   :              }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-num-threads         :            3 }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-retention-policy    :            0 }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-duplicate-policy    :        block }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-encoding            :   compressed }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> ]
+1:M 15 Dec 2026 13:11:59.703 * <timeseries> Detected redis oss
+1:M 15 Dec 2026 13:11:59.704 * <timeseries> Subscribe to ASM events
+1:M 15 Dec 2026 13:11:59.704 * <timeseries> Enabled diskless replication
+1:M 15 Dec 2026 13:11:59.704 * Module 'timeseries' loaded from /usr/local/lib/redis/modules//redistimeseries.so
+1:M 15 Dec 2026 13:11:59.704 * <ReJSON> Created new data type 'ReJSON-RL'
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> version: 80402 git sha: unknown branch: unknown
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V1 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V2 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V3 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V4 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V5 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Exported RedisJSON_V6 API
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Enabled diskless replication
+1:M 15 Dec 2026 13:11:59.705 * <ReJSON> Initialized shared string cache, thread safe: true.
+1:M 15 Dec 2026 13:11:59.705 * Module 'ReJSON' loaded from /usr/local/lib/redis/modules//rejson.so
+1:M 15 Dec 2026 13:11:59.705 * <search> Acquired RedisJSON_V6 API
+1:M 15 Dec 2026 13:11:59.708 * Server initialized
+1:M 15 Dec 2026 13:11:59.708 * <search> Loading event starts
+1:M 15 Dec 2026 13:11:59.708 * <search> Changing workers threadpool size from 0 to 4
+1:M 15 Dec 2026 13:11:59.708 * <search> Enabled workers threadpool of size 4
+1:M 15 Dec 2026 13:11:59.709 * Reading RDB base file on AOF loading...
+1:M 15 Dec 2026 13:11:59.709 * Loading RDB produced by version 8.4.4
+1:M 15 Dec 2026 13:11:59.709 * RDB age 1 seconds
+1:M 15 Dec 2026 13:11:59.709 * RDB memory usage when created 1.21 Mb
+1:M 15 Dec 2026 13:11:59.709 * RDB is base AOF
+1:M 15 Dec 2026 13:11:59.709 * Done loading RDB, keys loaded: 0, keys expired: 0.
+1:M 15 Dec 2026 13:11:59.709 * <search> Draining workers thread pool with threshold 100
+1:M 15 Dec 2026 13:11:59.709 * DB loaded from base file appendonly.aof.1.base.rdb: 0.001 seconds
+1:M 15 Dec 2026 13:11:59.709 * DB loaded from incr file appendonly.aof.1.incr.aof: 0.000 seconds
+1:M 15 Dec 2026 13:11:59.709 * <search> Changing workers threadpool size from 4 to 0
+1:M 15 Dec 2026 13:11:59.709 * <search> Scheduling config_reduce_threads_job to remove all 4 threads when empty
+1:M 15 Dec 2026 13:11:59.709 * <search> Disabled workers threadpool of size 4
+1:M 15 Dec 2026 13:11:59.709 * <search> Loading event ends
+1:M 15 Dec 2026 13:11:59.709 * DB loaded from append only file: 0.001 seconds
+1:M 15 Dec 2026 13:11:59.714 * Opening AOF incr file appendonly.aof.1.incr.aof on server start
+1:M 15 Dec 2026 13:11:59.714 * Ready to accept connections tcp
+1:signal-handler (1797340320) Received SIGTERM scheduling shutdown...
+1:M 15 Dec 2026 13:12:00.116 * User requested shutdown...
+1:M 15 Dec 2026 13:12:00.116 * Calling fsync() on the AOF file.
+1:M 15 Dec 2026 13:12:00.117 * Saving the final RDB snapshot before exiting.
+1:M 15 Dec 2026 13:12:00.117 * BGSAVE done, 2 keys saved, 0 keys skipped, 266 bytes written.
+1:M 15 Dec 2026 13:12:00.122 * DB saved on disk
+1:M 15 Dec 2026 13:12:00.126 # Redis is now ready to exit, bye bye...
+Container metadata
+{"status":"exited","image":"sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b","composeService":"redis","mounts":[{"readWrite":true,"source":"d03-target-c25a44cf9feb4682813d7174c0023ebf_d03-data","type":"volume","destination":"/data"},{"readWrite":false,"source":"project users.acl","type":"bind","destination":"/etc/redis/users.acl"}],"project":"d03-target-c25a44cf9feb4682813d7174c0023ebf","networks":["d03-target-c25a44cf9feb4682813d7174c0023ebf_default"],"command":["redis-server","--bind","0.0.0.0","--protected-mode","yes","--appendonly","yes","--appendfsync","always","--aclfile","/etc/redis/users.acl"],"id":"8b7a28999e819ac8a9db4e0e529246ab373037fe785c1f03951bf09f5301cd48","composeProject":"d03-target-c25a44cf9feb4682813d7174c0023ebf"}
+Redis container log
+Starting Redis Server
+1:C 15 Dec 2026 13:15:55.851 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+1:C 15 Dec 2026 13:15:55.851 * Redis version=8.4.4, bits=64, commit=00000000, modified=1, pid=1, just started
+1:C 15 Dec 2026 13:15:55.851 * Configuration loaded
+1:M 15 Dec 2026 13:15:55.852 * monotonic clock: POSIX clock_gettime
+1:M 15 Dec 2026 13:15:55.854 * Running mode=standalone, port=6379.
+1:M 15 Dec 2026 13:15:55.857 * <bf> RedisBloom version 8.4.5 (Git=unknown)
+1:M 15 Dec 2026 13:15:55.857 * <bf> Registering configuration options: [
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ bf-error-rate       :      0.01 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ bf-initial-size     :       100 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ bf-expansion-factor :         2 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ cf-bucket-size      :         2 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ cf-initial-size     :      1024 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ cf-max-iterations   :        20 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ cf-expansion-factor :         1 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> 	{ cf-max-expansions   :        32 }
+1:M 15 Dec 2026 13:15:55.857 * <bf> ]
+1:M 15 Dec 2026 13:15:55.857 * Module 'bf' loaded from /usr/local/lib/redis/modules//redisbloom.so
+1:M 15 Dec 2026 13:15:55.882 * <search> Redis version found by RedisSearch : 8.4.4 - oss
+1:M 15 Dec 2026 13:15:55.882 * <search> RediSearch version 8.4.10 (Git=9373b90)
+1:M 15 Dec 2026 13:15:55.882 * <search> Low level api version 1 initialized successfully
+1:M 15 Dec 2026 13:15:55.883 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD,
+1:M 15 Dec 2026 13:15:55.883 * <search> Initialized thread pools!
+1:M 15 Dec 2026 13:15:55.883 * <search> Disabled workers threadpool of size 0
+1:M 15 Dec 2026 13:15:55.884 * <search> Subscribe to config changes
+1:M 15 Dec 2026 13:15:55.884 * <search> Subscribe to cluster slot migration events
+1:M 15 Dec 2026 13:15:55.884 * <search> Enabled role change notification
+1:M 15 Dec 2026 13:15:55.884 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+1:M 15 Dec 2026 13:15:55.885 * Module 'search' loaded from /usr/local/lib/redis/modules//redisearch.so
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> RedisTimeSeries version 80409, git_sha=dd373064a855e56d5ebf53921227bcfddfb5f901
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> Redis version found by RedisTimeSeries : 8.4.4 - oss
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> Registering configuration options: [
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-compaction-policy   :              }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-num-threads         :            3 }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-retention-policy    :            0 }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-duplicate-policy    :        block }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-encoding            :   compressed }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+1:M 15 Dec 2026 13:15:55.887 * <timeseries> ]
+1:M 15 Dec 2026 13:15:55.888 * <timeseries> Detected redis oss
+1:M 15 Dec 2026 13:15:55.888 * <timeseries> Subscribe to ASM events
+1:M 15 Dec 2026 13:15:55.888 * <timeseries> Enabled diskless replication
+1:M 15 Dec 2026 13:15:55.888 * Module 'timeseries' loaded from /usr/local/lib/redis/modules//redistimeseries.so
+1:M 15 Dec 2026 13:15:55.894 * <ReJSON> Created new data type 'ReJSON-RL'
+1:M 15 Dec 2026 13:15:55.895 * <ReJSON> version: 80402 git sha: unknown branch: unknown
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V1 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V2 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V3 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V4 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V5 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Exported RedisJSON_V6 API
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Enabled diskless replication
+1:M 15 Dec 2026 13:15:55.896 * <ReJSON> Initialized shared string cache, thread safe: true.
+1:M 15 Dec 2026 13:15:55.896 * Module 'ReJSON' loaded from /usr/local/lib/redis/modules//rejson.so
+1:M 15 Dec 2026 13:15:55.896 * <search> Acquired RedisJSON_V6 API
+1:M 15 Dec 2026 13:15:55.898 * Server initialized
+1:M 15 Dec 2026 13:15:55.899 * BGSAVE done, 0 keys saved, 0 keys skipped, 88 bytes written.
+1:M 15 Dec 2026 13:15:55.902 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+1:M 15 Dec 2026 13:15:55.908 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+1:M 15 Dec 2026 13:15:55.908 * Ready to accept connections tcp
+1:signal-handler (1797340556) Received SIGTERM scheduling shutdown...
+1:M 15 Dec 2026 13:15:56.916 * User requested shutdown...
+1:M 15 Dec 2026 13:15:56.916 * Calling fsync() on the AOF file.
+1:M 15 Dec 2026 13:15:56.916 * Saving the final RDB snapshot before exiting.
+1:M 15 Dec 2026 13:15:56.917 * BGSAVE done, 2 keys saved, 0 keys skipped, 266 bytes written.
+1:M 15 Dec 2026 13:15:56.922 * DB saved on disk
+1:M 15 Dec 2026 13:15:56.927 # Redis is now ready to exit, bye bye...
+Starting Redis Server
+1:C 15 Dec 2026 13:15:57.596 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+1:C 15 Dec 2026 13:15:57.596 * Redis version=8.4.4, bits=64, commit=00000000, modified=1, pid=1, just started
+1:C 15 Dec 2026 13:15:57.596 * Configuration loaded
+1:M 15 Dec 2026 13:15:57.597 * monotonic clock: POSIX clock_gettime
+1:M 15 Dec 2026 13:15:57.600 * Running mode=standalone, port=6379.
+1:M 15 Dec 2026 13:15:57.600 * <bf> RedisBloom version 8.4.5 (Git=unknown)
+1:M 15 Dec 2026 13:15:57.600 * <bf> Registering configuration options: [
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ bf-error-rate       :      0.01 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ bf-initial-size     :       100 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ bf-expansion-factor :         2 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ cf-bucket-size      :         2 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ cf-initial-size     :      1024 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ cf-max-iterations   :        20 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ cf-expansion-factor :         1 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> 	{ cf-max-expansions   :        32 }
+1:M 15 Dec 2026 13:15:57.600 * <bf> ]
+1:M 15 Dec 2026 13:15:57.601 * Module 'bf' loaded from /usr/local/lib/redis/modules//redisbloom.so
+1:M 15 Dec 2026 13:15:57.607 * <search> Redis version found by RedisSearch : 8.4.4 - oss
+1:M 15 Dec 2026 13:15:57.607 * <search> RediSearch version 8.4.10 (Git=9373b90)
+1:M 15 Dec 2026 13:15:57.607 * <search> Low level api version 1 initialized successfully
+1:M 15 Dec 2026 13:15:57.607 * <search> gc: ON, prefix min length: 2, min word length to stem: 4, prefix max expansions: 200, query timeout (ms): 500, timeout policy: return, oom policy: return, cursor read size: 1000, cursor max idle (ms): 300000, max doctable size: 1000000, max number of search results:  1000000, default scorer: BM25STD,
+1:M 15 Dec 2026 13:15:57.607 * <search> Initialized thread pools!
+1:M 15 Dec 2026 13:15:57.607 * <search> Disabled workers threadpool of size 0
+1:M 15 Dec 2026 13:15:57.607 * <search> Subscribe to config changes
+1:M 15 Dec 2026 13:15:57.607 * <search> Subscribe to cluster slot migration events
+1:M 15 Dec 2026 13:15:57.607 * <search> Enabled role change notification
+1:M 15 Dec 2026 13:15:57.607 * <search> Cluster configuration: AUTO partitions, type: 0, coordinator timeout: 0ms
+1:M 15 Dec 2026 13:15:57.608 * Module 'search' loaded from /usr/local/lib/redis/modules//redisearch.so
+1:M 15 Dec 2026 13:15:57.609 * <timeseries> RedisTimeSeries version 80409, git_sha=dd373064a855e56d5ebf53921227bcfddfb5f901
+1:M 15 Dec 2026 13:15:57.609 * <timeseries> Redis version found by RedisTimeSeries : 8.4.4 - oss
+1:M 15 Dec 2026 13:15:57.609 * <timeseries> Registering configuration options: [
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-compaction-policy   :              }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-num-threads         :            3 }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-retention-policy    :            0 }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-duplicate-policy    :        block }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-chunk-size-bytes    :         4096 }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-encoding            :   compressed }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-ignore-max-time-diff:            0 }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> 	{ ts-ignore-max-val-diff :     0.000000 }
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> ]
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> Detected redis oss
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> Subscribe to ASM events
+1:M 15 Dec 2026 13:15:57.610 * <timeseries> Enabled diskless replication
+1:M 15 Dec 2026 13:15:57.610 * Module 'timeseries' loaded from /usr/local/lib/redis/modules//redistimeseries.so
+1:M 15 Dec 2026 13:15:57.611 * <ReJSON> Created new data type 'ReJSON-RL'
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> version: 80402 git sha: unknown branch: unknown
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V1 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V2 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V3 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V4 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V5 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Exported RedisJSON_V6 API
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Enabled diskless replication
+1:M 15 Dec 2026 13:15:57.612 * <ReJSON> Initialized shared string cache, thread safe: true.
+1:M 15 Dec 2026 13:15:57.612 * Module 'ReJSON' loaded from /usr/local/lib/redis/modules//rejson.so
+1:M 15 Dec 2026 13:15:57.612 * <search> Acquired RedisJSON_V6 API
+1:M 15 Dec 2026 13:15:57.614 * Server initialized
+1:M 15 Dec 2026 13:15:57.615 * <search> Loading event starts
+1:M 15 Dec 2026 13:15:57.615 * <search> Changing workers threadpool size from 0 to 4
+1:M 15 Dec 2026 13:15:57.615 * <search> Enabled workers threadpool of size 4
+1:M 15 Dec 2026 13:15:57.615 * Reading RDB base file on AOF loading...
+1:M 15 Dec 2026 13:15:57.615 * Loading RDB produced by version 8.4.4
+1:M 15 Dec 2026 13:15:57.615 * RDB age 2 seconds
+1:M 15 Dec 2026 13:15:57.615 * RDB memory usage when created 1.21 Mb
+1:M 15 Dec 2026 13:15:57.615 * RDB is base AOF
+1:M 15 Dec 2026 13:15:57.615 * Done loading RDB, keys loaded: 0, keys expired: 0.
+1:M 15 Dec 2026 13:15:57.615 * <search> Draining workers thread pool with threshold 100
+1:M 15 Dec 2026 13:15:57.616 * DB loaded from base file appendonly.aof.1.base.rdb: 0.001 seconds
+1:M 15 Dec 2026 13:15:57.616 * DB loaded from incr file appendonly.aof.1.incr.aof: 0.001 seconds
+1:M 15 Dec 2026 13:15:57.616 * <search> Changing workers threadpool size from 4 to 0
+1:M 15 Dec 2026 13:15:57.616 * <search> Scheduling config_reduce_threads_job to remove all 4 threads when empty
+1:M 15 Dec 2026 13:15:57.616 * <search> Disabled workers threadpool of size 4
+1:M 15 Dec 2026 13:15:57.616 * <search> Loading event ends
+1:M 15 Dec 2026 13:15:57.616 * DB loaded from append only file: 0.002 seconds
+1:M 15 Dec 2026 13:15:57.621 * Opening AOF incr file appendonly.aof.1.incr.aof on server start
+1:M 15 Dec 2026 13:15:57.621 * Ready to accept connections tcp
+1:signal-handler (1797340558) Received SIGTERM scheduling shutdown...
+1:M 15 Dec 2026 13:15:58.123 * User requested shutdown...
+1:M 15 Dec 2026 13:15:58.123 * Calling fsync() on the AOF file.
+1:M 15 Dec 2026 13:15:58.124 * Saving the final RDB snapshot before exiting.
+1:M 15 Dec 2026 13:15:58.124 * BGSAVE done, 2 keys saved, 0 keys skipped, 266 bytes written.
+1:M 15 Dec 2026 13:15:58.131 * DB saved on disk
+1:M 15 Dec 2026 13:15:58.137 # Redis is now ready to exit, bye bye...
+Container metadata
+{"status":"created","image":"sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b","composeService":"redis","mounts":[{"readWrite":true,"source":"d03-target-9ada1684fcd24cdf82f544a4fcdc350a_d03-data","type":"volume","destination":"/data"},{"readWrite":false,"source":"project users.acl","type":"bind","destination":"/etc/redis/users.acl"}],"project":"d03-target-9ada1684fcd24cdf82f544a4fcdc350a","networks":["bridge"],"command":["redis-server","--bind","0.0.0.0","--protected-mode","yes","--appendonly","yes","--appendfsync","always","--aclfile","/etc/redis/users.acl"],"id":"52d71cc56f751f54fc4b5b9bc715702a0e3e10bedffa32bbfea67296334dad81","composeProject":"d03-target-9ada1684fcd24cdf82f544a4fcdc350a"}
+Redacted effective fixture ACL configurations (password hashes removed)
+Fixture d03-target-9f71501276df400b8c23c19ddb35df8e
+user default off
+user worker on #<redacted> -@all +ping +hello +client|setinfo +xreadgroup +xack +xpending +xclaim +xautoclaim +xrange ~document-ingestion
+user publisher on #<redacted> -@all +ping +hello +client|setinfo +eval +exists +set +xadd +waitaof ~document-terminal:published:* ~document-ingestion-dlq
+user operator on #<redacted> -@all +ping +hello +client|setinfo +xrange ~document-ingestion-dlq
+Fixture d03-target-c25a44cf9feb4682813d7174c0023ebf
+user default off
+user worker on #<redacted> -@all +ping +hello +client|setinfo +xreadgroup +xack +xpending +xclaim +xautoclaim +xrange ~document-ingestion
+user publisher on #<redacted> -@all +ping +hello +client|setinfo +eval +exists +set +xadd +waitaof ~document-terminal:published:* ~document-ingestion-dlq
+user operator on #<redacted> -@all +ping +hello +client|setinfo +xrange ~document-ingestion-dlq
+Fixture d03-target-9ada1684fcd24cdf82f544a4fcdc350a
+user default off
+user worker on #<redacted> -@all +ping +hello +client|setinfo +xreadgroup +xack +xpending +xclaim +xautoclaim +xrange ~document-ingestion
+user publisher on #<redacted> -@all +ping +hello +client|setinfo +xadd +waitaof ~document-ingestion-dlq
+user operator on #<redacted> -@all +ping +hello +client|setinfo +xrange ~document-ingestion-dlq
