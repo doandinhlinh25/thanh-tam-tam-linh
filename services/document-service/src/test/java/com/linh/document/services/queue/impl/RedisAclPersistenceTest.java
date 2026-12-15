@@ -23,6 +23,7 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
@@ -300,6 +301,92 @@ class RedisAclPersistenceTest {
                 assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
                 assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
             }
+        }
+    }
+
+    @Test
+    void linuxTerminalRecoveryAndAckRespectDurableQuarantine() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        String mongoUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        Assumptions.assumeTrue(rootValue != null && mongoUri != null, "Linux Redis and MongoDB sandbox required");
+        var uri = java.net.URI.create(mongoUri);
+        assertEquals("127.0.0.1", uri.getHost());
+        assertEquals("/d03_pages_fixture", uri.getPath());
+        String suffix = UUID.randomUUID().toString();
+        String database = "d03_linux_terminal_" + suffix.replace("-", "");
+        var factory = new org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory(
+                mongoUri.replace("/d03_pages_fixture", "/" + database));
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), group = "d03-terminal-" + suffix;
+        String document = "document-" + suffix, tenant = "declared-" + suffix;
+        String job = com.linh.document.utils.IngestionJobIds.forIdentity(document, 1);
+        Path root = Path.of(rootValue);
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer);
+                var consumer = connection("worker", worker); var writer = connection("publisher", publisher);
+                var sender = connection("producer", producer); var reader = connection("operator", operator)) {
+            var mongo = new org.springframework.data.mongodb.core.MongoTemplate(factory);
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var audits = new com.linh.document.repository.ExtractionMessageAuditRepository(mongo);
+            var workerRedis = template(consumer);
+            String source = DocumentContract.INGEST_STREAM;
+            // The group starts at the end; select only this fixture's message if other tests publish concurrently.
+            try (var administrator = connection("admin", admin)) {
+                template(administrator).opsForStream().add(source, Map.of("payload", "bootstrap"));
+                template(administrator).opsForStream().createGroup(source, ReadOffset.latest(), group);
+            }
+            String payload = mapper.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT,
+                    "eventVersion", DocumentContract.EVENT_VERSION, "tenantId", tenant, "documentId", document,
+                    "documentVersion", 1, "jobId", job));
+            String messageId = template(sender).opsForStream().add(MapRecord.create(source, Map.of("payload", payload))).getValue();
+            org.springframework.data.redis.connection.stream.MapRecord<String, String, String> message = null;
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (message == null && System.nanoTime() < deadline) {
+                var records = workerRedis.<String, String>opsForStream().read(Consumer.from(group, "worker"),
+                        StreamReadOptions.empty().count(100).block(Duration.ofSeconds(1)),
+                        StreamOffset.create(source, ReadOffset.lastConsumed()));
+                if (records != null) for (var record : records) {
+                    if (messageId.equals(record.getId().getValue())) message = record;
+                }
+            }
+            assertNotNull(message);
+            mongo.getCollection("documents").insertOne(new org.bson.Document("_id", document)
+                    .append("tenantId", "actual-" + suffix).append("documentVersion", 1).append("status", "PROCESSING"));
+            audits.observe(source, group, messageId, tenant, document, 1, job);
+            audits.classifyDocument(source, group, messageId, tenant, document, 1, job);
+            var acknowledger = new SafeExtractionAcknowledger(workerRedis, audits, mapper);
+            assertFalse(acknowledger.acknowledgeTerminal(message, group));
+            try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(PORT, "WAITAOF");
+                    var proxied = connection(proxy.port(), "publisher", publisher)) {
+                proxy.arm();
+                assertEquals(0, new QuarantinePublicationDispatcher(mongo, template(proxied), mapper, 10, 1000, 3000)
+                        .dispatchPending(10));
+                assertTrue(proxy.droppedSignal().await(10, TimeUnit.SECONDS));
+            }
+            assertFalse(acknowledger.acknowledgeTerminal(message, group));
+            assertEquals(1, workerRedis.opsForStream().pending(source, group,
+                    Range.closed(messageId, messageId), 1).size());
+            assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+            Thread.sleep(1100);
+            assertEquals(1, new QuarantinePublicationDispatcher(mongo, template(writer), mapper, 10, 1000, 3000)
+                    .dispatchPending(10));
+            assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+            try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(PORT, "XACK");
+                    var proxied = connection(proxy.port(), "worker", worker)) {
+                proxy.arm();
+                var uncertainAck = new SafeExtractionAcknowledger(template(proxied), audits, mapper);
+                var sourceMessage = message;
+                assertThrows(RuntimeException.class, () -> uncertainAck.acknowledgeTerminal(sourceMessage, group));
+                assertTrue(proxy.droppedSignal().await(10, TimeUnit.SECONDS));
+            }
+            assertEquals(0, workerRedis.opsForStream().pending(source, group, Range.closed(messageId, messageId), 1).size());
+            assertFalse(acknowledger.acknowledgeTerminal(message, group));
+            assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments());
+            var audit = mongo.getCollection("extraction_message_audit").find().first();
+            assertEquals("CONFIRMED", audit.get("quarantinePublication", org.bson.Document.class).getString("state"));
+        } finally {
+            factory.destroy();
         }
     }
 
