@@ -55,8 +55,8 @@ test("P1 recovery exception requires the exact pinned checkpoint and explicit pa
     return 0;
   };
   assert.equal(isApprovedIntegrationFile(file, status), true);
-  assert.ok(calls.some((args) => args.includes("0e8342a0b117a3806163ee2095c2d439aab1db7e")));
+  assert.ok(calls.some((args) => args.includes("9db18417ac69de560dffea032c826c020261fef0")));
   assert.equal(isApprovedIntegrationFile(file + ".other", status), false);
   assert.equal(isApprovedIntegrationFile(file, (args) =>
-    args.includes("0e8342a0b117a3806163ee2095c2d439aab1db7e") ? 1 : status(args)), false);
+    args.includes("9db18417ac69de560dffea032c826c020261fef0") ? 1 : status(args)), false);
 });

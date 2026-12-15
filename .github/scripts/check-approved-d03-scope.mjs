@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const approvedBase = "c33e144b3dcb774f07dba9dcfc4e882692212a61";
-const recoveryCandidate = "0e8342a0b117a3806163ee2095c2d439aab1db7e";
+const recoveryCandidate = "9db18417ac69de560dffea032c826c020261fef0";
 const recoveryFiles = new Set([
   "services/document-service/src/main/java/com/linh/document/services/extraction/impl/ExtractionReservationService.java",
   "services/document-service/src/main/java/com/linh/document/services/extraction/impl/PreparedAttemptService.java",
@@ -10,6 +10,9 @@ const recoveryFiles = new Set([
   "services/document-service/src/main/java/com/linh/document/services/queue/impl/PendingExtractionRecovery.java",
   "services/document-service/src/test/java/com/linh/document/services/extraction/impl/PreparedRecoverySchedulerTest.java",
   "services/document-service/src/test/java/com/linh/document/services/queue/impl/RedisExtractionWorkerTest.java",
+  "services/document-service/src/test/java/com/linh/document/services/extraction/impl/PreparedRecoverySchedulerIntegrationTest.java",
+  "services/document-service/src/test/java/com/linh/document/services/queue/impl/AutomaticStorageRetryIntegrationTest.java",
+  "services/document-service/src/test/java/com/linh/document/services/queue/impl/WorkerRestartProbe.java",
 ]);
 const approvedCandidate = "cf608f15a05140944c885a25bb0d1083b2d73258";
 
