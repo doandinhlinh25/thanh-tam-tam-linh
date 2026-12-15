@@ -1,5 +1,15 @@
 # D03 MongoDB integration — disposition and evidence
 
+Resource inventory: `D03-minio-native`, owner D03, created 2026-12-15 UTC, path `tttl-workspace/d03-minio-native`, source official MinIO Windows release `RELEASE.2025-12-20T04-58-37Z` (published SHA-256 `1e63ad6ff76cc9f9592e5f3bead3058024791b5c0a370338e0150e7eb9c8c1be`), purpose isolated loopback S3 integration tests. Status KEEP; retain test data until separately approved cleanup. No credentials are recorded here.
+
+The first binary identifies itself as AIStor licensed and was not used. For a community sandbox, the same resource also holds the official `minio/minio` GitHub release asset for `RELEASE.2025-09-07T16-13-09Z`, verified against its release SHA-256 `af709e6ba68488404e85acdd22a3030d0f5e56a108d4b27d744f18ceb50861b4`. It is retained with the resource until approved cleanup.
+
+## v5.0 native S3 verification and definition provenance — PARTIAL
+
+The opt-in `NativeMinioFixture` owns a loopback-only MinIO community process on ports 19091/19092 with random process-local credentials and a separate data directory under the registered resource. It never controls the historical container. The six formerly skipped tests passed on the native fixture: real bucket/object operations, PDF extraction and page persistence, guarded ACK, pending recovery and two actual MinIO outages. Targeted result: **6 passed, 0 failed, 0 errors, 0 skipped**. The outage test now waits for the durable second retry decision rather than a listener callback, which can be bypassed by scheduled pending recovery; all attempt/fence/deadline assertions remain.
+
+The original DATA prompt directory was found at `docs/prompts/ai01/linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/v2/` in the original repository. `D03-EXTRACTION.md` describes PDF requirements but does not map the 92 missing gate IDs to original definitions. Its source is an untracked local file in repository HEAD `1ffb0f8dd443f2afb6ff0a07b177e338f56a78d4`, SHA-256 `e152f856980f38076a095cb200dd9e369fc5ba516f37569af8d22b2f60f092e0`. The source repository, D03 repository history and available D03 bundle inventories were inspected without modification. The 16 existing M rows are historical working mappings; their original gate definitions were not recovered from that prompt. `D03_GATE_DEFINITIONS_SOURCE_MISSING`: Leader needs to provide the original ID-to-definition inventory or approve its reconstruction. No IDs or acceptance criteria were inferred.
+
 Baseline: 365ca45a34c609962f05836fb3ecd0b0118258b4. Evidence below is provisional and is not final acceptance.
 
 ## Source disposition (31 files)

@@ -73,6 +73,16 @@ import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 
 /** Verifies the sandbox upload, publication, extraction and guarded ACK path with real dependencies. */
 class DurableUploadExtractionIntegrationTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void startNativeMinio() throws Exception {
+        NativeMinioFixture.start();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopNativeMinio() throws Exception {
+        NativeMinioFixture.stop();
+    }
+
     private static final String PROCESSING_STATUS = "PROCESSING";
     private static final String EXTRACTION_AUDIT_COLLECTION = "extraction_message_audit";
     private static final String COMMITTED_DECISION = "EXTRACTION_COMMITTED";
@@ -84,16 +94,16 @@ class DurableUploadExtractionIntegrationTest {
     void uploadedPdfIsPublishedExtractedPersistedAndSafelyAcknowledged() throws Exception {
         String baseMongoUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
         String redisPort = System.getenv("P03_REDIS_PORT");
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String accessKey = System.getenv("D03_S3_TEST_ACCESS");
-        String secretKey = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String accessKey = NativeMinioFixture.access();
+        String secretKey = NativeMinioFixture.secret();
         Assumptions.assumeTrue(baseMongoUri != null && redisPort != null && endpoint != null
                 && accessKey != null && secretKey != null, "Dedicated D03 MongoDB, Redis and MinIO fixtures required");
         URI mongoAddress = URI.create(baseMongoUri);
         URI s3Address = URI.create(endpoint);
         assertEquals("127.0.0.1", mongoAddress.getHost());
         assertEquals("/d03_pages_fixture", mongoAddress.getPath());
-        assertEquals(19090, s3Address.getPort());
+        assertEquals(NativeMinioFixture.port(), s3Address.getPort());
 
         String database = "d03_upload_e2e_" + UUID.randomUUID().toString().replace("-", "");
         String mongoUri = baseMongoUri.replace("/d03_pages_fixture", "/" + database);

@@ -32,6 +32,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Kiểm tra publication retry bằng MongoDB và Redis AOF sandbox. */
 class PreparedRetryPublisherTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void startNativeMinio() throws Exception {
+        NativeMinioFixture.start();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopNativeMinio() throws Exception {
+        NativeMinioFixture.stop();
+    }
+
     private static SimpleMongoClientDatabaseFactory factory;
     private static MongoTemplate mongo;
     private static TransactionTemplate transactions;
@@ -165,9 +175,9 @@ class PreparedRetryPublisherTest {
     }
 
     @Test void actualRetryPublicationExtractsPdfFromSandbox() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
@@ -569,9 +579,9 @@ class PreparedRetryPublisherTest {
     }
 
     @Test void automaticPendingRecoveryExtractsSyntheticPdfOnce() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         String document = UUID.randomUUID().toString();

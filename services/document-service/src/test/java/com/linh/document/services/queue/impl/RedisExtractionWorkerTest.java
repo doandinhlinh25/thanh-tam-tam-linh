@@ -27,6 +27,16 @@ import com.linh.document.utils.IngestionJobIds;
 
 /** Kiểm tra worker reservation bằng MongoDB và Redis sandbox độc lập. */
 class RedisExtractionWorkerTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void startNativeMinio() throws Exception {
+        NativeMinioFixture.start();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopNativeMinio() throws Exception {
+        NativeMinioFixture.stop();
+    }
+
     private static SimpleMongoClientDatabaseFactory mongoFactory;
     private static MongoTemplate mongo;
     private static LettuceConnectionFactory redisFactory;
@@ -226,9 +236,9 @@ class RedisExtractionWorkerTest {
     }
 
     @Test void listenerExtractsSyntheticPdfFromIsolatedS3AndDoesNotRepeat() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
@@ -345,9 +355,9 @@ class RedisExtractionWorkerTest {
     }
 
     @Test void missingS3ObjectCanRecoverSameReservationWithoutSpendingAttempt() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))

@@ -60,6 +60,16 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 /** Real dependency-outage-to-automatic-retry path in isolated D03 sandboxes. */
 class AutomaticStorageRetryIntegrationTest {
+    @org.junit.jupiter.api.BeforeAll
+    static void startNativeMinio() throws Exception {
+        NativeMinioFixture.start();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopNativeMinio() throws Exception {
+        NativeMinioFixture.stop();
+    }
+
     private static final String SANDBOX_CONTAINER = "d03-c01-s3";
     private static final String SANDBOX_LABEL = "c01";
     private static final long SANDBOX_REDIS_AOF_TIMEOUT_MS = 3000;
@@ -68,9 +78,9 @@ class AutomaticStorageRetryIntegrationTest {
     void minioOutageAutomaticallyRetriesThroughRedisListenerToMongoPages() throws Exception {
         String mongoUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
         String redisPort = System.getenv("P03_REDIS_PORT");
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String accessKey = System.getenv("D03_S3_TEST_ACCESS");
-        String secretKey = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String accessKey = NativeMinioFixture.access();
+        String secretKey = NativeMinioFixture.secret();
         Assumptions.assumeTrue(mongoUri != null && redisPort != null && endpoint != null
                 && accessKey != null && secretKey != null, "Dedicated D03 MongoDB, Redis and S3 fixtures required");
         URI mongoAddress = URI.create(mongoUri);
@@ -78,7 +88,7 @@ class AutomaticStorageRetryIntegrationTest {
         assertEquals("127.0.0.1", mongoAddress.getHost());
         assertEquals("127.0.0.1", s3Address.getHost());
         assertEquals("/d03_pages_fixture", mongoAddress.getPath());
-        assertEquals(19090, s3Address.getPort());
+        assertEquals(NativeMinioFixture.port(), s3Address.getPort());
         verifySandboxContainer();
 
         String database = "d03_retry_flow_" + UUID.randomUUID().toString().replace("-", "");
@@ -106,7 +116,7 @@ class AutomaticStorageRetryIntegrationTest {
         var listenerExecutor = Executors.newSingleThreadExecutor();
         var listenerStop = new java.util.concurrent.atomic.AtomicReference<Runnable>();
         var firstFailure = new CountDownLatch(1);
-        var secondFailure = new CountDownLatch(1);
+        var secondReadStopped = new CountDownLatch(1);
         var listenerTransportErrors = new AtomicInteger();
         var publicationFailure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
         var storage = new AtomicInteger();
@@ -144,6 +154,7 @@ class AutomaticStorageRetryIntegrationTest {
                         try {
                             stopSandboxContainer();
                             s3Stopped.set(true);
+                            secondReadStopped.countDown();
                         } catch (Exception error) {
                             throw new IllegalStateException("Unable to inject second MinIO outage", error);
                         }
@@ -156,10 +167,7 @@ class AutomaticStorageRetryIntegrationTest {
                         try {
                             listener.onMessage(message);
                         } catch (RuntimeException error) {
-                            Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
-                                    .find(new Document("_id", jobId)).first();
-                            if (ledger != null && ledger.getInteger("attemptCount", 0) >= 2) secondFailure.countDown();
-                            else firstFailure.countDown();
+                            firstFailure.countDown();
                         }
                     });
 
@@ -221,7 +229,13 @@ class AutomaticStorageRetryIntegrationTest {
                 runtime.register(Class.forName("com.linh.document.services.extraction.impl.PreparedRecoveryScheduler"));
                 runtime.refresh();
                 assertTrue(runtime.containsBean("pendingExtractionRecovery"), "pending recovery must be active in the sandbox context");
-                assertTrue(secondFailure.await(45, TimeUnit.SECONDS), "second real storage outage must produce attempt two retry decision");
+                assertTrue(secondReadStopped.await(45, TimeUnit.SECONDS), "second real storage read must stop MinIO");
+                await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+                    Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                            .find(new Document("_id", jobId)).first();
+                    assertEquals("RETRY_WAIT", ledger.getString("state"));
+                    assertEquals(2, ledger.getInteger("attemptCount"));
+                });
                 Document secondFailureLedger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
                         .find(new Document("_id", jobId)).first();
                 assertEquals("RETRY_WAIT", secondFailureLedger.getString("state"));
@@ -297,17 +311,31 @@ class AutomaticStorageRetryIntegrationTest {
     }
 
     private static void verifySandboxContainer() throws Exception {
+        if (NativeMinioFixture.enabled()) {
+            assertTrue(NativeMinioFixture.ready());
+            return;
+        }
         String actual = docker("inspect", "--format", "{{.State.Running}} {{json .Config.Labels}}", SANDBOX_CONTAINER);
         assertTrue(actual.startsWith("true "));
         assertTrue(actual.contains("\"d03-sandbox\":\"" + SANDBOX_LABEL + "\""));
     }
 
     private static void stopSandboxContainer() throws Exception {
+        if (NativeMinioFixture.enabled()) {
+            NativeMinioFixture.stop();
+            assertFalse(NativeMinioFixture.ready());
+            return;
+        }
         docker("stop", "--timeout=2", SANDBOX_CONTAINER);
         assertTrue(docker("inspect", "--format", "{{.State.Running}}", SANDBOX_CONTAINER).contains("false"));
     }
 
     private static void startSandboxContainer() throws Exception {
+        if (NativeMinioFixture.enabled()) {
+            NativeMinioFixture.start();
+            assertTrue(NativeMinioFixture.ready());
+            return;
+        }
         docker("start", SANDBOX_CONTAINER);
         assertTrue(docker("inspect", "--format", "{{.State.Running}}", SANDBOX_CONTAINER).contains("true"));
     }
