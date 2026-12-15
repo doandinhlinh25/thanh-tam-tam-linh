@@ -446,6 +446,82 @@ class RedisAclPersistenceTest {
         }
     }
 
+    @Test
+    void linuxDeadLetterRecoveryDeduplicatesLostWaitaofResponse() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        String mongoUri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        Assumptions.assumeTrue(rootValue != null && mongoUri != null, "Linux Redis and MongoDB sandbox required");
+        var uri = java.net.URI.create(mongoUri);
+        assertEquals("127.0.0.1", uri.getHost());
+        assertEquals("/d03_pages_fixture", uri.getPath());
+        String suffix = UUID.randomUUID().toString();
+        String database = "d03_linux_dlq_" + suffix.replace("-", "");
+        var factory = new org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory(
+                mongoUri.replace("/d03_pages_fixture", "/" + database));
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), group = "d03-dlq-" + suffix;
+        String document = "document-" + suffix, tenant = "tenant-" + suffix;
+        String job = "job-" + suffix;
+        String identity = "dlq-" + suffix;
+        String source = DocumentContract.INGEST_STREAM;
+        Path root = Path.of(rootValue);
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer);
+                var consumer = connection("worker", worker); var writer = connection("publisher", publisher);
+                var sender = connection("producer", producer);
+                var reader = connection("operator", operator)) {
+            var workerRedis = template(consumer);
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            try (var administrator = connection("admin", admin)) {
+                var adminRedis = template(administrator);
+                adminRedis.opsForStream().add(source, Map.of("payload", "bootstrap"));
+                adminRedis.opsForStream().createGroup(source, ReadOffset.latest(), group);
+            }
+            String sourceId = template(sender).opsForStream().add(MapRecord.create(source, Map.of("payload", "synthetic"))).getValue();
+            var pending = workerRedis.<String, String>opsForStream().read(Consumer.from(group, "worker"),
+                    StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed()));
+            assertEquals(1, pending.size());
+
+            var mongo = new org.springframework.data.mongodb.core.MongoTemplate(factory);
+            var sourceReference = new org.bson.Document("namespace", "document-service").append("stream", source)
+                    .append("group", group).append("messageId", sourceId);
+            var obligation = new org.bson.Document("identity", identity).append("state", "PENDING")
+                    .append("reason", "PDF_INVALID").append("source", sourceReference).append("tenantId", tenant)
+                    .append("documentId", document).append("documentVersion", 1).append("jobId", job)
+                    .append("reservationId", "reservation-" + suffix);
+            mongo.getCollection(com.linh.document.repository.DocumentsRepository.INGESTION_INTENTS)
+                    .insertOne(new org.bson.Document("_id", job).append("deadLetterPublication", obligation));
+            try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(PORT, "WAITAOF");
+                    var proxied = connection(proxy.port(), "publisher", publisher)) {
+                proxy.arm();
+                assertEquals(0, new DeadLetterPublicationDispatcher(mongo, template(proxied), mapper, 10, 1000, 3000)
+                        .dispatchPending(10));
+                assertTrue(proxy.droppedSignal().await(10, TimeUnit.SECONDS));
+            }
+            assertEquals(1, workerRedis.opsForStream().pending(source, group,
+                    Range.closed(sourceId, sourceId), 1).size());
+            assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
+                    Range.unbounded()).stream().filter(record -> identity.equals(record.getValue().get("identity"))).count());
+            Thread.sleep(1100L);
+            assertEquals(1, new DeadLetterPublicationDispatcher(mongo, template(writer), mapper, 10, 1000, 3000)
+                    .dispatchPending(10));
+            assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM,
+                    Range.unbounded()).stream().filter(record -> identity.equals(record.getValue().get("identity"))).count());
+            var confirmed = mongo.getCollection(com.linh.document.repository.DocumentsRepository.INGESTION_INTENTS)
+                    .find(new org.bson.Document("_id", job)).first();
+            assertEquals("CONFIRMED", confirmed.get("deadLetterPublication", org.bson.Document.class).getString("state"));
+            assertEquals(1, workerRedis.opsForStream().pending(source, group,
+                    Range.closed(sourceId, sourceId), 1).size());
+        } finally {
+            try {
+                factory.getMongoDatabase().drop();
+            } finally {
+                factory.destroy();
+            }
+        }
+    }
+
     private void assertRoleBoundaries(StringRedisTemplate worker, StringRedisTemplate producer,
             StringRedisTemplate operator, String source, String group,
             org.springframework.data.redis.connection.stream.RecordId id) {
