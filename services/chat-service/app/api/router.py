@@ -9,6 +9,7 @@ from app.api.controllers.llm_controller import router as llm_router
 from app.api.controllers.feedback_review_controller import router as feedback_review_router
 from app.api.controllers.metrics_controller import router as metrics_router
 from app.api.controllers.evaluation_controller import router as evaluation_router
+from app.api.controllers.conversation_library_controller import router as conversation_library_router
 
 api_router = APIRouter()
 
@@ -30,3 +31,4 @@ v1_router.include_router(feedback_router, tags=["Feedback"])
 api_router.include_router(v1_router)
 api_router.include_router(feedback_review_router)
 api_router.include_router(evaluation_router)
+api_router.include_router(conversation_library_router)

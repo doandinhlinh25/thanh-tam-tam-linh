@@ -3,6 +3,21 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("conversation history utilities expose exact owner API routes without retries", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((s) => s.name === "chat-conversation-library-service");
+  assert.equal(service.retries, 0);
+  assert.equal(service.read_timeout, 20000);
+  const matches = (path, method) => service.routes.some((r) => r.protocols.includes("https") && !r.strip_path && r.methods.includes(method)
+    && r.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  assert.ok(matches("/api/v1/conversation-library", "GET"));
+  assert.ok(matches("/api/v1/conversation-library/conv-123", "PATCH"));
+  assert.ok(matches("/api/v1/conversation-library/conv-123/export", "GET"));
+  for (const path of ["/prefix/api/v1/conversation-library", "/api/v1/conversation-library/conv-123/export/extra", "/internal/conversation-library", "/api/v1/conversation-library/" + "a".repeat(129)])
+    for (const method of ["GET", "PATCH", "POST", "DELETE"]) assert.equal(matches(path, method), false);
+  assert.equal(matches("/api/v1/conversation-library/conv-123/export", "PATCH"), false);
+});
+
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const service = kong.services.find((s) => s.name === "chat-evaluation-service");

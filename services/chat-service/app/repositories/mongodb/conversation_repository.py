@@ -46,7 +46,7 @@ class MongoConversationRepository:
     async def list_by_user(self, user_id: str, tenant_id: str, course_id: str | None = None,
                            source_scope: str | None = None, limit: int = 20,
                            cursor: str | None = None) -> list[Conversation]:
-        query: dict = {"tenantId": tenant_id, "ownerUserId": user_id, "status": "active"}
+        query: dict = {"tenantId": tenant_id, "ownerUserId": user_id, "status": "active", "library.archived": {"$ne": True}}
         if course_id is not None:
             query["courseId"] = course_id
         if source_scope is not None:
@@ -73,6 +73,14 @@ class MongoConversationRepository:
         if existing and (existing.get("tenantId") != conversation.tenant_id or existing.get("ownerUserId") != conversation.user_id):
             raise PermissionError("Conversation ownership conflict")
         doc["feedbackFence"] = existing.get("feedbackFence", 0) if existing else 0
+        # Chat may have read this entity before an owner renamed/pinned/archived it.
+        # Preserve the latest organization metadata while holding the parent transaction.
+        if existing and "library" in existing:
+            doc["library"] = existing["library"]
+            if existing["library"].get("customTitle") is True:
+                doc["title"] = existing.get("title")
+            if existing.get("updatedAt") and existing["updatedAt"] > doc["updatedAt"]:
+                doc["updatedAt"] = existing["updatedAt"]
         await self.collection.replace_one({"_id": conversation.id}, doc, upsert=True, session=session)
 
     async def delete(self, conversation_id: str, tenant_id: str, user_id: str,
