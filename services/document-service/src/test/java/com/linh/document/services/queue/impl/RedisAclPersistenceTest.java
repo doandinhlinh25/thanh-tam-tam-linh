@@ -254,6 +254,55 @@ class RedisAclPersistenceTest {
         }
     }
 
+    @Test
+    void linuxUnconfirmedTerminalWritesLeaveSourcePending() throws Exception {
+        String rootValue = System.getenv("D03_REDIS_LINUX_ROOT");
+        Assumptions.assumeTrue(rootValue != null, "Dedicated Redis Linux candidate required");
+        Path root = Path.of(rootValue);
+        String admin = UUID.randomUUID().toString(), worker = UUID.randomUUID().toString();
+        String publisher = UUID.randomUUID().toString(), operator = UUID.randomUUID().toString();
+        String producer = UUID.randomUUID().toString(), identity = UUID.randomUUID().toString();
+        String source = DocumentContract.INGEST_STREAM, group = "d03-uncertain-" + UUID.randomUUID();
+        try (var server = NativeRedis.start(root.resolve("runtime/usr/local/bin/redis-server"), root.resolve("data"),
+                root, admin, worker, publisher, operator, producer)) {
+            try (var administrator = connection("admin", admin); var consumer = connection("worker", worker);
+                    var writer = connection("publisher", publisher); var reader = connection("operator", operator)) {
+                var a = template(administrator);
+                a.opsForStream().add(source, Map.of("payload", "synthetic"));
+                a.opsForStream().createGroup(source, ReadOffset.latest(), group);
+                a.opsForStream().add(source, Map.of("payload", "pending"));
+                assertEquals(1, template(consumer).opsForStream().read(Consumer.from(group, "worker"),
+                        StreamReadOptions.empty().count(1), StreamOffset.create(source, ReadOffset.lastConsumed())).size());
+                a.execute((org.springframework.data.redis.core.RedisCallback<Object>) c -> c.execute("CONFIG",
+                        "SET".getBytes(StandardCharsets.UTF_8), "appendfsync".getBytes(StandardCharsets.UTF_8),
+                        "no".getBytes(StandardCharsets.UTF_8)));
+                assertFalse(new TerminalStreamPublisher(template(writer))
+                        .publish(TerminalStreamPublisher.DEAD_LETTER_STREAM, identity, "synthetic", 200));
+                assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+                a.execute((org.springframework.data.redis.core.RedisCallback<Object>) c -> c.execute("CONFIG",
+                        "SET".getBytes(StandardCharsets.UTF_8), "appendfsync".getBytes(StandardCharsets.UTF_8),
+                        "always".getBytes(StandardCharsets.UTF_8)));
+                try (var proxy = new RedisPublicationResponseLossTest.ResponseDroppingProxy(PORT, "WAITAOF");
+                        var proxied = connection(proxy.port(), "publisher", publisher)) {
+                    proxy.arm();
+                    assertThrows(RuntimeException.class, () -> new TerminalStreamPublisher(template(proxied))
+                            .publish(TerminalStreamPublisher.QUARANTINE_STREAM, identity + "-lost", "synthetic", 3000));
+                    assertTrue(proxy.droppedSignal().await(10, TimeUnit.SECONDS));
+                }
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+                assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+            }
+            server.stop();
+            server.start();
+            try (var consumer = connection("worker", worker); var reader = connection("operator", operator)) {
+                assertEquals(1L, template(consumer).opsForStream().pending(source, group).getTotalPendingMessages());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.DEAD_LETTER_STREAM, Range.unbounded()).size());
+                assertEquals(1, template(reader).opsForStream().range(TerminalStreamPublisher.QUARANTINE_STREAM, Range.unbounded()).size());
+            }
+        }
+    }
+
     private void assertRoleBoundaries(StringRedisTemplate worker, StringRedisTemplate producer,
             StringRedisTemplate operator, String source, String group,
             org.springframework.data.redis.connection.stream.RecordId id) {
@@ -274,7 +323,11 @@ class RedisAclPersistenceTest {
     }
 
     private static OwnedConnectionFactory connection(String user, String password) {
-        var config = new RedisStandaloneConfiguration("127.0.0.1", PORT);
+        return connection(PORT, user, password);
+    }
+
+    private static OwnedConnectionFactory connection(int port, String user, String password) {
+        var config = new RedisStandaloneConfiguration("127.0.0.1", port);
         if (user != null) {
             config.setUsername(user);
             config.setPassword(RedisPassword.of(password));
