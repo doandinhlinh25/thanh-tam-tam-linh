@@ -1,8 +1,10 @@
 """Verify the isolated D03 Compose target; retain its volume and private ACL file."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -65,10 +67,21 @@ def denied(connection, *arguments):
     raise AssertionError("Expected Redis ACL denial")
 
 
-def verify(passwords):
+def publication_script(compose_path):
+    """Read the production Lua script so target checks follow the deployed publisher."""
+    repository = Path(compose_path).resolve().parents[2]
+    source = repository / "services/document-service/src/main/java/com/linh/document/services/queue/impl/TerminalStreamPublisher.java"
+    declaration = source.read_text(encoding="utf-8").split("private static final String PUBLISH_SCRIPT =", 1)[1]
+    declaration = declaration.split(";\n    private final", 1)[0]
+    return "".join(json.loads(literal) for literal in re.findall(r'"(?:\\.|[^"\\])*"', declaration))
+
+
+def verify(passwords, script):
     """Check delegated terminal publication, same-connection durability and isolation."""
     with connect("publisher", passwords["publisher"]) as publisher, connect("worker", passwords["worker"]) as worker:
-        assert command(publisher, "XADD", "document-ingestion-dlq", "*", "identity", "fixture")
+        keys = ("document-terminal:published:fixture", "document-ingestion-dlq")
+        assert command(publisher, "EVAL", script, 2, *keys, "fixture", "minimal") == 1
+        assert command(publisher, "EVAL", script, 2, *keys, "fixture", "minimal") == 1
         assert command(publisher, "WAITAOF", 1, 0, 3000)[0] == 1
         denied(worker, "XADD", "document-ingestion-dlq", "*", "identity", "forbidden")
         denied(worker, "XRANGE", "document-ingestion-dlq", "-", "+")
@@ -90,7 +103,7 @@ def main():
     rules = ["user default off"]
     permissions = {
         "worker": "+ping +hello +client|setinfo +xreadgroup +xack +xpending +xclaim +xautoclaim +xrange ~document-ingestion",
-        "publisher": "+ping +hello +client|setinfo +xadd +waitaof ~document-ingestion-dlq",
+        "publisher": "+ping +hello +client|setinfo +eval +exists +set +xadd +waitaof ~document-terminal:published:* ~document-ingestion-dlq",
         "operator": "+ping +hello +client|setinfo +xrange ~document-ingestion-dlq",
     }
     for role, password in passwords.items():
@@ -113,7 +126,7 @@ def main():
             else:
                 raise RuntimeError("Redis target did not become ready")
             if cycle == 0:
-                verify(passwords)
+                verify(passwords, publication_script(sys.argv[1]))
                 subprocess.run(compose + ["restart", "redis"], env=environment, check=True, timeout=60,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
