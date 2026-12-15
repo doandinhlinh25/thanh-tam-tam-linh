@@ -121,7 +121,7 @@ class RedisPublicationResponseLossTest {
                 new Document("status", "RETRY_PENDING").append("currentAttemptId", attempt)));
     }
 
-    private static final class ResponseDroppingProxy implements AutoCloseable {
+    static final class ResponseDroppingProxy implements AutoCloseable {
         private final ServerSocket server;
         private final int targetPort;
         private final String command;
@@ -137,6 +137,7 @@ class RedisPublicationResponseLossTest {
         }
         int port() { return server.getLocalPort(); }
         void arm() { armed.set(true); }
+        CountDownLatch droppedSignal() { return dropped; }
 
         private void accept() {
             while (!server.isClosed()) {
