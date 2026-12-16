@@ -134,7 +134,9 @@ class SyntheticRetrievalClient:
         try:
             failure = self.case.retrieval_failure
             if failure == "unavailable":
-                raise RetrievalServiceUnavailableException("Retrieval service unavailable")
+                raise RetrievalServiceUnavailableException(
+                    "Retrieval service unavailable"
+                )
             if failure == "timeout":
                 raise RetrievalTimeoutException("Retrieval service timeout")
             if failure == "denied":

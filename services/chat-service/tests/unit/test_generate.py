@@ -75,7 +75,9 @@ async def test_json_object_mode(client, fake_provider):
 
 @pytest.mark.asyncio
 async def test_invalid_json_object_response(client, fake_provider):
-    fake_provider.result = type(fake_provider.result)("fake-model", "not-json", "stop", None)
+    fake_provider.result = type(fake_provider.result)(
+        "fake-model", "not-json", "stop", None
+    )
     response = await client.post(
         "/internal/llm/generate",
         json=payload(output_format="json_object"),
@@ -165,6 +167,7 @@ async def test_x_request_id_header_matches_body_on_validation_error(client):
 @pytest.mark.asyncio
 async def test_route_table_cleanliness(client):
     from app.main import app
+
     paths = set(app.openapi()["paths"].keys())
     # Internal generation and health live/ready must be at root
     assert "/internal/llm/generate" in paths
@@ -193,13 +196,18 @@ async def test_route_table_cleanliness(client):
         {"temperature": 1.5},
         {"max_output_tokens": 0},
         {"max_output_tokens": -10},
-        {"messages": [{"role": "user", "content": "hi"}], "extra_unknown_field": "forbidden"},
+        {
+            "messages": [{"role": "user", "content": "hi"}],
+            "extra_unknown_field": "forbidden",
+        },
         {"messages": [{"role": "user", "content": f"msg {i}"} for i in range(21)]},
         {"output_format": "xml"},
         {"prompt_version": "x" * 101},
     ],
 )
-async def test_generate_input_validation_edge_cases(client, fake_provider, invalid_payload):
+async def test_generate_input_validation_edge_cases(
+    client, fake_provider, invalid_payload
+):
     req_body = payload()
     req_body.update(invalid_payload)
     response = await client.post(
@@ -213,7 +221,9 @@ async def test_generate_input_validation_edge_cases(client, fake_provider, inval
 
 
 @pytest.mark.asyncio
-async def test_max_output_tokens_exceeds_configured_limit(client, fake_provider, settings):
+async def test_max_output_tokens_exceeds_configured_limit(
+    client, fake_provider, settings
+):
     settings.llm_max_output_tokens = 50
     response = await client.post(
         "/internal/llm/generate",
@@ -250,8 +260,12 @@ async def test_malformed_json_request_body(client, fake_provider):
         "true",
     ],
 )
-async def test_non_dict_json_object_response_raises_502(client, fake_provider, non_dict_json):
-    fake_provider.result = type(fake_provider.result)("fake-model", non_dict_json, "stop", None)
+async def test_non_dict_json_object_response_raises_502(
+    client, fake_provider, non_dict_json
+):
+    fake_provider.result = type(fake_provider.result)(
+        "fake-model", non_dict_json, "stop", None
+    )
     response = await client.post(
         "/internal/llm/generate",
         json=payload(output_format="json_object"),
@@ -284,7 +298,9 @@ async def test_wrong_auth_scheme_rejected(client, fake_provider):
 
 
 @pytest.mark.asyncio
-async def test_empty_server_access_token_rejects_requests(client, fake_provider, settings):
+async def test_empty_server_access_token_rejects_requests(
+    client, fake_provider, settings
+):
     settings.llm_api_access_token = ""
     response = await client.post(
         "/internal/llm/generate",
@@ -294,5 +310,3 @@ async def test_empty_server_access_token_rejects_requests(client, fake_provider,
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "LLM_UNAUTHORIZED"
     assert fake_provider.calls == 0
-
-

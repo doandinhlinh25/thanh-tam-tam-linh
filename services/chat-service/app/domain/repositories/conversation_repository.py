@@ -1,4 +1,5 @@
 """Conversation repository interface."""
+
 from abc import ABC, abstractmethod
 
 from app.domain.entities.conversation import Conversation

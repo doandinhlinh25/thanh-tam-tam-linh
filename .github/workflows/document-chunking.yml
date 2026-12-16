@@ -1,0 +1,33 @@
+name: Document chunking
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'services/document-service/**'
+      - '.github/workflows/document-chunking.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/document-service/**'
+      - '.github/workflows/document-chunking.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chunking:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/document-service/pom.xml
+      - name: Verify chunking and configuration
+        run: mvn -B -f services/document-service/pom.xml -Dtest=ChunkingServiceTest,ChunkingServiceConfigurationTest,TokenizerGoldenTest test

@@ -1,9 +1,16 @@
-"""Tenant-scoped chat usage records in tt_chat_db.model_usage."""
+"""Tenant-scoped chat usage records.
+
+``model_usage`` holds one record per persisted answer (daily request limit).
+``inference_usage`` holds content-free per-attempt inference facts.
+"""
+
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 from app.core.pagination import bson_datetime
+from app.domain.entities.inference_usage import InferenceUsage
+from app.domain.repositories.usage_repository import IUsageRepository
 
 
 def utc_day_start(now: datetime | None = None) -> datetime:
@@ -19,7 +26,7 @@ def seconds_until_reset(now: datetime | None = None) -> int:
     return max(0, int((reset - current).total_seconds()))
 
 
-class MongoUsageRepository:
+class MongoUsageRepository(IUsageRepository):
     """One usage document per persisted assistant answer.
 
     The natural key is ``(tenantId, messageId)`` so a client-supplied, reused
@@ -29,6 +36,7 @@ class MongoUsageRepository:
     def __init__(self, uow: Any):
         self.uow = uow
         self.collection = uow.database["model_usage"]
+        self.attempts = uow.database["inference_usage"]
 
     async def record(
         self,
@@ -83,4 +91,17 @@ class MongoUsageRepository:
         return await self.collection.count_documents(
             {"tenantId": tenant_id, "createdAt": {"$gte": bson_datetime(since)}},
             **self.uow.session_option(),
+        )
+
+    async def save(self, usage: InferenceUsage) -> None:
+        """Idempotently upsert per-attempt inference facts."""
+        document = usage.to_document()
+        created_at = document.pop("createdAt")
+        await self.attempts.update_one(
+            {"_id": document["_id"]},
+            {
+                "$setOnInsert": {"createdAt": created_at},
+                "$set": {key: value for key, value in document.items() if key != "_id"},
+            },
+            upsert=True,
         )
