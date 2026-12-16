@@ -12,11 +12,12 @@ Mục đích: để một người **không phải tác giả dataset hay ngư�
 
 1. Chạy runner để có thư mục kết quả: `python -m app.evaluation.cli run --variant A --mode llm --split test --output <đường dẫn mới>`.
 2. Mở `faithfulness_labels_template.csv` trong thư mục kết quả. Mỗi dòng là một câu trả lời `answered`.
-3. Với mỗi dòng, mở `observations.jsonl` để xem các citation và `corpus.jsonl` của dataset để đọc chunk được trích dẫn (tìm theo `corpus_id`).
+3. Với mỗi dòng, mở `observations.jsonl` để xem các citation và `corpus.jsonl` của dataset để đọc chunk được trích dẫn (tìm theo `corpus_id`). Trường `citation_index` của mỗi citation là số `[n]` tương ứng trong câu trả lời; lượt chạy cũ không có trường này thì phải ghi rõ giả định khi ghép.
 4. Đếm `claims_total` và `claims_supported` theo [rubric.md](rubric.md).
 5. Điền hai cột đó. Để trống cả hai cột nếu bỏ qua dòng (dòng trống được bỏ qua).
 6. Lưu file ra ngoài thư mục kết quả đã công bố (ví dụ `labels-<người chấm>.csv`) và chạy lại với nhãn:
    `python -m app.evaluation.cli run ... --labels labels-<người chấm>.csv --resume-from <kết quả cũ>/observations.jsonl --output <đường dẫn mới khác>`.
+   Hoặc tính lại chỉ số mà không gọi LLM: `python -m app.evaluation.cli score --observations <kết quả cũ>/observations.jsonl --labels labels-<người chấm>.csv --label-source human --output <đường dẫn mới khác>` (dùng `--label-source ai-proposed` nếu nhãn do AI đề xuất).
 
 ## 3. Định dạng file nhãn
 

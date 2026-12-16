@@ -1,0 +1,39 @@
+{
+  "source_zip": "faithfulness-review-pack-2026-12-14.zip",
+  "source_sha256": "94d505225864f8fa699cfb298450d5f7633f5ba2c2fd8ca2b145001d60b81e3a",
+  "input_members_sha256": {
+    "faithfulness_labels_template.csv": "79d301e4134d196c8c1b5abf33ee7819320c11b36c4b07bb89341f0a77a905c6",
+    "rubric.md": "7e4b649b758026a78f7d1b804c75bd9cb4e86496626a20d8808da03f5e2f2365",
+    "observations.jsonl": "12e9db896c48fc958fbb6a99ef03cb675c07e9ac2fb82311532dbbd7c37cf6a1",
+    "dataset/corpus.jsonl": "ce09af8ec0b51586585d5e9d0f503b9346165ac55725d40de66b0bd42ed0e609",
+    "dataset/hard_cases.jsonl": "78894431a93183926254f440a3cabcbb72d4ba0018c230fba728a33eeda94be0",
+    "dataset/queries.jsonl": "3f189b37e8f7ff31aa75212967e8cf09b21f3088690ec2d7bc92d8b7b7be7ae6",
+    "dataset/qrels.jsonl": "5fe4cbb303169964bf96e5359948adb713e34025f4427bb8b3d801749674ba9b",
+    "dataset/labeling_guideline.md": "07a67ea9cbee25c25a057facafed154547fe707af795a082130737b6e7bc1e90"
+  },
+  "reviewer_type": "AI-single-review",
+  "independent_labels": false,
+  "blind_review": false,
+  "citation_mapping_assumption_cases": [
+    "q-007",
+    "q-008",
+    "q-019"
+  ],
+  "graded_answers": 17,
+  "claims_supported": 54,
+  "claims_total": 56,
+  "faithfulness_proposed": 0.9642857142857143,
+  "coverage_answered": 1.0,
+  "validation": {
+    "non_label_cells_unchanged": true,
+    "valid_integer_labels": true,
+    "cited_corpus_hashes": true,
+    "source_zip_unchanged": true
+  },
+  "output_sha256": {
+    "faithfulness_labels_completed.csv": "612e4187984c614926862e06538c0b138a300da86ff95eac79b39508fc08bc6d",
+    "claim_review.json": "01cf78d4774a4f808da3a7e4e869791ee9c19b76aec77e96bfc92e1a13859a84",
+    "citation_mapping.json": "834c7dccb9b503db686200c19b7f6df23737d5bf7702a02e6409499b70ee3b17",
+    "error_analysis.md": "c287fafcb920d357a532f20b719fca8794d1b3a42d79ebb36f288e6f072c37b5"
+  }
+}

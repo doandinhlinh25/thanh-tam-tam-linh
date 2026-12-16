@@ -1,5 +1,7 @@
 """Tenant HTTP wire behavior and fail-closed response validation."""
 
+from uuid import uuid4
+
 import httpx
 import pytest
 
@@ -88,6 +90,64 @@ async def test_check_posts_required_course_and_chat_action_without_csrf():
     )
     assert request.headers["Cookie"] == "tokenAdmin=session"
     assert "X-CSRF-Token" not in request.headers
+    await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_quota_consume_posts_stable_operation_uuid_and_verified_cookie():
+    seen = []
+    request_id = str(uuid4())
+
+    async def handler(request):
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={"code": "success", "consumed": True, "requestId": request_id},
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = TenantAuthorizationClient("https://tenant.invalid", "service", http)
+    response = await client.consume_chat_quota(
+        tenant_id=TENANT,
+        course_id="cccccccccccccccccccccccc",
+        request_id=request_id,
+        session_cookie="tokenAdmin=verified-session",
+    )
+    request = seen[0]
+    assert str(request.url) == "https://tenant.invalid/internal/quota/chat/consume"
+    assert request.read().decode() == (
+        f'{{"tenantId":"{TENANT}",'
+        '"courseId":"cccccccccccccccccccccccc",'
+        f'"requestId":"{request_id}"}}'
+    )
+    assert response.consumed is True
+    assert response.request_id == request_id
+    assert request.headers["Authorization"] == "Bearer service"
+    assert request.headers["Cookie"] == "tokenAdmin=verified-session"
+    assert "userId" not in request.read().decode()
+    await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_quota_unknown_409_is_not_mapped_to_quota_exceeded():
+    async def handler(_request):
+        return httpx.Response(
+            409,
+            json={"code": "error", "message": "conflict", "reasonCode": "UNKNOWN"},
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = TenantAuthorizationClient("https://tenant.invalid", "service", http)
+    with pytest.raises(ChatAuthorizationError) as caught:
+        await client.consume_chat_quota(
+            tenant_id=TENANT,
+            course_id="cccccccccccccccccccccccc",
+            request_id=str(uuid4()),
+            session_cookie="tokenAdmin=verified-session",
+        )
+    assert caught.value.status_code == 502
+    assert caught.value.error_code == "AUTH_DEPENDENCY_INVALID_RESPONSE"
+    assert "conflict" not in caught.value.message
     await http.aclose()
 
 

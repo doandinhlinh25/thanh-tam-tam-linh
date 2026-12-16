@@ -1,4 +1,5 @@
 """Re-export LLM controller router and dependencies for backwards compatibility."""
+
 from app.api.controllers.llm_controller import (
     LLMServiceErrorWithStatus,
     generate,
@@ -16,4 +17,3 @@ __all__ = [
     "resolve_request_id",
     "router",
 ]
-
