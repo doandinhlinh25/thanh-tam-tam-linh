@@ -1,0 +1,60 @@
+name: Gateway Auth HTTPS integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['feat/duy-tam-gateway-auth-*']
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-auth-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-auth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Static routing and topology checks
+        run: node --test test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
+      - name: Docker and TLS prerequisites
+        run: |
+          npm run gateway:auth:check
+          openssl version
+      - name: Real Kong Auth and Tenant HTTPS and fault integration
+        run: |
+          mkdir -p .test-data/ci-gateway-auth
+          git rev-parse HEAD > .test-data/ci-gateway-auth/head.txt
+          npm run test:gateway-auth 2>&1 | tee .test-data/ci-gateway-auth/result.log
+      - name: Clean only fixture projects if interrupted
+        if: always()
+        run: node scripts/gateway-auth-cleanup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gateway-auth-${{ github.run_id }}-${{ github.run_attempt }}
+          include-hidden-files: true
+          path: |
+            .test-data/ci-gateway-auth/head.txt
+            .test-data/ci-gateway-auth/result.log
+            .test-data/duy-tam-gateway-*/report.json
+            .test-data/duy-tam-gateway-*/sanitized.log
+            .test-data/duy-tam-gateway-*/steps.log
+          if-no-files-found: warn

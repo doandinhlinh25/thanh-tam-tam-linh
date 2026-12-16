@@ -1,11 +1,15 @@
-name: Auth features on main
+name: Auth and Actor Session dependency
 
 on:
   push:
-    branches: [feat/duy-tam-auth-only-main-20261129]
+    branches: [feat/duy-tam-auth-only-main-20261129, feat/duy-tam-actor-session-handoff-20261130]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
 
 permissions:
   contents: read
@@ -30,40 +34,53 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/document-service/pom.xml
       - name: Capture exact head
         run: |
           mkdir -p .test-data/ci-auth
           git rev-parse HEAD | tee .test-data/ci-auth/head.txt
-      - name: Enforce Auth-only scope
+      - name: Enforce Auth and Actor dependency scope
         run: |
-          git diff --name-only origin/main...HEAD | while IFS= read -r file; do
-            case "$file" in
-              services/auth-service/*|contracts/openapi/auth-account.v1.yaml|docs/*|test/auth-features.integration.ts|test/platform.integration.ts|package.json|package-lock.json|.github/workflows/auth-features.yml) ;;
-              *) echo "Outside Auth scope: $file"; exit 1 ;;
-            esac
-          done
+          set -euo pipefail
+          # Gate implementation changes require an explicit reviewed pin update here.
+          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "4664430fa875a077f2b24fd542ce70bf691212f0"
+          test "$(git hash-object --no-filters .github/scripts/check-approved-d03-scope.mjs)" = "06b8b3d813f5deaa73ebe25f6b6b6a7836066107"
+          git diff --no-renames --name-only origin/main...HEAD | bash .github/scripts/check-auth-scope.sh
       - run: npm ci
       - name: Build and full Node/Auth/Tenant regression
         run: npm test 2>&1 | tee .test-data/ci-auth/tests.log
       - name: Typecheck
         run: npm run typecheck 2>&1 | tee .test-data/ci-auth/typecheck.log
+      - name: Document delegated gateway regression
+        run: mvn -B -ntp -f services/document-service/pom.xml test 2>&1 | tee .test-data/ci-auth/document-tests.log
       - name: Summarize
         if: always()
         env:
           CI_JOB_STATUS: ${{ job.status }}
         run: |
           {
-            echo '# Auth-only main CI'
+            echo '# Auth and Actor Session dependency CI'
             echo "Exact checkout: $(git rev-parse HEAD)"
             echo "Status before report: $CI_JOB_STATUS"
-            echo 'Full npm test includes build, shared/root regression, main Tenant integration and Auth unit/security/features tests.'
+            echo 'Full npm test includes build, shared/root, platform, Auth features, Actor Delegation and public Tenant/course real-session integration. Service suites run sequentially.'
+            echo 'Document gateway tests run separately with JDK21. No production deployment.'
             echo 'Production rollout and human reviewer approval are separate gates.'
           } | tee .test-data/ci-auth/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: auth-main-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .test-data/ci-auth/
+          name: auth-actor-session-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .test-data/ci-auth/head.txt
+            .test-data/ci-auth/tests.log
+            .test-data/ci-auth/typecheck.log
+            .test-data/ci-auth/document-tests.log
+            .test-data/ci-auth/summary.md
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

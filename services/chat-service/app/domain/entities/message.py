@@ -20,3 +20,4 @@ class Message:
     status: str | None = None
     request_id: str | None = None
     retrieval_provenance: Any | None = None
+    reply_to_message_id: str | None = None

@@ -1,0 +1,15 @@
+# Disposable auth-enabled MongoDB for least-privilege negative tests (T2).
+# Synthetic credentials only; never reuse outside local tests.
+services:
+  mongo-auth:
+    image: mongo:8.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: test_root
+      MONGO_INITDB_ROOT_PASSWORD: test_root_synthetic_pw
+    ports:
+      - "127.0.0.1:27019:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "test_root", "-p", "test_root_synthetic_pw", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

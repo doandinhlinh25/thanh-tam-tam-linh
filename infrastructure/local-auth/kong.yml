@@ -1,0 +1,27 @@
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: auth-service
+    host: auth-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 10000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: auth-mutations
+        paths:
+          - '~/api/v1/auth/(register|login|login/2fa|logout)$'
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: auth-session
+        paths:
+          - '~/api/v1/auth/(me|csrf)$'
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0

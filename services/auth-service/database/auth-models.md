@@ -17,3 +17,19 @@ AuthSecurity không TTL-delete khi tắt MFA, vì version vẫn bảo vệ các 
 Script migration ở migrations/20261123-auth-account-features.mjs chỉ tạo indexes và backfill expiresAt cho audit có createdAt hợp lệ. Không đổi account, không giải mã/ghi lại MFA key, không chạy trên DB thật nếu chưa được duyệt. Apply là thay đổi retention: audit cũ quá 90 ngày có thể bị TTL dọn sau đó.
 
 lastSeenAt là gần đúng, throttle 5 phút; IP/User-Agent là metadata chứ không chứng minh thiết bị. Không bật trust proxy vô điều kiện; giữ mặc định Express không tin forwarded headers cho đến khi có policy gateway được xác minh.
+# Registration readiness
+
+Public registration uses the existing `accounts-admin` schema with fixed
+`platformRole=user`, `status=active`, `emailVerifiedAt=null`, `authVersion=0` and
+`deleted=false`. No new account field or tenant collection is introduced.
+Account and success audit are committed in one MongoDB transaction; login creates
+security/session records separately. Registration never overwrites an existing
+email, including soft-deleted accounts and accounts pending invitation activation.
+
+Before opening `AUTH_REGISTRATION_ENABLED`, run the read-only preflight
+`20261205-registration-email-readiness.mjs --dry-run`. It requires canonical
+trimmed/lowercase email data and a non-sparse, non-partial unique `{email:1}` index.
+Apply can add a missing index only, with registration and other writers paused;
+legacy collisions or incompatible indexes require separate reviewed remediation.
+No account data is rewritten. Gate closure is the rollback; preserve account data
+and the unique index. No default email verification or membership is implied.

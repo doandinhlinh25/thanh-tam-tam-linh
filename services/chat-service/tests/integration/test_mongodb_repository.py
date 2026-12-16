@@ -34,7 +34,8 @@ async def test_replica_set_handshake(mongo_uow):
     hello = await mongo_uow.client.admin.command("hello")
     assert hello["setName"] == "rs0"
     assert hello["isWritablePrimary"] is True
-    assert "localhost:27018" in hello["hosts"]
+    import os
+    assert os.environ.get("MONGODB_TEST_EXPECTED_MEMBER", "localhost:27018") in hello["hosts"]
 
 
 @pytest.mark.asyncio
@@ -64,7 +65,7 @@ async def test_usage_attempt_is_durable_idempotent_and_content_free(mongo_uow):
         }
     )
     await mongo_uow.usage.save(completed)
-    rows = await mongo_uow.database["model_usage"].find(
+    rows = await mongo_uow.database["inference_usage"].find(
         {"tenantId": "t1", "operationId": first.operation_id}
     ).to_list(length=5)
     assert len(rows) == 1

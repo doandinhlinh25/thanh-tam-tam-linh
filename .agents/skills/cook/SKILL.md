@@ -34,7 +34,7 @@ If no approved plan exists for a substantial change, stop and recommend `$plan`.
 
 ## Approval-gated operations
 
-Do not do any of the following without explicit authorization for this task: commit, push, merge, rewrite history, deploy, publish, run destructive data operations, or add a paid service or external dependency.
+Do not do any of the following without explicit authorization from the task or a standing user policy that covers it: commit, push, merge, rewrite history, deploy, publish, run destructive data operations, or add a paid service or external dependency. Never force-push or rewrite history.
 
 ## Output
 
@@ -57,7 +57,7 @@ Append a Cook section to the handoff and report:
 
 Report: what was implemented, the changed files, any deviations or blockers, and your recommended next action. Options:
 
-- Continue to `$test`, which is the default.
+- Continue to `$test` automatically when the request authorizes the full workflow.
 - Fix an issue found during implementation.
 - Return to `$plan` if scope must change.
-- Stop here.
+- Stop only for an out-of-scope decision or a blocker with no independent work.

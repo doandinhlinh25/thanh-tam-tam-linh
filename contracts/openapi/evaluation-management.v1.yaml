@@ -1,0 +1,1513 @@
+openapi: 3.1.0
+info:
+  title: Course AI Evaluation Management
+  version: 1.0.0
+  description: Backend only. Live pipeline A; request-local credentials. POST start
+    returns202 without running a model. POST advance with returned nextIndex executes
+    one case. GET polling does not execute work. Unknown/unlabeled metrics are null;
+    answerQuality is lexical token F1, not semantic faithfulness. All writes require
+    exact configured Origin and valid X-CSRF-Token. Only current tenant owner/admin
+    or assigned lecturer; execution additionally requires chat:ask. Feature defaults
+    off.
+paths:
+  /api/v1/tenants/{tenant_id}/evaluation-sets:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    get:
+      summary: List scoped evaluation sets
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetPageEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: courseId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+    post:
+      summary: Create a course evaluation set
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '201':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSet'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{8,128}$
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-sets/{set_id}:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: set_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evs-[a-f0-9]{64}$
+    get:
+      summary: Read current authorized set
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+    put:
+      summary: Replace questions/name using revision CAS
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSet'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+    delete:
+      summary: Soft-delete set without deleting run history
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '204':
+          description: Deleted; no body
+      parameters:
+      - name: revision
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-sets/{set_id}/runs:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: set_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evs-[a-f0-9]{64}$
+    post:
+      summary: Snapshot immutable run inputs; client must advance execution
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '202':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRun'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{8,128}$
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-runs:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    get:
+      summary: Run history and measured trend summaries
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunPageEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: courseId
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: setId
+        in: query
+        required: false
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-runs/{run_id}:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evr-[a-f0-9]{64}$
+    get:
+      summary: Run state, progress, case observations and metrics
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+  /api/v1/tenants/{tenant_id}/evaluation-runs/{run_id}/advance:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evr-[a-f0-9]{64}$
+    post:
+      summary: Execute at most one live case; expectedIndex replay never repeats LLM
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceRun'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-runs/{run_id}/cancel:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evr-[a-f0-9]{64}$
+    post:
+      summary: Cancel and fence late completion; may not stop provider billing
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunViewEnvelope'
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+  /api/v1/tenants/{tenant_id}/evaluation-runs/{run_id}/export:
+    parameters:
+    - name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-f0-9]{24}$
+    - name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: run_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^evr-[a-f0-9]{64}$
+    get:
+      summary: Export immutable snapshot/results under current ACL
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: Success; no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunView'
+            text/csv:
+              schema:
+                type: string
+        '400':
+          description: VALIDATION_FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '401':
+          description: SESSION_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '404':
+          description: RESOURCE_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '409':
+          description: CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '429':
+          description: EVALUATION_CASE_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Failure'
+      parameters:
+      - name: format
+        in: query
+        required: false
+        schema:
+          enum:
+          - json
+          - csv
+          default: json
+components:
+  schemas:
+    ExpectedSource:
+      additionalProperties: false
+      properties:
+        documentId:
+          maxLength: 128
+          minLength: 1
+          title: Documentid
+          type: string
+        chunkId:
+          anyOf:
+          - maxLength: 128
+            minLength: 1
+            type: string
+          - type: 'null'
+          default: null
+          title: Chunkid
+      required:
+      - documentId
+      title: ExpectedSource
+      type: object
+    QuestionInput:
+      additionalProperties: false
+      properties:
+        id:
+          anyOf:
+          - pattern: ^evq-[a-f0-9]{32}$
+            type: string
+          - type: 'null'
+          default: null
+          title: Id
+        question:
+          maxLength: 4000
+          minLength: 1
+          title: Question
+          type: string
+        referenceAnswer:
+          maxLength: 8000
+          minLength: 1
+          title: Referenceanswer
+          type: string
+        evidence:
+          default: ''
+          maxLength: 2000
+          title: Evidence
+          type: string
+        answerable:
+          title: Answerable
+          type: boolean
+        expectedSources:
+          items:
+            $ref: '#/components/schemas/ExpectedSource'
+          maxItems: 20
+          title: Expectedsources
+          type: array
+      required:
+      - question
+      - referenceAnswer
+      - answerable
+      title: QuestionInput
+      type: object
+    CreateSet:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 120
+          minLength: 1
+          title: Name
+          type: string
+        courseId:
+          pattern: ^[a-f0-9]{24}$
+          title: Courseid
+          type: string
+        questions:
+          items:
+            $ref: '#/components/schemas/QuestionInput'
+          maxItems: 50
+          title: Questions
+          type: array
+      required:
+      - name
+      - courseId
+      title: CreateSet
+      type: object
+    UpdateSet:
+      additionalProperties: false
+      properties:
+        revision:
+          minimum: 1
+          title: Revision
+          type: integer
+        name:
+          maxLength: 120
+          minLength: 1
+          title: Name
+          type: string
+        questions:
+          items:
+            $ref: '#/components/schemas/QuestionInput'
+          maxItems: 50
+          title: Questions
+          type: array
+      required:
+      - revision
+      - name
+      - questions
+      title: UpdateSet
+      type: object
+    StartRun:
+      additionalProperties: false
+      properties:
+        setRevision:
+          minimum: 1
+          title: Setrevision
+          type: integer
+      required:
+      - setRevision
+      title: StartRun
+      type: object
+    AdvanceRun:
+      additionalProperties: false
+      properties:
+        expectedIndex:
+          maximum: 49
+          minimum: 0
+          title: Expectedindex
+          type: integer
+      required:
+      - expectedIndex
+      title: AdvanceRun
+      type: object
+    Metrics:
+      type: object
+      properties:
+        values:
+          type: object
+          properties:
+            recall:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            answerQuality:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            citationAccuracy:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            refusalAccuracy:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+          required:
+          - recall
+          - answerQuality
+          - citationAccuracy
+          - refusalAccuracy
+        reasons:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - values
+      - reasons
+    Summary:
+      type: object
+      properties:
+        metricVersion:
+          const: evaluation-live-v1
+        answerQualityMethod:
+          const: reference_token_f1
+        recallMethod:
+          const: expected_source_recall_at_returned_k
+        total:
+          type: integer
+          minimum: 0
+        completed:
+          type: integer
+          minimum: 0
+        technicalErrors:
+          type: integer
+          minimum: 0
+        values:
+          type: object
+          properties:
+            recall:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            answerQuality:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            citationAccuracy:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+            refusalAccuracy:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 100
+          required:
+          - recall
+          - answerQuality
+          - citationAccuracy
+          - refusalAccuracy
+        measured:
+          type: object
+          properties:
+            recall:
+              type: integer
+              minimum: 0
+            answerQuality:
+              type: integer
+              minimum: 0
+            citationAccuracy:
+              type: integer
+              minimum: 0
+            refusalAccuracy:
+              type: integer
+              minimum: 0
+          required:
+          - recall
+          - answerQuality
+          - citationAccuracy
+          - refusalAccuracy
+      required:
+      - metricVersion
+      - answerQualityMethod
+      - recallMethod
+      - total
+      - completed
+      - technicalErrors
+      - values
+      - measured
+    Source:
+      type: object
+      properties:
+        documentId:
+          type: string
+        chunkId:
+          type: string
+        documentName:
+          type: string
+        pageFrom:
+          type:
+          - integer
+          - 'null'
+        pageTo:
+          type:
+          - integer
+          - 'null'
+      required:
+      - documentId
+      - chunkId
+      - documentName
+      - pageFrom
+      - pageTo
+    Case:
+      type: object
+      properties:
+        question:
+          $ref: '#/components/schemas/QuestionInput'
+        status:
+          enum:
+          - pending
+          - answered
+          - insufficient_evidence
+          - error
+        answer:
+          type:
+          - string
+          - 'null'
+        errorCode:
+          type: string
+        metrics:
+          $ref: '#/components/schemas/Metrics'
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        retrievedSources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        latencyMs:
+          type: integer
+          minimum: 0
+        runtime:
+          type: object
+      required:
+      - question
+      - status
+    SetSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^evs-[a-f0-9]{64}$
+        name:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        revision:
+          type: integer
+          minimum: 1
+        questionCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - name
+      - tenantId
+      - courseId
+      - revision
+      - questionCount
+      - createdAt
+      - updatedAt
+    SetView:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^evs-[a-f0-9]{64}$
+        name:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        revision:
+          type: integer
+          minimum: 1
+        questionCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        questions:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/QuestionInput'
+      required:
+      - id
+      - name
+      - tenantId
+      - courseId
+      - revision
+      - questionCount
+      - createdAt
+      - updatedAt
+      - questions
+    RunSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^evr-[a-f0-9]{64}$
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        setId:
+          type: string
+        setName:
+          type: string
+        setRevision:
+          type: integer
+          minimum: 1
+        status:
+          enum:
+          - queued
+          - running
+          - completed
+          - completed_with_errors
+          - cancelled
+          - interrupted
+        nextIndex:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/Summary'
+        leaseExpired:
+          type: boolean
+        executionMode:
+          const: authenticated_advance
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+      required:
+      - id
+      - tenantId
+      - courseId
+      - setId
+      - setName
+      - setRevision
+      - status
+      - nextIndex
+      - createdAt
+      - updatedAt
+      - summary
+      - leaseExpired
+      - executionMode
+      - progress
+    RunView:
+      type: object
+      properties:
+        id:
+          type: string
+          pattern: ^evr-[a-f0-9]{64}$
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        setId:
+          type: string
+        setName:
+          type: string
+        setRevision:
+          type: integer
+          minimum: 1
+        status:
+          enum:
+          - queued
+          - running
+          - completed
+          - completed_with_errors
+          - cancelled
+          - interrupted
+        nextIndex:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: '#/components/schemas/Summary'
+        leaseExpired:
+          type: boolean
+        executionMode:
+          const: authenticated_advance
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+        cases:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Case'
+      required:
+      - id
+      - tenantId
+      - courseId
+      - setId
+      - setName
+      - setRevision
+      - status
+      - nextIndex
+      - createdAt
+      - updatedAt
+      - summary
+      - leaseExpired
+      - executionMode
+      - progress
+      - cases
+    SetPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SetSummary'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 0
+        pageSize:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      - totalPages
+    RunPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunSummary'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 0
+        pageSize:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      - totalPages
+    SetViewEnvelope:
+      type: object
+      properties:
+        successful:
+          const: true
+        error:
+          type: 'null'
+        data:
+          $ref: '#/components/schemas/SetView'
+      required:
+      - successful
+      - error
+      - data
+    RunViewEnvelope:
+      type: object
+      properties:
+        successful:
+          const: true
+        error:
+          type: 'null'
+        data:
+          $ref: '#/components/schemas/RunView'
+      required:
+      - successful
+      - error
+      - data
+    SetPageEnvelope:
+      type: object
+      properties:
+        successful:
+          const: true
+        error:
+          type: 'null'
+        data:
+          $ref: '#/components/schemas/SetPage'
+      required:
+      - successful
+      - error
+      - data
+    RunPageEnvelope:
+      type: object
+      properties:
+        successful:
+          const: true
+        error:
+          type: 'null'
+        data:
+          $ref: '#/components/schemas/RunPage'
+      required:
+      - successful
+      - error
+      - data
+    Failure:
+      type: object
+      properties:
+        successful:
+          const: false
+        data:
+          type: 'null'
+        error:
+          type: object
+      required:
+      - successful
+      - data
+      - error
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token

@@ -1,0 +1,158 @@
+name: ${LOCAL_AUTH_PROJECT:?Run local-auth init}
+
+services:
+  mongo:
+    image: mongo:7.0.24
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME:?Run local-auth init}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Run local-auth init}
+      MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY:?Run local-auth init}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        printf '%s' "$$MONGO_REPLICA_KEY" > /tmp/replica-key
+        chmod 400 /tmp/replica-key
+        chown mongodb:mongodb /tmp/replica-key
+        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet local-auth-rs --bind_ip_all --keyFile /tmp/replica-key --wiredTigerCacheSizeGB 0.25
+    volumes:
+      - mongo-data:/data/db
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''quit(db.adminCommand({ping:1}).ok ? 0 : 1)''']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  mongo-init:
+    image: mongo:7.0.24
+    depends_on:
+      mongo: {condition: service_healthy}
+    environment:
+      MONGO_USERNAME: ${MONGO_USERNAME:?Run local-auth init}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:?Run local-auth init}
+      AUTH_MONGO_USERNAME: ${AUTH_MONGO_USERNAME:?Run local-auth init}
+      AUTH_MONGO_PASSWORD: ${AUTH_MONGO_PASSWORD:?Run local-auth init}
+    entrypoint: [mongosh, --quiet, --nodb, --file, /bootstrap/mongo-init.js]
+    volumes:
+      - ./mongo-init.js:/bootstrap/mongo-init.js:ro
+    networks: [database]
+    restart: "no"
+
+  auth-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/auth-service"
+    depends_on:
+      mongo-init: {condition: service_completed_successfully}
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      MONGODB_URI: mongodb://${AUTH_MONGO_USERNAME}:${AUTH_MONGO_PASSWORD}@mongo:27017/auth_local?authSource=auth_local&replicaSet=local-auth-rs
+      JWT_SECRET: ${JWT_SECRET:?Run local-auth init}
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN:?Run local-auth init}
+      AUTH_MFA_ENCRYPTION_KEY: ${AUTH_MFA_ENCRYPTION_KEY:?Run local-auth init}
+      AUTH_MFA_KEY_ID: local-auth-v1
+      AUTH_MFA_ISSUER: Thanh Tam Local Auth
+      ALLOWED_ORIGINS: ${AUTH_ORIGIN:?Run local-auth init}
+      APP_URL: ${AUTH_ORIGIN:?Run local-auth init}
+      AUTH_REGISTRATION_ENABLED: "false"
+      AUTH_TRUSTED_PROXY_CIDRS: ${AUTH_TRUSTED_PROXY_CIDRS:?Run local-auth init}
+      SUPER_ADMIN_ID: ${SUPER_ADMIN_ID:?Run local-auth init}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:?Run local-auth init}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:?Run local-auth init}
+    networks:
+      edge:
+        ipv4_address: ${AUTH_INTERNAL_IP:?Run local-auth init}
+      database: {}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8080/health/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  kong:
+    build:
+      context: ../gateway/kong
+      args:
+        KONG_BASE_IMAGE: ${KONG_IMAGE:?Run local-auth init}
+    depends_on:
+      auth-service: {condition: service_healthy}
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_PLUGINS: bundled,opa-authorizer
+      KONG_ROUTER_FLAVOR: traditional_compatible
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ADMIN_LISTEN: 127.0.0.1:8001
+      KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
+      KONG_SSL_CERT: /etc/kong/tls/cert.pem
+      KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
+      KONG_TRUSTED_IPS: ""
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe 'local_auth_http method=$$request_method status=$$status duration=$$request_time'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_PROXY_ERROR_LOG: /dev/null
+      KONG_ADMIN_ACCESS_LOG: "off"
+      KONG_ADMIN_ERROR_LOG: /dev/null
+    volumes:
+      - ./kong.yml:/etc/kong/kong.yml:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/cert.pem:/etc/kong/tls/cert.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/key.pem:/etc/kong/tls/key.pem:ro
+    networks:
+      edge:
+        ipv4_address: ${KONG_INTERNAL_IP:?Run local-auth init}
+    healthcheck:
+      test: [CMD, kong, health]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+      args:
+        VITE_REAL_AUTH_ENABLED: "true"
+        VITE_PUBLIC_API_BASE_URL: ""
+    depends_on:
+      kong: {condition: service_healthy}
+    environment:
+      GATEWAY_UPSTREAM: https://kong:8443
+      GATEWAY_TLS_SERVER_NAME: kong
+      GATEWAY_TLS_CA_FILE: /run/tls/ca.pem
+    volumes:
+      - ./web/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/ca.pem:/run/tls/ca.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/cert.pem:/run/tls/cert.pem:ro
+      - ${LOCAL_AUTH_DATA:?Run local-auth init}/key.pem:/run/tls/key.pem:ro
+    ports:
+      - "127.0.0.1:${WEB_PORT:?Run local-auth init}:443"
+    networks:
+      edge:
+        ipv4_address: ${WEB_INTERNAL_IP:?Run local-auth init}
+      browser: {}
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --show-error, --cacert, /run/tls/ca.pem, --resolve, 'localhost:443:127.0.0.1', 'https://localhost/healthz']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+networks:
+  # Only web joins this bridge so Docker can publish its loopback HTTPS port.
+  browser: {}
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:?Run local-auth init}
+  database:
+    internal: true
+
+volumes:
+  mongo-data:

@@ -17,6 +17,9 @@ Chat & RAG Service với cơ chế thẩm định bằng chứng (evidence gate)
 - `tests/`: Unit tests, integration tests, contract tests và evaluation tests.
 - `scripts/`: Scripts chạy evaluation và seed dữ liệu mẫu.
 - `scripts/mongodb_migrate.py`: Tạo collections và indexes idempotently.
+- `scripts/postgres_backfill.py`: Backfill dữ liệu chat PostgreSQL cũ (từ JSONL export) sang `tt_chat_db`; mặc định dry-run, có `--apply`/`--compare`.
+
+Vận hành (least-privilege principal `tt_chat_app`, usage/quota, backup/restore, rollback): xem [docs/runbooks/chat-service.md](../../docs/runbooks/chat-service.md).
 
 ## Cài đặt & Chạy ứng dụng
 
@@ -40,4 +43,39 @@ Chat Service uses its own MongoDB database (`tt_chat_db`). Local development req
 
 `Idempotency-Key` is an optional UUIDv4 and is separate from `X-Request-Id`. Legacy callers without the key have no cross-request deduplication guarantee. Configure `CHAT_IDEMPOTENCY_HMAC_KEY_RING` as a JSON object mapping retained key versions to independently generated secrets of at least 32 characters, and set `CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION` to one version in that object. Keep old versions available until their operation records are eligible for deletion under an approved retention policy. Keyed calls fail closed if the ring is absent or malformed.
 
-Chat writes content-free operation and per-attempt usage facts before/after inference. Missing token counts remain unknown, and cost estimates remain null until a pricing policy is approved. The Tenant quota HTTP adapter is typed, but quota consumption is not activated until the Tenant reason-code contract and product charge/refund policy are approved. The Document exact-source verification provider is also not implemented; public Chat therefore fails closed after inference when no approved verifier is configured and does not persist or release the answer. This can incur model usage without a user-visible answer; the usage record remains for reconciliation.
+Chat writes content-free operation and per-attempt usage facts before/after inference. Missing token counts remain unknown, and cost estimates remain null until a pricing policy is approved. Per-attempt usage facts are stored in `inference_usage`; `model_usage` keeps one record per persisted answer for the daily tenant request limit (`CHAT_TENANT_DAILY_REQUEST_LIMIT`). The Tenant quota HTTP adapter is typed, but Tenant quota consumption is not activated until the Tenant reason-code contract and product charge/refund policy are approved. The Document exact-source verification provider is also not implemented; public Chat therefore fails closed after inference when no approved verifier is configured and does not persist or release the answer. This can incur model usage without a user-visible answer; the usage record remains for reconciliation.
+
+## Consent-aware feedback review
+
+`FEEDBACK_REVIEW_ENABLED` defaults false. Existing submission optionally accepts
+`shareForReview`: true explicitly shares a minimal official-course Q/A snapshot,
+false withdraws it, omitted preserves the prior choice. Legacy/personal/mixed
+feedback is private. Tenant owner/admin and assigned lecturers can read scoped
+list/detail/summary only; authors are pseudonymous. Public review requires the
+session and matching X-Tenant-Id; internal summary requires CHAT_REPORTING_TOKEN
+plus a live management proof. Configure TENANT_SERVICE_URL and CHAT_SERVICE_TOKEN.
+See [privacy, indexes and rollout](../../docs/architecture/backend-operations-v1.md)
+and [Chat OpenAPI](../../contracts/openapi/chat.yaml). Frontend opt-in integration
+has not been added in this backend-only change.
+
+Review search supports an additional `student` pseudonym filter and full
+pagination metadata. q/rating/courseId/from/to filters combine, and date selectors
+require explicit timezone. See [search/filter/pagination guide](../../docs/architecture/search-filter-pagination-v1.md).
+
+Admin/lecturer review responses now include typed source display/structured
+citations, reason/comment and creation/update/sharing timestamps. Lists and detail
+share the same item DTO; summaries avoid retrieving Q/A items. Scope is rechecked
+and private/withdrawn/personal/changed-course records stay excluded. Opt-in requires
+known official source provenance. See [feedback read contract and privacy guide](../../docs/architecture/feedback-review-v1.md).
+
+Review snapshots v2 use the server-persisted `replyToMessageId` on each assistant
+message, scoped to the same owner, tenant and conversation. Timestamps are never
+used to infer the related question. Legacy answers without that link still accept
+private ratings, but cannot be shared. Old snapshots without version 2 are excluded
+from lists, details and summaries until the owner explicitly shares a verifiable
+turn again; deploying this change does not backfill guesses or automatically opt in.
+Student labels are stable SHA-256 pseudonyms of the complete tenant/owner pair,
+so accounts created in the same second differ and the same owner has different
+labels across tenants. These labels are pseudonymous, not anonymized identities;
+no real name, email or raw owner ID is returned. Previously published labels are
+not reused when rebuilding an explicitly shared snapshot.

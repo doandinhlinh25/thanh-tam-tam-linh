@@ -3,7 +3,7 @@ info:
   title: Chat and RAG API
   version: 0.1.0
   description: |
-    Draft public contract for the Chat Service. All successful responses use the
+    Public contract for the Chat Service. All successful responses use the
     shared ApiSuccessResponse envelope and all technical failures use
     ApiFailureResponse. The status "error" is a UI state, not a successful chat
     result. Browser sessions use the tokenAdmin cookie. Mutations require an allowlisted
@@ -20,6 +20,210 @@ tags:
 security:
   - sessionCookie: []
 paths:
+  /tenants/{tenantId}/feedback:
+    get:
+      summary: List explicitly shared course feedback
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: student
+        in: query
+        description: Literal case-insensitive search of the consented student pseudonym; not a lookup by real name or email.
+        schema:
+          type: string
+          maxLength: 100
+      - name: rating
+        in: query
+        schema:
+          type: string
+          enum:
+          - positive
+          - negative
+      - name: courseId
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackReviewEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+  /tenants/{tenantId}/feedback-summary:
+    get:
+      summary: Count explicitly shared course feedback
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: student
+        in: query
+        description: Literal case-insensitive search of the consented student pseudonym; not a lookup by real name or email.
+        schema:
+          type: string
+          maxLength: 100
+      - name: rating
+        in: query
+        schema:
+          type: string
+          enum:
+          - positive
+          - negative
+      - name: courseId
+        in: query
+        schema:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackReviewSummaryEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+  /tenants/{tenantId}/feedback/{feedbackId}:
+    get:
+      summary: Read a consented feedback snapshot
+      description: Requires FEEDBACK_REVIEW_ENABLED and current Tenant reporting authorization;
+        legacy feedback remains private. Selected tenant must equal path. Returns only
+        one submitted Q/A snapshot, never an entire conversation.
+      parameters:
+      - $ref: '#/components/parameters/TenantSelector'
+      - name: tenantId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      - name: feedbackId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Consent-aware snapshot/list; personal and withdrawn records excluded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackReviewDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
   /courses/{courseId}/chat:
     post:
       tags: [Chat]
@@ -469,7 +673,10 @@ components:
           schema:
             $ref: './common.yaml#/components/schemas/ApiFailureResponse'
     TooManyRequests:
-      description: Tenant or user quota was exceeded.
+      description: |
+        Tenant or user quota was exceeded. A tenant whose daily chat quota is
+        spent receives errorCode CHAT_QUOTA_EXCEEDED before retrieval or the
+        LLM is called; Retry-After carries the seconds until the next UTC day.
       headers:
         Retry-After:
           description: Optional number of seconds before retrying.
@@ -480,6 +687,13 @@ components:
         application/json:
           schema:
             $ref: './common.yaml#/components/schemas/ApiFailureResponse'
+          example:
+            successful: false
+            data: null
+            error:
+              errorCode: CHAT_QUOTA_EXCEEDED
+              errorMessage: Tenant chat quota exceeded.
+              fieldErrors: {}
     InternalServerError:
       description: Unexpected internal error. Do not return provider secrets or prompt contents.
       content:
@@ -796,6 +1010,10 @@ components:
       additionalProperties: false
       required: [rating]
       properties:
+        shareForReview:
+          type: boolean
+          nullable: true
+          description: Explicit opt-in for a minimal course Q/A review snapshot with a server-verified turn association; legacy answers without that link cannot be shared. Absent preserves existing choice, false withdraws it. Older unverified snapshots are excluded from review until explicitly reshared with a verifiable link.
         rating:
           type: string
           enum: [positive, negative]
@@ -807,6 +1025,10 @@ components:
       additionalProperties: false
       required: [rating]
       properties:
+        shareForReview:
+          type: boolean
+          nullable: true
+          description: Explicit opt-in for a minimal course Q/A review snapshot with a server-verified turn association; legacy answers without that link cannot be shared. Absent preserves existing choice, false withdraws it. Older unverified snapshots are excluded from review until explicitly reshared with a verifiable link.
         message_id:
           type: string
           nullable: true
@@ -858,3 +1080,240 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/ConversationDeletionResult'
+    FeedbackReviewSource:
+      additionalProperties: false
+      properties:
+        documentId:
+          maxLength: 128
+          type: string
+          nullable: true
+        documentName:
+          maxLength: 512
+          type: string
+          nullable: true
+        citationId:
+          maxLength: 128
+          type: string
+          nullable: true
+        pageFrom:
+          minimum: 1
+          type: integer
+          nullable: true
+        pageTo:
+          minimum: 1
+          type: integer
+          nullable: true
+      required:
+      - documentId
+      - documentName
+      - citationId
+      - pageFrom
+      - pageTo
+      type: object
+    FeedbackReviewItem:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        courseId:
+          type: string
+        course:
+          type: string
+        student:
+          maxLength: 128
+          type: string
+        question:
+          maxLength: 8000
+          type: string
+        answer:
+          maxLength: 16000
+          type: string
+        source:
+          type: string
+        sources:
+          items:
+            $ref: '#/components/schemas/FeedbackReviewSource'
+          maxItems: 20
+          type: array
+        rating:
+          enum:
+          - positive
+          - negative
+          type: string
+        category:
+          type: string
+        reason:
+          maxLength: 255
+          type: string
+          nullable: true
+        comment:
+          maxLength: 2000
+          type: string
+          nullable: true
+        createdAt:
+          format: date-time
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+          nullable: true
+        sharedAt:
+          format: date-time
+          type: string
+          nullable: true
+      required:
+      - id
+      - courseId
+      - course
+      - student
+      - question
+      - answer
+      - source
+      - sources
+      - rating
+      - category
+      - reason
+      - comment
+      - createdAt
+      - updatedAt
+      - sharedAt
+      type: object
+    FeedbackReviewSummary:
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+        positive:
+          type: integer
+        negative:
+          type: integer
+        positiveRate:
+          type: number
+          nullable: true
+        scopeFingerprint:
+          type: string
+        asOf:
+          format: date-time
+          type: string
+      required:
+      - page
+      - pageSize
+      - total
+      - totalPages
+      - hasNextPage
+      - hasPreviousPage
+      - positive
+      - negative
+      - positiveRate
+      - scopeFingerprint
+      - asOf
+      type: object
+    FeedbackReviewPage:
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+        positive:
+          type: integer
+        negative:
+          type: integer
+        positiveRate:
+          type: number
+          nullable: true
+        scopeFingerprint:
+          type: string
+        asOf:
+          format: date-time
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/FeedbackReviewItem'
+          type: array
+      required:
+      - page
+      - pageSize
+      - total
+      - totalPages
+      - hasNextPage
+      - hasPreviousPage
+      - positive
+      - negative
+      - positiveRate
+      - scopeFingerprint
+      - asOf
+      - items
+      type: object
+    FeedbackReviewEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewPage'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object
+    FeedbackReviewSummaryEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewSummary'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object
+    FeedbackReviewDetailEnvelope:
+      properties:
+        successful:
+          default: true
+          type: boolean
+          enum:
+          - true
+        data:
+          $ref: '#/components/schemas/FeedbackReviewItem'
+        error:
+          default: null
+          type: object
+          nullable: true
+          enum:
+          - null
+      required:
+      - data
+      type: object

@@ -1,0 +1,211 @@
+openapi: 3.0.3
+info:
+  title: Additive opaque management identity (not Chat v1 permission)
+  version: 1.0.0
+paths:
+  /internal/management-actors/issue:
+    post:
+      summary: Tenant issuer only; live session bound, purpose reporting:read, TTL
+        <=60s and session expiry
+      security:
+      - tenantService: []
+        sessionCookie: []
+      parameters: []
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - actorDelegation
+                    - expiresAt
+                    properties:
+                      actorDelegation:
+                        type: string
+                        pattern: ^ad1_[A-Za-z0-9_-]{43}$
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              properties:
+                tenantId: &id001
+                  type: string
+                  pattern: ^[a-f0-9]{24}$
+  /internal/management-actors/introspect:
+    post:
+      summary: Auth Tenant/Chat-reporting/Document-reporting credentials; live session
+        and issuer binding rechecked
+      security:
+      - reportingService: []
+      parameters: []
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - actorId
+                    - tenantId
+                    - purpose
+                    - expiresAt
+                    properties:
+                      actorId:
+                        type: string
+                        pattern: ^[a-f0-9]{24}$
+                      tenantId:
+                        type: string
+                        pattern: ^[a-f0-9]{24}$
+                      purpose:
+                        type: string
+                        enum:
+                        - reporting:read
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              - actorDelegation
+              properties:
+                tenantId: *id001
+                actorDelegation: &id002
+                  type: string
+                  pattern: ^ad1_[A-Za-z0-9_-]{43}$
+  /internal/management-actors/revoke:
+    post:
+      summary: Tenant issuer only, idempotent revoke
+      security:
+      - tenantService: []
+      parameters: []
+      responses:
+        '200':
+          description: Contracted success
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+        '400':
+          description: VALIDATION_FAILED
+        '401':
+          description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID for internal
+            caller
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED
+        '404':
+          description: RESOURCE_NOT_FOUND
+        '409':
+          description: PROCESSING_CONFLICT / IDEMPOTENCY_CONFLICT
+        '429':
+          description: RETRY_RATE_LIMITED; Retry-After
+        '503':
+          description: DEPENDENCY_UNAVAILABLE; never user logout
+        '504':
+          description: DEPENDENCY_TIMEOUT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - actorDelegation
+              properties:
+                actorDelegation: *id002
+components:
+  securitySchemes:
+    tenantService:
+      type: http
+      scheme: bearer
+    reportingService:
+      type: http
+      scheme: bearer
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+  schemas: {}

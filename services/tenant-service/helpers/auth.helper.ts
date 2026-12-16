@@ -11,7 +11,26 @@ const accountSchema = Joi.object({
 
 /** Tenant chỉ gọi API Auth, không kết nối database tài khoản. */
 export class AuthClient {
-  private static async request(route: string, body: object, cookie = "") {
+  private static isTransportFailure(error: unknown): boolean {
+    const visited = new Set<object>();
+    let current: unknown = error;
+    while (current !== null && typeof current === "object" && !visited.has(current)) {
+      visited.add(current);
+      const failure = current as { name?: unknown; code?: unknown; cause?: unknown };
+      if (failure.name === "TimeoutError" || failure.name === "AbortError" || current instanceof TypeError ||
+          (typeof failure.code === "string" && failure.code.startsWith("UND_ERR_"))) return true;
+      current = failure.cause;
+    }
+    return false;
+  }
+
+  private static responseFailure(error: unknown): ServiceError {
+    return this.isTransportFailure(error)
+      ? new ServiceError("Không thể xác minh tài khoản!", 503, authReason.AUTH_SERVICE_UNAVAILABLE)
+      : new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+  }
+
+  private static async request(route: string, body: object, cookie = "", timeoutMs = 5000) {
     let response: globalThis.Response;
     try {
       response = await fetch(new URL(route, process.env.AUTH_SERVICE_URL), {
@@ -22,7 +41,7 @@ export class AuthClient {
           Cookie: cookie
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(timeoutMs)
       });
     } catch {
       throw new ServiceError(
@@ -35,12 +54,8 @@ export class AuthClient {
       let failure: { code?: string; reasonCode?: string };
       try {
         failure = (await response.json()) as typeof failure;
-      } catch {
-        throw new ServiceError(
-          "Auth response không hợp lệ!",
-          503,
-          authReason.AUTH_RESPONSE_INVALID
-        );
+      } catch (error) {
+        throw this.responseFailure(error);
       }
       if (
         failure?.code === "error" &&
@@ -64,19 +79,24 @@ export class AuthClient {
         503,
         authReason.AUTH_SERVICE_UNAVAILABLE
       );
+    let data: unknown;
     try {
-      const data = (await response.json()) as { code: string; account: unknown };
-      const { error, value } = accountSchema.validate(data.account);
-      if (data.code !== "success" || error) throw new Error();
-      return value;
-    } catch {
-      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+      data = await response.json();
+    } catch (error) {
+      throw this.responseFailure(error);
     }
+    if (data === null || typeof data !== "object" || Array.isArray(data))
+      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+    const payload = data as { code?: unknown; account?: unknown };
+    const { error, value } = accountSchema.validate(payload.account);
+    if (payload.code !== "success" || error)
+      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+    return value;
   }
 
-  static async getIdentity(cookie: string): Promise<AccountIdentity> {
+  static async getIdentity(cookie: string, timeoutMs = 5000): Promise<AccountIdentity> {
     if (!cookie) throw new ServiceError("Vui lòng đăng nhập!", 401, authReason.SESSION_INVALID);
-    const account = await this.request("/internal/auth/introspect", {}, cookie);
+    const account = await this.request("/internal/auth/introspect", {}, cookie, timeoutMs);
     const { error } = Joi.object({
       platformRole: Joi.string().valid("user", "platform_admin").required(),
       tokenId: Joi.string()

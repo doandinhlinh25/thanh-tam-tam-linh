@@ -81,7 +81,7 @@ class RetrievalServiceHttpClient:
             self._client = httpx.AsyncClient(
                 base_url=self.base_url,
                 timeout=httpx.Timeout(self.timeout, connect=2.0, write=2.0, pool=1.0),
-                limits=httpx.Limits(max_connections=1, max_keepalive_connections=1),
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
                 follow_redirects=False,
                 trust_env=False,
             )

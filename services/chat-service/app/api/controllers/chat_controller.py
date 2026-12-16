@@ -1,5 +1,6 @@
 """Chat controller handling RAG QA endpoints."""
 
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -26,6 +27,16 @@ router = APIRouter()
 _UOW_DEPENDENCY = Depends(get_uow)
 _COURSE_CONTEXT_DEPENDENCY = Depends(get_course_chat_context)
 _MUTATING_CONTEXT_DEPENDENCY = Depends(get_mutating_verified_tenant_context)
+_SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _resolve_request_id(header_value: str | None, context_id: str | None) -> str:
+    """Accept a bounded, safe correlation id or fall back to the middleware UUID."""
+    if header_value and _SAFE_REQUEST_ID.fullmatch(header_value):
+        return header_value
+    if context_id and _SAFE_REQUEST_ID.fullmatch(context_id):
+        return context_id
+    return f"req-{uuid.uuid4().hex[:12]}"
 
 
 def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
@@ -83,6 +94,7 @@ async def get_chat_service(
         ),
         require_final_authority=True,
     )
+    settings = getattr(request.app.state, "settings", None)
     chat_service = ChatService(
         uow=uow,
         conversation_repo=uow.conversations,
@@ -92,6 +104,10 @@ async def get_chat_service(
         idempotency_key_ring=app_settings.idempotency_key_ring(),
         idempotency_key_version=app_settings.CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION,
         provider_name=app_settings.LLM_PROVIDER,
+        usage_repo=getattr(uow, "usage", None),
+        tenant_daily_request_limit=getattr(
+            settings, "CHAT_TENANT_DAILY_REQUEST_LIMIT", 0
+        ),
     )
     try:
         yield chat_service
@@ -131,7 +147,7 @@ async def ask_course_chat(
             from app.core.exceptions import ValidationException
 
             raise ValidationException("Idempotency-Key must be UUIDv4.")
-    req_id = x_request_id or context.request_id or f"req-{uuid.uuid4().hex[:12]}"
+    req_id = _resolve_request_id(x_request_id, context.request_id)
     context = TenantContext(
         tenant_id=context.tenant_id,
         user_id=context.user_id,

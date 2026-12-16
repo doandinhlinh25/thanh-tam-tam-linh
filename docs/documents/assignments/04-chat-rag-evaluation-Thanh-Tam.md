@@ -1,8 +1,8 @@
 # Người 4 — RAG, Chat & Evaluation Lead
 
-**Trạng thái:** Chưa có Chat Service, RAG orchestration hoặc evaluation runner.<br>
+**Trạng thái:** Đã hoàn thành triển khai `services/chat-service/` (MongoDB repositories, RAG orchestration Variant A, evidence gate, citation/answer validation, observability `/metrics` & `/health/ready`, usage/quota, hardening & F1/F2/F3 fixes), OpenAPI `contracts/openapi/chat.yaml`, runbook `docs/runbooks/chat-service.md`, và evaluation runner + báo cáo Variant A (`synthetic-chat-v0.1`). Còn lại: rà nhãn & chấm faithfulness bởi người độc lập, và chạy Variant B/C + E2E thật sau khi Người 3 bàn giao reranker và Document canonical search.<br>
 **Nguồn:** Sổ tay AI-01, mục 5.2–5.3, 8, 9.4, 10 và 14.<br>
-**Phạm vi mã nguồn dự kiến:** `services/chat-service/`, contract Chat trong `contracts/openapi/`, prompt/evaluation assets thuộc service hoặc `ai/reports/` khi được tạo. RAG orchestration nằm trong Chat Service cho MVP; chỉ tách service riêng khi có contract và nhu cầu vận hành rõ ràng.
+**Phạm vi mã nguồn thực tế:** `services/chat-service/`, contract Chat trong `contracts/openapi/chat.yaml`, prompt/evaluation assets trong `services/chat-service/app/evaluation/` và báo cáo trong `docs/reports/2026-12-06/`. RAG orchestration nằm trong Chat Service cho MVP.
 
 ## Mục tiêu
 

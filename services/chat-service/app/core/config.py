@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _TOKEN68_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
@@ -15,6 +15,13 @@ _TOKEN68_PATTERN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 def is_token68(value: object) -> bool:
     return isinstance(value, str) and _TOKEN68_PATTERN.fullmatch(value) is not None
+
+
+def secret_value(value: object) -> str:
+    """Return the raw string from a SecretStr or plain string setting."""
+    if isinstance(value, SecretStr):
+        return value.get_secret_value()
+    return value if isinstance(value, str) else ""
 
 
 class Settings(BaseSettings):
@@ -28,32 +35,46 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://localhost:27017/?replicaSet=rs0"
     MONGODB_DATABASE: str = "tt_chat_db"
 
+    # Per-tenant chat requests per UTC day; 0 disables enforcement.
+    # Usage is always recorded in tt_chat_db.model_usage.
+    CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
+
+    # Readiness: ping MongoDB (bounded and cached). Set READINESS_CHECK_MONGODB
+    # to false only as an emergency switch to restore config-only readiness.
+    READINESS_CHECK_MONGODB: bool = True
+    READINESS_MONGO_TIMEOUT_SECONDS: float = Field(default=2.0, gt=0, le=10)
+    READINESS_CACHE_SECONDS: float = Field(default=5.0, ge=0, le=60)
+    MAX_REQUEST_BODY_BYTES: int = Field(default=262_144, ge=1)
     LLM_PROVIDER: str = "openai"
-    OPENAI_API_KEY: str = "sk-placeholder"
+    OPENAI_API_KEY: SecretStr = SecretStr("sk-placeholder")
     OPENAI_MODEL: str = "gpt-4o"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     # LLM upstream inference configuration
     LLM_BASE_URL: str = "https://api.openai.com/v1"
     LLM_MODEL: str = ""
-    LLM_API_KEY: str = ""
-    LLM_API_ACCESS_TOKEN: str = ""
+    LLM_API_KEY: SecretStr = SecretStr("")
+    LLM_API_ACCESS_TOKEN: SecretStr = SecretStr("")
     LLM_TIMEOUT_SECONDS: float = 30.0
     LLM_MAX_INPUT_CHARS: int = 20_000
     LLM_MAX_OUTPUT_TOKENS: int = 2_048
     LLM_MAX_RETRIES: int = 0
 
-    RETRIEVAL_SERVICE_URL: str = "http://localhost:8001"
+    RETRIEVAL_SERVICE_URL: str = "http://localhost:8002"
     RETRIEVAL_TIMEOUT_SECONDS: float = 10.0
     AUTH_SERVICE_URL: str = ""
     CHAT_TO_RETRIEVAL_SERVICE_TOKEN: SecretStr = SecretStr("")
 
     TENANT_SERVICE_URL: str = ""
     CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
+    CHAT_REPORTING_TOKEN: SecretStr = SecretStr("")
+    FEEDBACK_REVIEW_ENABLED: bool = False
+    EVALUATION_MANAGEMENT_ENABLED: bool = False
+    EVALUATION_DAILY_CASE_LIMIT: int = Field(default=100, ge=1, le=10000)
     TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
-    AUTH_SECRET_KEY: str = "change-me-in-production"
+    AUTH_SECRET_KEY: SecretStr = SecretStr("change-me-in-production")
     CHAT_IDEMPOTENCY_HMAC_KEY_RING: SecretStr = SecretStr("")
     CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION: str = "v1"
 
@@ -223,8 +244,8 @@ class Settings(BaseSettings):
             (
                 bool(self.LLM_BASE_URL and self.LLM_BASE_URL.strip()),
                 bool(self.LLM_MODEL and self.LLM_MODEL.strip()),
-                bool(self.LLM_API_KEY and self.LLM_API_KEY.strip()),
-                bool(self.LLM_API_ACCESS_TOKEN and self.LLM_API_ACCESS_TOKEN.strip()),
+                bool(secret_value(self.LLM_API_KEY).strip()),
+                bool(secret_value(self.LLM_API_ACCESS_TOKEN).strip()),
             )
         )
 

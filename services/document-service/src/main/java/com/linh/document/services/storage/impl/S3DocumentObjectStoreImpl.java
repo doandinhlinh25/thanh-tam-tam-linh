@@ -10,12 +10,17 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import java.io.IOException;
 
 /** Ghi dữ liệu PDF vào bucket riêng tương thích với S3. */
 @Component
 public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     private static final String ERROR_CODE = "DOCUMENT_STORAGE_UNAVAILABLE";
     private static final String ERROR_MESSAGE = "Không thể lưu tệp PDF";
+    private static final int HTTP_REQUEST_TIMEOUT = 408;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
     private final S3Client client;
     private final String bucket;
 
@@ -33,13 +38,54 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     /** {@inheritDoc} */
     @Override
     public void put(String key, byte[] content) {
+        putTyped(key, content, DocumentContract.PDF_MIME);
+    }
+
+    @Override public void putTyped(String key, byte[] content, String mediaType) {
         try {
-            PutObjectRequest request = PutObjectRequest.builder().bucket(bucket).key(key)
-                    .contentType(DocumentContract.PDF_MIME).build();
+            var requestBuilder = PutObjectRequest.builder().bucket(bucket).key(key).contentType(mediaType);
+            if (key.startsWith("personal/v1/")) requestBuilder.overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60))
+                    .apiCallAttemptTimeout(java.time.Duration.ofSeconds(20)));
+            PutObjectRequest request = requestBuilder.build();
             client.putObject(request, RequestBody.fromBytes(content));
         } catch (RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public byte[] get(String key, long expectedBytes, long maxBytes) {
+        if (key == null || key.isBlank() || expectedBytes <= 0 || maxBytes <= 0
+                || expectedBytes > maxBytes || expectedBytes >= Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid stored document size");
+        }
+        try (var input = client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            byte[] bytes = input.readNBytes(Math.toIntExact(expectedBytes + 1));
+            if (bytes.length != expectedBytes) throw new IllegalStateException("Stored document size mismatch");
+            return bytes;
+        } catch (IOException | RuntimeException error) {
+            DocumentException unavailable = new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+            if (isTransientReadFailure(error)) unavailable.initCause(new java.net.ConnectException("Storage connection unavailable"));
+            throw unavailable;
+        }
+    }
+
+    private boolean isTransientReadFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.ConnectException
+                    || current instanceof java.net.SocketTimeoutException
+                    || current instanceof java.net.UnknownHostException
+                    || current instanceof java.net.NoRouteToHostException
+                    || current instanceof java.net.SocketException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
+            if (current instanceof software.amazon.awssdk.services.s3.model.S3Exception serviceError) {
+                int status = serviceError.statusCode();
+                if (status == HTTP_REQUEST_TIMEOUT || status == HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR) return true;
+            }
+        }
+        return false;
     }
 
     /** {@inheritDoc} */
@@ -50,5 +96,46 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
         } catch (RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
+    }
+
+    @Override
+    public boolean exists(String key) {
+        try {
+            client.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            return true;
+        } catch (software.amazon.awssdk.services.s3.model.S3Exception error) {
+            if (error.statusCode() == 404) return false;
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể kiểm tra tệp gốc");
+        } catch (RuntimeException error) {
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể kiểm tra tệp gốc");
+        }
+    }
+
+    @Override public byte[] read(String key, int maxBytes) {
+        try (var stream = client.getObject(software.amazon.awssdk.services.s3.model.GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            byte[] bytes = stream.readNBytes(maxBytes + 1);
+            if (bytes.length > maxBytes) throw new IllegalStateException("Object exceeds private read limit");
+            return bytes;
+        } catch (software.amazon.awssdk.services.s3.model.S3Exception error) {
+            if (error.statusCode() == 404) throw new DocumentException(HttpStatus.NOT_FOUND, "DOCUMENT_SOURCE_MISSING", "Không tìm thấy tệp gốc");
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể đọc tệp gốc");
+        } catch (Exception error) { throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Không thể đọc tệp gốc"); }
+    }
+
+    @Override public boolean removePrefix(String prefix) {
+        if (!prefix.matches("personal/v1/[a-f0-9]{24}/[a-f0-9]{24}/[a-f0-9-]{36}/"))
+            throw new IllegalArgumentException("Invalid private document cleanup prefix");
+        try {
+            var result = client.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
+                    .bucket(bucket).prefix(prefix).maxKeys(1000).build());
+            if (!result.contents().isEmpty()) {
+                var deleted = client.deleteObjects(software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.builder().bucket(bucket)
+                        .delete(software.amazon.awssdk.services.s3.model.Delete.builder().quiet(true).objects(result.contents().stream()
+                            .map(object -> software.amazon.awssdk.services.s3.model.ObjectIdentifier.builder().key(object.key()).build()).toList()).build()).build());
+                if (!deleted.errors().isEmpty()) throw new IllegalStateException("Private prefix cleanup not confirmed");
+            }
+            // Recheck next tick after the last batch too; failed deletes never acknowledge completion.
+            return result.contents().isEmpty();
+        } catch (RuntimeException error) { throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, "Chưa thể xóa dữ liệu tệp"); }
     }
 }

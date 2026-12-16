@@ -1,0 +1,904 @@
+openapi: 3.0.3
+info:
+  title: Owner-private personal document library
+  version: 1.0.0
+  description: No course sharing, admin bypass or personal RAG enablement. Isolated
+    collections and private stream. Real worker is an external dependency; gates default
+    closed.
+paths:
+  /api/v1/personal-documents:
+    get:
+      summary: List own private documents in active selected tenant
+      security:
+      - sessionCookie: []
+      parameters:
+      - &id002
+        name: X-Tenant-Id
+        in: header
+        required: true
+        schema: &id001
+          type: string
+          pattern: ^[a-f0-9]{24}$
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 100
+      - name: courseId
+        in: query
+        schema: *id001
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalPage'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': &id004
+          description: VALIDATION_FAILED
+        '401': &id005
+          description: SESSION_INVALID
+        '403': &id006
+          description: ACCESS_DENIED / CSRF_INVALID / TENANT_ACCESS_DENIED
+        '404': &id007
+          description: RESOURCE_NOT_FOUND / DOCUMENT_SOURCE_MISSING; never reveal
+            another owner
+        '409': &id008
+          description: IDEMPOTENCY_CONFLICT / IDEMPOTENCY_KEY_RETIRED / UPLOAD_IN_PROGRESS
+            / SOURCE_NOT_READY / UPLOAD_CONFLICT
+        '413': &id009
+          description: DOCUMENT_FILE_TOO_LARGE
+        '415': &id010
+          description: DOCUMENT_FILE_INVALID
+        '503': &id011
+          description: DEPENDENCY_UNAVAILABLE / DOCUMENT_STORAGE_UNAVAILABLE; service
+            error is not logout
+    post:
+      summary: Reserve owner upload, store PDF/DOCX and commit private outbox; 202
+        is not processing completion
+      security:
+      - sessionCookie: []
+        csrf: []
+      parameters:
+      - *id002
+      - name: Origin
+        in: header
+        required: true
+        schema: &id003
+          type: string
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: *id003
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._:-]{1,128}$
+      responses:
+        '202':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalDocument'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                courseId: *id001
+      description: One file only, matching MIME and extension; PDF signature or bounded
+        DOCX ZIP/XML checks. Effective limit is min(MAX_UPLOAD_BYTES,20 MiB). Optional
+        course is a private label authorized for reading at upload, never a share.
+        Duplicate active upload may return 409; retry same key. Deleted keys are never
+        resurrected.
+  /api/v1/personal-documents/{id}:
+    get:
+      summary: Read own private metadata
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - &id012
+        name: id
+        in: path
+        required: true
+        schema: &id013
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalDocument'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+    delete:
+      summary: Revoke reads immediately and durably schedule cleanup; idempotent
+      security:
+      - sessionCookie: []
+        csrf: []
+      parameters:
+      - *id002
+      - *id012
+      - name: Origin
+        in: header
+        required: true
+        schema: *id003
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: *id003
+      responses:
+        '202':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalDeletion'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+        '200':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalDeletion'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+  /api/v1/personal-documents/{id}/processing:
+    get:
+      summary: Real private worker/dispatch status; unknown percent stays null
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id012
+      responses:
+        '200':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalProcessing'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+  /api/v1/personal-documents/{id}/deletion:
+    get:
+      summary: Owner-only tombstone/cleanup status; not document content
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id012
+      responses:
+        '200':
+          description: 'Owner-scoped result; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - successful
+                - data
+                - error
+                properties:
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    $ref: '#/components/schemas/PersonalDeletion'
+                  error:
+                    type: object
+                    nullable: true
+                    enum:
+                    - null
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+  /api/v1/personal-documents/{id}/content:
+    get:
+      summary: 'Authenticated original file: PDF inline, DOCX attachment; no public/presigned
+        URL'
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id002
+      - *id012
+      responses:
+        '200':
+          description: Private binary; no-store, nosniff and sandbox; identity and
+            tombstone rechecked
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                type: string
+                format: binary
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+  /internal/authorization/personal-documents:
+    post:
+      summary: Document-only no-course owner context; active membership, optional
+        course label reuses CourseService.canAccessCourse(course:read)
+      security:
+      - documentService: []
+        sessionCookie: []
+      parameters:
+      - name: X-CSRF-Token
+        in: header
+        required: false
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              properties:
+                tenantId: *id001
+                courseId: *id001
+      responses:
+        '200':
+          description: Trusted owner identity; csrfVerified must be true for browser
+            writes
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - successful
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  successful:
+                    type: boolean
+                    enum:
+                    - true
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - allowed
+                    - tenantId
+                    - userId
+                    - role
+                    - courseId
+                    - csrfVerified
+                    properties:
+                      allowed:
+                        type: boolean
+                        enum:
+                        - true
+                      tenantId: *id001
+                      userId: *id001
+                      role: *id003
+                      courseId:
+                        type: string
+                        pattern: ^[a-f0-9]{24}$
+                        nullable: true
+                      csrfVerified:
+                        type: boolean
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+  /internal/personal-documents/{id}/claim:
+    post:
+      summary: Private worker claim; dedicated credential and current owner/attempt/lease
+        fence
+      security:
+      - privateWorker: []
+      parameters:
+      - *id012
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              - ownerUserId
+              - attemptId
+              properties:
+                tenantId: *id001
+                ownerUserId: *id001
+                attemptId: *id013
+      responses:
+        '200':
+          description: Internal-only work/result; source key/lease never sent to browser
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - tenantId
+                    - ownerUserId
+                    - documentId
+                    - attemptId
+                    - generation
+                    - leaseToken
+                    - leaseSeconds
+                    - storageKey
+                    - artifactManifestKey
+                    - format
+                    - contentType
+                    properties:
+                      tenantId: &id014
+                        type: string
+                        pattern: ^[a-f0-9]{24}$
+                      ownerUserId: *id014
+                      documentId: &id015
+                        type: string
+                        format: uuid
+                      attemptId: *id015
+                      generation: *id015
+                      leaseToken:
+                        type: string
+                      leaseSeconds:
+                        type: integer
+                        enum:
+                        - 60
+                      storageKey:
+                        type: string
+                      artifactManifestKey:
+                        type: string
+                      format:
+                        type: string
+                        enum:
+                        - PDF
+                        - DOCX
+                      contentType:
+                        type: string
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+  /internal/personal-documents/{id}/events:
+    post:
+      summary: Private worker events; dedicated credential and current owner/attempt/lease
+        fence
+      security:
+      - privateWorker: []
+      parameters:
+      - *id012
+      - name: X-Worker-Lease
+        in: header
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              - ownerUserId
+              - attemptId
+              - type
+              properties:
+                tenantId: *id001
+                ownerUserId: *id001
+                attemptId: *id013
+                type:
+                  type: string
+                  enum:
+                  - HEARTBEAT
+                  - COMPLETED
+                  - FAILED
+                stage:
+                  type: string
+                  nullable: true
+                  enum:
+                  - processing
+                  - extracting
+                  - chunking
+                  - embedding
+                  - indexing
+                  - null
+                pageCount:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                chunkCount:
+                  type: integer
+                  minimum: 0
+                  nullable: true
+                failureCode:
+                  type: string
+                  nullable: true
+                artifactsCommitted:
+                  type: boolean
+                generation:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '200':
+          description: Internal-only work/result; source key/lease never sent to browser
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - code
+                - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - accepted
+                    - status
+                    properties:
+                      accepted:
+                        type: boolean
+                        enum:
+                        - true
+                      status:
+                        type: string
+                        enum:
+                        - PROCESSING
+                        - COMPLETED
+                        - FAILED
+        '400': *id004
+        '401': *id005
+        '403': *id006
+        '404': *id007
+        '409': *id008
+        '413': *id009
+        '415': *id010
+        '503': *id011
+      description: Completion requires current lease, artifactsCommitted, matching
+        generation, PDF pages>=1, DOCX pages may remain null, chunks>=0 and expected
+        manifest existence. Worker must stop writes when lease expires/deletion is
+        observed and own its private-generation cleanup. Late callbacks cannot restore
+        deleted metadata.
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+    documentService:
+      type: http
+      scheme: bearer
+    privateWorker:
+      type: http
+      scheme: bearer
+  schemas:
+    PersonalDocument:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - accessScope
+      - tenantId
+      - courseId
+      - fileName
+      - name
+      - byteSize
+      - pageCount
+      - chunkCount
+      - format
+      - contentType
+      - status
+      - uiStatus
+      - createdAt
+      - uploadedAt
+      - updatedAt
+      - error
+      properties:
+        id: *id013
+        accessScope:
+          type: string
+          enum:
+          - PERSONAL
+        tenantId: *id001
+        courseId:
+          type: string
+          pattern: ^[a-f0-9]{24}$
+          nullable: true
+        fileName: *id003
+        name: *id003
+        byteSize:
+          type: integer
+          minimum: 1
+        pageCount:
+          type: integer
+          nullable: true
+          minimum: 1
+        chunkCount:
+          type: integer
+          nullable: true
+          minimum: 0
+        format:
+          type: string
+          enum:
+          - PDF
+          - DOCX
+        contentType:
+          type: string
+          enum:
+          - application/pdf
+          - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+        status:
+          type: string
+          enum:
+          - UPLOADING
+          - FAILED_UPLOAD
+          - UPLOADED
+          - QUEUED
+          - PROCESSING
+          - COMPLETED
+          - FAILED
+        uiStatus:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+        createdAt: &id016
+          type: string
+          format: date-time
+          nullable: true
+        uploadedAt: *id016
+        updatedAt: *id016
+        error:
+          type: object
+          additionalProperties: false
+          required:
+          - reasonCode
+          - message
+          properties:
+            reasonCode: *id003
+            message: *id003
+          nullable: true
+    PersonalPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - total
+      - page
+      - pageSize
+      - totalPages
+      - hasNextPage
+      - hasPreviousPage
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PersonalDocument'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalPages:
+          type: integer
+          minimum: 0
+        hasNextPage:
+          type: boolean
+        hasPreviousPage:
+          type: boolean
+    PersonalProcessing:
+      type: object
+      additionalProperties: false
+      required:
+      - document
+      - stage
+      - progress
+      - processingAvailable
+      - reasonCode
+      - pollAfterSeconds
+      - queuedAt
+      - startedAt
+      - heartbeatAt
+      - finishedAt
+      - leaseUntil
+      - leaseExpired
+      - dispatch
+      properties:
+        document:
+          $ref: '#/components/schemas/PersonalDocument'
+        stage: *id003
+        progress:
+          type: number
+          nullable: true
+          enum:
+          - null
+        processingAvailable:
+          type: boolean
+        reasonCode:
+          type: string
+          nullable: true
+          enum:
+          - WORKER_NOT_READY
+          - null
+        pollAfterSeconds:
+          type: integer
+          enum:
+          - 0
+          - 5
+        queuedAt: *id016
+        startedAt: *id016
+        heartbeatAt: *id016
+        finishedAt: *id016
+        leaseUntil: *id016
+        leaseExpired:
+          type: boolean
+        dispatch:
+          type: object
+          additionalProperties: false
+          required:
+          - status
+          - failures
+          properties:
+            status: *id003
+            failures:
+              type: integer
+              minimum: 0
+          nullable: true
+    PersonalDeletion:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - status
+      - cleanupPending
+      - deletedAt
+      - cleanup
+      properties:
+        id: *id013
+        status:
+          type: string
+          enum:
+          - DELETING
+          - DELETED
+        cleanupPending:
+          type: boolean
+        deletedAt: *id016
+        cleanup:
+          type: object
+          additionalProperties: false
+          required:
+          - status
+          - failures
+          - nextRetryAt
+          properties:
+            status:
+              type: string
+              enum:
+              - PENDING
+              - BLOCKED
+              - DONE
+            failures:
+              type: integer
+              minimum: 0
+            nextRetryAt: *id016
+          nullable: true

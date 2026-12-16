@@ -35,10 +35,15 @@ INDEXES = {
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('messageId', ASCENDING)], "citation_owner_message"),
     ],
     "feedback": [
+        ([('tenantId', ASCENDING), ('reviewVisible', ASCENDING), ('reviewCourseId', ASCENDING), ('createdAt', DESCENDING), ('_id', DESCENDING)], "ops_review_page"),
         ([('tenantId', ASCENDING), ('messageId', ASCENDING), ('userId', ASCENDING)], "feedback_message_user", True),
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('conversationId', ASCENDING)], "feedback_conversation_owner"),
     ],
     "model_usage": [
+        ([('tenantId', ASCENDING), ('messageId', ASCENDING)], "usage_message", True),
+        ([('tenantId', ASCENDING), ('createdAt', ASCENDING)], "usage_tenant_window"),
+    ],
+    "inference_usage": [
         ([('tenantId', ASCENDING), ('requestId', ASCENDING)], "usage_request", True),
         (
             [
@@ -59,6 +64,11 @@ INDEXES = {
     "outbox_events": [([('eventId', ASCENDING)], "outbox_event", True)],
 }
 
+# Indexes from earlier bootstraps that conflict with current semantics.
+# usage_request was unique on a client-influenced request ID and was never
+# written by application code, so dropping it cannot lose data.
+LEGACY_INDEXES = {"model_usage": ["usage_request"]}
+
 
 async def ensure_indexes(db) -> None:
     for name, indexes in INDEXES.items():
@@ -69,6 +79,10 @@ async def ensure_indexes(db) -> None:
                 # A concurrent bootstrap may have created it.
                 pass
         collection = db[name]
+        existing = await collection.index_information()
+        for legacy in LEGACY_INDEXES.get(name, []):
+            if legacy in existing:
+                await collection.drop_index(legacy)
         for spec in indexes:
             keys, index_name, *options = spec
             unique = bool(options and options[0])
