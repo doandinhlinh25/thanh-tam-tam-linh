@@ -8,7 +8,8 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run build && node --test test/*.test.js && npm run test --workspaces --if-present && npm run test:platform && npm run test:auth-features && npm run test:actor-delegation",
+    "test": "npm run build && node --test test/*.test.js && npm run test --workspaces --if-present && npm run test:platform && npm run test:auth-features && npm run test:actor-delegation && npm run test:tenant-course",
+    "test:tenant-course": "node --import tsx --test --test-concurrency=1 services/tenant-service/test/public-tenant-course.test.ts && node --import tsx --test --test-concurrency=1 services/tenant-service/test/public-tenant-course.integration.test.ts && node --import tsx --test --test-concurrency=1 test/tenant-course.integration.ts",
     "test:actor-delegation": "tsx --test --test-concurrency=1 test/actor-delegation.integration.ts",
     "test:auth-features": "tsx --test --test-concurrency=1 services/auth-service/test/auth-features.test.ts services/auth-service/test/security.integration.test.ts test/auth-features.integration.ts",
     "test:platform": "tsx --test --test-concurrency=1 test/platform.integration.ts",
@@ -30,10 +31,16 @@
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
     "argon2": "^0.41.1",
-    "mongodb-memory-server": "^10.1.4",
-    "mongoose": "^8.13.0",
+    "mongodb-memory-server": "^12.0.0",
+    "mongoose": "^9.13.6",
+    "nodemon": "^3.1.14",
     "tsx": "^4.19.3",
     "typescript": "^5.0.0",
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "11.0.13"
+    }
   }
 }

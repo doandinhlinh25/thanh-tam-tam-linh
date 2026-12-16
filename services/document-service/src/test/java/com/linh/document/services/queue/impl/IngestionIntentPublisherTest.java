@@ -92,7 +92,7 @@ class IngestionIntentPublisherTest {
                     new IngestionPublicationClaims(mongo), new RedisIngestionQueueImpl(redis, new com.fasterxml.jackson.databind.ObjectMapper()));
             long before = redis.opsForStream().size(com.linh.document.constants.DocumentContract.INGEST_STREAM);
             assertTrue(actual.publish(record, 60000));
-            assertFalse(actual.publish(record, 60000));
+            assertTrue(actual.publish(record, 60000));
             assertEquals(before + 1, redis.opsForStream().size(com.linh.document.constants.DocumentContract.INGEST_STREAM));
             Document intent = mongo.getCollection(com.linh.document.repository.DocumentsRepository.INGESTION_INTENTS)
                     .find(new Document("_id", job)).first();

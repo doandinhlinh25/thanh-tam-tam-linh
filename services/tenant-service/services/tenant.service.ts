@@ -78,30 +78,26 @@ export class TenantService {
     if (!code) throw new ServiceError("Mã Tenant không hợp lệ!");
 
     return mongoose.connection.transaction(async (session) => {
-      const [tenant] = await Tenant.create(
-        [
-          {
-            name: data.name,
-            code,
-            domain: data.domain || null,
-            description: data.description || "",
-            logo: data.logo || null,
-            plan: data.plan || "free",
-            quota: {
-              maxUsers: data.quota?.maxUsers ?? 50,
-              maxStorageMB: data.quota?.maxStorageMB ?? 500,
-              maxCourses: data.quota?.maxCourses ?? 10,
-              maxDailyChats: data.quota?.maxDailyChats ?? 100
-            },
-            createdBy: data.createdBy,
-            search: slugify([data.name, code, data.domain || ""].join(" "), {
-              lower: true,
-              replacement: " "
-            })
-          }
-        ],
-        { session }
-      );
+      const tenant = new Tenant({
+        name: data.name,
+        code,
+        domain: data.domain || null,
+        description: data.description || "",
+        logo: data.logo || null,
+        plan: data.plan || "free",
+        quota: {
+          maxUsers: data.quota?.maxUsers ?? 50,
+          maxStorageMB: data.quota?.maxStorageMB ?? 500,
+          maxCourses: data.quota?.maxCourses ?? 10,
+          maxDailyChats: data.quota?.maxDailyChats ?? 100
+        },
+        createdBy: data.createdBy,
+        search: slugify([data.name, code, data.domain || ""].join(" "), {
+          lower: true,
+          replacement: " "
+        })
+      });
+      await tenant.save({ session });
       await TenantMembership.create(
         [{ tenantId: tenant._id, userId: ownerId, role: "tenant_owner", status: "active" }],
         { session }

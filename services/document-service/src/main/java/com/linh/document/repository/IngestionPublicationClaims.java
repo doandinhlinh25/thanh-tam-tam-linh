@@ -177,6 +177,25 @@ public class IngestionPublicationClaims {
                 .withReadConcern(ReadConcern.MAJORITY).find(filter).first() != null;
     }
 
+    /**
+     * Xác minh publication identity đã được xác nhận bền vững để hỗ trợ upload idempotency sau restart.
+     * @param jobId logical publication identity
+     * @param tenantId tenant sở hữu
+     * @param documentId document sở hữu
+     * @param version phiên bản document
+     * @return true nếu durable intent đã xác nhận cho đúng business identity
+     */
+    public boolean isConfirmed(String jobId, String tenantId, String documentId, int version) {
+        if (jobId == null || jobId.isBlank() || tenantId == null || tenantId.isBlank()
+                || documentId == null || documentId.isBlank() || version <= 0) {
+            throw new IllegalArgumentException("Invalid publication identity");
+        }
+        Document filter = new Document("_id", jobId).append("jobId", jobId).append("tenantId", tenantId)
+                .append("documentId", documentId).append("documentVersion", version).append("state", "CONFIRMED");
+        return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS)
+                .withReadConcern(ReadConcern.MAJORITY).find(filter).first() != null;
+    }
+
     private boolean valid(String job, String tenant, String document, int version, String token, long lease) {
         return job != null && !job.isBlank() && tenant != null && !tenant.isBlank()
                 && document != null && !document.isBlank() && version > 0

@@ -1269,3 +1269,54 @@ body:has(.real-auth-page) { min-width: 0; }
 .real-auth-card .auth-submit { width: 100%; min-height: 44px; font-size: 14px; }
 .real-auth-card .auth-field > label { font-size: 14px; }
 .real-auth-card .auth-field > input { min-height: 44px; font-size: 16px; }
+.live-workspace { min-height: 100vh; background: var(--page-bg, #f7f8fc); color: #253047; }
+.live-header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 20px max(20px, calc((100vw - 1280px) / 2)); background: #fff; border-bottom: 1px solid #e3e7ef; }
+.live-header > span { flex: 1; overflow-wrap: anywhere; }
+.live-header .auth-submit { width: auto; margin: 0; padding: 10px 18px; }
+.live-header a, .live-tabs a { color: #5140ae; text-decoration: none; }
+.live-header a:hover, .live-tabs a:hover { text-decoration: underline; }
+.live-main { max-width: 1280px; margin: auto; padding: 28px 20px 48px; }
+.live-scope { padding: 20px; margin-bottom: 20px; display: grid; gap: 12px; }
+.live-scope > label:first-child { font-weight: 600; }
+.live-scope .select-field { width: min(100%, 640px); }
+.live-tabs { display: flex; gap: 12px; margin: 24px 0; }
+.live-tabs a { padding: 12px 18px; border-radius: 8px; }
+.live-tabs a[aria-current="page"] { color: #fff; background: #6150b9; font-weight: 600; }
+.live-metrics { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); padding: 20px; margin: 0; }
+.live-metrics dt { font-size: 13px; color: #59647a; margin-bottom: 8px; }
+.live-metrics dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.live-recent-documents { list-style: none; padding: 0 20px 16px; margin: 0; }
+.live-recent-documents li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid #e3e7ef; }
+.live-recent-documents li > .button { margin-right: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.live-recent-documents li > span:last-child { color: #59647a; font-size: 13px; }
+.live-filters { display: flex; gap: 12px; flex-wrap: wrap; }
+.live-workspace .table-scroll { position: relative; }
+.live-search { display: flex; gap: 8px; flex: 1; min-width: min(100%, 320px); }
+.live-search .search-field { flex: 1; min-width: 0; }
+.live-read-error { padding: 20px; display: grid; justify-items: start; gap: 12px; }
+.live-read-error p { margin: 0; }
+.live-notice { padding: 16px; border-radius: 8px; background: #fff3d5; color: #624308; }
+.live-loading { padding: 20px; }
+.live-workspace :is(.page-description, .stat-label, .muted-copy, .data-table th, .document-name-cell span, .pagination > span, .empty-state p),
+.live-detail :is(.muted-copy, .detail-title-row p) { color: var(--muted); }
+.live-workspace :is(.document-name-cell strong, .document-name-cell span, .pagination > span) { font-size: 12px; }
+.live-workspace .search-field input::placeholder { color: var(--muted); opacity: 1; }
+.live-detail .detail-title-row p { font-size: 12px; }
+:is(.live-workspace, .live-detail) .status-pending { color: #535f77; }
+:is(.live-workspace, .live-detail) .status-processing { color: #865315; }
+:is(.live-workspace, .live-detail) .status-completed { color: #1c6a4d; }
+:is(.live-workspace, .live-detail) .status-failed { color: #9f3f49; }
+.live-workspace .panel > .muted-copy { padding: 0 20px 20px; }
+.live-workspace .stat-value-row > strong { overflow-wrap: anywhere; }
+.live-detail h3, .live-workspace .document-name-cell strong { overflow-wrap: anywhere; }
+.live-detail .extracted-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-workspace :focus-visible, .live-detail :focus-visible { outline: 3px solid #6150b9; outline-offset: 3px; }
+@media (max-width: 640px) {
+  .live-header { padding: 16px; gap: 14px; }
+  .live-header > span { flex-basis: calc(100% - 140px); }
+  .live-main { padding: 20px 12px; }
+  .live-filters > *, .live-search { width: 100%; }
+  .live-recent-documents li { flex-wrap: wrap; }
+  .live-recent-documents li > .button { flex-basis: 100%; }
+  .live-workspace .pagination { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+}

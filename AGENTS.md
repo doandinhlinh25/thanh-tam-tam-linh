@@ -2,11 +2,24 @@
 
 - This repository currently implements a Node/TypeScript service skeleton and shared packages. `apps/web/` is empty. Read [frontend discovery](docs/engineering/frontend-skill-discovery.md) for verified versus planned capabilities, then inspect the live tree before work.
 - For a new frontend feature, integration, or substantial change, use [frontend-feature-workflow](.agents/skills/frontend-feature-workflow/SKILL.md) in its `Scout → BA → Analyze → Plan → Cook → Test` order. Invoke the specialist skills selected during Plan by opening and following their `SKILL.md` files. Use [frontend-git-flow](.agents/skills/frontend-git-flow/SKILL.md) for substantial work's branch preflight.
-- Preserve tracked and untracked user work. Do not assume the cached `origin/main` is current when the remote cannot be reached. Do not automatically commit, push, merge, or open a PR.
+- Preserve tracked and untracked user work. Fetch `origin/main` before preparing integration; if network access is unavailable, continue local COOK/TEST/REVIEW/COMMIT on a verified baseline and defer remote integration. Never assume a cached ref is current.
 - Treat handbook endpoint examples and React/Vite/TypeScript as plans until code and contracts verify them. `contracts/openapi/common.yaml` currently has no API paths. Do not invent endpoint or LMS/streaming support.
 - Root `npm run build`, `npm run typecheck`, and `npm test` cover Node workspaces, not a frontend. Discover `apps/web` commands after it is scaffolded, and report checks that could not run.
-- For other non-trivial work (backend, infrastructure, bug fixes, refactors, investigations), use the stage skills `scout → brainstorm → plan → cook → test → review` described in the [workflow guide](docs/workflow/README.md). Run one stage per user request and do not start the next stage without the user's go-ahead. `cook` requires an approved plan.
+- For other non-trivial work (backend, infrastructure, bug fixes, refactors, investigations), use the stage skills `scout → brainstorm → plan → cook → test → review` described in the [workflow guide](docs/workflow/README.md). Continue automatically through the stages authorized by the request; retain every mandatory quality gate. `cook` requires an approved plan, and a fully specified, explicitly authorized execution request may serve as that plan.
 - The [skill index](.agents/skills/README.md) maps tasks to project skills and explains Codex discovery. Existing coding conventions under `docs/development/` govern Node services.
+
+
+## One Feature — One Commit
+
+This policy applies to subsequent work across project branches, worktrees, Platform, DATA, Model AI, Retrieval, and participating agents. Implement, verify, and locally commit each independent feature separately without waiting for the entire task to finish. A local commit is not independent review or acceptance.
+
+For each feature, define its scope and inspect Git status and baseline; implement it with appropriate tests; run targeted tests and applicable regression; review the diff and approved whitelist; scan for secrets and run `git diff --check`; stage only the relevant files or hunks; then create the local commit and record its evidence before proceeding to the next feature. Existing task-specific mandatory checks remain in force. Do not stage other people's work, use uncontrolled `git add .`, create empty commits, or commit credentials, secrets, database dumps, build artifacts, or sandbox volumes.
+
+Each commit must contain one coherent business or technical change. Its directly related source, tests, and documentation may be committed together; do not split mechanically by file. Closely dependent changes that cannot safely be separated may use one atomic commit with the reason recorded. Use the message format `type(scope): short description`, accurately describing the change.
+
+After each commit, record the feature, branch, commit and parent SHAs, changed files, test PASS/FAIL/ERROR/SKIP, affected scope, remaining limitations, and acceptance status. The user's standing GLOBAL EXECUTION authorization permits each eligible completed feature to be integrated into `main` and pushed non-force without requesting authorization again. Before each push, fetch the latest `origin/main`, isolate only that feature and verified dependencies, run mandatory targeted/regression checks, complete the required independent review and security checks, and verify the remote commit and CI. If branch protection requires a PR, follow that process; never bypass protection. This authorization does not permit pushing partial work, unrelated changes, or the whole integration branch mechanically, rewriting history, or self-acceptance of D03.
+
+For D03, preserve existing checkpoints and any in-progress merge trial. Do not create a partial merge commit to split features. Resolve or safely isolate integration conflicts before ending the merge; if trial implementation must be separated, preserve the complete snapshot and use a safe separate integration path. Once the integration baseline is consistent, commit each independent D03 feature under this policy.
 
 ## Workspace, Repository, Worktree, Backup and Cleanup Governance
 

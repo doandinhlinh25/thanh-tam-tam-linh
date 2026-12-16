@@ -1,5 +1,6 @@
 local cjson = require "cjson.safe"
 local http = require "resty.http"
+local upload = require "kong.plugins.opa-authorizer.upload"
 
 local HTTP_STATUS_OK_MAXIMUM = 299
 local HTTP_STATUS_OK_MINIMUM = 200
@@ -72,6 +73,7 @@ local function is_successful_response(status)
 end
 
 function OpaAuthorizer:access(config)
+  if config.upload_lookup then return upload.access(config) end
   local request_body, encode_error = cjson.encode(opa_input(config))
   local http_client = http.new()
   local response
@@ -128,6 +130,10 @@ function OpaAuthorizer:access(config)
   end
 
   return exit_with_error(denied_status, denied_message)
+end
+
+function OpaAuthorizer:header_filter(config)
+  if config.upload_lookup then upload.header_filter() end
 end
 
 return OpaAuthorizer

@@ -13,6 +13,9 @@ import org.springframework.stereotype.Service;
 /** Xử lý PDF sau reservation đã được cấp, không thực hiện ACK. */
 @Service
 public class DocumentExtractionProcessor {
+    private static final int HTTP_REQUEST_TIMEOUT = 408;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
     private final DocumentsRepository documents;
     private final ExtractionReservationService reservations;
     private final IDocumentObjectStore storage;
@@ -62,12 +65,23 @@ public class DocumentExtractionProcessor {
         if (document.documentVersion() != version || !"PROCESSING".equals(document.status())) return false;
         byte[] content;
         try { content = storage.get(document.storageKey(), document.byteSize(), maxBytes); }
-        catch (RuntimeException error) { record(attempt, "STORAGE_UNRESOLVED", error); throw error; }
+        catch (RuntimeException error) {
+            String reason = transientStorageFailure(error)
+                    ? "STORAGE_CONNECTION_UNAVAILABLE" : "STORAGE_UNRESOLVED";
+            boolean decided = false;
+            if ("STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) {
+                try { decided = reservations.decideStorageConnectionRetry(attempt); }
+                catch (RuntimeException decisionError) { error.addSuppressed(decisionError); }
+                if (!decided) terminal(attempt, "RETRY_EXHAUSTED", error);
+            }
+            if (!decided && !"STORAGE_CONNECTION_UNAVAILABLE".equals(reason)) record(attempt, reason, error);
+            throw error;
+        }
         try {
             String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
             if (!checksum.equalsIgnoreCase(document.checksumSha256())) {
                 IllegalStateException error = new IllegalStateException("Stored PDF checksum mismatch");
-                record(attempt, "CHECKSUM_MISMATCH", error);
+                terminal(attempt, "CHECKSUM_MISMATCH", error);
                 throw error;
             }
         } catch (NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
@@ -76,7 +90,7 @@ public class DocumentExtractionProcessor {
         catch (com.linh.document.services.extraction.PdfExtractionException error) {
             String reason = com.linh.document.services.extraction.PdfExtractionException.PDF_INVALID.equals(error.errorCode())
                     ? "PDF_INVALID" : "PDF_NO_TEXT";
-            record(attempt, reason, error);
+            terminal(attempt, reason, error);
             throw error;
         }
         try {
@@ -84,6 +98,13 @@ public class DocumentExtractionProcessor {
             commits.commitSourceBound(tenant, documentId, version, jobId, token, owner, fence, pages);
         }
         catch (RuntimeException error) {
+            if (hasUnknownCommit(error)) {
+                try {
+                    var outcome = commits.reconcileCommitted(tenant, documentId, version, jobId, token, owner, fence);
+                    if (outcome == ExtractionCommitService.CommitResolution.COMMITTED_ELIGIBLE) return true;
+                    if (outcome == ExtractionCommitService.CommitResolution.COMMITTED_INELIGIBLE) return false;
+                } catch (RuntimeException reconciliationError) { error.addSuppressed(reconciliationError); }
+            }
             record(attempt, hasUnknownCommit(error) ? "COMMIT_OUTCOME_UNKNOWN" : "COMMIT_UNRESOLVED", error);
             throw error;
         }
@@ -135,10 +156,34 @@ public class DocumentExtractionProcessor {
         catch (RuntimeException auditError) { error.addSuppressed(auditError); }
     }
 
+    private void terminal(Document attempt, String reason, RuntimeException error) {
+        try {
+            if (!reservations.decideTerminalExtractionFailure(attempt, reason)) record(attempt, reason, error);
+        } catch (RuntimeException decisionError) {
+            error.addSuppressed(decisionError);
+            record(attempt, reason, error);
+        }
+    }
+
     private boolean hasUnknownCommit(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             if (current instanceof com.mongodb.MongoException mongoError
                     && mongoError.hasErrorLabel("UnknownTransactionCommitResult")) return true;
+        }
+        return false;
+    }
+
+    private boolean transientStorageFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.ConnectException || current instanceof java.net.SocketException
+                    || current instanceof java.net.SocketTimeoutException || current instanceof java.net.UnknownHostException
+                    || current instanceof java.net.NoRouteToHostException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
+            if (current instanceof software.amazon.awssdk.services.s3.model.S3Exception serviceError) {
+                int status = serviceError.statusCode();
+                if (status == HTTP_REQUEST_TIMEOUT || status == HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR) return true;
+            }
         }
         return false;
     }

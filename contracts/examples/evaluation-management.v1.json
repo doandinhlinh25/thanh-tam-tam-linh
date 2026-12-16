@@ -1,0 +1,33 @@
+{
+  "createSet": {
+    "name": "Đánh giá môn học",
+    "courseId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "questions": [
+      {
+        "question": "Hạn nộp bài?",
+        "referenceAnswer": "Trước ngày 15 tháng 12.",
+        "evidence": "Quy định.pdf trang 2",
+        "answerable": true,
+        "expectedSources": [
+          {
+            "documentId": "document-uuid",
+            "chunkId": "chunk-1"
+          }
+        ]
+      }
+    ]
+  },
+  "startRun": {
+    "setRevision": 1
+  },
+  "advanceRun": {
+    "expectedIndex": 0
+  },
+  "unknownMetrics": {
+    "recall": null,
+    "answerQuality": null,
+    "citationAccuracy": null,
+    "refusalAccuracy": null
+  },
+  "execution": "Repeat authenticated POST /evaluation-runs/{id}/advance with data.nextIndex until terminal; never persist browser credentials. GET does not drive a job."
+}

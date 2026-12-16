@@ -19,12 +19,123 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.constants.DocumentContract;
+import com.linh.document.entity.Documents;
+import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.services.extraction.impl.ExtractionReservationService;
 import com.linh.document.utils.IngestionJobIds;
 
 /** Kiểm tra worker reservation bằng MongoDB và Redis sandbox độc lập. */
 class RedisExtractionWorkerTest {
+    private String pendingRecord(String group, String owner, String payload) {
+        String stream = DocumentContract.INGEST_STREAM;
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        String message = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+        var delivered = redis.<String, String>opsForStream().read(
+                org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(1),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()));
+        assertNotNull(delivered);
+        assertEquals(message, delivered.get(0).getId().getValue());
+        return message;
+    }
+
+    @Test void pendingRecoveryReclaimsOnlyExpiredUnpreparedReservation() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "expired-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        assertTrue(worker.reserveMessage(stream, group, message, payload, owner, reservation).isPresent());
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var expired = new java.util.Date(0);
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", expired).append("nextEligibleAt", expired)));
+        Thread.sleep(1100L);
+        recovery.scan();
+        Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(2, ledger.getInteger("attemptCount"));
+        assertEquals(2L, ledger.getLong("fencingToken"));
+        assertNotEquals(reservation, ledger.getString("reservationId"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void expiredUnpreparedDecisionFencesOnceAndPreservesBudget() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "fence-expired-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        Document active = worker.reserveMessage(stream, group, message, payload, owner, reservation).orElseThrow();
+        var service = new ExtractionReservationService(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertFalse(service.recoverExpiredUnprepared(active), "A live lease cannot be fenced");
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job),
+                new Document("$set", new Document("leaseUntil", new java.util.Date(0)).append("nextEligibleAt", new java.util.Date(0))));
+        assertTrue(service.recoverExpiredUnprepared(active));
+        assertFalse(service.recoverExpiredUnprepared(active), "A stale worker cannot decide twice");
+        Document ledger = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals("RETRY_WAIT", ledger.getString("state"));
+        assertEquals("WORKER_LEASE_EXPIRED", ledger.getString("retryFailureReason"));
+        assertEquals(1, ledger.getInteger("attemptCount"));
+        assertEquals(1L, ledger.getLong("fencingToken"));
+        assertNotEquals(ExtractionReservationService.ReservationResolution.CURRENT,
+                service.reconcile("t", id, 1, job, owner, reservation));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @Test void pendingRecoveryRetriesInitialDeliveryAfterDocumentBecomesQueued() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "initial-race-" + UUID.randomUUID();
+        String owner = "owner-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        String payload = event("t", id, 1);
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "UPLOADED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "UPLOADED")));
+        String message = pendingRecord(group, owner, payload);
+        String reservation = worker.reservationIdentity(stream, group, message, payload, owner);
+        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(stream, group, message, payload, owner, reservation));
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        Thread.sleep(1100L);
+        recovery.scan();
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+    }
+
+    @org.junit.jupiter.api.BeforeAll
+    static void startNativeMinio() throws Exception {
+        NativeMinioFixture.start();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopNativeMinio() throws Exception {
+        NativeMinioFixture.stop();
+    }
+
     private static SimpleMongoClientDatabaseFactory mongoFactory;
     private static MongoTemplate mongo;
     private static LettuceConnectionFactory redisFactory;
@@ -73,6 +184,125 @@ class RedisExtractionWorkerTest {
                 "jobId", IngestionJobIds.forIdentity(id, version)));
     }
 
+    @Test void listenerReservesThePreparedAttemptIdentityWithoutAck() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String attempt = "prepared-" + id;
+        String group = "prepared-group-" + UUID.randomUUID();
+        String owner = "worker-" + UUID.randomUUID();
+        String stream = DocumentContract.INGEST_STREAM;
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "FAILED")));
+        mongo.getCollection("extraction_publication_intents").insertOne(new Document("_id", job).append("tenantId", "t")
+                .append("documentId", id).append("documentVersion", 1).append("state", "CONFIRMED"));
+        var prepared = new com.linh.document.services.extraction.impl.PreparedAttemptService(mongo,
+                new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        assertTrue(prepared.prepare("t", id, 1, job, attempt, "actor", "key"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "QUEUED")));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job), new Document("$set", new Document("status", "QUEUED")));
+        // Explicit fixture confirmation; this listener test does not exercise the Redis publisher.
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", job),
+                new Document("$set", new Document("retryPublicationState", "CONFIRMED").append("retryPublicationId", attempt)));
+        String payload = MAPPER.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 2,
+                "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
+        redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", "bootstrap")));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        var executor = Executors.newSingleThreadExecutor();
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var options = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .executor(executor).errorHandler(error -> failure.compareAndSet(null, error))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var container = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, options);
+        var listener = new RedisExtractionStreamListener(worker, group, owner);
+        CountDownLatch delivered = new CountDownLatch(1);
+        container.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    if (!payload.equals(message.getValue().get("payload"))) return;
+                    try { listener.onMessage(message); }
+                    catch (Throwable error) { failure.set(error); }
+                    finally { delivered.countDown(); }
+                });
+        try {
+            container.start();
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload)));
+            assertTrue(delivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+            assertEquals(attempt, ledger.getString("reservationId"));
+            assertEquals(1, ledger.getInteger("attemptCount"));
+            assertEquals(1L, ledger.getLong("fencingToken"));
+            assertEquals("PROCESSING", mongo.getCollection("ingestion_attempts").find(new Document("_id", attempt)).first().getString("status"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally {
+            container.stop();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "listener task did not stop");
+        }
+        assertNull(failure.get(), "listener reported an error before shutdown completed");
+        String nextId = fixture();
+        String nextJob = IngestionJobIds.forIdentity(nextId, 1);
+        String nextOwner = owner;
+        var restartedExecutor = Executors.newFixedThreadPool(2);
+        var restartedOptions = org.springframework.data.redis.stream.StreamMessageListenerContainer
+                .StreamMessageListenerContainerOptions.builder().pollTimeout(java.time.Duration.ofMillis(100))
+                .executor(restartedExecutor).errorHandler(error -> failure.compareAndSet(null, error))
+                .serializer(new org.springframework.data.redis.serializer.StringRedisSerializer()).build();
+        var restarted = org.springframework.data.redis.stream.StreamMessageListenerContainer.create(redisFactory, restartedOptions);
+        var restartedListener = new RedisExtractionStreamListener(worker, group, nextOwner);
+        String nextPayload = event("t", nextId, 1);
+        CountDownLatch nextDelivered = new CountDownLatch(1);
+        CountDownLatch pendingRedelivered = new CountDownLatch(1);
+        restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()), message -> {
+                    if (!nextPayload.equals(message.getValue().get("payload"))) return;
+                    try { restartedListener.onMessage(message); }
+                    catch (Throwable error) { failure.compareAndSet(null, error); }
+                    finally { nextDelivered.countDown(); }
+                });
+        restarted.receive(org.springframework.data.redis.connection.stream.Consumer.from(group, nextOwner),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.from("0-0")), message -> {
+                    if (!payload.equals(message.getValue().get("payload"))) return;
+                    try { restartedListener.onMessage(message); }
+                    catch (Throwable error) { failure.compareAndSet(null, error); }
+                    finally { pendingRedelivered.countDown(); }
+                });
+        try {
+            restarted.start();
+            assertTrue(pendingRedelivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+            redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", nextPayload)));
+            assertTrue(nextDelivered.await(20, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first().getInteger("attemptCount"));
+            assertEquals(1, mongo.getCollection("extraction_message_attempts").find(new Document("_id", nextJob)).first().getInteger("attemptCount"));
+            assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+        } finally {
+            restarted.stop();
+            restartedExecutor.shutdown();
+            assertTrue(restartedExecutor.awaitTermination(10, TimeUnit.SECONDS), "restarted listener task did not stop");
+        }
+        assertNull(failure.get(), "restarted listener reported an error before shutdown completed");
+    }
+
+    @Test void unpreparedVersionTwoCannotReserve() throws Exception {
+        String id = fixture();
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String attempt = "forged-" + id;
+        String payload = MAPPER.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 2,
+                "tenantId", "t", "documentId", id, "documentVersion", 1, "jobId", job, "attemptId", attempt));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, "g-" + id, "1-0", payload, "worker", attempt).isEmpty());
+        Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
+        assertEquals(0, ledger.getInteger("attemptCount"));
+        assertEquals(0L, ledger.getLong("fencingToken"));
+        assertEquals(0, mongo.getCollection("ingestion_attempts").countDocuments(new Document("jobId", job)));
+    }
+
     @Test void listenerReadsRedisGroupAndKeepsMessagePendingWithoutAck() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
@@ -109,9 +339,9 @@ class RedisExtractionWorkerTest {
     }
 
     @Test void listenerExtractsSyntheticPdfFromIsolatedS3AndDoesNotRepeat() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
@@ -228,9 +458,9 @@ class RedisExtractionWorkerTest {
     }
 
     @Test void missingS3ObjectCanRecoverSameReservationWithoutSpendingAttempt() throws Exception {
-        String endpoint = System.getenv("D03_S3_TEST_ENDPOINT");
-        String access = System.getenv("D03_S3_TEST_ACCESS");
-        String secret = System.getenv("D03_S3_TEST_SECRET");
+        String endpoint = NativeMinioFixture.endpoint();
+        String access = NativeMinioFixture.access();
+        String secret = NativeMinioFixture.secret();
         Assumptions.assumeTrue(endpoint != null && access != null && secret != null, "dedicated S3 fixture required");
         assertEquals("127.0.0.1", URI.create(endpoint).getHost());
         var s3 = software.amazon.awssdk.services.s3.S3Client.builder().endpointOverride(URI.create(endpoint))
@@ -321,8 +551,10 @@ class RedisExtractionWorkerTest {
             assertThrows(IllegalStateException.class, () -> processor.process(badReservation));
             Document badAudit = mongo.getCollection("extraction_message_audit")
                     .find(new Document("_id", badReservation.get("reservationSource", Document.class))).first();
-            assertTrue(badAudit.getList("unresolvedReasons", String.class).contains("CHECKSUM_MISMATCH"));
-            assertEquals("OBSERVED", badAudit.getString("decision"));
+            assertEquals("TERMINAL", badAudit.getString("decision"));
+            assertEquals("CHECKSUM_MISMATCH", badAudit.get("terminalDecision", Document.class).getString("reason"));
+            assertEquals("FAILED", mongo.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", IngestionJobIds.forIdentity(badId, 1))).first().getString("state"));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", badId)));
             String invalidId = UUID.randomUUID().toString();
             String invalidTenant = "tenant-" + UUID.randomUUID();
@@ -339,8 +571,10 @@ class RedisExtractionWorkerTest {
             assertThrows(com.linh.document.services.extraction.PdfExtractionException.class, () -> processor.process(invalidReservation));
             Document invalidAudit = mongo.getCollection("extraction_message_audit")
                     .find(new Document("_id", invalidReservation.get("reservationSource", Document.class))).first();
-            assertTrue(invalidAudit.getList("unresolvedReasons", String.class).contains("PDF_INVALID"));
-            assertEquals("OBSERVED", invalidAudit.getString("decision"));
+            assertEquals("TERMINAL", invalidAudit.getString("decision"));
+            assertEquals("PDF_INVALID", invalidAudit.get("terminalDecision", Document.class).getString("reason"));
+            assertEquals("FAILED", mongo.getCollection("extraction_message_attempts")
+                    .find(new Document("_id", IngestionJobIds.forIdentity(invalidId, 1))).first().getString("state"));
             assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", invalidId)));
         } finally { s3.close(); }
     }
@@ -431,7 +665,7 @@ class RedisExtractionWorkerTest {
         assertEquals(0, mongo.getCollection("extraction_message_attempts").countDocuments(new Document("_id", job)));
     }
 
-    @Test void documentClassificationsUseAuthoritativeMetadataWithoutTerminalDecision() throws Exception {
+    @Test void documentClassificationsCreateOnlyVerifiedStaleAndDeletedSkipDecisions() throws Exception {
         String id = fixture();
         String job = IngestionJobIds.forIdentity(id, 1);
         String group = "classify-" + UUID.randomUUID();
@@ -441,26 +675,50 @@ class RedisExtractionWorkerTest {
         assertEquals("TENANT_MISMATCH", audit.getString("classification"));
         assertEquals("VERIFIED", audit.getString("verification"));
         assertEquals("OBSERVED", audit.getString("decision"));
+        Document quarantine = audit.get("quarantinePublication", Document.class);
+        assertNotNull(quarantine);
+        assertEquals("PENDING", quarantine.getString("state"));
+        assertEquals("TENANT_MISMATCH", quarantine.getString("reason"));
+        String quarantineIdentity = quarantine.getString("identity");
+        assertNotNull(quarantineIdentity);
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "1-0",
+                event("other", id, 1), "w", "wrong").isEmpty());
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals(quarantineIdentity, audit.get("quarantinePublication", Document.class).getString("identity"));
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .countDocuments(new Document("tenantId", "other").append("documentId", id)));
         assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM, group, "6-0", event("t", id, 2), "w", "future").isEmpty());
         auditId.put("messageId", "6-0");
         audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
         assertEquals("FUTURE_DOCUMENT_VERSION", audit.getString("classification"));
         assertEquals("UNVERIFIED", audit.getString("verification"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 2)));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                group, "2-0", event("t", id, 1), "w", "stale"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "2-0", event("t", id, 1), "w", "stale").isEmpty());
         auditId.put("messageId", "2-0");
-        assertEquals("STALE_DOCUMENT_VERSION", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("STALE_DOCUMENT_VERSION", audit.getString("classification"));
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("STALE_DOCUMENT_VERSION", audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("SKIPPED", audit.get("terminalDecision", Document.class).getString("outcome"));
+        assertEquals(2, mongo.getCollection("documents").find(new Document("_id", id)).first().getInteger("documentVersion"));
+        assertFalse(mongo.getCollection("documents").find(new Document("_id", id)).first().containsKey("_d03LifecycleDecisionGuard"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                group, "3-0", event("t", id, 1), "w", "deleted"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                group, "3-0", event("t", id, 1), "w", "deleted").isEmpty());
         auditId.put("messageId", "3-0");
-        assertEquals("DOCUMENT_DELETED", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        audit = mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first();
+        assertEquals("DOCUMENT_DELETED", audit.getString("classification"));
+        assertEquals("TERMINAL", audit.getString("decision"));
+        assertEquals("DOCUMENT_DELETED", audit.get("terminalDecision", Document.class).getString("reason"));
+        assertEquals("SKIPPED", audit.get("terminalDecision", Document.class).getString("outcome"));
+        assertFalse(mongo.getCollection("documents").find(new Document("_id", id)).first().containsKey("_d03LifecycleDecisionGuard"));
         mongo.getCollection("documents").updateOne(new Document("_id", id), new Document("$set", new Document("status", "DELETING")));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 group, "4-0", event("t", id, 1), "w", "deleting"));
         auditId.put("messageId", "4-0");
         assertEquals("DOCUMENT_DELETING", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("classification"));
+        assertEquals("OBSERVED", mongo.getCollection("extraction_message_audit").find(new Document("_id", auditId)).first().getString("decision"));
         mongo.getCollection("documents").deleteOne(new Document("_id", id));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 group, "5-0", event("t", id, 1), "w", "missing"));
@@ -626,12 +884,12 @@ class RedisExtractionWorkerTest {
                 "worker", "future").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 2)));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g-" + UUID.randomUUID(), "8-0", event("t", id, 1), "worker", "stale"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                "g-" + UUID.randomUUID(), "8-0", event("t", id, 1), "worker", "stale").isEmpty());
         mongo.getCollection("documents").updateOne(new Document("_id", id),
                 new Document("$set", new Document("documentVersion", 1).append("status", "DELETED")));
-        assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
-                "g-" + UUID.randomUUID(), "9-0", event("t", id, 1), "worker", "deleted"));
+        assertTrue(worker.reserveMessage(DocumentContract.INGEST_STREAM,
+                "g-" + UUID.randomUUID(), "9-0", event("t", id, 1), "worker", "deleted").isEmpty());
         mongo.getCollection("documents").deleteOne(new Document("_id", id));
         assertThrows(IllegalStateException.class, () -> worker.reserveMessage(DocumentContract.INGEST_STREAM,
                 "g-" + UUID.randomUUID(), "10-0", event("t", id, 1), "worker", "missing"));
@@ -654,5 +912,153 @@ class RedisExtractionWorkerTest {
         Document ledger = mongo.getCollection("extraction_message_attempts").find(new Document("_id", job)).first();
         assertEquals(0, ledger.getInteger("attemptCount"));
         assertEquals(0L, ledger.getLong("fencingToken"));
+    }
+
+    @Test void futurePendingDoesNotBlockAnEligibleMessageAndRecoversOnlyAfterVersionCatchesUp() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String tenant = "future-" + id;
+        String job = IngestionJobIds.forIdentity(id, 2);
+        String next = fixture();
+        String group = "future-group-" + id;
+        String owner = "future-worker-" + id;
+        String stream = DocumentContract.INGEST_STREAM;
+        var documents = new DocumentsRepository(mongo, new TransactionTemplate(new MongoTransactionManager(mongoFactory)));
+        Documents registered = documents.createIfAbsent(new Documents(id, tenant, "course", "uploader", id,
+                "synthetic.pdf", 16, "a".repeat(64), tenant + "/" + id + ".pdf", "COURSE", "UPLOADED", 2,
+                null, null, null, null));
+        documents.markQueued(registered);
+        // Simulate a source event ahead of the currently visible document version.
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("documentVersion", 1)));
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        String payload = event(tenant, id, 2);
+        String futureMessage = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+        String nextPayload = event("t", next, 1);
+        String nextMessage = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", nextPayload))).getValue();
+        var delivered = redis.<String, String>opsForStream().read(
+                org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(2),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()));
+        assertEquals(2, delivered.size());
+        assertThrows(IllegalStateException.class,
+                () -> worker.reserveMessage(stream, group, futureMessage, payload, owner, "future-" + id));
+        assertEquals("FUTURE_DOCUMENT_VERSION", mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", new Document("stream", stream).append("group", group)
+                        .append("messageId", futureMessage))).first().getString("classification"));
+        Document nextDocument = mongo.getCollection(DocumentsRepository.DOCUMENTS).find(new Document("_id", next)).first();
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).deleteOne(new Document("_id", next));
+        assertThrows(IllegalStateException.class,
+                () -> worker.reserveMessage(stream, group, nextMessage, nextPayload, owner, "missing-" + next));
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).insertOne(nextDocument);
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 1);
+        recovery.scan();
+        Thread.sleep(1100L);
+        recovery.scan();
+        recovery.scan();
+        recovery.scan();
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        assertEquals(1, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", IngestionJobIds.forIdentity(next, 1))).first().getInteger("attemptCount"));
+        assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).updateOne(new Document("_id", id),
+                new Document("$set", new Document("documentVersion", 2)));
+        Thread.sleep(1100L);
+        recovery.scan();
+        recovery.scan();
+        recovery.scan();
+        var recovered = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(1, recovered.getInteger("attemptCount"));
+        assertEquals(1L, recovered.getLong("fencingToken"));
+        assertEquals(2, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+    }
+
+    @Test void pendingMissingDocumentIsReconciledAfterBoundedIdleWithoutAckOrEarlyAttempt() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String tenant = "pending-missing-" + id;
+        String job = IngestionJobIds.forIdentity(id, 1);
+        String group = "pending-missing-group-" + id;
+        String owner = "pending-missing-worker-" + id;
+        String stream = DocumentContract.INGEST_STREAM;
+        var transactions = new TransactionTemplate(new MongoTransactionManager(mongoFactory));
+        var documents = new DocumentsRepository(mongo, transactions);
+        Documents registered = documents.createIfAbsent(new Documents(id, tenant, "course", "uploader", id,
+                "synthetic.pdf", 16, "a".repeat(64), tenant + "/" + id + ".pdf", "COURSE", "UPLOADED", 1,
+                null, null, null, null));
+        documents.markQueued(registered);
+        String payload = event(tenant, id, 1);
+        redis.opsForStream().createGroup(stream, org.springframework.data.redis.connection.stream.ReadOffset.latest(), group);
+        String messageId = redis.opsForStream().add(MapRecord.create(stream, Map.of("payload", payload))).getValue();
+        var delivered = redis.<String, String>opsForStream().read(
+                org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(1),
+                org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                        org.springframework.data.redis.connection.stream.ReadOffset.lastConsumed()));
+        assertNotNull(delivered);
+        assertEquals(messageId, delivered.get(0).getId().getValue());
+
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).deleteOne(new Document("_id", id));
+        assertThrows(IllegalStateException.class,
+                () -> worker.reserveMessage(stream, group, messageId, payload, owner, "missing-" + id));
+        Document jobBeforeRecovery = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first();
+        assertEquals("DOCUMENT_MISSING", mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", new Document("stream", stream).append("group", group).append("messageId", messageId)))
+                .first().getString("classification"));
+        assertEquals(0, jobBeforeRecovery.getInteger("attemptCount"));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
+
+        // Repeated Redis delivery is independent of the application execution budget.
+        for (int delivery = 0; delivery < 32; delivery++) {
+            var redelivered = redis.<String, String>opsForStream().read(
+                    org.springframework.data.redis.connection.stream.Consumer.from(group, owner),
+                    org.springframework.data.redis.connection.stream.StreamReadOptions.empty().count(1),
+                    org.springframework.data.redis.connection.stream.StreamOffset.create(stream,
+                            org.springframework.data.redis.connection.stream.ReadOffset.from("0-0")));
+            assertNotNull(redelivered);
+            assertEquals(messageId, redelivered.get(0).getId().getValue());
+        }
+        var pending = redis.opsForStream().pending(stream, group, Range.unbounded(), 1);
+        assertTrue(pending.get(0).getTotalDeliveryCount() >= 33);
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+
+        var recovery = new PendingExtractionRecovery(redis, mongo, worker, null, group, owner, 1000, 1000, 10);
+        var scheduler = recovery.taskScheduler();
+        scheduler.initialize();
+        var scheduled = scheduler.scheduleWithFixedDelay(recovery::scan, java.time.Duration.ofSeconds(1));
+        try {
+            Thread.sleep(3200L);
+        } finally {
+            scheduled.cancel(false);
+            scheduler.shutdown();
+            assertTrue(scheduler.getScheduledExecutor().awaitTermination(5, TimeUnit.SECONDS),
+                    "Recovery scheduler must finish its in-flight scan before measuring deliveries");
+        }
+        long deliveriesDuringWait = redis.opsForStream().pending(stream, group, Range.unbounded(), 1)
+                .get(0).getTotalDeliveryCount() - pending.get(0).getTotalDeliveryCount();
+        assertTrue(deliveriesDuringWait >= 1 && deliveriesDuringWait <= 5, "Recovery must poll at a bounded rate");
+        assertEquals(0, mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+        mongo.getCollection(DocumentsRepository.DOCUMENTS).insertOne(new Document("_id", id).append("tenantId", tenant)
+                .append("documentVersion", 1).append("status", "QUEUED"));
+        recovery.scan();
+        int attemptsAfterDocumentReturn = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION)
+                .find(new Document("_id", job)).first().getInteger("attemptCount");
+        assertTrue(attemptsAfterDocumentReturn <= 1, "Recovery must not spend multiple attempts for one pending entry");
+
+        Thread.sleep(1100L);
+        recovery.scan();
+        Document recovered = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+        assertEquals(1, recovered.getInteger("attemptCount"));
+        assertEquals(1L, recovered.getLong("fencingToken"));
+        assertEquals("PROCESSING", recovered.getString("state"));
+        assertEquals("DOCUMENT_PRESENT", mongo.getCollection("extraction_message_audit")
+                .find(new Document("_id", new Document("stream", stream).append("group", group).append("messageId", messageId)))
+                .first().getString("classification"));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertEquals(1, redis.opsForStream().pending(stream, group).getTotalPendingMessages());
     }
 }

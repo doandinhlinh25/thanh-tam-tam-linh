@@ -13,6 +13,8 @@ import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
 import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
 import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
 import { errorResponse } from "./helpers/error.helper";
+import { createPublicTenantCourseRouter } from "./routes/public-tenant-course.route";
+import { publicTenantCourseController } from "./controllers/public-tenant-course.controller";
 
 if (process.env.NODE_ENV !== "test") dotenv.config();
 
@@ -25,6 +27,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
 
 // Cấu hình CORS, JSON và cookie.
 app.disable("x-powered-by");
+app.use(createPublicTenantCourseRouter(publicTenantCourseController(), allowedOrigins));
 app.use(
   cors({
     origin: allowedOrigins,
@@ -79,6 +82,13 @@ const start = async () => {
     throw new Error("Thiếu cấu hình Auth hoặc CORS!");
   }
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT không hợp lệ!");
+  const gatewayToken = process.env.GATEWAY_TENANT_TOKEN;
+  const otherCredentials = ["AUTH_TENANT_TOKEN", "DOCUMENT_SERVICE_TOKEN", "CHAT_SERVICE_TOKEN",
+    "RETRIEVAL_SERVICE_TOKEN", "DOCUMENT_REPORTING_TOKEN", "CHAT_REPORTING_TOKEN"];
+  if (gatewayToken && (gatewayToken.length < 32 ||
+    otherCredentials.some((name) => process.env[name] === gatewayToken))) {
+    throw new Error("Gateway credential phải riêng và có ít nhất 32 ký tự!");
+  }
   await connectDB();
   const server = app.listen(port, () => console.log("Tenant service đang chạy trên cổng " + port));
   server.on("error", () => {

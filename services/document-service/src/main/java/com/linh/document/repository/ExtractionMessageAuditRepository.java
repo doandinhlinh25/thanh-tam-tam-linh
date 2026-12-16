@@ -3,7 +3,10 @@ package com.linh.document.repository;
 import com.mongodb.MongoWriteException;
 import com.mongodb.ReadConcern;
 import com.mongodb.WriteConcern;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
+import java.util.UUID;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Repository;
@@ -70,7 +73,8 @@ public class ExtractionMessageAuditRepository {
             } else if ("DELETING".equals(status)) {
                 classification = "DOCUMENT_DELETING";
                 verified = "VERIFIED";
-            } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)) {
+            } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)
+                    || "RETRY_PENDING".equals(status)) {
                 classification = "DOCUMENT_PRESENT";
                 verified = "VERIFIED";
             } else {
@@ -81,10 +85,139 @@ public class ExtractionMessageAuditRepository {
         Document filter = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
                 .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED");
         Document observation = new Document("classification", classification).append("verification", verified);
-        Document update = new Document("$addToSet", new Document("classifications", observation))
-                .append("$set", new Document("classification", classification).append("verification", verified))
-                .append("$currentDate", new Document("classificationObservedAt", true));
-        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter, update);
+        Document fields = new Document("classification", classification).append("verification", verified)
+                .append("classificationObservedAt", "$$NOW")
+                .append("classifications", new Document("$setUnion", List.of(
+                        new Document("$ifNull", List.of("$classifications", List.of())), List.of(observation))));
+        if ("TENANT_MISMATCH".equals(classification) && "VERIFIED".equals(verified)) {
+            Document quarantine = new Document("identity", quarantineIdentity(stream, group, messageId))
+                    .append("state", "PENDING").append("reason", "TENANT_MISMATCH")
+                    .append("source", id).append("createdAt", "$$NOW");
+            fields.append("quarantinePublication", new Document("$ifNull", List.of("$quarantinePublication", quarantine)));
+        }
+        var result = mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY)
+                .updateOne(filter, List.of(new Document("$set", fields)));
+        if (!result.wasAcknowledged()) {
+            throw new IllegalStateException("Source classification requires reconciliation");
+        }
+        if (result.getMatchedCount() == 1) return;
+        Document terminalIdentity = new Document("_id", id).append("tenantId", tenant).append("documentId", document)
+                .append("documentVersion", version).append("jobId", job)
+                .append("decision", new Document("$in", List.of("EXTRACTION_COMMITTED", "TERMINAL")));
+        if (mongo.getCollection(COLLECTION).withReadConcern(ReadConcern.MAJORITY).find(terminalIdentity).first() == null) {
+            throw new IllegalStateException("Source classification requires reconciliation");
+        }
+    }
+
+    /**
+     * Commits a source-bound SKIPPED decision for a verified stale or deleted D03 document.
+     * The temporary document write makes a concurrent lifecycle transition conflict with this transaction.
+     * @param stream source stream
+     * @param group source consumer group
+     * @param messageId source message identity
+     * @param tenant verified D03 tenant
+     * @param document document identity
+     * @param version version carried by the registered job
+     * @param job canonical D03 job identity
+     * @return true only when the durable terminal decision is confirmed
+     */
+    public boolean decideVerifiedLifecycleSkip(String stream, String group, String messageId, String tenant,
+            String document, int version, String job) {
+        if (!valid(stream) || !valid(group) || !valid(messageId) || !valid(tenant) || !valid(document)
+                || version <= 0 || !valid(job)) return false;
+        var factory = mongo.getMongoDatabaseFactory();
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var database = factory.getMongoDatabase();
+                Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+                Document auditId = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job);
+                Document audit = database.getCollection(COLLECTION).find(session, auditId).first();
+                Document existingDecision = audit == null ? null : audit.get("terminalDecision", Document.class);
+                String existingReason = existingDecision == null ? null : existingDecision.getString("reason");
+                if (audit != null && "TERMINAL".equals(audit.getString("decision"))
+                        && existingDecision != null && "VERIFIED".equals(existingDecision.getString("verification"))) {
+                    boolean sameSkip = "SKIPPED".equals(existingDecision.getString("outcome"))
+                            && existingReason != null
+                            && List.of("STALE_DOCUMENT_VERSION", "DOCUMENT_DELETED").contains(existingReason);
+                    session.commitTransaction();
+                    return sameSkip;
+                }
+                if (audit == null || !"OBSERVED".equals(audit.getString("decision"))) {
+                    session.commitTransaction();
+                    return false;
+                }
+                Document actual = database.getCollection(DocumentsRepository.DOCUMENTS)
+                        .find(session, new Document("_id", document)).first();
+                if (actual == null || !tenant.equals(actual.getString("tenantId"))
+                        || !(actual.get("documentVersion") instanceof Number actualVersion)
+                        || actual.getString("status") == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                int currentVersion = actualVersion.intValue();
+                String status = actual.getString("status");
+                String reason = currentVersion > version ? "STALE_DOCUMENT_VERSION"
+                        : currentVersion == version && "DELETED".equals(status) ? "DOCUMENT_DELETED" : null;
+                if (reason == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                String guard = UUID.randomUUID().toString();
+                Document lifecycleFilter = new Document("_id", document).append("tenantId", tenant)
+                        .append("documentVersion", actual.get("documentVersion")).append("status", status);
+                var locked = database.getCollection(DocumentsRepository.DOCUMENTS).updateOne(session, lifecycleFilter,
+                        new Document("$set", new Document("_d03LifecycleDecisionGuard", guard)));
+                if (locked.getMatchedCount() != 1) {
+                    session.abortTransaction();
+                    return false;
+                }
+                Date now = new Date();
+                Document terminal = new Document("reason", reason).append("outcome", "SKIPPED")
+                        .append("verification", "VERIFIED").append("correlationId", lifecycleSkipIdentity(source))
+                        .append("at", now);
+                var decided = database.getCollection(COLLECTION).updateOne(session,
+                        new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED"),
+                        new Document("$set", new Document("classification", reason).append("verification", "VERIFIED")
+                                .append("decision", "TERMINAL").append("terminalDecision", terminal)
+                                .append("classificationObservedAt", now)));
+                if (decided.getMatchedCount() != 1) {
+                    session.abortTransaction();
+                    return false;
+                }
+                var unlocked = database.getCollection(DocumentsRepository.DOCUMENTS).updateOne(session,
+                        lifecycleFilter.append("_d03LifecycleDecisionGuard", guard),
+                        new Document("$unset", new Document("_d03LifecycleDecisionGuard", "")));
+                if (unlocked.getMatchedCount() != 1) {
+                    session.abortTransaction();
+                    return false;
+                }
+                session.commitTransaction();
+                return true;
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abortError) { error.addSuppressed(abortError); }
+                throw error;
+            }
+        }
+    }
+
+    private String lifecycleSkipIdentity(Document source) {
+        String value = String.join("", List.of(NAMESPACE, source.getString("stream"), source.getString("group"),
+                source.getString("messageId")).stream().map(part -> part.length() + ":" + part).toList());
+        return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private boolean valid(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private String quarantineIdentity(String stream, String group, String messageId) {
+        String source = String.join("", List.of(NAMESPACE, stream, group, messageId).stream()
+                .map(value -> value.length() + ":" + value).toList());
+        return UUID.nameUUIDFromBytes(source.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     /**
@@ -176,7 +309,7 @@ public class ExtractionMessageAuditRepository {
      * @param reason mã lỗi nội bộ không chứa dữ liệu nhạy cảm
      */
     public void recordUnresolved(Document attempt, String reason) {
-        if (!java.util.Set.of("STORAGE_UNRESOLVED", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
+        if (!java.util.Set.of("STORAGE_UNRESOLVED", "STORAGE_CONNECTION_UNAVAILABLE", "CHECKSUM_MISMATCH", "PDF_INVALID", "PDF_NO_TEXT",
                 "COMMIT_OUTCOME_UNKNOWN", "COMMIT_UNRESOLVED").contains(reason)) {
             throw new IllegalArgumentException("Invalid unresolved audit reason");
         }
@@ -186,9 +319,151 @@ public class ExtractionMessageAuditRepository {
                 .append("documentId", attempt.getString("documentId")).append("documentVersion", attempt.get("documentVersion"))
                 .append("jobId", attempt.getString("_id")).append("reservationId", attempt.getString("reservationId"))
                 .append("decision", "OBSERVED");
-        mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
+        var result = mongo.getCollection(COLLECTION).withWriteConcern(WriteConcern.MAJORITY).updateOne(filter,
                 new Document("$addToSet", new Document("unresolvedReasons", reason))
                         .append("$currentDate", new Document("lastUnresolvedAt", true)));
+        if (!result.wasAcknowledged() || result.getMatchedCount() != 1) {
+            throw new IllegalStateException("Reservation audit requires reconciliation");
+        }
+    }
+
+    /**
+     * Kiểm tra bằng majority read xem đúng source message đã có quyết định commit extraction bền vững.
+     * @param stream Redis source stream
+     * @param group consumer group
+     * @param messageId source message identity
+     * @param tenant tenant của operation
+     * @param document document của operation
+     * @param version phiên bản document
+     * @param job logical job
+     * @param preparedAttempt prepared identity nếu source là event version 2; null đối với event version 1
+     * @return true chỉ khi source audit chứa durable extraction commit đã xác minh
+     */
+    public boolean hasVerifiedExtractionCommit(String stream, String group, String messageId,
+            String tenant, String document, int version, String job, String preparedAttempt) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank() || tenant == null || tenant.isBlank()
+                || document == null || document.isBlank() || version <= 0 || job == null || job.isBlank()) {
+            return false;
+        }
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var database = factory.getMongoDatabase();
+                Document auditIdentity = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job).append("decision", "EXTRACTION_COMMITTED")
+                        .append("verification", "VERIFIED");
+                if (preparedAttempt != null) auditIdentity.append("reservationId", preparedAttempt);
+                Document audit = database.getCollection(COLLECTION).find(session, auditIdentity).first();
+                if (audit == null || !(audit.get("fencingToken") instanceof Number fence)
+                        || audit.getString("reservationId") == null || audit.getString("ownerId") == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                String operation = audit.getString("reservationId");
+                Document ledger = database.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("registration", "D03_REGISTERED")
+                                .append("state", "EXTRACTED").append("reservationId", operation)
+                                .append("extractionOperationId", operation).append("ownerId", audit.getString("ownerId"))
+                                .append("fencingToken", fence)).first();
+                Document actualSource = ledger == null ? null : ledger.get("reservationSource", Document.class);
+                Document expectedSource = new Document("stream", stream).append("group", group).append("messageId", messageId);
+                Document actualDocument = database.getCollection(DocumentsRepository.DOCUMENTS).find(session,
+                        new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
+                                .append("status", "PROCESSING")).first();
+                Document actualJob = database.getCollection(DocumentsRepository.JOBS).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("status", "PROCESSING")
+                                .append("attemptToken", operation).append("ownerId", audit.getString("ownerId"))
+                                .append("fencingToken", fence)).first();
+                Object pageCountValue = ledger == null ? null : ledger.get("extractionPageCount");
+                if (!(pageCountValue instanceof Number pageCount) || pageCount.longValue() <= 0
+                        || actualSource == null || !actualSource.equals(expectedSource) || actualDocument == null
+                        || !(actualDocument.get("pageCount") instanceof Number documentPages)
+                        || documentPages.longValue() != pageCount.longValue() || actualJob == null) {
+                    session.commitTransaction();
+                    return false;
+                }
+                Document pages = new Document("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job);
+                Document operationPages = new Document(pages).append("extractionOperationId", operation);
+                long pageTotal = database.getCollection(ExtractedPagesRepository.COLLECTION)
+                        .countDocuments(session, operationPages);
+                long scopeTotal = database.getCollection(ExtractedPagesRepository.COLLECTION).countDocuments(session, pages);
+                session.commitTransaction();
+                return pageTotal == pageCount.longValue() && scopeTotal == pageCount.longValue();
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abortError) { error.addSuppressed(abortError); }
+                throw error;
+            }
+        }
+    }
+
+    /** Checks a verified terminal outcome and every publication obligation before source ACK. */
+    public boolean hasConfirmedTerminalObligations(String stream, String group, String messageId,
+            String tenant, String document, int version, String job) {
+        if (stream == null || stream.isBlank() || group == null || group.isBlank()
+                || messageId == null || messageId.isBlank() || tenant == null || tenant.isBlank()
+                || document == null || document.isBlank() || version <= 0 || job == null || job.isBlank()) return false;
+        Document source = new Document("stream", stream).append("group", group).append("messageId", messageId);
+        var factory = mongo.getMongoDatabaseFactory();
+        try (var session = factory.getSession(com.mongodb.ClientSessionOptions.builder().build())) {
+            session.startTransaction(com.mongodb.TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
+                    .writeConcern(WriteConcern.MAJORITY).readPreference(com.mongodb.ReadPreference.primary()).build());
+            try {
+                var database = factory.getMongoDatabase();
+                Document audit = database.getCollection(COLLECTION).find(session,
+                        new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version).append("jobId", job)).first();
+                if (audit == null || !"VERIFIED".equals(audit.getString("verification"))) {
+                    session.commitTransaction();
+                    return false;
+                }
+                if ("TENANT_MISMATCH".equals(audit.getString("classification"))) {
+                    Document quarantine = audit.get("quarantinePublication", Document.class);
+                    boolean confirmed = quarantine != null && "CONFIRMED".equals(quarantine.getString("state"));
+                    session.commitTransaction();
+                    return confirmed;
+                }
+                Document terminal = audit.get("terminalDecision", Document.class);
+                if (!"TERMINAL".equals(audit.getString("decision")) || terminal == null
+                        || !"VERIFIED".equals(terminal.getString("verification"))) {
+                    session.commitTransaction();
+                    return false;
+                }
+                String terminalReason = terminal.getString("reason");
+                if ("SKIPPED".equals(terminal.getString("outcome")) && terminalReason != null
+                        && List.of("STALE_DOCUMENT_VERSION", "DOCUMENT_DELETED").contains(terminalReason)) {
+                    boolean sourceMatches = terminal.getString("correlationId") != null
+                            && terminal.getString("correlationId").equals(lifecycleSkipIdentity(source));
+                    session.commitTransaction();
+                    return sourceMatches;
+                }
+                Document intent = database.getCollection(DocumentsRepository.INGESTION_INTENTS).find(session,
+                        new Document("_id", job).append("tenantId", tenant).append("documentId", document)
+                                .append("documentVersion", version)).first();
+                Document terminalPublication = intent == null ? null : intent.get("terminalPublication", Document.class);
+                Document deadLetter = intent == null ? null : intent.get("deadLetterPublication", Document.class);
+                boolean confirmed = terminalPublication != null && "CONFIRMED".equals(terminalPublication.getString("state"))
+                        && terminal.getString("reason") != null
+                        && terminal.getString("reason").equals(terminalPublication.getString("reason"))
+                        && deadLetter != null && "CONFIRMED".equals(deadLetter.getString("state"))
+                        && terminal.getString("reason").equals(deadLetter.getString("reason"))
+                        && deadLetter.get("source", Document.class) != null
+                        && stream.equals(deadLetter.get("source", Document.class).getString("stream"))
+                        && group.equals(deadLetter.get("source", Document.class).getString("group"))
+                        && messageId.equals(deadLetter.get("source", Document.class).getString("messageId"));
+                session.commitTransaction();
+                return confirmed;
+            } catch (RuntimeException error) {
+                try { session.abortTransaction(); } catch (RuntimeException abortError) { error.addSuppressed(abortError); }
+                throw error;
+            }
+        }
     }
 
     /**

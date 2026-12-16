@@ -272,6 +272,7 @@ async def test_cancellation_after_issue_before_retrieval_has_no_retrieval_side_e
 
     class Auth:
         async def issue(self, _):
+            await asyncio.sleep(0)
             issue_returning.set()
             return OpaqueActorDelegation(REF), datetime.now(UTC) + timedelta(seconds=60)
 
@@ -284,7 +285,8 @@ async def test_cancellation_after_issue_before_retrieval_has_no_retrieval_side_e
     task = asyncio.create_task(run_with_delegation(context(), Auth(), retrieve))
 
     async def cancel_after_issue():
-        await asyncio.wait_for(issue_returning.wait(), timeout=2)
+        async with asyncio.timeout(2):
+            await issue_returning.wait()
         task.cancel()
 
     cancel_task = asyncio.create_task(cancel_after_issue())

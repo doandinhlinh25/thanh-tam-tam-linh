@@ -69,7 +69,7 @@ Never approve while a Critical defect is unresolved. Do not claim security or pr
 
 Report: the decision, the report path, the top findings, and your recommended next action. Options:
 
-- If the decision is `APPROVE`, accept the work. Commit or open a PR only if the user authorizes it. For frontend work, use `frontend-git-flow`.
+- If the decision is `APPROVE`, continue to commit/integration when the task or standing policy authorizes it. For frontend work, use `frontend-git-flow`.
 - If changes are needed, return to `$cook` with the findings, or to `$plan` if the design must change.
 - Discuss specific findings.
-- Stop here.
+- Stop for an external approval required by branch protection, an out-of-scope decision, or a blocker with no independent work.

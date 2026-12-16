@@ -1,0 +1,57 @@
+{
+  "source": "OpenAI tiktoken 0.12.0 cl100k_base encode_ordinary",
+  "samples": [
+    {
+      "text": "",
+      "count": 0
+    },
+    {
+      "text": "hello world",
+      "count": 2
+    },
+    {
+      "text": "Ti\u1ebfng Vi\u1ec7t c\u00f3 d\u1ea5u",
+      "count": 10
+    },
+    {
+      "text": "Tie\u0302\u0301ng Vie\u0323\u0302t co\u0301 da\u0302\u0301u",
+      "count": 19
+    },
+    {
+      "text": "English: the quick brown fox.",
+      "count": 7
+    },
+    {
+      "text": "\u4e2d\u6587 \u65e5\u672c\u8a9e \ud55c\uad6d\uc5b4 \u0627\u0644\u0639\u0631\u0628\u064a\u0629",
+      "count": 15
+    },
+    {
+      "text": "\ud83d\ude00\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbb\ud83d\ude80",
+      "count": 15
+    },
+    {
+      "text": "\u2211 x\u00b2 + y = \u221a\u03c0",
+      "count": 10
+    },
+    {
+      "text": "OCR: l0rem_1psum\u6f22\u5b57OCR: l0rem_1psum\u6f22\u5b57OCR: l0rem_1psum\u6f22\u5b57OCR: l0rem_1psum\u6f22\u5b57OCR: l0rem_1psum\u6f22\u5b57",
+      "count": 60
+    },
+    {
+      "text": "unspaced0123456789unspaced0123456789unspaced0123456789unspaced0123456789unspaced0123456789unspaced0123456789unspaced0123456789unspaced0123456789",
+      "count": 56
+    },
+    {
+      "text": "hello <|endoftext|> world",
+      "count": 8
+    },
+    {
+      "text": "<|fim_prefix|><|fim_middle|><|fim_suffix|>",
+      "count": 19
+    },
+    {
+      "text": "\r\n\t spaces  ",
+      "count": 4
+    }
+  ]
+}

@@ -226,6 +226,33 @@ test("management reference checks live session and membership, never accepts ad1
   assert.equal((await request(tenantUrl, "/internal/reporting/authorize", body, undefined, headers)).status, 401);
 });
 
+test("evaluation management reuses active course scope and enforces service/CSRF boundaries", async () => {
+  const endpoint = "/internal/reporting/authorize";
+  const headers = { Authorization: "Bearer " + chatKey };
+  const selected = { tenantId: ids.tenant, courseId: ids.course };
+  for (const action of ["evaluation:read", "evaluation:write"]) {
+    const payload = { ...selected, action };
+    assert.equal((await request(tenantUrl, endpoint, payload, owner, headers)).status, 200);
+    assert.equal((await request(tenantUrl, endpoint, payload, student, headers)).status, 403);
+    assert.equal((await request(tenantUrl, endpoint, payload, owner, { Authorization: "Bearer " + docKey })).status, 403);
+    assert.equal((await request(tenantUrl, endpoint, { ...payload, actorId: ids.owner }, owner, headers)).status, 400);
+  }
+  const write = { ...selected, action: "evaluation:write" };
+  assert.equal((await request(tenantUrl, endpoint, write, owner, { ...headers, "X-CSRF-Token": "" })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, write, owner, { ...headers, Origin: "https://wrong.example" })).status, 403);
+  const signed = await request(authUrl, "/api/v1/auth/login", { email: "lecturer@operations.example.com", password });
+  const lecturer = { cookie: signed.cookie, csrfToken: signed.body.csrfToken };
+  assert.equal((await request(tenantUrl, endpoint, write, lecturer, headers)).status, 200);
+  assert.equal((await request(tenantUrl, endpoint, { ...write, courseId: ids.hidden }, lecturer, headers)).status, 404);
+  const selector = { userId: new mongoose.Types.ObjectId(ids.lecturer), courseId: new mongoose.Types.ObjectId(ids.course) };
+  const assignment = await tenantDb.collection("lecturer_assignments").findOne(selector);
+  assert.ok(assignment);
+  await tenantDb.collection("lecturer_assignments").deleteOne(selector);
+  try {
+    assert.equal((await request(tenantUrl, endpoint, write, lecturer, headers)).status, 404);
+  } finally { await tenantDb.collection("lecturer_assignments").insertOne(assignment); }
+});
+
 test("native Mongo migrations, Python review privacy and Java transaction/lease tests", { timeout: 600000 }, async () => {
   const root = resolve(".");
   const python = process.env.OPERATIONS_PYTHON || "python";

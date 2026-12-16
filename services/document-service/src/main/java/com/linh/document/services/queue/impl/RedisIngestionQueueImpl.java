@@ -38,6 +38,8 @@ public class RedisIngestionQueueImpl implements IIngestionQueue {
     private static final String DOCUMENT_ID_FIELD = "documentId";
     private static final String DOCUMENT_VERSION_FIELD = "documentVersion";
     private static final String OCCURRED_AT_FIELD = "occurredAt";
+    private static final String ATTEMPT_ID_FIELD = "attemptId";
+    private static final int PREPARED_EVENT_VERSION = 2;
     private static final String QUEUE_ERROR_CODE = "DOCUMENT_QUEUE_UNAVAILABLE";
     private static final String QUEUE_ERROR_MESSAGE = "Không thể đưa tài liệu vào hàng đợi";
     private static final String PUBLISH_SCRIPT = """
@@ -108,6 +110,44 @@ public class RedisIngestionQueueImpl implements IIngestionQueue {
                     && result.get(0) >= 1 && result.get(1) != null && result.get(1) >= 0;
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("Unable to serialize publication", error);
+        }
+    }
+
+    /* Initial prepared retry publication only; uncertain outcomes require reconciliation. */
+    @SuppressWarnings("unchecked")
+    boolean enqueuePreparedDurably(String tenant, String document, int version, String job, String attempt,
+            long timeoutMillis) {
+        if (timeoutMillis <= 0) throw new IllegalArgumentException("Invalid AOF timeout");
+        if (!(redis.getConnectionFactory() instanceof LettuceConnectionFactory factory)
+                || factory.getShareNativeConnection() || factory.getClusterConfiguration() != null) {
+            throw new IllegalStateException("Dedicated standalone Redis connection required");
+        }
+        try (RedisConnection connection = factory.getConnection()) {
+            Object nativeConnection = connection.getNativeConnection();
+            if (!(nativeConnection instanceof RedisAsyncCommands<?, ?>)) {
+                throw new IllegalStateException("Standalone Lettuce connection required");
+            }
+            var async = (RedisAsyncCommands<byte[], byte[]>) nativeConnection;
+            var physical = async.getStatefulConnection();
+            if (physical.getOptions().isAutoReconnect() || !physical.isOpen()) {
+                throw new IllegalStateException("Redis automatic reconnect must be disabled");
+            }
+            String event = objectMapper.writeValueAsString(Map.of(
+                    EVENT_FIELD, DocumentContract.INGEST_EVENT, EVENT_VERSION_FIELD, PREPARED_EVENT_VERSION,
+                    JOB_ID_FIELD, job, TENANT_ID_FIELD, tenant, DOCUMENT_ID_FIELD, document,
+                    DOCUMENT_VERSION_FIELD, version, ATTEMPT_ID_FIELD, attempt, OCCURRED_AT_FIELD, Instant.now().toString()));
+            String entry = physical.sync().xadd(bytes(DocumentContract.INGEST_STREAM),
+                    Map.of(bytes(PAYLOAD_FIELD), bytes(event)));
+            if (entry == null || entry.isBlank() || !physical.isOpen()) return false;
+            ProtocolKeyword waitaof = () -> bytes("WAITAOF");
+            CommandArgs<byte[], byte[]> args = new CommandArgs<>(ByteArrayCodec.INSTANCE)
+                    .add(1).add(0).add(timeoutMillis);
+            List<Long> result = physical.sync().dispatch(waitaof,
+                    new IntegerListOutput<>(ByteArrayCodec.INSTANCE), args);
+            return result != null && result.size() == 2 && result.get(0) != null
+                    && result.get(0) >= 1 && result.get(1) != null && result.get(1) >= 0;
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("Unable to serialize prepared publication", error);
         }
     }
 

@@ -26,6 +26,8 @@ public class DocumentsRepository {
     public static final String JOBS = "ingestion_jobs";
     /** Collection chứa ý định publish ingestion nội bộ. */
     public static final String INGESTION_INTENTS = "extraction_publication_intents";
+    private static final String AUTHORITY_FIELD = "ingestionAuthority";
+    private static final String D03_AUTHORITY = "D03";
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
 
@@ -116,6 +118,7 @@ public class DocumentsRepository {
                 Instant createdAt = Instant.now();
                 mongo.insert(new Document("_id", jobId).append("tenantId", saved.tenantId())
                         .append("documentId", saved.documentId()).append("documentVersion", saved.documentVersion())
+                        .append(AUTHORITY_FIELD, D03_AUTHORITY)
                         .append("status", DocumentContract.UPLOADED).append("createdAt", createdAt), JOBS);
                 mongo.insert(new Document("_id", jobId).append("tenantId", saved.tenantId())
                         .append("documentId", saved.documentId()).append("documentVersion", saved.documentVersion())

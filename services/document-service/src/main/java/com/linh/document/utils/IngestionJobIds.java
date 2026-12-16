@@ -21,22 +21,10 @@ public final class IngestionJobIds {
     }
 
     /**
-     * Tạo cùng một mã tác vụ xác định cho upload và các lần xử lý lại.
-     *
-     * @param documentId định danh tài liệu
-     * @param documentVersion phiên bản tài liệu
-     * @return mã tác vụ xử lý dữ liệu
-     */
-    public static String forVersion(String documentId, int documentVersion) {
-        return forIdentity(documentId, documentVersion);
-    }
-
-    /**
-     * Tạo mã tác vụ từ định danh tài liệu đã xác minh.
-     *
-     * @param documentId định danh tài liệu
-     * @param version phiên bản tài liệu
-     * @return mã tác vụ ổn định
+     * Tạo logical job từ document và phiên bản đã xác minh.
+     * @param documentId định danh document
+     * @param version phiên bản document
+     * @return logical job ổn định
      */
     public static String forIdentity(String documentId, int version) {
         if (documentId == null || documentId.isBlank() || version <= 0) {
@@ -44,5 +32,15 @@ public final class IngestionJobIds {
         }
         return String.join(SEPARATOR, DocumentContract.JOB_PREFIX, documentId,
                 DocumentContract.VERSION_PREFIX, Integer.toString(version));
+    }
+
+    /**
+     * Returns the canonical job identity for a document version.
+     * @param documentId document identifier
+     * @param documentVersion document version
+     * @return stable logical job identity
+     */
+    public static String forVersion(String documentId, int documentVersion) {
+        return forIdentity(documentId, documentVersion);
     }
 }

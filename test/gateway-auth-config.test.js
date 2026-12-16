@@ -92,6 +92,26 @@ test("gateway retains fail-closed business OPA without placing it on session API
   assert.match(read("infrastructure/gateway/kong/plugins/opa-authorizer/schema.lua"), /fail_open[\s\S]*?default = false/);
 });
 
+test("course upload is scoped to the document upstream and protected by OPA", () => {
+  const service = kong.services.find((item) => item.name === "document-operations-service");
+  const route = service.routes.find((item) => item.name === "course-document-upload");
+  assert.equal(service.host, "document-service");
+  assert.deepEqual(route.methods, ["POST", "OPTIONS"]);
+  assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(route.strip_path, false);
+  assert.ok(route.plugins.some((plugin) => plugin.name === "opa-authorizer"));
+  const matches = (path) => new RegExp(route.paths[0].slice(1)).test(path);
+  assert.ok(matches("/api/v1/courses/0123456789abcdef01234567/documents"));
+  for (const path of ["/api/v1/courses/invalid/documents", "/api/v1/courses/0123456789abcdef01234567/documents/extra"])
+    assert.equal(matches(path), false);
+});
+
+test("OPA dependency failures cannot bypass authorization through fail_open", () => {
+  const handler = read("infrastructure/gateway/kong/plugins/opa-authorizer/handler.lua");
+  assert.doesNotMatch(handler, /config\.fail_open/);
+  assert.match(handler, /return exit_with_error\(config\.unavailable_status/);
+});
+
 test("gateway production topology keeps admin local, TLS explicit and proxy IP exact", () => {
   const compose = YAML.parse(read("infrastructure/gateway/compose.yaml"));
   const node = YAML.parse(read("infrastructure/node/compose.yaml"));

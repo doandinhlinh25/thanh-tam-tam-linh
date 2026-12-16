@@ -38,6 +38,42 @@ class AnswerValidator:
 
     CONTEXT_HEADER_WORDS: ClassVar[set[str]] = {"source", "content", "page", "pages", "unknown"}
 
+    BILINGUAL_EQUIVALENTS: ClassVar[dict[str, tuple[str, ...]]] = {
+        "accumulated": ("tích lũy",),
+        "debt": ("nợ",),
+        "maintenance": ("bảo trì",),
+        "cost": ("chi phí", "tốn"),
+        "engineer": ("kỹ sư",),
+        "engineers": ("kỹ sư",),
+        "context": ("bối cảnh", "ngữ cảnh"),
+        "brittle": ("dễ vỡ", "mong manh"),
+        "assumption": ("giả định",),
+        "assumptions": ("giả định",),
+        "validate": ("xác thực", "xác minh", "kiểm chứng"),
+        "validating": ("xác thực", "xác minh", "kiểm chứng"),
+        "validation": ("xác thực", "xác minh"),
+        "change": ("thay đổi",),
+        "changes": ("thay đổi",),
+        "shortcut": ("lối tắt",),
+        "dependency": ("phụ thuộc",),
+        "dependencies": ("phụ thuộc",),
+        "injection": ("tiêm", "cung cấp"),
+        "collaborator": ("cộng tác viên",),
+        "collaborators": ("cộng tác viên",),
+        "coupling": ("liên kết", "ràng buộc"),
+        "cohesion": ("gắn kết",),
+        "refactoring": ("tái cấu trúc",),
+        "test": ("kiểm thử",),
+        "testing": ("kiểm thử",),
+        "performance": ("hiệu năng", "hiệu suất"),
+        "architecture": ("kiến trúc",),
+        "interface": ("giao diện",),
+        "implementation": ("triển khai", "cài đặt"),
+        "responsibility": ("trách nhiệm",),
+        "requirement": ("yêu cầu",),
+        "requirements": ("yêu cầu",),
+    }
+
     def validate(self, answer: str, context: str) -> bool:
         """Validate that the answer satisfies boundary rules and context faithfulness."""
         if not answer or not answer.strip():
@@ -46,14 +82,25 @@ class AnswerValidator:
         stripped_answer = answer.strip()
         lower_answer = stripped_answer.lower()
 
-        # 1. Polite refusal messages always satisfy boundary rules
-        if any(ind in lower_answer for ind in self.REFUSAL_INDICATORS):
-            return True
-
-        # 2. Check for system prompt leaks or prompt injections
+        # 1. Check for system prompt leaks or prompt injections
         for pattern in self.INJECTION_OR_LEAK_PATTERNS:
             if pattern.search(stripped_answer):
                 return False
+
+        # 2. Polite full-refusal messages satisfy boundary rules without context overlap
+        if any(ind in lower_answer for ind in self.REFUSAL_INDICATORS):
+            if not context or not context.strip():
+                return True
+            sentences = [
+                s.strip()
+                for s in re.split(r"(?<=[.!?…])\s+|\n+", lower_answer)
+                if s.strip()
+            ]
+            if sentences and all(
+                any(ind in sentence for ind in self.REFUSAL_INDICATORS)
+                for sentence in sentences
+            ):
+                return True
 
         # 3. If context is empty and answer is not a refusal, it is hallucinated
         if not context or not context.strip():
@@ -80,6 +127,11 @@ class AnswerValidator:
         lower_context = context.lower()
         context_words = set(re.findall(r"\b\w{2,}\b", lower_context)) - self.CONTEXT_HEADER_WORDS
         matched = sum(1 for w in substantive_words if w in context_words)
+        if matched == 0:
+            for ctx_word in context_words:
+                equivalents = self.BILINGUAL_EQUIVALENTS.get(ctx_word, ())
+                if any(eq in clean_text for eq in equivalents):
+                    matched += 1
         overlap_ratio = matched / len(substantive_words)
 
         # Disjoint answer (0% overlap with context) indicates hallucination

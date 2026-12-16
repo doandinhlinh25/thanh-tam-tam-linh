@@ -39,6 +39,8 @@ class DocumentOperationsMongoTest {
         tenant = "ops-" + UUID.randomUUID();
         IDocumentObjectStore store = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         operations = new DocumentOperationsService(mongo, transactions, store, true, true, true);
         lifecycle = new IngestionLifecycleService(mongo, transactions, operations, store);
@@ -52,7 +54,16 @@ class DocumentOperationsMongoTest {
         var row = new Document("_id", UUID.randomUUID().toString()).append("tenantId", tenant).append("courseId", "course")
                 .append("status", "FAILED").append("failureCode", "INGESTION_FAILED").append("documentVersion", 1)
                 .append("storageKey", tenant + "/original.pdf").append("fileName", "original.pdf").append("byteSize", 123).append("createdAt", new Date());
-        mongo.insert(row, "documents"); return row;
+        mongo.insert(row, "documents");
+        String jobId = com.linh.document.utils.IngestionJobIds.forIdentity(row.getString("_id"), 1);
+        Date verifiedAt = new Date();
+        mongo.insert(new Document("_id", jobId).append("tenantId", tenant).append("documentId", row.getString("_id"))
+                .append("documentVersion", 1).append("status", "FAILED").append("ingestionAuthority", "VERIFIED_LEGACY")
+                .append("legacyProvenance", new Document("source", "VERIFIED_PRE_CUTOVER_RECORD").append("tenantId", tenant)
+                        .append("documentId", row.getString("_id")).append("documentVersion", 1).append("jobId", jobId)
+                        .append("recordId", "synthetic-test-" + jobId).append("verifiedBy", "test-fixture")
+                        .append("verifiedAt", verifiedAt)), "ingestion_jobs");
+        return row;
     }
     @Test void retryReusesCanonicalJobCreatedByUpload() {
         var repository = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
@@ -63,6 +74,9 @@ class DocumentOperationsMongoTest {
         var uploaded = repository.createIfAbsent(input);
         repository.markQueued(uploaded);
         String jobId = com.linh.document.utils.IngestionJobIds.forDocument(uploaded);
+        // Isolate reprocess routing from Redis transport; the HTTP integration test proves actual publication.
+        mongo.getCollection("extraction_publication_intents").updateOne(new Document("_id", jobId),
+                new Document("$set", new Document("state", "CONFIRMED")));
         mongo.updateFirst(Query.query(Criteria.where("_id").is(uploaded.documentId())),
                 new Update().set("status", "FAILED").set("failureCode", "INGESTION_FAILED"), "documents");
         mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId)), new Update().set("status", "FAILED"), "ingestion_jobs");
@@ -73,8 +87,16 @@ class DocumentOperationsMongoTest {
         var job = mongo.findById(jobId, Document.class, "ingestion_jobs");
         assertEquals("RETRY_PENDING", job.getString("status"));
         assertEquals(retry.get("attemptId"), job.getString("currentAttemptId"));
+        var prepared = mongo.findById(retry.get("attemptId"), Document.class, "ingestion_attempts");
+        assertEquals("D03_REGISTERED", prepared.getString("authority"));
+        assertEquals("PREPARED", prepared.getString("status"));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", jobId))
+                .first().getInteger("attemptCount"));
+        assertThrows(DocumentException.class, () -> lifecycle.claim(jobId, (String) retry.get("attemptId")));
+        assertEquals(0, mongo.getCollection("extraction_message_attempts").find(new Document("_id", jobId))
+                .first().getInteger("attemptCount"));
         assertEquals(1, operations.document(tenant, "course", uploaded.documentId()).getInteger("documentVersion"));
-        assertEquals(1, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
         assertEquals(retry, operations.reprocess(row, "actor", "normal-retry"));
     }
     @Test void searchCombinesCourseStatusLiteralTextAndStablePagination() {
@@ -182,14 +204,26 @@ class DocumentOperationsMongoTest {
     @Test void initialQueuedJobIsVisibleBeforeAnyWorkerClaim() {
         var row = failed();
         mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))), new Update().set("status", "QUEUED").unset("failureCode"), "documents");
-        String job = "initial-" + row.getString("_id");
-        mongo.insert(new Document("_id", job).append("documentId", row.getString("_id")).append("tenantId", tenant)
-                .append("documentVersion", 1).append("status", "QUEUED").append("createdAt", new Date()), "ingestion_jobs");
+        String job = com.linh.document.utils.IngestionJobIds.forIdentity(row.getString("_id"), 1);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(job)), new Update().set("status", "QUEUED"), "ingestion_jobs");
         var queued = operations.processing(operations.document(tenant, "course", row.getString("_id")));
         assertNull(queued.get("attempt")); assertNull(queued.get("dispatch"));
         assertEquals(job, ((Map<?, ?>) queued.get("job")).get("jobId"));
         var claim = lifecycle.claim(job, null);
         assertNotNull(claim.get("queuedAt"));
+    }
+
+    @Test void unknownAuthorityCannotReprocessOrClaim() {
+        var row = failed();
+        String job = com.linh.document.utils.IngestionJobIds.forIdentity(row.getString("_id"), 1);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(job)), new Update().unset("ingestionAuthority")
+                .unset("legacyProvenance"), "ingestion_jobs");
+        assertEquals("PROCESSING_CONFLICT", assertThrows(DocumentException.class,
+                () -> operations.reprocess(row, "actor", "unknown-authority")).code());
+        assertEquals("PROCESSING_CONFLICT", assertThrows(DocumentException.class,
+                () -> lifecycle.claim(job, null)).code());
+        assertEquals(0, mongo.count(Query.query(Criteria.where("jobId").is(job)), "ingestion_attempts"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("jobId").is(job)), "ingestion_outbox"));
     }
 
     @Test void processingDoesNotReadAttemptOrOutboxFromAnotherDocument() {
@@ -207,6 +241,8 @@ class DocumentOperationsMongoTest {
         var row = failed();
         IDocumentObjectStore missing = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return false; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         var gated = new DocumentOperationsService(mongo, transactions, missing, true, true, false);
         assertEquals(false, ((Map<?, ?>) gated.processing(row).get("reprocess")).get("enabled"));
@@ -285,6 +321,8 @@ class DocumentOperationsMongoTest {
         var lease = lifecycle.claim((String) attempt.get("jobId"), (String) attempt.get("attemptId"));
         IDocumentObjectStore missingManifest = new IDocumentObjectStore() {
             public void put(String key, byte[] data) {} public void remove(String key) {} public boolean exists(String key) { return false; }
+            /** {@inheritDoc} */
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
         };
         var guarded = new IngestionLifecycleService(mongo, transactions, operations, missingManifest);
         var error = assertThrows(DocumentException.class, () -> guarded.event((String) attempt.get("jobId"), (String) attempt.get("attemptId"),

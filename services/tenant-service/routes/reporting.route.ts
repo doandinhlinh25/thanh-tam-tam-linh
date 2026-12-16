@@ -10,7 +10,7 @@ import { ServiceError, errorResponse } from "../helpers/error.helper";
 const router = Router();
 const id = Joi.string().hex().length(24).lowercase().required();
 const schema = Joi.object({ tenantId: id, courseId: id.optional(),
-  action: Joi.string().valid("dashboard:read", "feedback:read", "document:read", "document:upload").required() }).required();
+  action: Joi.string().valid("dashboard:read", "feedback:read", "document:read", "document:upload", "evaluation:read", "evaluation:write").required() }).required();
 
 router.post("/internal/reporting/authorize", async (req, res) => {
   try {
@@ -21,13 +21,13 @@ router.post("/internal/reporting/authorize", async (req, res) => {
     if (callers.length !== 1) throw new ServiceError("Service chưa xác thực!", 401, "SERVICE_CREDENTIAL_INVALID");
     const { value, error } = schema.validate(req.body);
     if (error) throw new ServiceError("Scope không hợp lệ!", 400, "VALIDATION_FAILED");
-    if ((callers[0] === "CHAT_SERVICE_TOKEN" && value.action !== "feedback:read") ||
+    if ((callers[0] === "CHAT_SERVICE_TOKEN" && !["feedback:read", "evaluation:read", "evaluation:write"].includes(value.action)) ||
       (callers[0] === "DOCUMENT_SERVICE_TOKEN" && !["document:read", "document:upload"].includes(value.action)))
       throw new ServiceError("Caller không có quyền này!", 403, "ACCESS_DENIED");
     const reference = req.get("x-actor-delegation");
     let actorId: string;
     if (reference) {
-      if (value.action === "document:upload" || !/^ad1_[A-Za-z0-9_-]{43}$/.test(reference))
+      if (["document:upload", "evaluation:write"].includes(value.action) || !/^ad1_[A-Za-z0-9_-]{43}$/.test(reference))
         throw new ServiceError("Actor không đúng purpose!", 403, "ACCESS_DENIED");
       const actor = await reportingPost(process.env.AUTH_SERVICE_URL, "/internal/management-actors/introspect",
         process.env.AUTH_TENANT_TOKEN, { tenantId: value.tenantId, actorDelegation: reference });
@@ -37,7 +37,7 @@ router.post("/internal/reporting/authorize", async (req, res) => {
     } else {
       const actor = await AuthClient.getIdentity(req.get("cookie") || "");
       actorId = actor.id;
-      if (value.action === "document:upload") {
+      if (["document:upload", "evaluation:write"].includes(value.action)) {
         const allowed = (process.env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
         if (!allowed.includes(req.get("origin") || "") || !req.get("x-csrf-token") ||
           !compareSecret(hashToken(req.get("x-csrf-token")!), actor.csrfHash))
