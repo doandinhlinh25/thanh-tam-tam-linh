@@ -10,7 +10,11 @@ test("scope checker accepts auth and rejects unrelated files", { skip: process.p
 });
 
 test("D04 scope accepts reviewed paths only", { skip: process.platform === "win32" }, () => {
-  const check = (input) => spawnSync("bash", [".github/scripts/check-auth-scope.sh"], { input, encoding: "utf8" });
+  // The Auth workflow separately checks real ancestry in its full checkout.
+  const check = (input, reviewed = true) => spawnSync("bash", ["-c",
+    'git() { test "$D04_REVIEWED" = 1; }; export -f git; exec bash .github/scripts/check-auth-scope.sh'], {
+    input, encoding: "utf8", env: { ...process.env, D04_REVIEWED: reviewed ? "1" : "0" }
+  });
   for (const file of [
     ".github/workflows/document-chunking.yml",
     "services/document-service/pom.xml",
@@ -18,6 +22,7 @@ test("D04 scope accepts reviewed paths only", { skip: process.platform === "win3
     "services/document-service/src/test/resources/chunking/cl100k-golden.json"
   ]) {
     assert.equal(check(file + "\n").status, 0, file);
+    assert.notEqual(check(file + "\n", false).status, 0, file);
     assert.notEqual(check(file + ".other\n").status, 0, file);
   }
   assert.notEqual(check("services/document-service/src/main/java/com/linh/document/services/chunking/Unrelated.java\n").status, 0);
