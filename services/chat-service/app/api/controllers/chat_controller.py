@@ -92,7 +92,7 @@ async def get_chat_service(
         final_authority_verifier=getattr(
             request.app.state, "final_authority_verifier", None
         ),
-        require_final_authority=True,
+        require_final_authority=app_settings.CHAT_REQUIRE_FINAL_AUTHORITY,
     )
     settings = getattr(request.app.state, "settings", None)
     chat_service = ChatService(

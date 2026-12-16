@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     AUTH_SECRET_KEY: SecretStr = SecretStr("change-me-in-production")
     CHAT_IDEMPOTENCY_HMAC_KEY_RING: SecretStr = SecretStr("")
     CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION: str = "v1"
+    # Re-verify cited sources with Document before releasing an answer. Keep
+    # false until Document exposes the exact-source verifier; when true and no
+    # verifier is configured, answers fail closed after inference.
+    CHAT_REQUIRE_FINAL_AUTHORITY: bool = False
 
     def idempotency_key_ring(self) -> dict[str, str]:
         """Load the optional versioned idempotency fingerprint key ring."""

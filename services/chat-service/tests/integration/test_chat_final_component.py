@@ -10,7 +10,7 @@ import pytest
 from app.ai.llm.schemas import LLMResponse
 from app.ai.retrieval.client import RetrievalClient
 from app.api.controllers.chat_controller import get_chat_service
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.dependencies import (
     get_course_chat_context,
     get_delegation_issue_context,
@@ -77,7 +77,7 @@ class SyntheticFinalAuthorityVerifier:
     ],
 )
 async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
-    mongo_uow, revoke_status, retrieval_scenario, caplog
+    mongo_uow, revoke_status, retrieval_scenario, caplog, monkeypatch
 ):
     seen = {"auth_issue": 0, "auth_revoke": 0, "retrieval": 0}
     events = []
@@ -212,6 +212,14 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
     app.state.llm_provider = llm
     final_verifier = SyntheticFinalAuthorityVerifier(events)
     app.state.final_authority_verifier = final_verifier
+    # This test covers the opt-in exact-source verification path.
+    base_settings = getattr(app.state, "settings", None) or get_settings()
+    monkeypatch.setattr(
+        app.state,
+        "settings",
+        base_settings.model_copy(update={"CHAT_REQUIRE_FINAL_AUTHORITY": True}),
+        raising=False,
+    )
 
     def context(course_id: str):
         return TenantContext(TENANT, ACTOR, course_id, "synthetic-request")
