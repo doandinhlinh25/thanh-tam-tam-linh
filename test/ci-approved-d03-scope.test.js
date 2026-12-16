@@ -119,3 +119,16 @@ test("Person 04 chat exceptions require exact reviewed blobs", { skip: process.p
     assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
   }
 });
+
+test("Reranker variant B retrieval exceptions require exact reviewed blobs", { skip: process.platform === "win32" }, () => {
+  const files = ["services/retrieval-service/.env.example", "services/retrieval-service/app/core/config.py", "services/retrieval-service/app/observability/metrics.py", "services/retrieval-service/app/retrieval/reranker.py", "services/retrieval-service/evaluation/README.md", "services/retrieval-service/evaluation/reranking/__init__.py", "services/retrieval-service/evaluation/reranking/ab.py", "services/retrieval-service/evaluation/reranking/cli.py", "services/retrieval-service/pyproject.toml", "services/retrieval-service/tests/evaluation/test_reranking_ab.py", "services/retrieval-service/tests/unit/test_reranker.py", "services/retrieval-service/uv.lock"];
+  const check = (file, blob) => spawnSync("bash", ["-c",
+    'git() { if [[ "$1" == ls-files ]]; then printf "100644 %s 0\\t%s\\n" "$RRB_TEST_BLOB" "$4"; elif [[ "$1" == diff ]]; then return 0; else return 1; fi; }; export -f git; exec bash .github/scripts/check-auth-scope.sh'],
+    { input: file + "\n", encoding: "utf8", env: { ...process.env, RRB_TEST_BLOB: blob } });
+  for (const file of files) {
+    const hash = spawnSync("git", ["hash-object", "--path=" + file, file], { encoding: "utf8" });
+    assert.equal(hash.status, 0);
+    assert.equal(check(file, hash.stdout.trim()).status, 0, file);
+    assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
+  }
+});
