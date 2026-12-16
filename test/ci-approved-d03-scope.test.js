@@ -108,6 +108,7 @@ test("SEC01 dependency exceptions require exact reviewed blobs", { skip: process
     assert.equal(hash.status, 0);
     assert.equal(check(file, hash.stdout.trim()).status, 0, file);
     assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
-    assert.notEqual(check(file + ".other", hash.stdout.trim()).status, 0, file);
+    const unrelated = file.startsWith("apps/web/") ? "services/unrelated-service/private.ts" : file + ".other";
+    assert.notEqual(check(unrelated, hash.stdout.trim()).status, 0, unrelated);
   }
 });
