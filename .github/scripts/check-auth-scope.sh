@@ -2,6 +2,19 @@
 set -euo pipefail
 while IFS= read -r file; do
   case "$file" in
+    # SEC01 files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/package.json|apps/web/package-lock.json|services/tenant-service/package.json|services/tenant-service/services/tenant.service.ts|services/tenant-service/test/public-tenant-course.integration.test.ts)
+      case "$file" in
+        apps/web/package.json) sec01_blob=7ce1f4038524f6ac8cb81c1eb596dfd0ed40b5fc ;;
+        apps/web/package-lock.json) sec01_blob=041df68de6c76e41199c4b7c663d3bf7525eeb91 ;;
+        services/tenant-service/package.json) sec01_blob=48ef2fb29554d5d62dc64fe09c9ed3bfd33250f8 ;;
+        services/tenant-service/services/tenant.service.ts) sec01_blob=0cbbc3c7f3f4a7ec5f597a130f1efaee30e9aed8 ;;
+        services/tenant-service/test/public-tenant-course.integration.test.ts) sec01_blob=80725a2b677d4d8b5016d28954de9af33610066c ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sec01_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed SEC01 content: $file"; exit 1
+      fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
       case "$file" in
