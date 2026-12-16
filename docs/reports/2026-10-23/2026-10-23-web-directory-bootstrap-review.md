@@ -11,7 +11,7 @@
 
 ### Medium — Confirmed defect: backslash path can escape the configured gateway
 
-- **Location:** [apiClient.ts:38](/home/thanh/Documents/1.Projects/thanh-tam-tam-linh/apps/web/src/shared/api/apiClient.ts:38)
+- **Location:** [apiClient.ts:38](../../../apps/web/src/shared/api/apiClient.ts)
 - **Finding:** The path guard rejects absolute URLs and strings beginning with `//`, but accepts a slash followed by a backslash. The WHATWG URL parser treats that path as an authority-relative URL for special schemes, so it resolves to another origin.
 - **Impact:** A future caller can bypass the intended public-gateway boundary. If a request is built with sensitive headers or a body, the transport can send those to an unintended host. No feature currently calls `requestApi`, which limits current exposure but does not make the shared boundary safe for its intended future use.
 - **Evidence:** `new URL("/\\evil.example/path", "https://gateway.example.test").href` evaluates to `https://evil.example/path`. The same escaping behavior is accepted by the guard at line 38 and then passed to `fetch` at line 45. The existing absolute-URL unit test covers `https://...`, not slash-backslash input.
@@ -20,7 +20,7 @@
 
 ### Low — Suggestion: make chat ownership explicit in the feature tree
 
-- **Location:** [StudentWorkspace.tsx](/home/thanh/Documents/1.Projects/thanh-tam-tam-linh/apps/web/src/features/student/pages/StudentWorkspace.tsx)
+- **Location:** [StudentWorkspace.tsx](../../../apps/web/src/features/student/pages/StudentWorkspace.tsx)
 - **Finding:** The approved target structure names `features/chat/` for assistant UI, citation presentation, and conversation states, but those responsibilities remain embedded in the student workspace module.
 - **Impact:** This is still understandable for the current student-only mock flow, but it makes the planned feature boundary less explicit and may make a later contract-backed chat integration harder to isolate.
 - **Evidence:** The live source tree contains `features/student/pages/StudentWorkspace.tsx` and no `features/chat/`; the workspace file implements assistant answer states, citations, history, and feedback.

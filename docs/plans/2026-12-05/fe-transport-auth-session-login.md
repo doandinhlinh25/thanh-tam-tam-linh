@@ -44,7 +44,7 @@ BA/Analyze đã hoàn tất trong Brainstorm, không thực hiện lại các l�
 | Tooling | FE manifest có typecheck/build/Vitest/Playwright, không lint script; root workspaces không bao phủ FE. Không có auth/form library cần tái dùng |
 | Live | Kong chưa map `/api/v1/auth`; sandbox thiếu MFA env, Origin mẫu khác Playwright. Chưa có gateway URL/account live evidence tại SHA này |
 
-Sources: [transport](../../../apps/web/src/shared/api/apiClient.ts), [App](../../../apps/web/src/app/App.tsx), [Providers](../../../apps/web/src/app/Providers.tsx), [Auth contract](../../../contracts/openapi/auth-account.v1.yaml), [FE manifest](../../../apps/web/package.json), [review cũ](../../reports/2026-11-27/2026-11-27-frontend-backend-readiness-review.md).
+Sources: [transport](../../../apps/web/src/shared/api/apiClient.ts), [App](../../../apps/web/src/app/App.tsx), [Providers](../../../apps/web/src/app/Providers.tsx), [Auth contract](../../../contracts/openapi/auth-account.v1.yaml), [FE manifest](../../../apps/web/package.json), review cũ (`2026-11-27-frontend-backend-readiness-review.md`, chưa từng được commit vào repo).
 
 ## 4. Proposed design
 
