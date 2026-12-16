@@ -110,3 +110,5 @@ Document provider API: **PROVISIONAL**. Document owner must confirm endpoint, sc
 Actor delegation: **UNRESOLVED**. Tenant/Auth, Document, Chat, and Retrieval owners must agree how Document verifies actor identity and current authorization. Service bearer alone is insufficient.
 
 Runtime integration: **BLOCKED** until provider contract/runtime and actor verification are available. This ADR approves architecture; it does not declare the Retrieval API production-ready.
+
+Reranking: proposed amendment in [ADR-0002](0002-reranker-variant-b.md) (baseline Variant B module and offline evaluation inside Retrieval; runtime wiring not enabled).
