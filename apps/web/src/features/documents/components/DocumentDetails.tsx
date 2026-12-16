@@ -27,6 +27,20 @@ export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; r
     return () => { mountedRef.current = false; };
   }, []);
 
+  useEffect(() => {
+    const retryAt = reprocessError?.retryAt;
+    if (!retryAt) return;
+    const delay = retryAt - Date.now();
+    if (delay <= 0) {
+      setReprocessError(current => (current?.retryAt === retryAt ? { ...current, retryAt: undefined } : current));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setReprocessError(current => (current?.retryAt === retryAt ? { ...current, retryAt: undefined } : current));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [reprocessError?.retryAt]);
+
   const detail = useQuery({ ...readOptions, queryKey: workspaceKey(scope, "document", reference), queryFn: ({ signal }) => workspaceApi.detail(scope, reference, signal) });
   const processing = useQuery<ProcessingState>({ ...readOptions, queryKey: workspaceKey(scope, "processing", reference), enabled: query => detail.isSuccess && visible && query.state.status !== "error",
     queryFn: ({ signal }) => workspaceApi.processing(scope, reference, signal),
