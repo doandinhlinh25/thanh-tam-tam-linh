@@ -273,3 +273,99 @@ def test_event_loop_is_not_blocked_while_scoring() -> None:
         return progressed
 
     assert asyncio.run(scenario()) is True
+
+
+def _counter(metrics, outcome: str, error_code: str) -> float:
+    value = metrics.registry.get_sample_value(
+        "retrieval_reranker_requests_total", {"outcome": outcome, "error_code": error_code}
+    )
+    return value or 0.0
+
+
+async def test_fallback_applies_rerank_when_healthy() -> None:
+    from app.observability.metrics import RetrievalMetrics
+    from app.retrieval.reranker import rerank_or_fallback
+
+    metrics = RetrievalMetrics()
+    candidates = (_candidate("c1", "networking", 1), _candidate("c2", "injection testing", 2))
+
+    decision = await rerank_or_fallback(
+        _reranker(KeywordScorer()), "injection testing", candidates, metrics=metrics
+    )
+
+    assert decision.reranker_applied is True
+    assert decision.reranker_degraded is False
+    assert decision.degraded_reason is None
+    assert [item.chunk_id for item in decision.candidates] == ["c2", "c1"]
+    assert decision.reranker_version == "rerank-test-v1"
+    assert _counter(metrics, "applied", "none") == 1
+
+
+@pytest.mark.parametrize(
+    "scorer, code",
+    [
+        (FailingScorer(), RERANKER_UNAVAILABLE),
+        (FixedScorer([float("nan"), 1.0]), RERANKER_INVALID_OUTPUT),
+    ],
+)
+async def test_fallback_keeps_variant_a_order_with_flag_log_and_metric(scorer, code) -> None:
+    import logging
+
+    from app.observability.metrics import RetrievalMetrics
+    from app.retrieval.reranker import rerank_or_fallback
+
+    metrics = RetrievalMetrics()
+    candidates = (_candidate("c1", "secret passage one", 1), _candidate("c2", "two", 2))
+
+    class _Capture(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__(logging.WARNING)
+            self.records: list[logging.LogRecord] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.records.append(record)
+
+    capture = _Capture()
+    logger = logging.getLogger("retrieval_service")
+    logger.addHandler(capture)
+    try:
+        decision = await rerank_or_fallback(
+            _reranker(scorer), "private query", candidates, metrics=metrics
+        )
+    finally:
+        logger.removeHandler(capture)
+
+    assert decision.candidates == candidates
+    assert decision.reranker_applied is False
+    assert decision.reranker_degraded is True
+    assert decision.degraded_reason == code
+    assert decision.outcome is None
+    assert _counter(metrics, "degraded", code) == 1
+    records = [
+        r for r in capture.records if getattr(r, "retrieval_event", "") == "reranker_degraded"
+    ]
+    assert len(records) == 1
+    assert records[0].retrieval_fields["error_code"] == code
+    logged = repr(records[0].__dict__)
+    assert "private query" not in logged
+    assert "secret passage" not in logged
+
+
+async def test_fallback_on_timeout() -> None:
+    from app.observability.metrics import RetrievalMetrics
+    from app.retrieval.reranker import rerank_or_fallback
+
+    metrics = RetrievalMetrics()
+    scorer = BlockingScorer()
+    reranker = _reranker(scorer, timeout=0.05)
+    candidates = (_candidate("c1", "a", 1), _candidate("c2", "b", 2))
+    try:
+        decision = await rerank_or_fallback(reranker, "q", candidates, metrics=metrics)
+    finally:
+        scorer.release.set()
+        reranker.close()
+
+    assert decision.candidates == candidates
+    assert decision.reranker_degraded is True
+    assert decision.degraded_reason == RERANKER_TIMEOUT
+    assert _counter(metrics, "degraded", RERANKER_TIMEOUT) == 1

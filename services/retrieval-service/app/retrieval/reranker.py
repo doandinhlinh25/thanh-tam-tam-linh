@@ -17,12 +17,15 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.clients.document_schemas import DocumentCandidateResult
+from app.observability.logging import get_service_logger
+from app.observability.metrics import RetrievalMetrics
 from app.retrieval.ranking import canonical_candidate_identity
 
 RERANKER_TIMEOUT = "RERANKER_TIMEOUT"
 RERANKER_UNAVAILABLE = "RERANKER_UNAVAILABLE"
 RERANKER_INVALID_OUTPUT = "RERANKER_INVALID_OUTPUT"
 RERANKER_INPUT_REJECTED = "RERANKER_INPUT_REJECTED"
+RERANKER_DEGRADED_EVENT = "reranker_degraded"
 
 
 class RerankerError(Exception):
@@ -227,6 +230,61 @@ async def rerank_document_candidates(
     if len(returned) != len(by_id) or set(returned) != set(by_id):
         raise RerankerError(RERANKER_INVALID_OUTPUT)
     return tuple(by_id[passage_id] for passage_id in returned), outcome
+
+
+@dataclass(frozen=True, slots=True)
+class RerankDecision:
+    """Result of a Variant B rerank attempt.
+
+    ``reranker_degraded`` is true when the reranker failed and the Variant A
+    (provider) order was kept. Callers must expose the flag in the response so the
+    result is never mistaken for a reranked one.
+    """
+
+    candidates: tuple[DocumentCandidateResult, ...]
+    reranker_version: str
+    reranker_applied: bool
+    reranker_degraded: bool
+    degraded_reason: str | None
+    outcome: RerankOutcome | None
+
+
+async def rerank_or_fallback(
+    reranker: Reranker,
+    query: str,
+    candidates: tuple[DocumentCandidateResult, ...],
+    *,
+    metrics: RetrievalMetrics | None = None,
+) -> RerankDecision:
+    """Rerank, or keep Variant A order with ``reranker_degraded=True`` on any reranker failure.
+
+    Candidates are the same authorized set either way, so the fallback never widens
+    access. Each failure is logged without query or passage text and counted in
+    ``retrieval_reranker_requests{outcome="degraded"}``.
+    """
+    started = time.perf_counter()
+    try:
+        reordered, outcome = await rerank_document_candidates(reranker, query, candidates)
+    except RerankerError as error:
+        duration = time.perf_counter() - started
+        if metrics is not None:
+            metrics.observe_reranker("degraded", duration, error.code)
+        get_service_logger().warning(
+            RERANKER_DEGRADED_EVENT,
+            extra={
+                "retrieval_event": RERANKER_DEGRADED_EVENT,
+                "retrieval_fields": {
+                    "dependency": "reranker",
+                    "outcome": "degraded",
+                    "error_code": error.code,
+                    "duration_ms": duration * 1000.0,
+                },
+            },
+        )
+        return RerankDecision(candidates, reranker.version, False, True, error.code, None)
+    if metrics is not None:
+        metrics.observe_reranker("applied", time.perf_counter() - started)
+    return RerankDecision(reordered, outcome.reranker_version, True, False, None, outcome)
 
 
 def build_reranker(settings: Any) -> CrossEncoderReranker | None:

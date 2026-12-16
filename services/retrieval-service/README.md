@@ -161,4 +161,4 @@ Structured request logs contain an internal correlation ID, validated trace ID w
 
     uv sync --locked --extra dev --extra reranker
 
-Timeout, load failure and invalid output raise `RerankerError` with `RERANKER_TIMEOUT`, `RERANKER_UNAVAILABLE` or `RERANKER_INVALID_OUTPUT`. The B fallback policy is pending the Chat owner's decision.
+Timeout, load failure and invalid output raise `RerankerError` with `RERANKER_TIMEOUT`, `RERANKER_UNAVAILABLE` or `RERANKER_INVALID_OUTPUT`. `rerank_or_fallback` turns any of these into a degraded result: the Variant A order of the same candidates with `reranker_degraded=true`, a `reranker_degraded` log event and the `retrieval_reranker_requests{outcome="degraded"}` metric. It never returns 503 for a reranker failure.
