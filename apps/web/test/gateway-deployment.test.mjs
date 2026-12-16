@@ -57,10 +57,19 @@ async function tlsFixture(t) {
 }
 const cookie = "tokenAdmin=synthetic-gateway-fixture; HttpOnly; Secure; SameSite=Strict; Path=/";
 function echo(req, res) {
-  let body = ""; req.on("data", part => { body += part; });
+  let bytes = 0; let body = "";
+  req.on("data", part => {
+    bytes += part.length;
+    if (bytes <= 4096) body += part;
+  });
   req.on("end", () => {
     res.setHeader("Set-Cookie", cookie); res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ path: req.url, method: req.method, origin: req.headers.origin, cookie: req.headers.cookie, csrf: req.headers["x-csrf-token"], body }));
+    res.end(JSON.stringify({
+      path: req.url, method: req.method, origin: req.headers.origin,
+      cookie: req.headers.cookie, csrf: req.headers["x-csrf-token"],
+      ...(req.headers["idempotency-key"] ? { idempotencyKey: req.headers["idempotency-key"] } : {}),
+      ...(bytes > 4096 ? { bodyBytes: bytes } : { body }),
+    }));
   });
 }
 async function verifyProxy(origin, ca) {
@@ -72,6 +81,18 @@ async function verifyProxy(origin, ca) {
   const mutation = await request(origin + "/api/v1/auth/logout?fixture=1", { ca, method: "POST", body, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Content-Type": "application/json" } });
   assert.equal(mutation.status, 200);
   assert.deepEqual(JSON.parse(mutation.body), { path: "/api/v1/auth/logout?fixture=1", method: "POST", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body });
+  // Verify >1 MiB upload body and Idempotency-Key pass-through (exceeds Nginx default 1 MiB limit).
+  const largePayload = Buffer.alloc(1_500_000, 0x25);
+  const upload = await request(origin + "/api/v1/courses/507f1f77bcf86cd799439021/documents", {
+    ca, method: "POST", body: largePayload,
+    headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Idempotency-Key": "upload:proxy-fixture-1", "Content-Type": "application/octet-stream" },
+  });
+  assert.equal(upload.status, 200);
+  assert.deepEqual(JSON.parse(upload.body), {
+    path: "/api/v1/courses/507f1f77bcf86cd799439021/documents", method: "POST",
+    origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input",
+    csrf: "synthetic-csrf", idempotencyKey: "upload:proxy-fixture-1", bodyBytes: 1_500_000,
+  });
 }
 
 test("Vite same-origin proxy preserves public API paths, Origin, cookies and CSRF", async t => {

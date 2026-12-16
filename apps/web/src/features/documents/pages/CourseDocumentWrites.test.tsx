@@ -105,10 +105,22 @@ it("keeps workspace strictly read-only when VITE_COURSE_DOCUMENT_WRITES_ENABLED 
   expect(screen.queryByRole("button", { name: "Xử lý lại" })).not.toBeInTheDocument();
 });
 
-it("hides course upload button for student role", async () => {
+it("hides course upload and reprocess controls for student role", async () => {
   role = "student";
   await openDocuments();
   expect(screen.queryByRole("button", { name: /Tải tài liệu lên/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Xem ${failedRetryable.fileName}`) }));
+  await screen.findByText("Tiến trình xử lý");
+  expect(screen.queryByRole("button", { name: "Xử lý lại" })).not.toBeInTheDocument();
+});
+
+it("blocks upload submission client-side when no course is selected", async () => {
+  await openDocuments();
+  fireEvent.click(screen.getByRole("button", { name: "Tải tài liệu lên" }));
+  fireEvent.change(screen.getByLabelText("Môn học đích"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tải lên PDF" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Vui lòng chọn môn học");
+  expect(uploadCalls).toHaveLength(0);
 });
 
 it("validates PDF client-side, uploads with CSRF/Idempotency-Key without X-Tenant-Id, and renders 202 QUEUED banner", async () => {
@@ -182,11 +194,19 @@ it("reprocesses eligible failed documents with empty JSON body and immediately r
   await waitFor(() => expect(processingReads).toBeGreaterThan(readsBefore));
 });
 
-it("shows disabled reason when reprocess is FEATURE_DISABLED and handles 409/429 errors", async () => {
+it("shows disabled reason when reprocess is FEATURE_DISABLED or REPROCESS_NOT_ALLOWED", async () => {
   processingState = { ...failedRetryableProcessing, reprocess: { enabled: false, stateEligible: false, reasonCode: "FEATURE_DISABLED" } };
   await openDocuments();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`Xem ${failedRetryable.fileName}`) }));
   expect(await screen.findByText(/chưa được bật trên máy chủ/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Xử lý lại" })).not.toBeInTheDocument();
+});
+
+it("shows non-retryable explanation when reprocess stateEligible is false (REPROCESS_NOT_ALLOWED)", async () => {
+  processingState = { ...failedRetryableProcessing, reprocess: { enabled: true, stateEligible: false, reasonCode: "REPROCESS_NOT_ALLOWED" } };
+  await openDocuments();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Xem ${failedRetryable.fileName}`) }));
+  expect(await screen.findByText(/không thể xử lý lại; hãy tải lên bản PDF mới/i)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Xử lý lại" })).not.toBeInTheDocument();
 });
 
