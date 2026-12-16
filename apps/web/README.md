@@ -87,6 +87,35 @@ memory and is scoped by user/organization/course/filters; no old-scope placehold
 or demo fallback is used. Fixture browser tests verify FE behavior only. Full
 record and acceptance evidence: [slice 3](../../docs/engineering/frontend-dashboard-documents.md).
 
+## Personal document library (PR-FE-1)
+
+Build with both `VITE_REAL_AUTH_ENABLED=true` and `VITE_PERSONAL_DOCUMENTS_ENABLED=true`.
+The library defaults to off. Each active member can open **Tài liệu cá nhân**
+from `/account` or the workspace and select an organization at
+`/workspace/personal-documents`. This works with `VITE_DOCUMENT_READS_ENABLED=false`.
+Course choices load only when a member opens a label selector. A course label
+helps the owner find the file and grants no additional access.
+
+Use the [public personal document API](../../contracts/openapi/personal-documents.v1.yaml)
+through Kong. A live deployment needs the public tenant and optional course
+reads from #38/#40, HTTPS and session/CSRF configuration, plus Document with
+`PERSONAL_DOCUMENTS_ENABLED=true`, its authorization service, Mongo indexes
+and private object storage. Check the edge and service upload limits. The
+frontend accepts a single PDF or DOCX up to 20 MiB. The service may set a
+smaller limit with `MAX_UPLOAD_BYTES`. The frontend Nginx template allows 21 MiB
+on the collection path to accommodate multipart overhead.
+
+Members can search by name, filter by label or status, preview a PDF in a
+supported browser and download either original. The original remains available
+when `PERSONAL_DOCUMENT_WORKER_READY=false`. Only an open detail can poll for
+processing. Deletion requires confirmation and a pending cleanup can be checked
+manually. A retry reuses the same file, label and idempotency key. Retry and
+cleanup information stay in memory for the current account, organization and
+page. After leaving or reloading, check the library before uploading again.
+
+Disable the library flag and rebuild to remove the entry point without deleting
+stored files.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
@@ -107,7 +136,7 @@ npm test --prefix apps/web -- --run
 npm run test:e2e --prefix apps/web
 # Real UI with intercepted contract fixtures (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1
-# Dashboard/Document contract fixtures at 390px/1440px (not a live integration):
+# Workspace and personal document library fixtures at 390px, 768px and 1440px (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
@@ -130,6 +159,7 @@ The UI tests use Vitest, jsdom, and Testing Library. The default Playwright conf
 - `src/app/` owns routes and separate query/component lifetimes for the real account and demo families.
 - `src/features/auth/` owns the Auth adapter, in-memory server session and issued-account forms/pages; `src/features/demo/` owns demo authentication and fixtures. Role workspaces remain demo-only.
 - `src/features/workspace/` owns real scope selection, per-operation DTO decoders and read lifecycle; `LiveOverviewPage`, `LiveDocumentsPage` and `DocumentDetails` consume it. Demo pages keep their own adapters.
+- `src/features/personalDocuments/` owns private upload, search, metadata, processing, original content and deletion. It reuses the real session and tenant selector.
 - `src/shared/` owns the generic public-gateway transport, query setup, shared UI, domain types, and theme.
 - `src/test/` and `e2e/` contain component and browser test support.
 
