@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     retrieval_reranker_model_revision: str | None = None
     retrieval_reranker_version: str = "rerank-b-baseline-v1"
     retrieval_reranker_timeout_seconds: float = Field(
-        default=2.0, gt=0, le=9.0, allow_inf_nan=False
+        default=4.0, gt=0, le=9.0, allow_inf_nan=False
     )
     retrieval_reranker_max_candidates: int = Field(default=100, ge=1, le=100)
     retrieval_reranker_max_length: int = Field(default=512, ge=16, le=8192)

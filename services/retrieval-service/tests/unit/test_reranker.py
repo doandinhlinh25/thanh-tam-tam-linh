@@ -369,3 +369,7 @@ async def test_fallback_on_timeout() -> None:
     assert decision.reranker_degraded is True
     assert decision.degraded_reason == RERANKER_TIMEOUT
     assert _counter(metrics, "degraded", RERANKER_TIMEOUT) == 1
+
+
+def test_default_reranker_timeout_is_four_seconds_for_cpu() -> None:
+    assert Settings(_env_file=None).retrieval_reranker_timeout_seconds == 4.0
