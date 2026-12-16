@@ -37,8 +37,10 @@ export function CourseUploadPanel({
 
   useEffect(() => {
     if (scope.courseId) {
-      setTargetCourseId(scope.courseId);
-      idempotencyKeyRef.current = null;
+      if (targetCourseId !== scope.courseId) {
+        setTargetCourseId(scope.courseId);
+        idempotencyKeyRef.current = null;
+      }
       return;
     }
     if (targetCourseId && !courses.some(course => course.id === targetCourseId)) {

@@ -11,7 +11,7 @@ import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { createIdempotencyKey, describeCourseWriteError, type WriteErrorPresentation } from "../model/coursePdfValidation";
 
-export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; reference: DocumentReference; onClose: () => void }) {
+export function DocumentDetails({ scope, reference, canManage = false, onClose }: { scope: Scope; reference: DocumentReference; canManage?: boolean; onClose: () => void }) {
   const { session } = useAuthSession();
   const client = useQueryClient(), visible = usePageVisible();
   const writesEnabled = courseDocumentWritesEnabled();
@@ -91,7 +91,8 @@ export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; r
   };
 
   const data = state?.document ?? detail.data;
-  const canReprocess = writesEnabled && Boolean(state && data?.uiStatus === "failed" && state.reprocess.enabled && state.reprocess.stateEligible);
+  const canReprocess = writesEnabled && canManage && Boolean(state && data?.uiStatus === "failed" && state.reprocess.enabled && state.reprocess.stateEligible);
+  const hasInlineRetry = Boolean(reprocessError && !reprocessError.expired && !reprocessError.refreshState);
   return createPortal(<Modal open title="Chi tiết tài liệu" onClose={onClose} size="large">
     {detail.isError ? <ReadError error={detail.error} onRetry={() => void detail.refetch()} /> : processing.isError ? <ReadError error={processing.error} onRetry={() => void processing.refetch()} /> : !data ? <p role="status">Đang tải chi tiết…</p> : <div className="document-detail live-detail">
       <div className="detail-title-row"><div><h3>{data.fileName}</h3><p>{formatBytes(data.byteSize)} · Phiên bản {data.documentVersion}</p></div><StatusBadge status={data.uiStatus} /></div>
@@ -115,7 +116,7 @@ export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; r
               )}
             </div>
           )}
-          {writesEnabled && data.uiStatus === "failed" && state && !canReprocess && (
+          {writesEnabled && canManage && data.uiStatus === "failed" && state && !canReprocess && (
             <p className="muted-copy">
               {state.reprocess.reasonCode === "FEATURE_DISABLED" || !state.reprocess.enabled
                 ? "Tính năng xử lý lại hiện chưa được bật trên máy chủ."
@@ -125,7 +126,7 @@ export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; r
         </>}
         <div className="live-detail-actions">
           <Button icon="refresh" disabled={detail.isFetching || processing.isFetching || reprocessing} onClick={() => { void detail.refetch(); void processing.refetch(); }}>Làm mới trạng thái</Button>
-          {canReprocess && (
+          {canReprocess && !hasInlineRetry && (
             <Button variant="primary" icon="refresh" disabled={reprocessing || Boolean(reprocessError?.retryAt && reprocessError.retryAt > Date.now())} onClick={() => void executeReprocess()}>
               {reprocessing ? "Đang gửi yêu cầu xử lý lại…" : "Xử lý lại"}
             </Button>
