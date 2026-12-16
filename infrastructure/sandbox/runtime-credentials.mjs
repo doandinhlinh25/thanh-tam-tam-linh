@@ -4,6 +4,12 @@ import { randomBytes } from "node:crypto";
 /** Append missing sandbox app credentials without replacing any existing secret. */
 export function ensureRuntimeCredentials(file, env) {
   const additions = {};
+  for (const [key, value] of [
+    ["AUTH_MFA_ENCRYPTION_KEY", randomBytes(32).toString("base64")],
+    ["AUTH_MFA_KEY_ID", "sandbox-mfa-v1"],
+    ["AUTH_MFA_ISSUER", "Thanh Tam Sandbox"]
+  ])
+    if (!env[key]) additions[key] = value;
   for (const domain of ["AUTH", "TENANT", "DOCUMENT"]) {
     for (const [key, value] of [
       [domain + "_MONGO_USERNAME", domain.toLowerCase() + "_app"],
@@ -27,6 +33,11 @@ export function ensureRuntimeCredentials(file, env) {
 
 /** Fail closed if app credentials are absent, reused or point to root. */
 export function validateRuntimeCredentials(env) {
+  const key = Buffer.from(env.AUTH_MFA_ENCRYPTION_KEY || "", "base64");
+  if (key.length !== 32 || key.toString("base64") !== env.AUTH_MFA_ENCRYPTION_KEY ||
+      !/^[\w-]{1,64}$/.test(env.AUTH_MFA_KEY_ID || "") ||
+      !env.AUTH_MFA_ISSUER || env.AUTH_MFA_ISSUER.length > 120)
+    throw new Error("Invalid sandbox MFA configuration");
   const usernames = [],
     passwords = [];
   for (const domain of ["AUTH", "TENANT", "DOCUMENT"]) {

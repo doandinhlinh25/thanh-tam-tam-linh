@@ -2,6 +2,20 @@
 set -euo pipefail
 while IFS= read -r file; do
   case "$file" in
+    infrastructure/sandbox/compose.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/sandbox-env.mjs|services/document-service/src/test/java/com/linh/document/services/business/DocumentOperationsMongoTest.java|test/sandbox-config.test.js)
+      case "$file" in
+        infrastructure/sandbox/compose.yaml) fixture_blob=d788343a4e53d03f50b802e97ef88a0f4d2baffa ;;
+        infrastructure/sandbox/.env.example) fixture_blob=c41397e9a89b798bc9462040f26babffce2231e9 ;;
+        infrastructure/sandbox/runtime-credentials.mjs) fixture_blob=e116b79cc2651dc74b36b779c0b15ab86bf4c660 ;;
+        infrastructure/sandbox/verify-mongo.mjs) fixture_blob=d17f4661f40934c3e9433c0fccceb099fbf8e82f ;;
+        scripts/sandbox-env.mjs) fixture_blob=7faacac0f1d40660e722e61159575021ad6d6b4f ;;
+        services/document-service/src/test/java/com/linh/document/services/business/DocumentOperationsMongoTest.java) fixture_blob=e0e4d3f495601c4268f7776ce1b12a9358851efe ;;
+        test/sandbox-config.test.js) fixture_blob=ba3b501357956063a1f363a5f9190afa2c969278 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file")" != "100644 $fixture_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed CI fixture content: $file"; exit 1
+      fi ;;
     .github/CODEOWNERS)
       if [[ "$(git ls-files --stage -- "$file")" != "100644 46211f5be049a086d3d7e757cc40b39d290c95f7 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then

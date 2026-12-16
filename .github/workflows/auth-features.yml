@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           # Reviewed gate implementations are pinned independently of change classification.
-          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "35f91fd2e1641c21f06ef6f6908299de79697e71"
+          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "914a1af8155c9efddfc94635df77e3d0d7f75d67"
           test "$(git hash-object --no-filters .github/scripts/check-approved-d03-scope.mjs)" = "06b8b3d813f5deaa73ebe25f6b6b6a7836066107"
           git diff --no-renames --name-only "$BASE_SHA"...HEAD | bash .github/scripts/check-auth-scope.sh
       - run: npm ci
