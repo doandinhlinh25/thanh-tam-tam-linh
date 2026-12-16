@@ -19,7 +19,7 @@ Yêu cầu của người dùng: “thực hiện công việc trong file docs\p
 
 | File | Vai trò đã xác minh |
 | --- | --- |
-| `docs/prompts/ai01/linh/01-upload-e2e.md` | Phạm vi P1–P6, U1–U7, giới hạn chỉ sửa test/fixture/hướng dẫn và yêu cầu báo cáo. |
+| `docs/prompts/ai01/linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/v2/01-upload-e2e.md` | Phạm vi P1–P6, U1–U7, giới hạn chỉ sửa test/fixture/hướng dẫn và yêu cầu báo cáo. |
 | `services/document-service/src/main/java/com/linh/document/controller/UploadController.java` | Nhận multipart PDF và trả 202 sau khi service xử lý. |
 | `services/document-service/src/main/java/com/linh/document/services/authorization/UploadCourseAuthorizationInterceptor.java` và `.../impl/HttpCourseAuthorizationGatewayImpl.java` | Chuyển cookie gốc tới Tenant; ánh xạ thiếu phiên 401, thiếu quyền 403 và dependency lỗi 503. |
 | `services/document-service/src/main/java/com/linh/document/services/business/impl/UploadServiceImpl.java` | Tính checksum, kiểm tra idempotency, ghi S3, metadata, rồi gửi Redis. |

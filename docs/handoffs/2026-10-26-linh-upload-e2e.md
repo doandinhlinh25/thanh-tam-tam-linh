@@ -16,7 +16,7 @@ Kế hoạch `docs/plans/2026-10-27/upload-e2e-after-sandbox.md` được ngư�
 ### Scout — 2026-10-26 — Codex
 
 - Status: `DONE`
-- Inputs read: `AGENTS.md`, `docs/workflow/README.md`, `docs/prompts/ai01/linh/01-upload-e2e.md`, báo cáo Document/dự án ngày 2026-10-26, mã/contract/test và cấu hình Document/Auth/Tenant.
+- Inputs read: `AGENTS.md`, `docs/workflow/README.md`, `docs/prompts/ai01/linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/v2/01-upload-e2e.md`, báo cáo Document/dự án ngày 2026-10-26, mã/contract/test và cấu hình Document/Auth/Tenant.
 - Completed work and evidence: Báo cáo tại `docs/reports/2026-10-26/2026-10-26-linh-upload-e2e-scout.md`; Git HEAD `fbc9c03`; Docker daemon không kết nối được, ba file `.env` cần thiết không tồn tại.
 - Files or modules affected: Chỉ thêm báo cáo Scout và handoff này; chưa sửa source, test hoặc cấu hình.
 - Assumptions: Có thể cần môi trường cô lập ngoài Docker trên máy này; chưa xác minh.

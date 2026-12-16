@@ -3,7 +3,7 @@
 - Ngày: 2026-10-27
 - Task: `2026-10-26-linh-upload-e2e`
 - Quyết định: **REQUEST CHANGES**
-- Phạm vi: diff chưa commit trên `Linh` tại `d8f9270`; review chỉ đọc mã triển khai, đối chiếu [kế hoạch](../../plans/2026-10-27/upload-e2e-after-sandbox.md), [Prompt 01](../../prompts/ai01/linh/01-upload-e2e.md) và [báo cáo Test](2026-10-26-linh-upload-e2e-test.md).
+- Phạm vi: diff chưa commit trên `Linh` tại `d8f9270`; review chỉ đọc mã triển khai, đối chiếu [kế hoạch](../../plans/2026-10-27/upload-e2e-after-sandbox.md), [Prompt 01](../../prompts/ai01/linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/v2/01-upload-e2e.md) và [báo cáo Test](2026-10-26-linh-upload-e2e-test.md).
 
 ## Tóm tắt
 

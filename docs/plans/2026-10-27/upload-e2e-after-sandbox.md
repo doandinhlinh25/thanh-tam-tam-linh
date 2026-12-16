@@ -2,7 +2,7 @@
 
 - Task ID: `2026-10-26-linh-upload-e2e`
 - Status: `APPROVED (by user, 2026-10-27)`
-- Inputs: `docs/prompts/ai01/linh/01-upload-e2e.md`, `docs/handoffs/2026-10-26-linh-upload-e2e.md`, `docs/reports/2026-10-26/2026-10-26-linh-upload-e2e-scout.md`, `docs/reports/2026-10-27/pr-6-review.md`
+- Inputs: `docs/prompts/ai01/linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/v2/01-upload-e2e.md`, `docs/handoffs/2026-10-26-linh-upload-e2e.md`, `docs/reports/2026-10-26/2026-10-26-linh-upload-e2e-scout.md`, `docs/reports/2026-10-27/pr-6-review.md`
 - Baseline: `Linh` at `d8f9270`, rebased onto `origin/main` at `828b302` (2026-10-27)
 
 ## 1. Objective and background
