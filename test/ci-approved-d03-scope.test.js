@@ -9,6 +9,20 @@ test("scope checker accepts auth and rejects unrelated files", { skip: process.p
   assert.notEqual(check("../outside\n").status, 0);
 });
 
+test("D04 scope accepts reviewed paths only", { skip: process.platform === "win32" }, () => {
+  const check = (input) => spawnSync("bash", [".github/scripts/check-auth-scope.sh"], { input, encoding: "utf8" });
+  for (const file of [
+    ".github/workflows/document-chunking.yml",
+    "services/document-service/pom.xml",
+    "services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java",
+    "services/document-service/src/test/resources/chunking/cl100k-golden.json"
+  ]) {
+    assert.equal(check(file + "\n").status, 0, file);
+    assert.notEqual(check(file + ".other\n").status, 0, file);
+  }
+  assert.notEqual(check("services/document-service/src/main/java/com/linh/document/services/chunking/Unrelated.java\n").status, 0);
+});
+
 test("approved integration files require pinned ancestry and exact reviewed content", async () => {
   const { isApprovedIntegrationFile } = await import("../.github/scripts/check-approved-d03-scope.mjs");
   const statuses = [0, 0, 0, 1, 0];
