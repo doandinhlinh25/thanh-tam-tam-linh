@@ -41,6 +41,9 @@ test("workflow pins gate implementations before executing them", () => {
   for (const file of ["check-auth-scope.sh", "check-approved-d03-scope.mjs"])
     assert.ok(scope.indexOf("git hash-object --no-filters .github/scripts/" + file) > 0 &&
       scope.indexOf("git hash-object --no-filters .github/scripts/" + file) < execution);
+  const checkerBlob = spawnSync("git", ["rev-parse", "HEAD:.github/scripts/check-approved-d03-scope.mjs"], { encoding: "utf8" });
+  assert.equal(checkerBlob.status, 0);
+  assert.ok(scope.includes(checkerBlob.stdout.trim()));
   assert.ok(scope.includes("set -euo pipefail"));
 });
 
