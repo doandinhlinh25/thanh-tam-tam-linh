@@ -189,16 +189,23 @@ it("shows disabled reason when reprocess is FEATURE_DISABLED and handles 409/429
   expect(screen.queryByRole("button", { name: "Xử lý lại" })).not.toBeInTheDocument();
 });
 
-it("handles reprocess 409 DOCUMENT_SOURCE_MISSING and 429 RETRY_RATE_LIMITED with countdown", async () => {
+it("handles reprocess 429 RETRY_RATE_LIMITED with countdown", async () => {
   reprocessHandler = () => json(failure("RETRY_RATE_LIMITED"), 429, { "Retry-After": "60" });
   await openDocuments();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`Xem ${failedRetryable.fileName}`) }));
   fireEvent.click(await screen.findByRole("button", { name: "Xử lý lại" }));
   expect(await screen.findByText(/vượt giới hạn số lần xử lý lại/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Thử lại xử lý/i })).toBeDisabled();
+});
 
+it("handles reprocess 409 DOCUMENT_SOURCE_MISSING and auto-refreshes processing state", async () => {
   reprocessHandler = () => json(failure("DOCUMENT_SOURCE_MISSING"), 409);
+  await openDocuments();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Xem ${failedRetryable.fileName}`) }));
+  const reprocessBtn = await screen.findByRole("button", { name: "Xử lý lại" });
   const readsBefore = processingReads;
-  fireEvent.click(screen.getByRole("button", { name: "Làm mới trạng thái" }));
+  fireEvent.click(reprocessBtn);
+  expect(await screen.findByText(/Tệp PDF gốc không còn tồn tại/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Thử lại xử lý/i })).not.toBeInTheDocument();
   await waitFor(() => expect(processingReads).toBeGreaterThan(readsBefore));
 });
