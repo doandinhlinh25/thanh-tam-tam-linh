@@ -1,4 +1,5 @@
 """Unit tests for LLM provider adapters."""
+
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -215,7 +216,12 @@ async def test_openai_provider_retry_on_failure(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "Thành công"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "Thành công"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -242,7 +248,12 @@ async def test_openai_provider_with_more_than_20_messages(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "Nội dung dài"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "Nội dung dài"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -250,7 +261,9 @@ async def test_openai_provider_with_more_than_20_messages(provider_settings):
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_resp
         req = LLMRequest(
-            messages=[LLMMessage(role="user", content=f"Tin nhắn {i}") for i in range(25)],
+            messages=[
+                LLMMessage(role="user", content=f"Tin nhắn {i}") for i in range(25)
+            ],
             max_tokens=64,
             temperature=0.5,
         )
@@ -267,7 +280,12 @@ async def test_openai_provider_with_high_temperature(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "Sáng tạo"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "Sáng tạo"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -298,7 +316,12 @@ async def test_openai_provider_fallback_to_openai_model_and_key():
         status_code=200,
         json={
             "model": "gpt-4o-mini",
-            "choices": [{"message": {"role": "assistant", "content": "Fallback OK"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "Fallback OK"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.com/v1/chat/completions"),
@@ -312,7 +335,10 @@ async def test_openai_provider_fallback_to_openai_model_and_key():
         )
         res = await provider.generate(req)
         assert res.model == "gpt-4o-mini"
-        assert mock_post.call_args[1]["headers"]["Authorization"] == "Bearer sk-fallback-key"
+        assert (
+            mock_post.call_args[1]["headers"]["Authorization"]
+            == "Bearer sk-fallback-key"
+        )
 
 
 def test_error_definitions_and_aliases():
@@ -322,6 +348,7 @@ def test_error_definitions_and_aliases():
         ProviderBadGatewayError,
         ProviderUnavailableError,
     )
+
     assert issubclass(ProviderBadGatewayError, ProviderUnavailableError)
     assert issubclass(LLMUpstreamBadGatewayError, ProviderBadGatewayError)
     assert issubclass(LLMUnavailableError, ProviderUnavailableError)
@@ -335,12 +362,14 @@ def test_openai_compatible_provider_alias():
 
 def test_schema_contract_aliases():
     from app.schemas.llm import ErrorBody, ErrorResponse, GenerateOutput, Output
+
     assert ErrorResponse is ErrorBody
     assert GenerateOutput is Output
 
 
 def test_llm_factory():
     from app.ai.llm.factory import LLMFactory
+
     s1 = Settings(LLM_PROVIDER="openai")
     p1 = LLMFactory.get_provider(s1)
     assert isinstance(p1, OpenAIProvider)
@@ -364,7 +393,12 @@ async def test_openai_provider_with_injected_client(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "Injected client OK"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "Injected client OK"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7},
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -406,7 +440,12 @@ async def test_openai_provider_null_content_raises_invalid_response(provider_set
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": None}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": None},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -430,7 +469,12 @@ async def test_openai_provider_url_with_existing_chat_completions(provider_setti
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "URL OK"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "URL OK"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -542,8 +586,16 @@ async def test_openai_provider_usage_total_tokens_fallback(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 20},  # missing total_tokens
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "OK"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 20,
+            },  # missing total_tokens
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
     )
@@ -570,7 +622,12 @@ async def test_openai_provider_llm_request_json_object(provider_settings):
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "{\"key\": \"val\"}"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": '{"key": "val"}'},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -582,7 +639,7 @@ async def test_openai_provider_llm_request_json_object(provider_settings):
             output_format="json_object",
         )
         resp = await provider.generate(req)
-        assert resp.content == "{\"key\": \"val\"}"
+        assert resp.content == '{"key": "val"}'
         assert resp.finish_reason == "stop"
         assert resp.prompt_tokens is None
         assert resp.completion_tokens is None
@@ -609,7 +666,12 @@ async def test_openai_provider_does_not_turn_partial_usage_into_zero(provider_se
         status_code=200,
         json={
             "model": "test-gpt-model",
-            "choices": [{"message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "OK"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": {"prompt_tokens": 10},
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -623,6 +685,3 @@ async def test_openai_provider_does_not_turn_partial_usage_into_zero(provider_se
     assert result.prompt_tokens == 10
     assert result.completion_tokens is None
     assert result.total_tokens is None
-
-
-

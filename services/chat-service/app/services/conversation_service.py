@@ -1,4 +1,5 @@
 """Conversation service handling thread lifecycle and message history."""
+
 from typing import Any
 
 from pymongo.errors import PyMongoError
@@ -127,13 +128,27 @@ class ConversationService:
             citations = []
             if m.citations:
                 for c in m.citations:
-                    evidence_id = _get_attr_or_key(c, "evidence_id", "chunk_id", "evidenceId", default="")
-                    doc_id = _get_attr_or_key(c, "document_id", "documentId", default="")
-                    doc_name = _get_attr_or_key(c, "document_name", "title", "documentName", default="")
-                    page_from = _get_attr_or_key(c, "page_from", "page_number", "pageFrom", default=1)
-                    page_to = _get_attr_or_key(c, "page_to", "page_number", "pageTo", default=page_from)
-                    cit_id = _get_attr_or_key(c, "citation_id", "citationId", default=f"cit-{evidence_id}")
-                    src_type = _get_attr_or_key(c, "source_type", "sourceType", default="official")
+                    evidence_id = _get_attr_or_key(
+                        c, "evidence_id", "chunk_id", "evidenceId", default=""
+                    )
+                    doc_id = _get_attr_or_key(
+                        c, "document_id", "documentId", default=""
+                    )
+                    doc_name = _get_attr_or_key(
+                        c, "document_name", "title", "documentName", default=""
+                    )
+                    page_from = _get_attr_or_key(
+                        c, "page_from", "page_number", "pageFrom", default=1
+                    )
+                    page_to = _get_attr_or_key(
+                        c, "page_to", "page_number", "pageTo", default=page_from
+                    )
+                    cit_id = _get_attr_or_key(
+                        c, "citation_id", "citationId", default=f"cit-{evidence_id}"
+                    )
+                    src_type = _get_attr_or_key(
+                        c, "source_type", "sourceType", default="official"
+                    )
                     snippet = _get_attr_or_key(c, "snippet", default="")
                     citations.append(
                         {
@@ -195,7 +210,9 @@ class ConversationService:
                     raise NotFoundException(f"Conversation {conversation_id} not found")
 
                 if self.feedback_repo:
-                    await self.feedback_repo.delete_by_conversation(conversation_id, tenant_id, user_id)
+                    await self.feedback_repo.delete_by_conversation(
+                        conversation_id, tenant_id, user_id
+                    )
 
                 operations = getattr(self.uow, "operations", None)
                 if operations is not None:
@@ -203,7 +220,9 @@ class ConversationService:
                         tenant_id, user_id, conversation_id
                     )
 
-                await self.message_repo.delete_by_conversation(conversation_id, tenant_id, user_id)
+                await self.message_repo.delete_by_conversation(
+                    conversation_id, tenant_id, user_id
+                )
                 await self.conversation_repo.delete(
                     conversation_id=conversation_id,
                     tenant_id=tenant_id,
@@ -218,7 +237,9 @@ class ConversationService:
                 if self.uow:
                     await self.uow.rollback()
                 retryable = bool(
-                    getattr(exc, "has_error_label", lambda _: False)("TransientTransactionError")
+                    getattr(exc, "has_error_label", lambda _: False)(
+                        "TransientTransactionError"
+                    )
                 )
                 if not retryable or attempt == 2:
                     raise

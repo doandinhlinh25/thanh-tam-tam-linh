@@ -21,20 +21,24 @@ async def unresolved_operations(database, *, now: datetime | None = None) -> lis
     """Return a content-free reconciliation report for stale operations."""
     current = now or datetime.now(UTC)
     cutoff = current - STALE_AFTER
-    cursor = database["chat_operations"].find(
-        {"state": {"$in": NONTERMINAL_STATES}, "updatedAt": {"$lte": cutoff}},
-        {
-            "_id": 0,
-            "tenantId": 1,
-            "userId": 1,
-            "courseId": 1,
-            "operationId": 1,
-            "state": 1,
-            "stateVersion": 1,
-            "inferenceAttemptId": 1,
-            "updatedAt": 1,
-        },
-    ).sort([("updatedAt", 1), ("operationId", 1)])
+    cursor = (
+        database["chat_operations"]
+        .find(
+            {"state": {"$in": NONTERMINAL_STATES}, "updatedAt": {"$lte": cutoff}},
+            {
+                "_id": 0,
+                "tenantId": 1,
+                "userId": 1,
+                "courseId": 1,
+                "operationId": 1,
+                "state": 1,
+                "stateVersion": 1,
+                "inferenceAttemptId": 1,
+                "updatedAt": 1,
+            },
+        )
+        .sort([("updatedAt", 1), ("operationId", 1)])
+    )
     return await cursor.to_list(length=None)
 
 

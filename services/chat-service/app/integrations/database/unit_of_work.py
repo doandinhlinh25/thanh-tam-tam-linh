@@ -1,4 +1,5 @@
 """Request-scoped MongoDB unit of work with explicit short transactions."""
+
 from typing import Any, Self
 
 from pymongo import AsyncMongoClient

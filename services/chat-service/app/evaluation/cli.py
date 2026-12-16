@@ -35,12 +35,24 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--mode", choices=MODES, default="offline")
     run.add_argument("--split", choices=SPLIT_CHOICES, default="test")
     run.add_argument("--seed", type=int, default=42)
-    run.add_argument("--output", type=Path, required=True,
-                     help="new absolute directory; existing paths are never overwritten")
-    run.add_argument("--labels", type=Path, default=None,
-                     help="CSV of human faithfulness labels (case_id,claims_supported,claims_total)")
-    run.add_argument("--resume-from", type=Path, default=None,
-                     help="observations.jsonl of an earlier run; finished cases are not re-run")
+    run.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="new absolute directory; existing paths are never overwritten",
+    )
+    run.add_argument(
+        "--labels",
+        type=Path,
+        default=None,
+        help="CSV of human faithfulness labels (case_id,claims_supported,claims_total)",
+    )
+    run.add_argument(
+        "--resume-from",
+        type=Path,
+        default=None,
+        help="observations.jsonl of an earlier run; finished cases are not re-run",
+    )
     run.add_argument("--requests-per-minute", type=int, default=8)
     run.add_argument("--max-requests", type=int, default=120)
     run.add_argument("--max-total-tokens", type=int, default=200_000)
@@ -76,7 +88,10 @@ def _real_provider():
     from app.core.config import Settings, secret_value
 
     settings = Settings()
-    if not secret_value(settings.LLM_API_KEY).strip() or not (settings.LLM_MODEL or "").strip():
+    if (
+        not secret_value(settings.LLM_API_KEY).strip()
+        or not (settings.LLM_MODEL or "").strip()
+    ):
         raise ValueError("llm mode needs LLM_API_KEY and LLM_MODEL (set them in .env)")
     return LLMFactory.get_provider(settings), settings.LLM_MODEL
 
@@ -125,8 +140,10 @@ def main(argv: list[str] | None = None) -> int:
         f"status={result.run_status} cases={len(result.observations)} report={published}"
     )
     if result.run_status == RUN_ABORTED_BUDGET:
-        print(f"warning: aborted: {result.status_reason}; partial report published",
-              file=sys.stderr)
+        print(
+            f"warning: aborted: {result.status_reason}; partial report published",
+            file=sys.stderr,
+        )
         return 4
     if result.run_status == RUN_NOT_RUN:
         print(f"note: variant not run: {result.status_reason}", file=sys.stderr)

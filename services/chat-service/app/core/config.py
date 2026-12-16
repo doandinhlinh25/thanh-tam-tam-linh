@@ -88,7 +88,9 @@ class Settings(BaseSettings):
         except (TypeError, ValueError):
             raise ValueError("CHAT_IDEMPOTENCY_HMAC_KEY_RING must be JSON") from None
         if not isinstance(value, dict) or not value:
-            raise ValueError("CHAT_IDEMPOTENCY_HMAC_KEY_RING must be a non-empty object")
+            raise ValueError(
+                "CHAT_IDEMPOTENCY_HMAC_KEY_RING must be a non-empty object"
+            )
         if any(
             not isinstance(version, str)
             or not version.strip()
@@ -153,7 +155,10 @@ class Settings(BaseSettings):
             )
 
         idempotency_keys = self.idempotency_key_ring()
-        if idempotency_keys and self.CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION not in idempotency_keys:
+        if (
+            idempotency_keys
+            and self.CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION not in idempotency_keys
+        ):
             raise ValueError(
                 "CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION must exist in the key ring"
             )

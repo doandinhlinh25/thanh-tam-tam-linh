@@ -39,9 +39,7 @@ async def test_same_key_deduplicates_and_mismatched_payload_conflicts(mongo_uow)
         idempotency_key_ring={"v1": "test-idempotency-secret-" + "x" * 32},
     )
 
-    first = await service.answer_question(
-        context, "Question one", idempotency_key=key
-    )
+    first = await service.answer_question(context, "Question one", idempotency_key=key)
     assert first.status == "insufficient_evidence"
 
     rotated_service = ChatService(
@@ -63,9 +61,11 @@ async def test_same_key_deduplicates_and_mismatched_payload_conflicts(mongo_uow)
         )
 
     assert pipeline.calls == 1
-    rows = await mongo_uow.database["chat_operations"].find(
-        {"tenantId": "t1", "userId": "u1"}
-    ).to_list(length=5)
+    rows = (
+        await mongo_uow.database["chat_operations"]
+        .find({"tenantId": "t1", "userId": "u1"})
+        .to_list(length=5)
+    )
     assert len(rows) == 1
     assert rows[0]["state"] == "COMPLETED"
     assert rows[0]["payloadFingerprint"]
@@ -74,9 +74,7 @@ async def test_same_key_deduplicates_and_mismatched_payload_conflicts(mongo_uow)
     assert "Question one" not in repr(rows[0])
     assert rows[0]["fingerprintKeyVersion"] == "v1"
 
-    await mongo_uow.operations.tombstone_conversation(
-        "t1", "u1", first.conversation_id
-    )
+    await mongo_uow.operations.tombstone_conversation("t1", "u1", first.conversation_id)
     with pytest.raises(IdempotencyOutcomeUnresolvedError):
         await rotated_service.answer_question(
             context, "Question one", idempotency_key=key

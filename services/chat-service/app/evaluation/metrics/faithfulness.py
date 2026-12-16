@@ -34,7 +34,9 @@ def load_labels_csv(path: Path | str) -> Labels:
             try:
                 pair = (int(supported), int(total))
             except ValueError as exc:
-                raise ValueError(f"labels line {number}: counts must be integers") from exc
+                raise ValueError(
+                    f"labels line {number}: counts must be integers"
+                ) from exc
             if case_id in labels:
                 raise ValueError(f"labels line {number}: duplicate case {case_id!r}")
             labels[case_id] = pair
@@ -57,7 +59,9 @@ def faithfulness_from_labels(
         if case_id not in answered:
             continue  # label belongs to another cohort or a non-answered case
         if total < 1 or supported < 0 or supported > total:
-            raise ValueError(f"invalid label counts for {case_id!r}: {supported}/{total}")
+            raise ValueError(
+                f"invalid label counts for {case_id!r}: {supported}/{total}"
+            )
         used[case_id] = (supported, total)
     supported_sum = sum(s for s, _ in used.values())
     total_sum = sum(t for _, t in used.values())

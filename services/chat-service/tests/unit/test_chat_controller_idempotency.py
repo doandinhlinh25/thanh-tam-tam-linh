@@ -16,9 +16,7 @@ def _request(*idempotency_keys: str) -> Request:
     return Request(
         {
             "type": "http",
-            "headers": [
-                (b"idempotency-key", key.encode()) for key in idempotency_keys
-            ],
+            "headers": [(b"idempotency-key", key.encode()) for key in idempotency_keys],
         }
     )
 

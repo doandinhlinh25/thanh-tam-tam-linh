@@ -105,7 +105,9 @@ class MongoMessageRepository:
         if not docs:
             return []
         message_ids = [d["_id"] for d in docs]
-        citations_by_msg: dict[str, list[ChatCitation]] = {mid: [] for mid in message_ids}
+        citations_by_msg: dict[str, list[ChatCitation]] = {
+            mid: [] for mid in message_ids
+        }
         snap_cur = self.snapshots.find(
             {
                 "tenantId": tenant_id,

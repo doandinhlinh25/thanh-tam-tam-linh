@@ -32,7 +32,10 @@ from app.integrations.auth_actor_delegation.context import DelegationIssueContex
 RUN_COMPLETE = "complete"
 RUN_NOT_RUN = "not_run"
 RUN_ABORTED_BUDGET = "aborted_budget"
-LLM_BACKED_SCRIPT_MODES = ("raise", "cite_index")  # fault injection, never the real model
+LLM_BACKED_SCRIPT_MODES = (
+    "raise",
+    "cite_index",
+)  # fault injection, never the real model
 
 
 @dataclass

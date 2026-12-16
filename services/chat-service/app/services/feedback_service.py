@@ -1,4 +1,5 @@
 """Feedback service for storing and analyzing user feedback."""
+
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -38,12 +39,18 @@ class FeedbackService:
         try:
             # 1. Verify message exists and is an assistant message
             if self.message_repo:
-                msg = await self.message_repo.get_by_id(message_id, tenant_id or "", user_id)
+                msg = await self.message_repo.get_by_id(
+                    message_id, tenant_id or "", user_id
+                )
                 if not msg:
                     raise NotFoundException(f"Message {message_id} not found")
-                role_str = msg.role.value if hasattr(msg.role, "value") else str(msg.role)
+                role_str = (
+                    msg.role.value if hasattr(msg.role, "value") else str(msg.role)
+                )
                 if role_str != "assistant":
-                    raise ValidationException("Feedback can only be submitted for assistant messages")
+                    raise ValidationException(
+                        "Feedback can only be submitted for assistant messages"
+                    )
 
             # 2. Validate rating
             if isinstance(rating, bool):
@@ -59,7 +66,9 @@ class FeedbackService:
                 raise ValidationException("Comment cannot exceed 2000 characters")
 
             # 3. Check for existing feedback from this user for this message
-            existing = await self.feedback_repo.get_by_message_and_user(message_id, user_id, tenant_id or "")
+            existing = await self.feedback_repo.get_by_message_and_user(
+                message_id, user_id, tenant_id or ""
+            )
             now = datetime.now(UTC)
 
             if existing:

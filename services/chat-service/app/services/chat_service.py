@@ -208,9 +208,7 @@ class ChatService:
             else None
         )
         usage_repo = (
-            getattr(active_uow, "usage", None)
-            if operation_repo is not None
-            else None
+            getattr(active_uow, "usage", None) if operation_repo is not None else None
         )
         operation_id = str(uuid.uuid4())
         inference_attempt_id = str(uuid.uuid4())
@@ -228,15 +226,16 @@ class ChatService:
                     except (ValueError, TypeError, AttributeError):
                         from app.core.exceptions import ValidationException
 
-                        raise ValidationException("Idempotency-Key must be UUIDv4.") from None
+                        raise ValidationException(
+                            "Idempotency-Key must be UUIDv4."
+                        ) from None
                     if key_uuid.version != 4:
                         from app.core.exceptions import ValidationException
 
                         raise ValidationException("Idempotency-Key must be UUIDv4.")
                     if (
                         not self.idempotency_key_ring
-                        or self.idempotency_key_version
-                        not in self.idempotency_key_ring
+                        or self.idempotency_key_version not in self.idempotency_key_ring
                     ):
                         raise IdempotencyConfigurationError()
                     canonical_key = str(key_uuid)
@@ -357,6 +356,7 @@ class ChatService:
             # 3. Execute AIPipeline.run()
             usage_callbacks = {}
             if usage_repo is not None:
+
                 async def persist_inference_start() -> None:
                     nonlocal inference_has_started
                     moved = await operation_repo.transition(
@@ -488,9 +488,7 @@ class ChatService:
             await msg_repo.save(asst_msg)
             if operation_owned and operation_repo is not None:
                 expected_states = (
-                    ("USAGE_RECORDED",)
-                    if usage_has_been_recorded
-                    else ("CLAIMED",)
+                    ("USAGE_RECORDED",) if usage_has_been_recorded else ("CLAIMED",)
                 )
                 moved = await operation_repo.transition(
                     context.tenant_id,
@@ -623,9 +621,7 @@ class ChatService:
         """Reject before retrieval/LLM when the tenant's daily quota is spent."""
         if self.usage_repo is None or self.tenant_daily_request_limit <= 0:
             return
-        used = await self.usage_repo.count_since(
-            context.tenant_id, utc_day_start()
-        )
+        used = await self.usage_repo.count_since(context.tenant_id, utc_day_start())
         if used >= self.tenant_daily_request_limit:
             exc = QuotaExceededException("Tenant chat quota exceeded.")
             exc.retry_after_seconds = seconds_until_reset()

@@ -3,6 +3,7 @@
 ``model_usage`` holds one record per persisted answer (daily request limit).
 ``inference_usage`` holds content-free per-attempt inference facts.
 """
+
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4

@@ -1,4 +1,5 @@
 """Conversation response schemas matching contracts/openapi/chat.yaml."""
+
 from datetime import datetime
 from typing import Any
 

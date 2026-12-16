@@ -339,8 +339,7 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
             for collection in await mongo_uow.database.list_collection_names():
                 expected = 1 if collection == "chat_operations" else 0
                 assert (
-                    await mongo_uow.database[collection].count_documents({})
-                    == expected
+                    await mongo_uow.database[collection].count_documents({}) == expected
                 )
             failed_operation = await mongo_uow.database["chat_operations"].find_one({})
             if failed_operation is not None:

@@ -64,7 +64,9 @@ def limitations(result: RunResult, observations: list[Observation]) -> list[str]
             "model output is not perfectly deterministic. Fault-injection hard cases "
             "(provider errors, spoofed citation index) still use the scripted LLM."
         )
-    unanswerable = sum(1 for o in observations if o.expected_outcome == "insufficient_evidence")
+    unanswerable = sum(
+        1 for o in observations if o.expected_outcome == "insufficient_evidence"
+    )
     items.append(
         f"Only {unanswerable} unanswerable case(s) in this selection: false-answer "
         "rate and refusal accuracy rest on very small samples."
@@ -244,7 +246,9 @@ def labels_template(rows: list[Observation], questions: dict[str, str]) -> str:
         for o in rows
         if o.actual_outcome == "answered"
     ]
-    return _csv(out, ["case_id", "question", "answer", "claims_supported", "claims_total"])
+    return _csv(
+        out, ["case_id", "question", "answer", "claims_supported", "claims_total"]
+    )
 
 
 def credential_environment() -> dict[str, str]:
@@ -267,7 +271,9 @@ def credential_environment() -> dict[str, str]:
     return env
 
 
-def secret_findings(texts: dict[str, str], environ: dict[str, str] | None = None) -> list[str]:
+def secret_findings(
+    texts: dict[str, str], environ: dict[str, str] | None = None
+) -> list[str]:
     env = os.environ if environ is None else environ
     sentinels = [
         value.strip()
@@ -280,7 +286,9 @@ def secret_findings(texts: dict[str, str], environ: dict[str, str] | None = None
             findings.append(f"{artifact}: contains a configured credential value")
         for pattern in SECRET_PATTERNS:
             if pattern.search(text):
-                findings.append(f"{artifact}: matches credential pattern {pattern.pattern[:12]}…")
+                findings.append(
+                    f"{artifact}: matches credential pattern {pattern.pattern[:12]}…"
+                )
     return findings
 
 
@@ -303,27 +311,39 @@ def publish_report(
     if not target.parent.is_dir():
         raise ReportError(f"output parent does not exist: {target.parent}")
 
-    manifest = build_manifest(result, dataset_manifest=dataset_manifest, git_sha=git_sha)
+    manifest = build_manifest(
+        result, dataset_manifest=dataset_manifest, git_sha=git_sha
+    )
     summary = summarize(result.observations, labels) if result.observations else {}
     artifacts = {
-        "manifest.json": json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        "manifest.json": json.dumps(
+            manifest, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
         "observations.jsonl": "".join(
             json.dumps(o.to_dict(), sort_keys=True, ensure_ascii=False) + "\n"
             for o in result.observations
         ),
-        "metrics.json": json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        "metrics.json": json.dumps(
+            summary, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
         "metrics.csv": _csv(
             flatten_summary(summary),
             ["cohort", "metric", "value", "numerator", "denominator", "reason"],
         ),
         "error_analysis.md": error_analysis(result, manifest),
-        "faithfulness_labels_template.csv": labels_template(result.observations, questions),
+        "faithfulness_labels_template.csv": labels_template(
+            result.observations, questions
+        ),
     }
     findings = secret_findings(
         artifacts, credential_environment() if environ is None else environ
     )
     if findings:
-        raise ReportError("refusing to publish, credential-like content found: " + "; ".join(findings))
+        raise ReportError(
+            "refusing to publish, credential-like content found: " + "; ".join(findings)
+        )
 
     staging = target.parent / f".{target.name}.staging-{os.getpid()}"
     try:
