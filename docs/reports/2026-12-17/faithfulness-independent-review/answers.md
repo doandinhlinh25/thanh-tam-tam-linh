@@ -8,7 +8,7 @@
 
 **Câu trả lời của hệ thống:**
 
-Dependency Injection là kỹ thuật cung cấp các phần phụ thuộc (dependencies) của một component từ bên ngoài thay vì tự khởi tạo các đối tượng cộng tác bên trong [7]. 
+Dependency Injection là kỹ thuật cung cấp các phần phụ thuộc (dependencies) của một component từ bên ngoài thay vì tự khởi tạo các đối tượng cộng tác bên trong [7].
 
 Kỹ thuật này giúp kiểm thử dễ hơn vì làm cho các phụ thuộc trở nên tường minh và cho phép người gọi cung cấp các đối tượng giả lập (test doubles) trong quá trình kiểm thử [7].
 
