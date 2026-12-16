@@ -83,9 +83,7 @@ async def test_usage_persisted_per_answer_and_quota_is_tenant_scoped(mongo_uow):
 @pytest.mark.asyncio
 async def test_usage_rolls_back_with_answer_transaction(mongo_uow):
     pipeline = _pipeline()
-    service = ChatService(
-        pipeline=pipeline, uow=mongo_uow, usage_repo=mongo_uow.usage
-    )
+    service = ChatService(pipeline=pipeline, uow=mongo_uow, usage_repo=mongo_uow.usage)
     original = mongo_uow.usage.record
 
     async def failing_record(**kwargs):
@@ -139,8 +137,8 @@ async def test_public_route_returns_429_with_retry_after(mongo_uow, monkeypatch)
         usage_repo=mongo_uow.usage,
         tenant_daily_request_limit=2,
     )
-    app.dependency_overrides[get_course_chat_context] = lambda course_id: (
-        TenantContext(TENANT, USER, course_id, "req-429")
+    app.dependency_overrides[get_course_chat_context] = lambda course_id: TenantContext(
+        TENANT, USER, course_id, "req-429"
     )
     app.dependency_overrides[get_delegation_issue_context] = lambda course_id: (
         DelegationIssueContext(

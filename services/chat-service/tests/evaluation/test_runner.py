@@ -113,7 +113,21 @@ def test_answered_cases_cite_only_the_evidence_snapshot(all_run):
             assert o.citations == []
 
 
-def test_insufficient_evidence_never_carries_citations_and_skips_llm_without_candidates(all_run):
+def test_answered_citations_record_their_inline_marker(all_run):
+    """Reviewers map [n] in the answer to a chunk without guessing."""
+    for o in all_run.observations:
+        if o.actual_outcome != "answered":
+            continue
+        indices = [c["citation_index"] for c in o.citations]
+        assert all(isinstance(index, int) for index in indices)
+        assert len(set(indices)) == len(indices)
+        for index in indices:
+            assert f"[{index}]" in o.answer
+
+
+def test_insufficient_evidence_never_carries_citations_and_skips_llm_without_candidates(
+    all_run,
+):
     by_id = _by_id(all_run)
     for case_id in ("hc-12", "hc-13"):
         o = by_id[case_id]
@@ -194,7 +208,9 @@ def test_reranker_returning_a_non_permutation_is_a_technical_error(dataset):
             return [chunks[0].corpus_id]
 
     result = asyncio.run(
-        run_evaluation(dataset, EvalRunConfig(variant="C", split="test"), reranker=Broken())
+        run_evaluation(
+            dataset, EvalRunConfig(variant="C", split="test"), reranker=Broken()
+        )
     )
     assert {o.actual_outcome for o in result.observations} == {"technical_error"}
     assert {o.error_code for o in result.observations} == {"VARIANT_UNAVAILABLE"}
@@ -212,8 +228,11 @@ class FakeProvider:
         if self.calls <= self.fail_first:
             raise ProviderRateLimitError()
         return LLMResponse(
-            content=self.content, model="fake", prompt_tokens=self.tokens // 2,
-            completion_tokens=self.tokens // 2, total_tokens=self.tokens,
+            content=self.content,
+            model="fake",
+            prompt_tokens=self.tokens // 2,
+            completion_tokens=self.tokens // 2,
+            total_tokens=self.tokens,
         )
 
 
@@ -292,7 +311,10 @@ def test_token_budget_is_a_hard_stop():
 
 def test_llm_mode_aborts_cleanly_when_the_budget_runs_out(dataset):
     config = EvalRunConfig(
-        mode="llm", split="test", requests_per_minute=600, max_requests=3,
+        mode="llm",
+        split="test",
+        requests_per_minute=600,
+        max_requests=3,
     )
     result = asyncio.run(
         run_evaluation(dataset, config, llm_provider=FakeProvider(), sleep=_no_sleep)
@@ -340,8 +362,12 @@ def test_resume_skips_finished_cases_and_never_reruns_them(dataset, all_run):
 
 def test_invalid_config_is_rejected():
     for bad in (
-        {"variant": "D"}, {"mode": "live"}, {"split": "validation"},
-        {"requests_per_minute": 0}, {"max_requests": -1}, {"seed": True},
+        {"variant": "D"},
+        {"mode": "live"},
+        {"split": "validation"},
+        {"requests_per_minute": 0},
+        {"max_requests": -1},
+        {"seed": True},
         {"rate_limit_retries": 9},
     ):
         with pytest.raises(ValueError):

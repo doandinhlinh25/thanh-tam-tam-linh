@@ -1,0 +1,18 @@
+{
+  "answered": 17,
+  "cases": 34,
+  "faithfulness_status": "proposed, not independently calibrated",
+  "generated_at": "2026-12-16T15:05:55.246360+00:00",
+  "git_sha": "92585cc182bffd9ec05f059e51af0d834690c7ce",
+  "label_source": "ai-proposed",
+  "labelled_answers": 17,
+  "labels_sha256": "612e4187984c614926862e06538c0b138a300da86ff95eac79b39508fc08bc6d",
+  "models": [
+    "gemini-2.5-flash"
+  ],
+  "observations_sha256": "12e9db896c48fc958fbb6a99ef03cb675c07e9ac2fb82311532dbbd7c37cf6a1",
+  "schema": "chat-eval-score-v1",
+  "variants": [
+    "A"
+  ]
+}

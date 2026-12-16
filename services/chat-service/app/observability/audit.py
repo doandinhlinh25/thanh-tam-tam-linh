@@ -1,4 +1,5 @@
 """Audit logging for compliance, tenant context and safety tracing."""
+
 from app.core.logging import logger
 
 

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.ai.citation_validator import CitationValidator
 from app.ai.pipeline import AIPipeline
 from app.domain.value_objects.tenant_context import TenantContext
 from app.evaluation.config import EvalRunConfig
@@ -32,7 +33,10 @@ from app.integrations.auth_actor_delegation.context import DelegationIssueContex
 RUN_COMPLETE = "complete"
 RUN_NOT_RUN = "not_run"
 RUN_ABORTED_BUDGET = "aborted_budget"
-LLM_BACKED_SCRIPT_MODES = ("raise", "cite_index")  # fault injection, never the real model
+LLM_BACKED_SCRIPT_MODES = (
+    "raise",
+    "cite_index",
+)  # fault injection, never the real model
 
 
 @dataclass
@@ -53,14 +57,23 @@ def classify_error(exc: BaseException) -> str:
     return str(code) if code else type(exc).__name__
 
 
-def _citation_rows(case: EvalCase, citations: list[Any]) -> list[dict[str, Any]]:
+def _citation_rows(
+    case: EvalCase, citations: list[Any], answer: str = ""
+) -> list[dict[str, Any]]:
     pool_ids = {chunk.corpus_id for chunk in case.pool}
+    # The pipeline builds citations in the order the validator extracts the
+    # answer's inline [n] markers, so the two lists pair up one to one. Record
+    # the marker so reviewers can map [n] to its chunk without guessing.
+    indices = CitationValidator().extract_citation_indices(answer)
+    if len(indices) != len(citations):
+        indices = [None] * len(citations)
     rows = []
-    for citation in citations:
+    for citation, citation_index in zip(citations, indices, strict=True):
         evidence_id = str(getattr(citation, "evidence_id", ""))
         corpus_id = evidence_id.removeprefix(EVIDENCE_PREFIX)
         rows.append(
             {
+                "citation_index": citation_index,
                 "evidence_id": evidence_id,
                 "corpus_id": corpus_id,
                 "in_pool": corpus_id in pool_ids,
@@ -136,7 +149,9 @@ async def _run_case(
             ANSWERED if result.result_state == ANSWERED else REFUSED
         )
         observation.answer = result.answer
-        observation.citations = _citation_rows(case, list(result.citations))
+        observation.citations = _citation_rows(
+            case, list(result.citations), result.answer or ""
+        )
         metadata = result.metadata or {}
         observation.prompt_tokens = int(metadata.get("prompt_tokens") or 0)
         observation.completion_tokens = int(metadata.get("completion_tokens") or 0)

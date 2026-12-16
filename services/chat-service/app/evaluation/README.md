@@ -35,6 +35,16 @@ Thư mục đầu ra gồm: `manifest.json` (dataset fingerprint, git SHA, cấu
 
 Trước khi công bố, mọi artifact được quét tìm credential (giá trị `LLM_API_KEY`/`OPENAI_API_KEY`/`LLM_API_ACCESS_TOKEN` đang cấu hình, kể cả chỉ có trong `.env`, và các mẫu key phổ biến). Có dấu hiệu rò rỉ thì không công bố gì cả.
 
+## Chấm lại bằng nhãn faithfulness
+
+Khi đã có nhãn cho một lượt chạy cũ, lệnh `score` tính lại chỉ số từ `observations.jsonl` mà không gọi LLM:
+
+```
+uv run python -m app.evaluation.cli score --observations C:\path\to\observations.jsonl --labels C:\path\to\labels.csv --label-source ai-proposed --output C:\path\to\new-dir
+```
+
+`--label-source` bắt buộc: `human` cho nhãn do người chấm, `ai-proposed` cho nhãn do AI đề xuất. Với `ai-proposed`, `score_manifest.json` ghi faithfulness là "proposed, not independently calibrated". File nhãn có thể có BOM UTF-8 và các cột thừa của mẫu (`question`, `answer`). Thư mục đầu ra chỉ chứa số liệu tổng hợp (`score_manifest.json`, `metrics.json`, `metrics.csv`) kèm SHA-256 của observations và file nhãn; không chép câu hỏi hay câu trả lời. Nhãn trỏ tới ca không có trong observations thì lệnh dừng với mã `3`.
+
 ## Chỉ số (sổ tay mục 7.8)
 
 | Chỉ số | Cách tính |

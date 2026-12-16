@@ -68,7 +68,13 @@ def test_no_metric_has_a_course_tenant_or_user_label():
     for metric in CHAT_METRICS:
         names = set(metric._labelnames)
         assert len(names) == 1
-        assert not names & {"course_id", "tenant_id", "user_id", "conversation_id", "request_id"}
+        assert not names & {
+            "course_id",
+            "tenant_id",
+            "user_id",
+            "conversation_id",
+            "request_id",
+        }
 
 
 @pytest.mark.parametrize(
@@ -76,10 +82,17 @@ def test_no_metric_has_a_course_tenant_or_user_label():
     [
         (metrics.record_request, "chat_requests_total", "status", "course-123"),
         (metrics.record_refusal, "chat_refusals_total", "reason", "user typed text"),
-        (metrics.record_technical_error, "chat_technical_errors_total", "code", "tenant-b"),
+        (
+            metrics.record_technical_error,
+            "chat_technical_errors_total",
+            "code",
+            "tenant-b",
+        ),
     ],
 )
-def test_unexpected_label_values_collapse_to_a_fixed_bucket(record, metric_name, label, bad):
+def test_unexpected_label_values_collapse_to_a_fixed_bucket(
+    record, metric_name, label, bad
+):
     fallback = "OTHER" if label == "code" else "other"
     with Delta((metric_name, {label: fallback}), (metric_name, {label: bad})) as d:
         record(bad)
@@ -175,11 +188,14 @@ async def test_refusal_is_counted_with_its_reason():
 @pytest.mark.asyncio
 async def test_technical_error_is_counted_with_its_code_and_reraised():
     service, _ = _service(_pipeline(error=ProviderTimeoutError()))
-    with Delta(
-        requests("technical_error"),
-        ("chat_technical_errors_total", {"code": "LLM_UPSTREAM_TIMEOUT"}),
-        total_count(),
-    ) as d, pytest.raises(ProviderTimeoutError):
+    with (
+        Delta(
+            requests("technical_error"),
+            ("chat_technical_errors_total", {"code": "LLM_UPSTREAM_TIMEOUT"}),
+            total_count(),
+        ) as d,
+        pytest.raises(ProviderTimeoutError),
+    ):
         await service.answer_question(_context(), "q")
     assert (d[0], d[1], d[2]) == (1, 1, 1)
 
@@ -214,11 +230,14 @@ async def test_quota_rejection_is_counted_and_never_reaches_the_pipeline():
 async def test_failure_while_persisting_is_not_counted_as_an_answer():
     service, uow = _service(_pipeline())
     uow.commit.side_effect = RuntimeError("write conflict")
-    with Delta(
-        requests("answered"),
-        requests("technical_error"),
-        ("chat_technical_errors_total", {"code": "UNHANDLED"}),
-    ) as d, pytest.raises(RuntimeError):
+    with (
+        Delta(
+            requests("answered"),
+            requests("technical_error"),
+            ("chat_technical_errors_total", {"code": "UNHANDLED"}),
+        ) as d,
+        pytest.raises(RuntimeError),
+    ):
         await service.answer_question(_context(), "q")
     assert (d[0], d[1], d[2]) == (0, 1, 1)
 
@@ -237,12 +256,16 @@ class _Retrieval:
         self.evidence = evidence
 
     async def retrieve(self, request, _reference):
-        return RetrievalBatch(request.request_id, "A", "r1", "i1", "e1", tuple(self.evidence))
+        return RetrievalBatch(
+            request.request_id, "A", "r1", "i1", "e1", tuple(self.evidence)
+        )
 
 
 async def _run_pipeline(evidence, llm):
     pipeline = AIPipeline(
-        retrieval_client=_Retrieval(evidence), llm_provider=llm, auth_delegation_client=_Auth()
+        retrieval_client=_Retrieval(evidence),
+        llm_provider=llm,
+        auth_delegation_client=_Auth(),
     )
     return await pipeline.run(
         "Câu hỏi?",
@@ -252,20 +275,40 @@ async def _run_pipeline(evidence, llm):
 
 
 KNOWN_METADATA_KEYS = {
-    "variant", "retriever_version", "index_version", "embedding_model_version",
-    "request_id", "candidates_count", "latency_ms", "llm_called", "reranker_version",
-    "llm_model", "prompt_version", "reason", "model", "prompt_tokens",
-    "completion_tokens", "total_tokens",
+    "variant",
+    "retriever_version",
+    "index_version",
+    "embedding_model_version",
+    "request_id",
+    "candidates_count",
+    "latency_ms",
+    "llm_called",
+    "reranker_version",
+    "llm_model",
+    "prompt_version",
+    "reason",
+    "model",
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
 }
 
 
 @pytest.mark.asyncio
 async def test_pipeline_records_retrieval_and_llm_steps_without_changing_metadata():
-    evidence = [Evidence(evidence_id="ev-1", document_id="d", document_name="D",
-                         text="Dependency Injection supplies dependencies from outside.", rank=1)]
+    evidence = [
+        Evidence(
+            evidence_id="ev-1",
+            document_id="d",
+            document_name="D",
+            text="Dependency Injection supplies dependencies from outside.",
+            rank=1,
+        )
+    ]
     llm = AsyncMock()
     llm.generate.return_value = LLMResponse(
-        content="Dependency Injection supplies dependencies from outside [1].", model="m"
+        content="Dependency Injection supplies dependencies from outside [1].",
+        model="m",
     )
     with Delta(
         ("chat_latency_seconds_count", {"step": "retrieval"}),
@@ -302,8 +345,11 @@ async def test_metrics_endpoint_serves_exposition_and_is_not_public_api():
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
     for name in (
-        "chat_requests_total", "chat_latency_seconds_bucket", "chat_refusals_total",
-        "chat_technical_errors_total", "chat_llm_tokens_total",
+        "chat_requests_total",
+        "chat_latency_seconds_bucket",
+        "chat_refusals_total",
+        "chat_technical_errors_total",
+        "chat_llm_tokens_total",
     ):
         assert name in response.text
     assert versioned.status_code == 404

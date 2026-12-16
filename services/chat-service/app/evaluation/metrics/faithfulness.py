@@ -19,9 +19,14 @@ Labels = dict[str, tuple[int, int]]  # case_id -> (supported_claims, total_claim
 
 
 def load_labels_csv(path: Path | str) -> Labels:
-    """Read ``case_id,claims_supported,claims_total`` rows."""
+    """Read ``case_id,claims_supported,claims_total`` rows.
+
+    Spreadsheet tools often save CSV with a UTF-8 byte order mark, so the
+    file is read as ``utf-8-sig``; extra columns such as the question and
+    answer from the labelling template are ignored.
+    """
     labels: Labels = {}
-    with Path(path).open(encoding="utf-8", newline="") as handle:
+    with Path(path).open(encoding="utf-8-sig", newline="") as handle:
         for number, row in enumerate(csv.DictReader(handle), 2):
             try:
                 case_id = row["case_id"].strip()
@@ -34,7 +39,9 @@ def load_labels_csv(path: Path | str) -> Labels:
             try:
                 pair = (int(supported), int(total))
             except ValueError as exc:
-                raise ValueError(f"labels line {number}: counts must be integers") from exc
+                raise ValueError(
+                    f"labels line {number}: counts must be integers"
+                ) from exc
             if case_id in labels:
                 raise ValueError(f"labels line {number}: duplicate case {case_id!r}")
             labels[case_id] = pair
@@ -57,7 +64,9 @@ def faithfulness_from_labels(
         if case_id not in answered:
             continue  # label belongs to another cohort or a non-answered case
         if total < 1 or supported < 0 or supported > total:
-            raise ValueError(f"invalid label counts for {case_id!r}: {supported}/{total}")
+            raise ValueError(
+                f"invalid label counts for {case_id!r}: {supported}/{total}"
+            )
         used[case_id] = (supported, total)
     supported_sum = sum(s for s, _ in used.values())
     total_sum = sum(t for _, t in used.values())

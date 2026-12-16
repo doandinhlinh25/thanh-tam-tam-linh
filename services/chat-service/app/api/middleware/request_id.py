@@ -1,4 +1,5 @@
 """Middleware for assigning or propagating X-Request-ID."""
+
 import uuid
 
 from starlette.middleware.base import BaseHTTPMiddleware

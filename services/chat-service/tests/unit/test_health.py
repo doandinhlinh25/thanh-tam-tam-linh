@@ -109,7 +109,9 @@ async def test_probe_caches_success_and_failure_for_the_cache_window():
         if outcome:
             raise outcome
 
-    probe = MongoReadinessProbe(timeout_seconds=2.0, cache_seconds=5.0, ping=ping, clock=clock)
+    probe = MongoReadinessProbe(
+        timeout_seconds=2.0, cache_seconds=5.0, ping=ping, clock=clock
+    )
     assert await probe.check() is True
     clock.now += 4.9
     assert await probe.check() is True  # cached, no ping
@@ -151,7 +153,9 @@ async def test_concurrent_probes_share_one_ping():
 
 
 @pytest.mark.asyncio
-async def test_default_probe_reports_not_ready_before_mongodb_is_initialized(monkeypatch):
+async def test_default_probe_reports_not_ready_before_mongodb_is_initialized(
+    monkeypatch,
+):
     # With no process client, readiness must say "not ready" instead of raising.
     monkeypatch.setattr("app.integrations.database.session._client", None)
     probe = MongoReadinessProbe(timeout_seconds=0.5, cache_seconds=0)
@@ -167,6 +171,7 @@ async def test_probe_against_a_real_replica_set():
 
     client = AsyncMongoClient(uri, serverSelectionTimeoutMS=2000)
     try:
+
         async def ping():
             await client.admin.command("ping")
 
@@ -175,12 +180,17 @@ async def test_probe_against_a_real_replica_set():
     finally:
         await client.close()
 
-    dead = AsyncMongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200&connectTimeoutMS=200")
+    dead = AsyncMongoClient(
+        "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200&connectTimeoutMS=200"
+    )
     try:
+
         async def dead_ping():
             await dead.admin.command("ping")
 
-        probe = MongoReadinessProbe(timeout_seconds=2.0, cache_seconds=0, ping=dead_ping)
+        probe = MongoReadinessProbe(
+            timeout_seconds=2.0, cache_seconds=0, ping=dead_ping
+        )
         assert await probe.check() is False
     finally:
         await dead.close()
@@ -190,8 +200,14 @@ def test_probe_is_built_once_per_app_from_settings():
     class Req:
         class app:
             class state:
-                settings = type("S", (), {"READINESS_MONGO_TIMEOUT_SECONDS": 1.5,
-                                          "READINESS_CACHE_SECONDS": 3.0})()
+                settings = type(
+                    "S",
+                    (),
+                    {
+                        "READINESS_MONGO_TIMEOUT_SECONDS": 1.5,
+                        "READINESS_CACHE_SECONDS": 3.0,
+                    },
+                )()
 
     first = get_mongo_readiness_probe(Req)
     second = get_mongo_readiness_probe(Req)

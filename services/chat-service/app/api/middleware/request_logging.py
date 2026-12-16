@@ -1,4 +1,5 @@
 """Middleware for logging structured HTTP request/response metrics."""
+
 import time
 
 from starlette.middleware.base import BaseHTTPMiddleware

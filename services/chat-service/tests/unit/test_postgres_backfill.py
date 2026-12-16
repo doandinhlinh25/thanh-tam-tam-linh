@@ -13,33 +13,89 @@ U = "user-1"
 
 def _rows():
     conversations = [
-        {"id": "c1", "tenant_id": T, "user_id": U, "course_id": "course-1",
-         "title": "Hello", "created_at": "2026-11-01T10:00:00.123456+00:00",
-         "updated_at": None},
-        {"id": "c2", "tenant_id": None, "user_id": U, "course_id": None,
-         "title": None, "created_at": "2026-11-01T10:00:00+00:00"},
+        {
+            "id": "c1",
+            "tenant_id": T,
+            "user_id": U,
+            "course_id": "course-1",
+            "title": "Hello",
+            "created_at": "2026-11-01T10:00:00.123456+00:00",
+            "updated_at": None,
+        },
+        {
+            "id": "c2",
+            "tenant_id": None,
+            "user_id": U,
+            "course_id": None,
+            "title": None,
+            "created_at": "2026-11-01T10:00:00+00:00",
+        },
     ]
     messages = [
-        {"id": "m1", "conversation_id": "c1", "role": "user", "content": "q",
-         "refused": False, "refusal_reason": None,
-         "created_at": "2026-11-01 10:00:01+00"},
-        {"id": "m2", "conversation_id": "c1", "role": "assistant", "content": "a",
-         "refused": True, "refusal_reason": "insufficient_evidence",
-         "created_at": "2026-11-01T10:00:02+00:00"},
-        {"id": "m3", "conversation_id": "missing", "role": "user", "content": "x",
-         "created_at": "2026-11-01T10:00:03+00:00"},
-        {"id": "m4", "conversation_id": "c1", "role": "system", "content": "s",
-         "created_at": "2026-11-01T10:00:04+00:00"},
+        {
+            "id": "m1",
+            "conversation_id": "c1",
+            "role": "user",
+            "content": "q",
+            "refused": False,
+            "refusal_reason": None,
+            "created_at": "2026-11-01 10:00:01+00",
+        },
+        {
+            "id": "m2",
+            "conversation_id": "c1",
+            "role": "assistant",
+            "content": "a",
+            "refused": True,
+            "refusal_reason": "insufficient_evidence",
+            "created_at": "2026-11-01T10:00:02+00:00",
+        },
+        {
+            "id": "m3",
+            "conversation_id": "missing",
+            "role": "user",
+            "content": "x",
+            "created_at": "2026-11-01T10:00:03+00:00",
+        },
+        {
+            "id": "m4",
+            "conversation_id": "c1",
+            "role": "system",
+            "content": "s",
+            "created_at": "2026-11-01T10:00:04+00:00",
+        },
     ]
     feedbacks = [
-        {"id": "f1", "message_id": "m2", "user_id": U, "rating": 5, "comment": "good",
-         "created_at": "2026-11-01T11:00:00+00:00"},
-        {"id": "f2", "message_id": "m2", "user_id": U, "rating": 1, "comment": "later",
-         "created_at": "2026-11-01T12:00:00+00:00"},
-        {"id": "f3", "message_id": "m1", "user_id": U, "rating": 5,
-         "created_at": "2026-11-01T11:00:00+00:00"},
-        {"id": "f4", "message_id": "m2", "user_id": "intruder", "rating": 5,
-         "created_at": "2026-11-01T11:00:00+00:00"},
+        {
+            "id": "f1",
+            "message_id": "m2",
+            "user_id": U,
+            "rating": 5,
+            "comment": "good",
+            "created_at": "2026-11-01T11:00:00+00:00",
+        },
+        {
+            "id": "f2",
+            "message_id": "m2",
+            "user_id": U,
+            "rating": 1,
+            "comment": "later",
+            "created_at": "2026-11-01T12:00:00+00:00",
+        },
+        {
+            "id": "f3",
+            "message_id": "m1",
+            "user_id": U,
+            "rating": 5,
+            "created_at": "2026-11-01T11:00:00+00:00",
+        },
+        {
+            "id": "f4",
+            "message_id": "m2",
+            "user_id": "intruder",
+            "rating": 5,
+            "created_at": "2026-11-01T11:00:00+00:00",
+        },
         {"id": "f5", "message_id": "nope", "user_id": U, "rating": 5},
     ]
     return conversations, messages, feedbacks
@@ -88,8 +144,11 @@ def test_checksum_detects_content_change_and_ignores_unrelated_fields():
 
 def test_dry_run_reads_jsonl_and_never_needs_mongo(tmp_path, capsys):
     conversations, messages, feedbacks = _rows()
-    for name, rows in (("conversations", conversations), ("messages", messages),
-                       ("feedbacks", feedbacks)):
+    for name, rows in (
+        ("conversations", conversations),
+        ("messages", messages),
+        ("feedbacks", feedbacks),
+    ):
         (tmp_path / f"{name}.jsonl").write_text(
             "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
         )

@@ -2,8 +2,12 @@
 
 from fastapi import APIRouter, Depends, Request
 
-from app.dependencies import get_mutating_verified_tenant_context, get_uow, _session_cookie
 from app.core.exceptions import NotFoundException, ValidationException
+from app.dependencies import (
+    _session_cookie,
+    get_mutating_verified_tenant_context,
+    get_uow,
+)
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.database.unit_of_work import UnitOfWork
 from app.schemas.feedback.request import FeedbackCreateRequest, FeedbackRequest
@@ -44,7 +48,11 @@ async def submit_message_feedback(
         rating=payload.rating,
         comment=payload.comment,
         reason=payload.reason,
-        **({"share_for_review": payload.share_for_review} if payload.share_for_review is not None else {}),
+        **(
+            {"share_for_review": payload.share_for_review}
+            if payload.share_for_review is not None
+            else {}
+        ),
     )
 
 
@@ -64,18 +72,34 @@ async def submit_feedback_legacy(
         tenant_id=context.tenant_id,
         rating=payload.rating,
         comment=payload.comment,
-        **({"share_for_review": payload.share_for_review} if payload.share_for_review is not None else {}),
+        **(
+            {"share_for_review": payload.share_for_review}
+            if payload.share_for_review is not None
+            else {}
+        ),
     )
 
 
 async def verify_sharing(request, service, context, message_id):
     """Sharing never bypasses current course feedback permission, even for an old conversation owner."""
-    message = await service.message_repo.get_by_id(message_id, context.tenant_id, context.user_id)
+    message = await service.message_repo.get_by_id(
+        message_id, context.tenant_id, context.user_id
+    )
     if not message or not service.uow:
         raise NotFoundException("Feedback message not found")
-    conversation = await service.uow.conversations.get_by_id(message.conversation_id, context.tenant_id, context.user_id)
-    if not conversation or conversation.source_scope != "course_only" or not conversation.course_id:
+    conversation = await service.uow.conversations.get_by_id(
+        message.conversation_id, context.tenant_id, context.user_id
+    )
+    if (
+        not conversation
+        or conversation.source_scope != "course_only"
+        or not conversation.course_id
+    ):
         raise ValidationException("Only current course feedback can be shared")
     client = request.app.state.tenant_authorization_client
-    await client.check_course(tenant_id=context.tenant_id, course_id=conversation.course_id,
-        action="feedback:write", session_cookie=_session_cookie(request))
+    await client.check_course(
+        tenant_id=context.tenant_id,
+        course_id=conversation.course_id,
+        action="feedback:write",
+        session_cookie=_session_cookie(request),
+    )
