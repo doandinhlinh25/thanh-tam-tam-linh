@@ -1,7 +1,9 @@
 # DATA progress tracker
 
+> **Ghi chú trạng thái (16/12/2026):** Đã cập nhật D03 và D04 theo các PR đã merge. Các dòng D01, D02 và APPROVAL chưa có bằng chứng trong repo nên giữ nguyên; D05–D10 vẫn khóa.
+
 Repository: `https://github.com/doandinhlinh25/thanh-tam-tam-linh`  
-Target branch: `Linh`  
+Target branch: `Linh` (đã cũ; tích hợp vào `main` qua PR)  
 Mode: **STRICT SEQUENTIAL — no parallel agents, tasks, worktrees, or sessions**
 
 ## Quy tắc dùng
@@ -13,8 +15,8 @@ Chỉ cập nhật một dòng sau khi prompt đó kết thúc. Ghi SHA và bằ
 | D01 SCOUT | NOT STARTED | — | — | SCOUT: pending |
 | D02 PLAN/CONTRACT | LOCKED | — | Phụ thuộc D01 | PLAN: pending |
 | APPROVAL | LOCKED | — | Phụ thuộc D02 | Chưa có chấp thuận |
-| D03 Extraction | LOCKED | — | Phụ thuộc APPROVAL | COOK: pending |
-| D04 Chunking | LOCKED | — | Phụ thuộc D03 | COOK: pending |
+| D03 Extraction | MERGED | `e86fec3` | PR #51; `docs/handoffs/2026-12-15-d03-incremental-main.md` | Leader chấp thuận, 2026-12-15 |
+| D04 Chunking | MERGED | `a4006a6` | PR #54; `docs/handoffs/2026-12-16-d04-chunking.md` | Leader duyệt model/tokenizer, 2026-12-16 |
 | D05 Embedding | LOCKED | — | Phụ thuộc D04 | COOK: pending |
 | D06 Vector indexing | LOCKED | — | Phụ thuộc D05 | COOK: pending |
 | D07 ACL/Lifecycle | LOCKED | — | Phụ thuộc D06 | COOK: pending |

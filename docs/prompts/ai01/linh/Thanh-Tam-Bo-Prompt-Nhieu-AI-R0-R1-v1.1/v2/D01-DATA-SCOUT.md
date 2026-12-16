@@ -1,5 +1,7 @@
 # D01 — SCOUT hiện trạng DATA (chỉ đọc)
 
+> **Nhánh:** các prompt viết khi nhánh đích là `Linh`. Nhánh `Linh` hiện đã cũ hơn `main`; tích hợp vào `main` theo `AGENTS.md` hiện hành (mỗi tính năng một commit, qua PR và CI).
+
 ## Nhiệm vụ
 
 Rà soát hiện trạng repo `https://github.com/doandinhlinh25/thanh-tam-tam-linh` trên nhánh `Linh`, xác minh từng yêu cầu của Tâm bằng chứng cứ. Đây là bước đầu tiên duy nhất. Trong D01 chỉ đọc: **không sửa code/tài liệu/cấu hình, không cài dependency, không tạo file trong repo, không commit/push/merge**. Không dùng agent hoặc phiên song song.

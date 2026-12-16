@@ -1,5 +1,7 @@
 # Prompt 03 — Lưu chunk, embedding và phiên bản ingestion
 
+> **Ghi chú trạng thái (16/12/2026):** Document hiện lưu metadata trên **MongoDB**, không phải PostgreSQL. Chưa có quyết định vector store; không tự dùng pgvector theo ví dụ trong prompt. Xem [README](README.md).
+
 **Tuần 1 · Phụ thuộc:** Prompt 02.  
 **Commit duy nhất:** `feat(document): add versioned ingestion schema`
 

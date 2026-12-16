@@ -1,5 +1,7 @@
 # Quy tắc chung — áp dụng cho D01–D10
 
+> **Nhánh:** các prompt viết khi nhánh đích là `Linh`. Nhánh `Linh` hiện đã cũ hơn `main`; tích hợp vào `main` theo `AGENTS.md` hiện hành (mỗi tính năng một commit, qua PR và CI). Quy định "cấm chạy song song" ở đây chỉ áp dụng trong bộ D01–D10; quy tắc worktree và tài nguyên chung theo `AGENTS.md`.
+
 Bạn đang làm nhiệm vụ DATA cho `https://github.com/doandinhlinh25/thanh-tam-tam-linh`, nhánh mục tiêu `Linh`. Tuân thủ thứ tự duy nhất ghi trong README và tracker.
 
 ## Cấm chạy song song

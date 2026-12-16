@@ -1,5 +1,7 @@
 # D02 — PLAN và Data Contract
 
+> **Ghi chú trạng thái (16/12/2026):** [ADR 0001](../../../../../architecture/adr/0001-standalone-retrieval-service.md) đề xuất route provider của Document là `POST /internal/v1/documents/vector-search`, khác với ví dụ `/internal/v1/vector-search` bên dưới; route chính thức phải được Document và Retrieval chốt.
+
 ## Điều kiện bắt đầu
 
 Chỉ bắt đầu sau `APPROVED: D01`. Đọc báo cáo D01 và xác minh SHA hiện hành. Không sửa implementation. Chỉ một nhiệm vụ/AI thực hiện.

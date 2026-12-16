@@ -1,5 +1,7 @@
 # D06 — Vector store và indexing
 
+> **Ghi chú trạng thái (16/12/2026):** Repo hiện chưa có vector store; Document dùng MongoDB. Lựa chọn vector store phải được chốt bằng ADR, không mặc định Qdrant hay pgvector.
+
 ## Điều kiện bắt đầu
 
 Chỉ sau `APPROVED: D05`. Xác minh công nghệ vector store thực tế trong repo và plan đã duyệt. Không tự thay Qdrant/PostgreSQL hay thêm dịch vụ mới.

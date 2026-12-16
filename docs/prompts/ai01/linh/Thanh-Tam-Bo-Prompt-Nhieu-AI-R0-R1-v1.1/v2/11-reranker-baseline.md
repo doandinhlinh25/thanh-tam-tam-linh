@@ -1,5 +1,7 @@
 # Prompt 11 — Reranker gốc, biến thể B
 
+> **Ghi chú trạng thái (16/12/2026):** [ADR 0001](../../../../../architecture/adr/0001-standalone-retrieval-service.md) loại reranking và fine-tuning khỏi MVP và giao ranking/reranker tương lai cho **Retrieval Service**. Prompt này chỉ áp dụng sau khi ADR được cập nhật; route reranker đề xuất nằm ở `contracts/openapi/retrieval-evidence.yaml`.
+
 **Tuần 3 · Phụ thuộc:** Prompt 09–10.  
 **Commit duy nhất:** `feat(retrieval): add baseline reranker variant B`
 

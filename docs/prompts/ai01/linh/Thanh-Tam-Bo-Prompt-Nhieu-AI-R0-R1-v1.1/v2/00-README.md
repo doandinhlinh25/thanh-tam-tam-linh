@@ -1,5 +1,9 @@
 # DATA Sequential Prompt Package v1.0
 
+> **Ghi chú trạng thái (16/12/2026):** Các mục D03 và D04 đã merge vào `main` (PR #51, PR #54). Xem tracker để biết trạng thái từng bước.
+
+> **Nhánh:** các prompt viết khi nhánh đích là `Linh`. Nhánh `Linh` hiện đã cũ hơn `main`; tích hợp vào `main` theo `AGENTS.md` hiện hành (mỗi tính năng một commit, qua PR và CI).
+
 ## Mục tiêu
 
 Bộ prompt giúp phụ trách DATA hoàn tất yêu cầu tích hợp mà Tâm gửi cho repo `https://github.com/doandinhlinh25/thanh-tam-tam-linh`, nhánh `Linh`. Package này là tài liệu điều phối; không chứa implementation và không sửa repository.
@@ -9,7 +13,7 @@ Bộ prompt giúp phụ trách DATA hoàn tất yêu cầu tích hợp mà Tâm 
 Đọc [tài liệu kiến trúc V4](../../../../../architecture/document.pdf) cùng implementation và contract hiện tại. PDF xác định kiến trúc đích; các ví dụ và phần `[TO-BE]` không có nghĩa là chức năng đã được triển khai.
 
 - Mỗi service sở hữu database logic và credential runtime riêng; không truy cập collection/database của service khác. Các service tích hợp bằng API hoặc event contract có version, idempotency và xử lý bù trừ; không dùng transaction xuyên database.
-- Đích V4 đặt Auth, Tenant, Document và Chat vào các database MongoDB riêng; Billing và Notification là `[LATER]`. Hiện Document Service vẫn lưu metadata trong PostgreSQL và mới có luồng upload. `document-contract-v1.md` còn nêu PostgreSQL/pgvector là lựa chọn cần xác nhận; giải quyết khác biệt bằng contract/ADR được duyệt trước khi migration, không thực hiện chỉ vì prompt có ví dụ storage khác.
+- Đích V4 đặt Auth, Tenant, Document và Chat vào các database MongoDB riêng; Billing và Notification là `[LATER]`. Trên `main`, Auth, Tenant, Document và Chat đều đã chạy MongoDB (Chat chuyển ở `caf6f0d`). Document đã có upload, extraction (D03, PR #51) và chunking (D04, PR #54); embedding, vector index và vector search chưa có. Vector store chưa được chốt: `document-contract-v1.md` còn nhắc PostgreSQL/pgvector, phải giải quyết bằng contract/ADR được duyệt trước khi chọn.
 - Document sở hữu metadata, ingestion, chunks, embeddings và retrieval. Worker là process thuộc Document, dùng cùng database/credential; PDF gốc ở S3/MinIO private, Redis Streams là queue chứ không phải business database.
 - Tenant sở hữu membership, course authorization và quota. Chat gọi Document qua contract nội bộ để nhận evidence; Document lọc ACL trước khi trả candidate. Tài liệu chỉ đủ điều kiện retrieval khi processing `READY`, publication `PUBLISHED`, quyền hiện hành và document/index version đang hoạt động đều hợp lệ.
 - Ghi rõ nguồn cho từng kết luận: implementation/contract hiện tại là bằng chứng AS-IS; kiến trúc PDF là nguồn cho TO-BE/LATER. Không biến lỗi kỹ thuật hoặc không truy cập được dependency thành `insufficient_evidence`.
@@ -49,7 +53,7 @@ Toàn bộ ví dụ endpoint, JSON, score, chunk size, error code, timeout hoặ
 
 Tenant và người dùng phải đến từ security context đáng tin cậy, không lấy quyền từ payload tự khai. ACL phải áp dụng trước Top-K và dùng trạng thái/quyền hiện hành theo contract. Khi không xác minh được quyền, không trả candidate.
 
-## Bộ yêu cầu Tâm cần bàn giao
+## Những gì DATA cần bàn giao cho Tâm
 
 - Branch hoặc commit SHA chứa implementation mới nhất.
 - OpenAPI Vector Search API và request/response JSON mẫu.

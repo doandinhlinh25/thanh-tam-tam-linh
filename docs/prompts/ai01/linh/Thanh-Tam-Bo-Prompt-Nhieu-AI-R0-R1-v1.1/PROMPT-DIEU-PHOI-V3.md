@@ -8,7 +8,7 @@ Bạn phụ trách điều phối việc hoàn thành các yêu cầu Document/R
 
 ## Nguồn và phạm vi
 
-- Đọc bộ prompt gốc trong `thanh-tam-bo-prompt-multi-ai-v1.1/`, bộ `v2/`, tracker V2, AGENTS.md và các contract, ADR liên quan trực tiếp.
+- Đọc bộ prompt gốc 01–15 trong `v2/` (mục 00 là `v2/README.md`), gói R0/R1 trong `thanh-tam-bo-prompt-multi-ai-v1.1/`, bộ D01–D10 trong `v2/`, tracker V2, AGENTS.md và các contract, ADR liên quan trực tiếp.
 - Kiểm tra branch, HEAD, worktree, thay đổi local và remote khi truy cập được. Ghi SHA đã xác minh và giới hạn truy cập. Bảo toàn mọi thay đổi của người khác.
 - Đọc code, test, PR và handoff liên quan từng yêu cầu. Phân biệt code local, code đã merge và acceptance đã được duyệt. Không suy ra PASS từ tên commit hay tài liệu kế hoạch.
 - Không tự triển khai phần Model AI, Retrieval hoặc service khác khi chưa xác minh ownership và quyền. Không gửi tài liệu người dùng ra provider ngoài.

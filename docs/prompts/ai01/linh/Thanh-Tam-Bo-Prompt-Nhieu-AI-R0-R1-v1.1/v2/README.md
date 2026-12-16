@@ -1,5 +1,7 @@
 # Lộ trình prompt của Linh
 
+> **Ghi chú trạng thái (16/12/2026):** Mốc 25/11/2026 đã qua; dùng bảng dưới làm danh mục yêu cầu, không phải lịch. Prompt 11–13 nằm ngoài MVP theo ADR 0001.
+
 Mỗi file dưới đây là một yêu cầu độc lập và tối đa một commit. Dùng theo thứ tự; một prompt bị chặn phải được ghi nhận trước khi làm prompt phụ thuộc. Nếu chức năng đã có, kiểm tra mã/test rồi bỏ qua commit rỗng.
 
 **Quy tắc tiền kiểm cho mọi prompt:** Đọc toàn bộ prompt có số nhỏ hơn theo thứ tự, rồi đối chiếu đầu ra dự kiến của chúng với mã, contract, cấu hình, test, Git status và báo cáo mới nhất của dự án. Ghi bằng chứng phần đã có, thiếu hoặc bị chặn trước khi làm prompt hiện tại. Prompt 01 không có prompt trước; vẫn phải kiểm tra hiện trạng dự án. Chỉ tiếp tục phần phụ thuộc khi đầu vào thực tế đã sẵn sàng; một prompt hoặc commit cũ không tự chứng minh đã hoàn thành.
@@ -19,7 +21,7 @@ Mỗi file dưới đây là một yêu cầu độc lập và tối đa một c
 - Document sở hữu metadata, ingestion, chunks, embeddings và retrieval; worker là process của Document, dùng cùng database và credential. PDF gốc ở S3/MinIO private; Redis Streams vận chuyển ingestion event, không lưu business data.
 - Tenant là nguồn chuẩn cho membership, course authorization và quota. Chat chỉ nhận evidence từ Document qua contract nội bộ; Document phải áp ACL trước khi trả candidate.
 - Retrieval đích yêu cầu quyền hiện hành, processing status `READY`, publication status `PUBLISHED`, cùng document/index version đang active. Hai trạng thái processing và publication không thay thế nhau.
-- Đích V4 dùng MongoDB database-per-service với quyền runtime riêng; Document và Chat trong code hiện tại vẫn dùng PostgreSQL. Document mới có upload; worker/index/retrieval chưa hoàn chỉnh. `document-contract-v1.md` còn ghi PostgreSQL/pgvector trong phần cần xác nhận; giải quyết khác biệt bằng contract/ADR được duyệt trước khi đổi storage, không phát sinh migration chỉ từ prompt.
+- Đích V4 dùng MongoDB database-per-service với quyền runtime riêng; Trên `main`, Auth, Tenant, Document và Chat đều đã chạy MongoDB (Chat chuyển ở `caf6f0d`). Document đã có upload, extraction (D03, PR #51) và chunking (D04, PR #54); embedding, vector index và vector search chưa có. Vector store chưa được chốt: `document-contract-v1.md` còn nhắc PostgreSQL/pgvector, phải giải quyết bằng contract/ADR được duyệt trước khi chọn.
 - Billing và Notification được đánh dấu `[LATER]` trong MVP. Không thêm dependency hoặc service riêng nếu prompt/contract đã duyệt không yêu cầu.
 
 | Tuần | # | Prompt | Commit dự kiến |

@@ -1,6 +1,6 @@
 # Gói prompt công việc AI-01
 
-Gói này lưu prompt theo người phụ trách. Hiện có **15 prompt của Linh, tương ứng tối đa 15 commit**. Các thư mục `thanh/`, `duy-tam/` và `thanh-tam/` được giữ trống để từng người tự bổ sung.
+Gói này lưu prompt theo người phụ trách. Prompt của Linh nằm trong `linh/Thanh-Tam-Bo-Prompt-Nhieu-AI-R0-R1-v1.1/`: bộ 01–15 (tối đa 15 commit) và bộ D01–D10 trong `v2/`. Các thư mục `thanh/`, `duy-tam/` và `thanh-tam/` được giữ trống để từng người tự bổ sung.
 
 ## Kiến trúc tham chiếu
 
@@ -11,7 +11,7 @@ Gói này lưu prompt theo người phụ trách. Hiện có **15 prompt của L
 - Retrieval phải lọc ACL trước khi trả evidence; trạng thái xử lý `READY`, xuất bản `PUBLISHED` và version/index đang hoạt động đều phải hợp lệ. Không gộp trạng thái xử lý với trạng thái xuất bản.
 - Billing và Notification là `[LATER]`, không phải điều kiện hoàn thành MVP RAG.
 
-Kiến trúc V4 định hướng MongoDB database-per-service. Hiện Document vẫn dùng PostgreSQL cho metadata và mới có upload; Chat cũng còn PostgreSQL và course-chat route fail-closed khi chưa có danh tính/quyền tin cậy. `document-contract-v1.md` vẫn nêu PostgreSQL/pgvector trong các quyết định cần xác nhận; phải giải quyết khác biệt này bằng contract/ADR được duyệt trước khi đổi storage. Không coi mục tiêu MongoDB, worker hoặc retrieval trong PDF là tính năng đã xong.
+Kiến trúc V4 định hướng MongoDB database-per-service. Trên `main`, Auth, Tenant, Document và Chat đều đã chạy MongoDB (Chat chuyển ở `caf6f0d`). Document đã có upload, extraction (D03, PR #51) và chunking (D04, PR #54); embedding, vector index và vector search chưa có. Vector store chưa được chốt: `document-contract-v1.md` còn nhắc PostgreSQL/pgvector, phải giải quyết bằng contract/ADR được duyệt trước khi chọn. Không coi mục tiêu MongoDB, worker hoặc retrieval trong PDF là tính năng đã xong.
 
 ## Cách dùng
 
