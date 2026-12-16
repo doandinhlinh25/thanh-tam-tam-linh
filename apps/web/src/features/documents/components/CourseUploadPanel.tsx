@@ -39,8 +39,27 @@ export function CourseUploadPanel({
     if (scope.courseId) {
       setTargetCourseId(scope.courseId);
       idempotencyKeyRef.current = null;
+      return;
     }
-  }, [scope.courseId]);
+    if (targetCourseId && !courses.some(course => course.id === targetCourseId)) {
+      setTargetCourseId(courses.length === 1 ? courses[0].id : "");
+      idempotencyKeyRef.current = null;
+    }
+  }, [scope.courseId, courses, targetCourseId]);
+
+  useEffect(() => {
+    const retryAt = serverError?.retryAt;
+    if (!retryAt) return;
+    const delay = retryAt - Date.now();
+    if (delay <= 0) {
+      setServerError(current => (current?.retryAt === retryAt ? { ...current, retryAt: undefined } : current));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setServerError(current => (current?.retryAt === retryAt ? { ...current, retryAt: undefined } : current));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [serverError?.retryAt]);
 
   const handleCourseChange = (next: string) => {
     setTargetCourseId(next);
@@ -58,25 +77,27 @@ export function CourseUploadPanel({
     idempotencyKeyRef.current = null;
   };
 
+  const hasValidCourse = Boolean(targetCourseId && courses.some(course => course.id === targetCourseId));
+
   const executeUpload = async () => {
     if (busyRef.current) return;
     setValidationError(null);
     setServerError(null);
-    if (!targetCourseId || !courses.some(course => course.id === targetCourseId)) {
+    if (!hasValidCourse) {
       setValidationError("Vui lòng chọn môn học trước khi tải tài liệu lên.");
-      return;
-    }
-    const validated = await validateCoursePdf(selectedFile);
-    if (!mountedRef.current) return;
-    if (!validated.ok) {
-      setValidationError(validated.message);
       return;
     }
     busyRef.current = true;
     setSubmitting(true);
-    const key = idempotencyKeyRef.current ?? createIdempotencyKey("upload");
-    idempotencyKeyRef.current = key;
     try {
+      const validated = await validateCoursePdf(selectedFile);
+      if (!mountedRef.current) return;
+      if (!validated.ok) {
+        setValidationError(validated.message);
+        return;
+      }
+      const key = idempotencyKeyRef.current ?? createIdempotencyKey("upload");
+      idempotencyKeyRef.current = key;
       const result = await session.withCsrf(scope.userId, csrf =>
         workspaceApi.uploadCourseDocument(scope, targetCourseId, validated.file, csrf, key),
       );
@@ -125,9 +146,9 @@ export function CourseUploadPanel({
           <SelectField
             id="course-upload-select"
             value={targetCourseId}
-            disabled={submitting}
+            disabled={submitting || Boolean(scope.courseId)}
             onChange={event => handleCourseChange(event.target.value)}
-            aria-invalid={Boolean(validationError && !targetCourseId)}
+            aria-invalid={Boolean(validationError && !hasValidCourse)}
           >
             <option value="">Chọn môn học</option>
             {courses.map(course => (
@@ -144,7 +165,7 @@ export function CourseUploadPanel({
             accept=".pdf,application/pdf"
             disabled={submitting}
             aria-describedby="course-upload-hint"
-            aria-invalid={Boolean(validationError && targetCourseId)}
+            aria-invalid={Boolean(validationError && hasValidCourse)}
             onChange={handleFileChange}
           />
         </div>
