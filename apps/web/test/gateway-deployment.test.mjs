@@ -135,6 +135,9 @@ test("Nginx template preserves runtime variables, normalizes origin slash and re
   assert.match(parsed.stdout, /proxy_pass http:\/\/127\.0\.0\.1:9;/);
   assert.match(parsed.stdout, /proxy_set_header Host \$http_host;/);
   assert.match(parsed.stdout, /proxy_set_header X-Forwarded-Proto \$scheme;/);
+  assert.match(parsed.stdout, /client_max_body_size 21m;/);
+  assert.match(parsed.stdout, /proxy_read_timeout 30s;/);
+  assert.match(parsed.stdout, /proxy_send_timeout 30s;/);
   assert.match(parsed.stdout, /proxy_ssl_verify on;/); assert.match(parsed.stdout, /proxy_next_upstream off;/);
   for (const value of ["ftp://127.0.0.1", "https://user:synthetic-secret@gateway.example.test", "http://127.0.0.1/api", "http://127.0.0.1:70000", "http://127.0.0.1\n;return 200", "http://127.0.0.1/?query"]) {
     const failed = docker(["run", "--rm", "--network", "none", "-e", `GATEWAY_UPSTREAM=${value}`, image, "nginx", "-t"]);
