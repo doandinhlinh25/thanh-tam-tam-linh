@@ -24,7 +24,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_MERGE_SHA: ${{ github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -48,5 +48,5 @@ jobs:
           echo "PR HEAD: ${{ github.event.pull_request.head.sha }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Base SHA: ${{ github.event.pull_request.base.sha }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Tested SHA: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          echo "Test merge SHA: ${{ github.event.pull_request.merge_commit_sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Test merge SHA: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Run: ${{ github.run_id }} attempt ${{ github.run_attempt }}" >> "$GITHUB_STEP_SUMMARY"

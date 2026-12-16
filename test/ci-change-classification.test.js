@@ -10,3 +10,13 @@ test("CI path classification identifies supported areas and fails closed for unk
   assert.deepEqual(classify(["new-area/file.txt"])[0].categories, ["unclassified"]);
   assert.throws(() => classify(["../escape"]));
 });
+
+test("PR candidate verification uses the checkout merge SHA in every protected workflow", () => {
+  const { readFileSync } = require("node:fs");
+  const workflows = ["auth-features", "backend-operations", "ci-required", "document-r1", "frontend", "gateway-auth"];
+  for (const workflow of workflows) {
+    const content = readFileSync(`.github/workflows/${workflow}.yml`, "utf8");
+    assert.match(content, /PR_MERGE_SHA: \$\{\{ github\.sha \}\}/);
+    assert.doesNotMatch(content, /github\.event\.pull_request\.merge_commit_sha/);
+  }
+});
