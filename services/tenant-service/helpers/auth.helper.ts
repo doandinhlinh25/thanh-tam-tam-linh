@@ -79,14 +79,19 @@ export class AuthClient {
         503,
         authReason.AUTH_SERVICE_UNAVAILABLE
       );
+    let data: unknown;
     try {
-      const data = (await response.json()) as { code: string; account: unknown };
-      const { error, value } = accountSchema.validate(data.account);
-      if (data.code !== "success" || error) throw new Error();
-      return value;
+      data = await response.json();
     } catch (error) {
       throw this.responseFailure(error);
     }
+    if (data === null || typeof data !== "object" || Array.isArray(data))
+      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+    const payload = data as { code?: unknown; account?: unknown };
+    const { error, value } = accountSchema.validate(payload.account);
+    if (payload.code !== "success" || error)
+      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+    return value;
   }
 
   static async getIdentity(cookie: string, timeoutMs = 5000): Promise<AccountIdentity> {
