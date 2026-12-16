@@ -46,9 +46,6 @@ export async function validateCoursePdf(file: File | null): Promise<PdfValidatio
   if (!hasPdfMime && !(file.type === "" && hasPdfExt)) {
     return { ok: false, message: "Chỉ chấp nhận tệp PDF (application/pdf)." };
   }
-  if (!hasPdfExt && !hasPdfMime) {
-    return { ok: false, message: "Chỉ chấp nhận tệp PDF có đuôi .pdf." };
-  }
   let head: Uint8Array;
   try {
     head = await readHead(file, PDF_MAGIC.length);
