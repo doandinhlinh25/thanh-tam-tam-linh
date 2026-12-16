@@ -80,7 +80,12 @@ pagination, metadata/excerpts, and processing reads. Pending lists refresh every
 5 seconds; an open detail honors `pollAfterSeconds` and stops at terminal status,
 zero interval, or error. Hidden pages pause polling; scope/navigation/session
 changes cancel obsolete reads. Retry-After gates explicit retry. Unknown values
-stay unknown; there is no simulated progress or live upload/delete/reprocess.
+stay unknown; there is no simulated progress or live delete. Course PDF upload
+and failed-document reprocess are separately gated behind
+`VITE_COURSE_DOCUMENT_WRITES_ENABLED=true` (requiring
+`VITE_DOCUMENT_READS_ENABLED=true` plus deployed Kong `GATEWAY_UPLOAD_CONFIG`,
+`DOCUMENT_OPERATIONS_ENABLED=true`, `DOCUMENT_REPROCESS_ENABLED=true`,
+`DOCUMENT_ALLOWED_ORIGINS`, and `MAX_UPLOAD_BYTES=10485760`).
 
 All requests use the public gateway and no-store cookies. Query state stays in
 memory and is scoped by user/organization/course/filters; no old-scope placeholder
