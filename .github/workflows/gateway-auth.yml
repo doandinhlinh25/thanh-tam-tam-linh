@@ -33,26 +33,19 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Static routing and topology checks
-        run: node --test test/gateway-auth-config.test.js
+        run: node --test test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
       - name: Docker and TLS prerequisites
         run: |
           npm run gateway:auth:check
           openssl version
-      - name: Real Kong Auth HTTPS and fault integration
+      - name: Real Kong Auth and Tenant HTTPS and fault integration
         run: |
           mkdir -p .test-data/ci-gateway-auth
           git rev-parse HEAD > .test-data/ci-gateway-auth/head.txt
           npm run test:gateway-auth 2>&1 | tee .test-data/ci-gateway-auth/result.log
       - name: Clean only fixture projects if interrupted
         if: always()
-        shell: bash
-        run: |
-          for runtime in .test-data/duy-tam-gateway-*; do
-            [ -d "$runtime" ] || continue
-            project="${runtime##*/}"
-            [[ "$project" =~ ^duy-tam-gateway-[a-f0-9]{12}$ ]] || exit 1
-            docker compose --project-name "$project" --env-file "$runtime/.env" -f infrastructure/gateway/test/compose.yaml down --volumes --remove-orphans --timeout 10
-          done
+        run: node scripts/gateway-auth-cleanup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

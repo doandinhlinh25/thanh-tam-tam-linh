@@ -25,6 +25,12 @@ public class IngestionLifecycleService {
         this.mongo = mongo; this.transactions = transactions; this.operations = operations; this.objects = objects;
     }
 
+    /**
+     * Claims one verified legacy attempt; D03 execution uses the extraction reservation ledger.
+     * @param jobId canonical logical job identifier
+     * @param expectedAttempt expected legacy attempt or null before its first claim
+     * @return claimed attempt and private worker lease data
+     */
     public Map<String, Object> claim(String jobId, String expectedAttempt) {
         return operations.retryTransaction(() -> {
             var job = mongo.findById(jobId, Document.class, "ingestion_jobs");
@@ -33,6 +39,11 @@ public class IngestionLifecycleService {
             var document = mongo.findOne(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenant)), Document.class, "documents");
             if (document == null || !Objects.equals(document.get("documentVersion"), job.get("documentVersion")))
                 throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Phiên bản job không còn hiện hành");
+            var authority = new com.linh.document.repository.IngestionAuthorityRepository(mongo).guard(
+                    tenant, documentId, job.getInteger("documentVersion"), jobId);
+            if (authority != com.linh.document.repository.IngestionAuthorityRepository.Authority.VERIFIED_LEGACY) {
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job không thuộc quyền claim legacy đã xác minh");
+            }
             String attemptId = document.getString("currentAttemptId");
             if (attemptId == null) {
                 if (!"QUEUED".equals(document.getString("status")) || expectedAttempt != null)
@@ -68,16 +79,58 @@ public class IngestionLifecycleService {
         });
     }
 
+    /**
+     * Records a legacy worker event under the current lease.
+     * @param jobId canonical job identity
+     * @param attemptId claimed attempt identity
+     * @param lease opaque worker lease token
+     * @param type event type
+     * @param pages extracted page count when supplied
+     * @param chunks chunk count when supplied
+     * @param failure safe failure code when supplied
+     * @param artifactsCommitted whether the worker reports durable artifacts
+     * @param generation attempt generation identity
+     * @return accepted event projection
+     */
     public Map<String, Object> event(String jobId, String attemptId, String lease, String type,
             Integer pages, Integer chunks, String failure, boolean artifactsCommitted, String generation) {
         return event(jobId, attemptId, lease, type, pages, chunks, failure, artifactsCommitted, generation, null);
     }
 
+    /**
+     * Records an event with an optional safe excerpt.
+     * @param jobId canonical job identity
+     * @param attemptId claimed attempt identity
+     * @param lease opaque worker lease token
+     * @param type event type
+     * @param pages extracted page count when supplied
+     * @param chunks chunk count when supplied
+     * @param failure safe failure code when supplied
+     * @param artifactsCommitted whether the worker reports durable artifacts
+     * @param generation attempt generation identity
+     * @param excerpt bounded safe completion excerpt
+     * @return accepted event projection
+     */
     public Map<String, Object> event(String jobId, String attemptId, String lease, String type,
             Integer pages, Integer chunks, String failure, boolean artifactsCommitted, String generation, String excerpt) {
         return event(jobId, attemptId, lease, type, pages, chunks, failure, artifactsCommitted, generation, excerpt, null);
     }
 
+    /**
+     * Records heartbeat or terminal lifecycle state after validating authority and artifacts.
+     * @param jobId canonical job identity
+     * @param attemptId claimed attempt identity
+     * @param lease opaque worker lease token
+     * @param type event type
+     * @param pages extracted page count when supplied
+     * @param chunks chunk count when supplied
+     * @param failure safe failure code when supplied
+     * @param artifactsCommitted whether the worker reports durable artifacts
+     * @param generation attempt generation identity
+     * @param excerpt bounded safe completion excerpt
+     * @param stage worker stage for a heartbeat
+     * @return accepted event projection
+     */
     public Map<String, Object> event(String jobId, String attemptId, String lease, String type,
             Integer pages, Integer chunks, String failure, boolean artifactsCommitted, String generation, String excerpt, String stage) {
         var stages = List.of("processing", "extracting", "chunking", "embedding", "indexing");
@@ -105,6 +158,13 @@ public class IngestionLifecycleService {
             var attempt = mongo.findOne(Query.query(Criteria.where("_id").is(attemptId).and("jobId").is(jobId)
                     .and("status").is("PROCESSING").and("leaseUntil").gt(now).and("leaseHash").is(hash(lease))), Document.class, "ingestion_attempts");
             if (attempt == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Lease đã hết hạn hoặc attempt cũ");
+            var authority = new com.linh.document.repository.IngestionAuthorityRepository(mongo).guard(
+                    attempt.getString("tenantId"), attempt.getString("documentId"), attempt.getInteger("documentVersion"), jobId);
+            if (authority != com.linh.document.repository.IngestionAuthorityRepository.Authority.VERIFIED_LEGACY
+                    && !(authority == com.linh.document.repository.IngestionAuthorityRepository.Authority.D03
+                            && "COMPLETED".equals(type))) {
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job không thuộc quyền lifecycle đã xác minh");
+            }
             var document = mongo.findOne(Query.query(Criteria.where("_id").is(attempt.getString("documentId"))
                     .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attemptId)
                     .and("documentVersion").is(attempt.get("documentVersion"))), Document.class, "documents");
@@ -139,9 +199,17 @@ public class IngestionLifecycleService {
         });
     }
 
+    /** Expires only attempts whose durable authority is verified legacy. */
     public void expireLeases() {
         for (var attempt : mongo.find(Query.query(Criteria.where("status").is("PROCESSING").and("leaseUntil").lte(new Date())).limit(100), Document.class, "ingestion_attempts")) {
             transactions.executeWithoutResult(status -> {
+                var authority = new com.linh.document.repository.IngestionAuthorityRepository(mongo).guard(
+                        attempt.getString("tenantId"), attempt.getString("documentId"), attempt.getInteger("documentVersion"),
+                        attempt.getString("jobId"));
+                if (authority != com.linh.document.repository.IngestionAuthorityRepository.Authority.VERIFIED_LEGACY) {
+                    status.setRollbackOnly();
+                    return;
+                }
                 var expired = mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("_id")).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())),
                         new Update().set("status", "FAILED").set("finishedAt", new Date()).set("stage", "lease_expired")
                                 .set("failureCode", "WORKER_LEASE_EXPIRED").unset("leaseHash").unset("leaseUntil"), "ingestion_attempts");
