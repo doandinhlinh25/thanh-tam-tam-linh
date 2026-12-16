@@ -43,7 +43,7 @@ Khi đã có nhãn cho một lượt chạy cũ, lệnh `score` tính lại ch�
 uv run python -m app.evaluation.cli score --observations C:\path\to\observations.jsonl --labels C:\path\to\labels.csv --label-source ai-proposed --output C:\path\to\new-dir
 ```
 
-`--label-source` bắt buộc: `human` cho nhãn do người chấm, `ai-proposed` cho nhãn do AI đề xuất. Với `ai-proposed`, `score_manifest.json` ghi faithfulness là "proposed, not independently calibrated". File nhãn có thể có BOM UTF-8 và các cột thừa của mẫu (`question`, `answer`). Thư mục đầu ra chỉ chứa số liệu tổng hợp (`score_manifest.json`, `metrics.json`, `metrics.csv`) kèm SHA-256 của observations và file nhãn; không chép câu hỏi hay câu trả lời. Nhãn trỏ tới ca không có trong observations thì lệnh dừng với mã `3`.
+`--label-source` bắt buộc: `human` cho nhãn do người chấm, `ai-proposed` cho nhãn do AI đề xuất. Với `ai-proposed`, `score_manifest.json` ghi faithfulness là "proposed, not independently calibrated". File nhãn có thể có BOM UTF-8 và các cột thừa của mẫu (`question`, `answer`). `--labels` cũng nhận bảng chấm theo từng claim (cột `case_id`, `claim_no`, `supported` = `1` hoặc `0`): lệnh cộng dồn theo từng ca, và báo lỗi nếu còn claim chưa chấm. Thư mục đầu ra chỉ chứa số liệu tổng hợp (`score_manifest.json`, `metrics.json`, `metrics.csv`) kèm SHA-256 của observations và file nhãn; không chép câu hỏi hay câu trả lời. Nhãn trỏ tới ca không có trong observations thì lệnh dừng với mã `3`.
 
 ## Chỉ số (sổ tay mục 7.8)
 

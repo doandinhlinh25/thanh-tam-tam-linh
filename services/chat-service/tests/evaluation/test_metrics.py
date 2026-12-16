@@ -229,6 +229,30 @@ def test_labels_csv_accepts_byte_order_mark_and_template_columns(tmp_path):
     assert load_labels_csv(path) == {"a": (5, 6)}
 
 
+def test_claim_level_sheet_is_summed_per_case(tmp_path):
+    path = tmp_path / "claims.csv"
+    path.write_bytes(
+        "\ufeffcase_id,claim_no,claim,evidence,supported,note\r\n"
+        "a,1,x,e,1,\r\na,2,y,e,0,stronger than source\r\nb,1,z,e,1,\r\n".encode()
+    )
+    assert load_labels_csv(path) == {"a": (1, 2), "b": (1, 1)}
+
+
+@pytest.mark.parametrize(
+    ("rows", "message"),
+    [
+        ("a,1,\n", "supported must be 1 or 0"),
+        ("a,1,yes\n", "supported must be 1 or 0"),
+        ("a,1,1\na,1,0\n", "duplicate claim"),
+    ],
+)
+def test_claim_level_sheet_rejects_blank_or_repeated_claims(tmp_path, rows, message):
+    path = tmp_path / "claims.csv"
+    path.write_text("case_id,claim_no,supported\n" + rows, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_labels_csv(path)
+
+
 def test_summary_keeps_cohorts_separate_and_labels_the_pooled_one():
     rows = [
         obs("a", "answered", "answered", split="test", cites=[cite()]),
