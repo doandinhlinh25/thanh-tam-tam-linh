@@ -113,6 +113,18 @@ def test_answered_cases_cite_only_the_evidence_snapshot(all_run):
             assert o.citations == []
 
 
+def test_answered_citations_record_their_inline_marker(all_run):
+    """Reviewers map [n] in the answer to a chunk without guessing."""
+    for o in all_run.observations:
+        if o.actual_outcome != "answered":
+            continue
+        indices = [c["citation_index"] for c in o.citations]
+        assert all(isinstance(index, int) for index in indices)
+        assert len(set(indices)) == len(indices)
+        for index in indices:
+            assert f"[{index}]" in o.answer
+
+
 def test_insufficient_evidence_never_carries_citations_and_skips_llm_without_candidates(
     all_run,
 ):
