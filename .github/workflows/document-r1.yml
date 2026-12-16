@@ -55,7 +55,7 @@ jobs:
           mkdir -p .test-data/ci-document-r1
           docker version
           docker compose version
-          docker run --detach --name document-r1-ci-redis --publish 127.0.0.1:16379:6379 redis:7.4-alpine
+          docker run --detach --name document-r1-ci-redis --publish 127.0.0.1:16379:6379 redis:7.4-alpine redis-server --appendonly yes --appendfsync always
           for attempt in $(seq 1 30); do
             if docker exec document-r1-ci-redis redis-cli ping | grep -q PONG; then exit 0; fi
             sleep 1
