@@ -55,8 +55,18 @@ test("P1 recovery exception requires the exact pinned checkpoint and explicit pa
     return 0;
   };
   assert.equal(isApprovedIntegrationFile(file, status), true);
-  assert.ok(calls.some((args) => args.includes("9db18417ac69de560dffea032c826c020261fef0")));
+  assert.ok(calls.some((args) => args.includes("7e01dbbdf0e2c6dd2c802be3224f091c7aacfd5b")));
   assert.equal(isApprovedIntegrationFile(file + ".other", status), false);
   assert.equal(isApprovedIntegrationFile(file, (args) =>
-    args.includes("9db18417ac69de560dffea032c826c020261fef0") ? 1 : status(args)), false);
+    args.includes("7e01dbbdf0e2c6dd2c802be3224f091c7aacfd5b") ? 1 : status(args)), false);
+});
+
+test("authorized expired-prepared recovery test is an exact-path exception", async () => {
+  const { isApprovedIntegrationFile } = await import("../.github/scripts/check-approved-d03-scope.mjs");
+  const file = "services/document-service/src/test/java/com/linh/document/services/extraction/impl/ExtractionReservationServiceTest.java";
+  const commands = [];
+  const statuses = [0, 0, 0, 0, 0, 0, 1, 1];
+  assert.equal(isApprovedIntegrationFile(file, (args) => { commands.push(args); return statuses.shift(); }), true);
+  assert.ok(commands.some((args) => args.includes("7e01dbbdf0e2c6dd2c802be3224f091c7aacfd5b")));
+  assert.equal(isApprovedIntegrationFile(file + ".other", () => 0), false);
 });

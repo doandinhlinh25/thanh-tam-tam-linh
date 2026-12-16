@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const approvedBase = "c33e144b3dcb774f07dba9dcfc4e882692212a61";
-const recoveryCandidate = "9db18417ac69de560dffea032c826c020261fef0";
+const recoveryCandidate = "7e01dbbdf0e2c6dd2c802be3224f091c7aacfd5b";
 const recoveryFiles = new Set([
   "services/document-service/src/main/java/com/linh/document/services/extraction/impl/ExtractionReservationService.java",
+  "services/document-service/src/test/java/com/linh/document/services/extraction/impl/ExtractionReservationServiceTest.java",
   "services/document-service/src/main/java/com/linh/document/services/extraction/impl/PreparedAttemptService.java",
   "services/document-service/src/main/java/com/linh/document/services/extraction/impl/PreparedRecoveryScheduler.java",
   "services/document-service/src/main/java/com/linh/document/services/queue/impl/PendingExtractionRecovery.java",
