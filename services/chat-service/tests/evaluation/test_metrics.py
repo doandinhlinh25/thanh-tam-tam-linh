@@ -220,6 +220,15 @@ def test_labels_csv_roundtrip_skips_unlabelled_rows_and_rejects_duplicates(tmp_p
         load_labels_csv(path)
 
 
+def test_labels_csv_accepts_byte_order_mark_and_template_columns(tmp_path):
+    path = tmp_path / "labels.csv"
+    path.write_bytes(
+        "\ufeffcase_id,question,answer,claims_supported,claims_total\r\n"
+        "a,Q?,A [1].,5,6\r\n".encode("utf-8")
+    )
+    assert load_labels_csv(path) == {"a": (5, 6)}
+
+
 def test_summary_keeps_cohorts_separate_and_labels_the_pooled_one():
     rows = [
         obs("a", "answered", "answered", split="test", cites=[cite()]),

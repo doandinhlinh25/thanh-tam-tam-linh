@@ -19,9 +19,14 @@ Labels = dict[str, tuple[int, int]]  # case_id -> (supported_claims, total_claim
 
 
 def load_labels_csv(path: Path | str) -> Labels:
-    """Read ``case_id,claims_supported,claims_total`` rows."""
+    """Read ``case_id,claims_supported,claims_total`` rows.
+
+    Spreadsheet tools often save CSV with a UTF-8 byte order mark, so the
+    file is read as ``utf-8-sig``; extra columns such as the question and
+    answer from the labelling template are ignored.
+    """
     labels: Labels = {}
-    with Path(path).open(encoding="utf-8", newline="") as handle:
+    with Path(path).open(encoding="utf-8-sig", newline="") as handle:
         for number, row in enumerate(csv.DictReader(handle), 2):
             try:
                 case_id = row["case_id"].strip()
