@@ -1323,7 +1323,7 @@ body:has(.real-auth-page) { min-width: 0; }
 .live-error-banner { display: grid; gap: 10px; justify-items: start; background: #fff0f1; color: #8c232d; }
 .live-error-banner p { margin: 0; }
 .live-upload-success { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 8px; background: #edf8f3; color: #195840; font-size: 13px; }
-.live-upload-success-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.live-upload-success-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .live-detail-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 @media (max-width: 640px) {
   .live-header { padding: 16px; gap: 14px; }
