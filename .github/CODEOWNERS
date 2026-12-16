@@ -1,0 +1,7 @@
+# CI and governance ownership approved by the repository leader.
+/.github/CODEOWNERS @doandinhlinh25
+/.github/workflows/ @doandinhlinh25
+/.github/scripts/ @doandinhlinh25
+/docs/workflow/ @doandinhlinh25
+/docs/engineering/ci01-administrator-security-handoff.md @doandinhlinh25
+/test/ci-*.test.js @doandinhlinh25

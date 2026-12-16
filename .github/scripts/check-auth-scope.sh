@@ -2,6 +2,11 @@
 set -euo pipefail
 while IFS= read -r file; do
   case "$file" in
+    .github/CODEOWNERS)
+      if [[ "$(git ls-files --stage -- "$file")" != "100644 46211f5be049a086d3d7e757cc40b39d290c95f7 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed CODEOWNERS content: $file"; exit 1
+      fi ;;
     # SEC01 files require exact reviewed regular-file blobs in the index and working tree.
     apps/web/package.json|apps/web/package-lock.json|services/tenant-service/package.json|services/tenant-service/services/tenant.service.ts|services/tenant-service/test/public-tenant-course.integration.test.ts)
       case "$file" in
