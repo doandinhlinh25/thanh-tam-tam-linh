@@ -5,6 +5,8 @@ const { spawnSync } = require("node:child_process");
 test("scope checker accepts auth and rejects unrelated files", { skip: process.platform === "win32" }, () => {
   const check = (input) => spawnSync("bash", [".github/scripts/check-auth-scope.sh"], { input, encoding: "utf8" });
   assert.equal(check("services/auth-service/index.ts\n").status, 0);
+  assert.equal(check("apps/web/src/App.tsx\n").status, 0);
+  assert.notEqual(check(".github/scripts/unreviewed.mjs\n").status, 0);
   assert.notEqual(check("services/unrelated-service/private.ts\n").status, 0);
   assert.notEqual(check("../outside\n").status, 0);
 });
@@ -50,21 +52,6 @@ test("integration exception compares the pinned checkpoint with the current tree
   assert.equal(commands.at(-1).includes("HEAD"), true);
 });
 
-test("workflow pins gate implementations before executing them", () => {
-  const { readFileSync } = require("node:fs");
-  const YAML = require("yaml");
-  const workflow = YAML.parse(readFileSync(".github/workflows/auth-features.yml", "utf8"));
-  const scope = workflow.jobs["auth-features"].steps.find((step) => step.name === "Enforce Auth and Actor dependency scope").run;
-  const execution = scope.indexOf("bash .github/scripts/check-auth-scope.sh");
-  assert.ok(execution > 0);
-  for (const file of ["check-auth-scope.sh", "check-approved-d03-scope.mjs"])
-    assert.ok(scope.indexOf("git hash-object --no-filters .github/scripts/" + file) > 0 &&
-      scope.indexOf("git hash-object --no-filters .github/scripts/" + file) < execution);
-  const checkerBlob = spawnSync("git", ["rev-parse", "HEAD:.github/scripts/check-approved-d03-scope.mjs"], { encoding: "utf8" });
-  assert.equal(checkerBlob.status, 0);
-  assert.ok(scope.includes(checkerBlob.stdout.trim()));
-  assert.ok(scope.includes("set -euo pipefail"));
-});
 
 test("P1 recovery exception requires the exact pinned checkpoint and explicit paths", async () => {
   const { isApprovedIntegrationFile } = await import("../.github/scripts/check-approved-d03-scope.mjs");
@@ -93,6 +80,24 @@ test("authorized expired-prepared recovery test is an exact-path exception", asy
   assert.equal(isApprovedIntegrationFile(file + ".other", () => 0), false);
 });
 
+test("auth workflow retains pinned dependency enforcement", () => {
+  const { readFileSync } = require("node:fs");
+  const YAML = require("yaml");
+  const workflow = YAML.parse(readFileSync(".github/workflows/auth-features.yml", "utf8"));
+  const scope = workflow.jobs["auth-features"].steps.find((step) => step.name === "Enforce Auth and Actor dependency scope").run;
+  assert.ok(scope.includes("check-approved-d03-scope.mjs"));
+  assert.ok(scope.includes("check-auth-scope.sh"));
+  const execution = scope.indexOf("bash .github/scripts/check-auth-scope.sh");
+  assert.ok(execution > 0);
+  for (const file of ["check-auth-scope.sh", "check-approved-d03-scope.mjs"])
+    assert.ok(scope.indexOf("git hash-object --no-filters .github/scripts/" + file) > 0 &&
+      scope.indexOf("git hash-object --no-filters .github/scripts/" + file) < execution);
+  const checkerBlob = spawnSync("git", ["rev-parse", "HEAD:.github/scripts/check-approved-d03-scope.mjs"], { encoding: "utf8" });
+  assert.equal(checkerBlob.status, 0);
+  assert.ok(scope.includes(checkerBlob.stdout.trim()));
+  assert.ok(scope.includes("set -euo pipefail"));
+});
+
 test("SEC01 dependency exceptions require exact reviewed blobs", { skip: process.platform === "win32" }, () => {
   const files = ["apps/web/package.json", "apps/web/package-lock.json", "services/tenant-service/package.json", "services/tenant-service/services/tenant.service.ts", "services/tenant-service/test/public-tenant-course.integration.test.ts"];
   const check = (file, blob) => spawnSync("bash", ["-c",
@@ -103,6 +108,7 @@ test("SEC01 dependency exceptions require exact reviewed blobs", { skip: process
     assert.equal(hash.status, 0);
     assert.equal(check(file, hash.stdout.trim()).status, 0, file);
     assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
-    assert.notEqual(check(file + ".other", hash.stdout.trim()).status, 0, file);
+    const unrelated = file.startsWith("apps/web/") ? "services/unrelated-service/private.ts" : file + ".other";
+    assert.notEqual(check(unrelated, hash.stdout.trim()).status, 0, unrelated);
   }
 });

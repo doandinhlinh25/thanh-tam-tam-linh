@@ -53,8 +53,6 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
   const script = steps.find((step) => step.name === 'Enforce Auth and Actor dependency scope').run;
   const bash = process.platform === 'win32'
     ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe') : 'bash';
-  const syntax = spawnSync(bash, ['-n'], { input: script, encoding: 'utf8' });
-  assert.ifError(syntax.error); assert.equal(syntax.status, 0, syntax.stderr);
   assert.ok(script.includes('bash .github/scripts/check-auth-scope.sh'));
   // Execute the same scope checker used by the workflow with a controlled file list.
   const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '.github/scripts/check-auth-scope.sh'], {

@@ -302,18 +302,27 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> lifecycle.event((String) attempt.get("jobId"), (String) attempt.get("attemptId"),
                 (String) lease.get("leaseToken"), "HEARTBEAT", null, null, null, false, null));
     }
-    @Test void auditFailureRollsBackDocumentAttemptAndOutbox() {
+    @Test void auditFailureRollsBackDocumentAttemptAndOutbox() throws Exception {
         var row = failed();
         if (!mongo.collectionExists("document_operation_audit")) mongo.createCollection("document_operation_audit");
-        mongo.executeCommand(new Document("collMod", "document_operation_audit")
-                .append("validator", new Document("$jsonSchema", new Document("required", List.of("never_present_in_ops_audit")))).append("validationLevel", "strict"));
+        String fixtureUri = System.getenv("DOCUMENT_TEST_MONGODB_FIXTURE_URI");
+        var fixtureFactory = fixtureUri == null ? null : new SimpleMongoClientDatabaseFactory(fixtureUri);
+        var fixture = fixtureFactory == null ? mongo : new MongoTemplate(fixtureFactory);
+        boolean configured = false;
         try {
+            fixture.executeCommand(new Document("collMod", "document_operation_audit")
+                    .append("validator", new Document("$jsonSchema", new Document("required", List.of("never_present_in_ops_audit")))).append("validationLevel", "strict"));
+            configured = true;
             assertThrows(DocumentException.class, () -> operations.reprocess(row, "actor", "rollback"));
             assertEquals("FAILED", operations.document(tenant, "course", row.getString("_id")).getString("status"));
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
         } finally {
-            mongo.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
+            try {
+                if (configured) fixture.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
+            } finally {
+                if (fixtureFactory != null) fixtureFactory.destroy();
+            }
         }
     }
     @Test void committedFlagAloneCannotReplaceARealManifest() {

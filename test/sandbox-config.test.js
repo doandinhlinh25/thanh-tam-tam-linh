@@ -93,6 +93,10 @@ test("sandbox environment generation preserves existing secrets and rejects unsa
     assert.throws(() =>
       validateRuntimeCredentials({ ...first, TENANT_MONGO_PASSWORD: first.AUTH_MONGO_PASSWORD })
     );
+    assert.equal(Buffer.from(first.AUTH_MFA_ENCRYPTION_KEY, "base64").length, 32);
+    assert.throws(() => validateRuntimeCredentials({ ...first, AUTH_MFA_ENCRYPTION_KEY: "invalid" }));
+    assert.throws(() => validateRuntimeCredentials({ ...first, AUTH_MFA_KEY_ID: "" }));
+    assert.throws(() => validateRuntimeCredentials({ ...first, AUTH_MFA_ISSUER: "" }));
     assert.deepEqual(first, second);
     assert.notEqual(first.AUTH_TENANT_TOKEN, first.DOCUMENT_SERVICE_TOKEN);
     assert.notEqual(first.JWT_SECRET, first.AUTH_TENANT_TOKEN);
