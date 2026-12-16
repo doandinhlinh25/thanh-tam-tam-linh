@@ -9,6 +9,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 
 from app.domain.entities.conversation import Conversation
 from app.domain.entities.feedback import Feedback
+from app.domain.entities.inference_usage import InferenceUsage
 from app.domain.entities.message import Message
 from app.domain.value_objects.citation import ChatCitation
 from app.domain.value_objects.retrieval_provenance import RetrievalProvenance
@@ -34,6 +35,46 @@ async def test_replica_set_handshake(mongo_uow):
     assert hello["setName"] == "rs0"
     assert hello["isWritablePrimary"] is True
     assert "localhost:27018" in hello["hosts"]
+
+
+@pytest.mark.asyncio
+async def test_usage_attempt_is_durable_idempotent_and_content_free(mongo_uow):
+    first = InferenceUsage(
+        tenant_id="t1",
+        operation_id=str(uuid4()),
+        inference_attempt_id=str(uuid4()),
+        correlation_request_id="public-request",
+        provider="openai",
+        model=None,
+        prompt_version="v1",
+        usage_status="unknown",
+        input_tokens=None,
+        output_tokens=None,
+        total_tokens=None,
+        provider_outcome="unknown",
+    )
+    await mongo_uow.usage.save(first)
+    completed = InferenceUsage(
+        **{
+            **first.__dict__,
+            "model": "test-model",
+            "usage_status": "partial",
+            "input_tokens": 7,
+            "provider_outcome": "success",
+        }
+    )
+    await mongo_uow.usage.save(completed)
+    rows = await mongo_uow.database["model_usage"].find(
+        {"tenantId": "t1", "operationId": first.operation_id}
+    ).to_list(length=5)
+    assert len(rows) == 1
+    assert rows[0]["requestId"] == first.operation_id
+    assert rows[0]["correlationRequestId"] == "public-request"
+    assert rows[0]["usageStatus"] == "partial"
+    assert rows[0]["inputTokens"] == 7
+    assert rows[0]["outputTokens"] is None
+    assert rows[0]["totalTokens"] is None
+    assert "prompt" not in rows[0] and "answer" not in rows[0]
 
 
 @pytest.mark.asyncio

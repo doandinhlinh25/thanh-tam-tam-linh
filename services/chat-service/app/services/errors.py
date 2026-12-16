@@ -51,6 +51,46 @@ class ProviderInvalidResponseError(LLMServiceError):
     message = "Phản hồi từ nhà cung cấp LLM không hợp lệ"
 
 
+class FinalAuthorityUnavailableError(LLMServiceError):
+    code = "FINAL_SOURCE_AUTHORITY_UNAVAILABLE"
+    status_code = 503
+    message = "Không thể xác minh quyền truy cập nguồn tại thời điểm trả lời."
+
+
+class FinalAuthorityDeniedError(LLMServiceError):
+    code = "FINAL_SOURCE_AUTHORITY_DENIED"
+    status_code = 403
+    message = "Quyền truy cập nguồn đã thay đổi trong khi xử lý câu hỏi."
+
+
+class IdempotencyConflictError(LLMServiceError):
+    code = "IDEMPOTENCY_CONFLICT"
+    status_code = 409
+    message = "Idempotency-Key đã được dùng với nội dung request khác."
+
+
+class IdempotencyInProgressError(LLMServiceError):
+    code = "IDEMPOTENCY_IN_PROGRESS"
+    status_code = 409
+    message = "Request cùng Idempotency-Key đang được xử lý."
+
+    def __init__(self):
+        super().__init__()
+        self.headers = {"Retry-After": "1"}
+
+
+class IdempotencyConfigurationError(LLMServiceError):
+    code = "IDEMPOTENCY_UNAVAILABLE"
+    status_code = 503
+    message = "Idempotency hiện chưa được cấu hình an toàn."
+
+
+class IdempotencyOutcomeUnresolvedError(LLMServiceError):
+    code = "IDEMPOTENCY_OUTCOME_UNRESOLVED"
+    status_code = 409
+    message = "Kết quả request chưa thể được replay an toàn."
+
+
 class ProviderBadGatewayError(ProviderUnavailableError):
     code = "LLM_UPSTREAM_BAD_GATEWAY"
     status_code = 502

@@ -19,7 +19,11 @@ from app.integrations.auth_actor_delegation.context import (
 )
 from app.integrations.auth_actor_delegation.errors import ActorDelegationException
 from app.services.chat_service import ChatService
-from app.services.errors import ProviderInvalidResponseError
+from app.services.errors import (
+    FinalAuthorityDeniedError,
+    FinalAuthorityUnavailableError,
+    ProviderInvalidResponseError,
+)
 
 
 class _SyntheticAuth:
@@ -37,10 +41,20 @@ def _synthetic_pipeline_boundaries(monkeypatch):
     """Inject contract-valid local fixtures into direct pipeline unit tests only."""
     original_run = AIPipeline.run
 
-    async def run(self, user_query, tenant_context, delegation_context=None):
+    async def run(
+        self,
+        user_query,
+        tenant_context,
+        delegation_context=None,
+        **pipeline_callbacks,
+    ):
         if tenant_context is None:
             return await original_run(
-                self, user_query, tenant_context, delegation_context
+                self,
+                user_query,
+                tenant_context,
+                delegation_context,
+                **pipeline_callbacks,
             )
         if self.auth_delegation_client is None:
             self.auth_delegation_client = _SyntheticAuth()
@@ -69,7 +83,13 @@ def _synthetic_pipeline_boundaries(monkeypatch):
             return result
 
         monkeypatch.setattr(self.retrieval_client, "retrieve", retrieve)
-        return await original_run(self, user_query, tenant_context, delegation_context)
+        return await original_run(
+            self,
+            user_query,
+            tenant_context,
+            delegation_context,
+            **pipeline_callbacks,
+        )
 
     monkeypatch.setattr(AIPipeline, "run", run)
 
@@ -213,6 +233,225 @@ async def test_ai_pipeline_answered_scenario():
     assert result.metadata["llm_called"] is True
     assert result.metadata["model"] == "gpt-4o"
     mock_llm_provider.generate.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_required_final_authority_fails_closed_after_usage_is_recorded():
+    evidence = Evidence(
+        evidence_id="evidence-1",
+        document_id="document-1",
+        document_version=3,
+        document_name="Source",
+        page_from=2,
+        page_to=2,
+        text="Course deadline is December 20.",
+        retrieval_score=0.9,
+    )
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [evidence]
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic"
+    )
+    pipeline = AIPipeline(
+        retrieval_client=retrieval,
+        llm_provider=llm,
+        require_final_authority=True,
+    )
+    context = TenantContext("tenant-1", "user-1", "course-1", "request-1")
+    started = []
+    usage = []
+
+    async def record_start():
+        started.append(True)
+
+    async def record_usage(facts):
+        usage.append(facts)
+
+    with pytest.raises(FinalAuthorityUnavailableError):
+        await pipeline.run(
+            user_query="When is the deadline?",
+            tenant_context=context,
+            inference_started=record_start,
+            usage_recorded=record_usage,
+        )
+    assert started == [True]
+    assert len(usage) == 1
+    assert usage[0]["usage_status"] == "not_returned"
+    assert usage[0]["model"] == "synthetic"
+    assert llm.generate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_final_authority_verifies_every_candidate_before_answer_release():
+    evidence = [
+        Evidence(
+            evidence_id="evidence-cited",
+            document_id="document-1",
+            document_version=3,
+            document_name="Source 1",
+            text="Course deadline is December 20.",
+            retrieval_score=0.9,
+        ),
+        Evidence(
+            evidence_id="evidence-uncited",
+            document_id="document-2",
+            document_version=4,
+            document_name="Source 2",
+            text="The course has weekly assignments.",
+            retrieval_score=0.8,
+        ),
+    ]
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = evidence
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic"
+    )
+    verifier = AsyncMock()
+    verifier.verify_current_sources.return_value = True
+    pipeline = AIPipeline(
+        retrieval_client=retrieval,
+        llm_provider=llm,
+        final_authority_verifier=verifier,
+        require_final_authority=True,
+    )
+
+    result = await pipeline.run(
+        user_query="When is the deadline?",
+        tenant_context=TenantContext("tenant-1", "user-1", "course-1"),
+    )
+
+    assert result.result_state == "answered"
+    verifier.verify_current_sources.assert_awaited_once()
+    kwargs = verifier.verify_current_sources.await_args.kwargs
+    source_identities = [
+        (source.document_id, source.document_version, source.evidence_id)
+        for source in kwargs["sources"]
+    ]
+    assert source_identities == [
+        ("document-1", 3, "evidence-cited"),
+        ("document-2", 4, "evidence-uncited"),
+    ]
+    assert all(not hasattr(source, "text") for source in kwargs["sources"])
+    assert kwargs["context"].tenant_id == "tenant-1"
+    assert kwargs["deadline"] > 0
+
+
+@pytest.mark.asyncio
+async def test_final_authority_denial_never_releases_answer():
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [
+        Evidence(
+            evidence_id="evidence-1",
+            document_id="document-1",
+            document_version=3,
+            document_name="Source",
+            text="Course deadline is December 20.",
+            retrieval_score=0.9,
+        )
+    ]
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic"
+    )
+    verifier = AsyncMock()
+    verifier.verify_current_sources.return_value = False
+    pipeline = AIPipeline(
+        retrieval_client=retrieval,
+        llm_provider=llm,
+        final_authority_verifier=verifier,
+        require_final_authority=True,
+    )
+
+    with pytest.raises(FinalAuthorityDeniedError):
+        await pipeline.run(
+            user_query="When is the deadline?",
+            tenant_context=TenantContext("tenant-1", "user-1", "course-1"),
+        )
+    verifier.verify_current_sources.assert_awaited_once()
+    assert llm.generate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_final_authority_provider_failure_is_unavailable_and_fails_closed():
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [
+        Evidence(
+            evidence_id="evidence-1",
+            document_id="document-1",
+            document_version=3,
+            document_name="Source",
+            text="Course deadline is December 20.",
+            retrieval_score=0.9,
+        )
+    ]
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic"
+    )
+    verifier = AsyncMock()
+    verifier.verify_current_sources.side_effect = TimeoutError
+    pipeline = AIPipeline(
+        retrieval_client=retrieval,
+        llm_provider=llm,
+        final_authority_verifier=verifier,
+        require_final_authority=True,
+    )
+
+    with pytest.raises(FinalAuthorityUnavailableError):
+        await pipeline.run(
+            user_query="When is the deadline?",
+            tenant_context=TenantContext("tenant-1", "user-1", "course-1"),
+        )
+    verifier.verify_current_sources.assert_awaited_once()
+    assert llm.generate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_final_authority_rejects_candidate_without_source_identity():
+    retrieval = AsyncMock()
+    retrieval.retrieve.return_value = [
+        Evidence(
+            evidence_id="",
+            document_id="document-1",
+            document_version=3,
+            document_name="Source",
+            text="Course deadline is December 20.",
+            retrieval_score=0.9,
+        )
+    ]
+    llm = AsyncMock()
+    llm.generate.return_value = LLMResponse(
+        content="Course deadline is December 20 [1].", model="synthetic"
+    )
+    verifier = AsyncMock()
+    pipeline = AIPipeline(
+        retrieval_client=retrieval,
+        llm_provider=llm,
+        final_authority_verifier=verifier,
+        require_final_authority=True,
+    )
+
+    with pytest.raises(FinalAuthorityUnavailableError):
+        await pipeline.run(
+            user_query="When is the deadline?",
+            tenant_context=TenantContext("tenant-1", "user-1", "course-1"),
+        )
+    verifier.verify_current_sources.assert_not_awaited()
+    assert llm.generate.await_count == 1
+
+
+def test_pipeline_result_mapping_supports_compatibility_keys_and_rejects_unknown():
+    result = PipelineResult("answered", "answer")
+
+    assert result["result_state"] == "answered"
+    assert result["answer"] == "answer"
+    assert result["status"] == "answered"
+    assert result["citations"] == []
+    assert result["metadata"] == {}
+    with pytest.raises(KeyError):
+        result["unknown"]
 
 
 @pytest.mark.asyncio

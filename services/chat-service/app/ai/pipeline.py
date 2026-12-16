@@ -1,6 +1,8 @@
 """Canonical, fail-closed Retrieval-to-answer pipeline."""
 
+import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, Self
@@ -23,7 +25,15 @@ from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.auth_actor_delegation.errors import ActorDelegationException
 from app.integrations.auth_actor_delegation.lifecycle import run_with_delegation
-from app.services.errors import ProviderInvalidResponseError
+from app.integrations.final_authority import (
+    ExposedSourceRef,
+    FinalAuthorityVerifier,
+)
+from app.services.errors import (
+    FinalAuthorityDeniedError,
+    FinalAuthorityUnavailableError,
+    ProviderInvalidResponseError,
+)
 
 
 @dataclass
@@ -70,10 +80,14 @@ class AIPipeline:
         llm_provider: BaseLLMProvider | None = None,
         min_confidence: float | None = None,
         auth_delegation_client: Any | None = None,
+        final_authority_verifier: FinalAuthorityVerifier | None = None,
+        require_final_authority: bool = False,
     ):
         self._owns_retrieval_client = retrieval_client is None
         self.retrieval_client = retrieval_client or RetrievalClient()
         self.auth_delegation_client = auth_delegation_client
+        self.final_authority_verifier = final_authority_verifier
+        self.require_final_authority = require_final_authority
         self.evidence_gate = evidence_gate or EvidenceGate(
             min_confidence=min_confidence
         )
@@ -93,6 +107,9 @@ class AIPipeline:
         user_query: str,
         tenant_context: TenantContext | dict[str, Any],
         delegation_context: DelegationIssueContext | None = None,
+        *,
+        inference_started: Callable[[], Awaitable[None]] | None = None,
+        usage_recorded: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> PipelineResult:
         started = time.perf_counter()
         if not user_query or not user_query.strip():
@@ -184,6 +201,8 @@ class AIPipeline:
             .replace("{{ question }}", user_query)
             .replace("{{question}}", user_query)
         )
+        if inference_started is not None:
+            await inference_started()
         response = await self.llm_provider.generate(
             LLMRequest(
                 messages=[
@@ -193,6 +212,84 @@ class AIPipeline:
                 temperature=0.1,
             )
         )
+        if usage_recorded is not None:
+            usage = getattr(response, "usage", None)
+            input_tokens = getattr(response, "prompt_tokens", None)
+            output_tokens = getattr(response, "completion_tokens", None)
+            total_tokens = getattr(response, "total_tokens", None)
+            if usage is not None:
+                input_tokens = getattr(usage, "input_tokens", input_tokens)
+                output_tokens = getattr(usage, "output_tokens", output_tokens)
+                total_tokens = getattr(usage, "total_tokens", total_tokens)
+            if (
+                total_tokens is None
+                and input_tokens is not None
+                and output_tokens is not None
+            ):
+                total_tokens = input_tokens + output_tokens
+            present = sum(
+                value is not None
+                for value in (input_tokens, output_tokens, total_tokens)
+            )
+            usage_status = (
+                "known" if present == 3 else "partial" if present else "not_returned"
+            )
+            await usage_recorded(
+                {
+                    "model": getattr(response, "model", None),
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "total_tokens": total_tokens,
+                    "usage_status": usage_status,
+                    "provider_outcome": "success",
+                }
+            )
+        if self.require_final_authority:
+            verifier = self.final_authority_verifier
+            if verifier is None or delegation_context is None:
+                raise FinalAuthorityUnavailableError()
+            sources = tuple(
+                ExposedSourceRef(
+                    document_id=candidate.document_id,
+                    document_version=candidate.document_version,
+                    evidence_id=candidate.evidence_id,
+                )
+                for candidate in candidates
+            )
+            if any(
+                not source.document_id.strip()
+                or not source.evidence_id.strip()
+                or type(source.document_version) is not int
+                or source.document_version < 1
+                for source in sources
+            ):
+                raise FinalAuthorityUnavailableError()
+            deadline = started + 55.0
+            if time.monotonic() >= deadline:
+                raise FinalAuthorityUnavailableError()
+            try:
+                async with asyncio.timeout_at(deadline):
+                    verified = await verifier.verify_current_sources(
+                        context=(
+                            tenant_context
+                            if isinstance(tenant_context, TenantContext)
+                            else TenantContext(
+                                tenant_id=tenant_id,
+                                user_id=actor_id,
+                                course_id=course_id,
+                                request_id=request_id,
+                            )
+                        ),
+                        delegation_context=delegation_context,
+                        sources=sources,
+                        deadline=deadline,
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - upstream failures must fail closed.
+                raise FinalAuthorityUnavailableError() from None
+            if verified is not True:
+                raise FinalAuthorityDeniedError()
         raw = (
             response.content
             if hasattr(response, "content")
@@ -226,9 +323,9 @@ class AIPipeline:
                 "llm_model": getattr(response, "model", ""),
                 "model": getattr(response, "model", ""),
                 "prompt_version": "v1",
-                "prompt_tokens": getattr(response, "prompt_tokens", 0),
-                "completion_tokens": getattr(response, "completion_tokens", 0),
-                "total_tokens": getattr(response, "total_tokens", 0),
+                "prompt_tokens": getattr(response, "prompt_tokens", None),
+                "completion_tokens": getattr(response, "completion_tokens", None),
+                "total_tokens": getattr(response, "total_tokens", None),
                 "candidates_count": len(candidates),
             },
             provenance,

@@ -1,19 +1,32 @@
 """Chat service orchestrating RAG query workflow and persistence."""
 
+import hashlib
+import hmac
+import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from app.ai.pipeline import AIPipeline, PipelineResult
 from app.core.exceptions import ConflictException, NotFoundException
+from app.domain.entities.chat_operation import ChatOperation
 from app.domain.entities.conversation import Conversation
+from app.domain.entities.inference_usage import InferenceUsage
 from app.domain.entities.message import Message
 from app.domain.repositories.conversation_repository import IConversationRepository
 from app.domain.repositories.message_repository import IMessageRepository
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.database.unit_of_work import UnitOfWork
+from app.services.errors import (
+    FinalAuthorityUnavailableError,
+    IdempotencyConfigurationError,
+    IdempotencyConflictError,
+    IdempotencyInProgressError,
+    IdempotencyOutcomeUnresolvedError,
+)
 
 
 @dataclass
@@ -87,6 +100,9 @@ class ChatService:
         owns_pipeline: bool | None = None,
         delegation_context: DelegationIssueContext | None = None,
         auth_delegation_client: Any | None = None,
+        idempotency_key_ring: Mapping[str, str] | None = None,
+        idempotency_key_version: str = "v1",
+        provider_name: str = "configured",
     ):
         self._owns_pipeline = (
             pipeline is None if owns_pipeline is None else owns_pipeline
@@ -105,6 +121,9 @@ class ChatService:
         self.uow = uow
         self.conversation_repo = conversation_repo
         self.message_repo = message_repo
+        self.idempotency_key_ring = dict(idempotency_key_ring or {})
+        self.idempotency_key_version = idempotency_key_version
+        self.provider_name = provider_name
 
     async def answer_question(
         self,
@@ -112,6 +131,7 @@ class ChatService:
         question: str,
         conversation_id: str | None = None,
         source_scope: str | None = None,
+        idempotency_key: str | None = None,
     ) -> ChatServiceResult:
         """Answer user question using RAG AI pipeline with persistence."""
         scope = source_scope or "course_only"
@@ -128,7 +148,114 @@ class ChatService:
             conv_repo = active_uow.conversations
             msg_repo = active_uow.messages
 
+        operation_repo = (
+            getattr(active_uow, "operations", None)
+            if isinstance(active_uow, UnitOfWork)
+            else None
+        )
+        usage_repo = (
+            getattr(active_uow, "usage", None)
+            if operation_repo is not None
+            else None
+        )
+        operation_id = str(uuid.uuid4())
+        inference_attempt_id = str(uuid.uuid4())
+        operation_owned = False
+        inference_has_started = False
+        usage_has_been_recorded = False
         try:
+            if operation_repo is not None:
+                key_hash = None
+                payload_fingerprint = None
+                fingerprint_key_version = None
+                if idempotency_key is not None:
+                    try:
+                        key_uuid = uuid.UUID(idempotency_key)
+                    except (ValueError, TypeError, AttributeError):
+                        from app.core.exceptions import ValidationException
+
+                        raise ValidationException("Idempotency-Key must be UUIDv4.") from None
+                    if key_uuid.version != 4:
+                        from app.core.exceptions import ValidationException
+
+                        raise ValidationException("Idempotency-Key must be UUIDv4.")
+                    if (
+                        not self.idempotency_key_ring
+                        or self.idempotency_key_version
+                        not in self.idempotency_key_ring
+                    ):
+                        raise IdempotencyConfigurationError()
+                    canonical_key = str(key_uuid)
+                    key_hash = hashlib.sha256(canonical_key.encode()).hexdigest()
+                    fingerprint_key_version = self.idempotency_key_version
+                    fingerprint_input = json.dumps(
+                        {
+                            "course_id": context.course_id,
+                            "conversation_id": conversation_id
+                            or getattr(context, "conversation_id", None),
+                            "source_scope": scope,
+                            "question": question,
+                        },
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                    payload_fingerprint = hmac.new(
+                        self.idempotency_key_ring[fingerprint_key_version].encode(
+                            "utf-8"
+                        ),
+                        fingerprint_input,
+                        hashlib.sha256,
+                    ).hexdigest()
+                operation = ChatOperation(
+                    tenant_id=context.tenant_id,
+                    user_id=context.user_id,
+                    course_id=context.course_id or "",
+                    operation_id=operation_id,
+                    correlation_request_id=context.request_id,
+                    payload_fingerprint=payload_fingerprint,
+                    fingerprint_key_version=fingerprint_key_version,
+                    key_hash=key_hash,
+                )
+                existing, created = await operation_repo.claim(operation)
+                if not created:
+                    existing_version = existing.get("fingerprintKeyVersion")
+                    existing_key = self.idempotency_key_ring.get(existing_version)
+                    existing_fingerprint = existing.get("payloadFingerprint")
+                    if existing_key is None or not isinstance(
+                        existing_fingerprint, str
+                    ):
+                        raise IdempotencyConfigurationError()
+                    expected_fingerprint = hmac.new(
+                        existing_key.encode("utf-8"),
+                        fingerprint_input,
+                        hashlib.sha256,
+                    ).hexdigest()
+                    if not hmac.compare_digest(
+                        existing_fingerprint, expected_fingerprint
+                    ):
+                        raise IdempotencyConflictError()
+                    existing_state = existing.get("state")
+                    if existing_state == "FAILED_SAFE_TO_RETRY":
+                        resumed = await operation_repo.transition(
+                            context.tenant_id,
+                            existing["operationId"],
+                            ("FAILED_SAFE_TO_RETRY",),
+                            "CLAIMED",
+                        )
+                        if not resumed:
+                            raise IdempotencyInProgressError()
+                        operation_id = existing["operationId"]
+                        operation_owned = True
+                    elif existing_state == "COMPLETED":
+                        raise FinalAuthorityUnavailableError()
+                    elif existing_state in {"CLAIMED", "INFERENCE_STARTED"}:
+                        raise IdempotencyInProgressError()
+                    else:
+                        raise IdempotencyOutcomeUnresolvedError()
+                else:
+                    operation_owned = True
+
             # 1. Resolve or create conversation
             conv = None
             if active_conv_id and conv_repo:
@@ -173,15 +300,80 @@ class ChatService:
                 microsecond=(user_now.microsecond // 1000) * 1000
             )
             # 3. Execute AIPipeline.run()
+            usage_callbacks = {}
+            if usage_repo is not None:
+                async def persist_inference_start() -> None:
+                    nonlocal inference_has_started
+                    moved = await operation_repo.transition(
+                        context.tenant_id,
+                        operation_id,
+                        ("CLAIMED",),
+                        "INFERENCE_STARTED",
+                        inferenceAttemptId=inference_attempt_id,
+                    )
+                    if not moved:
+                        raise IdempotencyInProgressError()
+                    inference_has_started = True
+                    await usage_repo.save(
+                        InferenceUsage(
+                            tenant_id=context.tenant_id,
+                            operation_id=operation_id,
+                            inference_attempt_id=inference_attempt_id,
+                            correlation_request_id=context.request_id,
+                            provider=self.provider_name,
+                            model=None,
+                            prompt_version="v1",
+                            usage_status="unknown",
+                            input_tokens=None,
+                            output_tokens=None,
+                            total_tokens=None,
+                            provider_outcome="unknown",
+                        )
+                    )
+
+                async def persist_usage(facts: dict[str, Any]) -> None:
+                    nonlocal usage_has_been_recorded
+                    await usage_repo.save(
+                        InferenceUsage(
+                            tenant_id=context.tenant_id,
+                            operation_id=operation_id,
+                            inference_attempt_id=inference_attempt_id,
+                            correlation_request_id=context.request_id,
+                            provider=self.provider_name,
+                            model=facts["model"],
+                            prompt_version="v1",
+                            usage_status=facts["usage_status"],
+                            input_tokens=facts["input_tokens"],
+                            output_tokens=facts["output_tokens"],
+                            total_tokens=facts["total_tokens"],
+                            provider_outcome=facts["provider_outcome"],
+                        )
+                    )
+                    moved = await operation_repo.transition(
+                        context.tenant_id,
+                        operation_id,
+                        ("INFERENCE_STARTED",),
+                        "USAGE_RECORDED",
+                        inferenceAttemptId=inference_attempt_id,
+                    )
+                    if not moved:
+                        raise IdempotencyInProgressError()
+                    usage_has_been_recorded = True
+
+                usage_callbacks = {
+                    "inference_started": persist_inference_start,
+                    "usage_recorded": persist_usage,
+                }
             if self.delegation_context is None:
                 pipeline_res = await self.pipeline.run(
-                    user_query=question, tenant_context=context
+                    user_query=question, tenant_context=context, **usage_callbacks
                 )
             else:
                 pipeline_res = await self.pipeline.run(
                     user_query=question,
                     tenant_context=context,
                     delegation_context=self.delegation_context,
+                    **usage_callbacks,
                 )
 
             # 4. Persist assistant response and citations
@@ -238,6 +430,22 @@ class ChatService:
             )
             await msg_repo.save(user_msg)
             await msg_repo.save(asst_msg)
+            if operation_owned and operation_repo is not None:
+                expected_states = (
+                    ("USAGE_RECORDED",)
+                    if usage_has_been_recorded
+                    else ("CLAIMED",)
+                )
+                moved = await operation_repo.transition(
+                    context.tenant_id,
+                    operation_id,
+                    expected_states,
+                    "COMPLETED",
+                    conversationId=active_conv_id,
+                    messageId=asst_msg_id,
+                )
+                if not moved:
+                    raise IdempotencyInProgressError()
             await active_uow.commit()
 
             # 5. Build OpenAPI response envelope
@@ -310,9 +518,36 @@ class ChatService:
                 refused=is_refused,
                 refusal_reason=refusal_reason,
             )
-        except Exception:
+        except Exception as primary_error:
             if active_uow:
-                await active_uow.rollback()
+                try:
+                    await active_uow.rollback()
+                except Exception as rollback_error:  # noqa: BLE001 - preserve the primary failure.
+                    primary_error.add_note(
+                        f"Chat transaction rollback also failed: {type(rollback_error).__name__}"
+                    )
+            if operation_owned and operation_repo is not None:
+                if usage_has_been_recorded:
+                    next_state = "RELEASE_UNVERIFIED"
+                    expected_states = ("USAGE_RECORDED",)
+                elif inference_has_started:
+                    next_state = "OUTCOME_UNKNOWN"
+                    expected_states = ("INFERENCE_STARTED",)
+                else:
+                    next_state = "FAILED_SAFE_TO_RETRY"
+                    expected_states = ("CLAIMED",)
+                try:
+                    await operation_repo.transition(
+                        context.tenant_id,
+                        operation_id,
+                        expected_states,
+                        next_state,
+                    )
+                except Exception as transition_error:  # noqa: BLE001 - preserve the primary failure.
+                    primary_error.add_note(
+                        "Chat operation reconciliation also failed: "
+                        f"{type(transition_error).__name__}"
+                    )
             raise
 
     async def close(self) -> None:

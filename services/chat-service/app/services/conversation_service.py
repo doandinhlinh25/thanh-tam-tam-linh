@@ -197,6 +197,12 @@ class ConversationService:
                 if self.feedback_repo:
                     await self.feedback_repo.delete_by_conversation(conversation_id, tenant_id, user_id)
 
+                operations = getattr(self.uow, "operations", None)
+                if operations is not None:
+                    await operations.tombstone_conversation(
+                        tenant_id, user_id, conversation_id
+                    )
+
                 await self.message_repo.delete_by_conversation(conversation_id, tenant_id, user_id)
                 await self.conversation_repo.delete(
                     conversation_id=conversation_id,

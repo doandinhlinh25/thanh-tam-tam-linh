@@ -64,9 +64,15 @@ class OpenAIProvider(BaseLLMProvider):
             if getattr(request, "output_format", "text") == "json_object":
                 payload["response_format"] = {"type": "json_object"}
             result = await self._send_completion_request(payload)
-            prompt_tokens = result.usage.input_tokens if result.usage and result.usage.input_tokens is not None else 0
-            completion_tokens = result.usage.output_tokens if result.usage and result.usage.output_tokens is not None else 0
-            total_tokens = result.usage.total_tokens if result.usage and result.usage.total_tokens is not None else (prompt_tokens + completion_tokens)
+            prompt_tokens = result.usage.input_tokens if result.usage else None
+            completion_tokens = result.usage.output_tokens if result.usage else None
+            total_tokens = result.usage.total_tokens if result.usage else None
+            if (
+                total_tokens is None
+                and prompt_tokens is not None
+                and completion_tokens is not None
+            ):
+                total_tokens = prompt_tokens + completion_tokens
             return LLMResponse(
                 content=result.text,
                 model=result.model,
@@ -182,8 +188,12 @@ class OpenAIProvider(BaseLLMProvider):
                 p_tokens = raw_usage.get("prompt_tokens")
                 c_tokens = raw_usage.get("completion_tokens")
                 t_tokens = raw_usage.get("total_tokens")
-                if t_tokens is None and (p_tokens is not None or c_tokens is not None):
-                    t_tokens = (p_tokens or 0) + (c_tokens or 0)
+                if (
+                    t_tokens is None
+                    and p_tokens is not None
+                    and c_tokens is not None
+                ):
+                    t_tokens = p_tokens + c_tokens
                 usage = Usage(
                     input_tokens=p_tokens,
                     output_tokens=c_tokens,

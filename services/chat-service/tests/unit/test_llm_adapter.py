@@ -584,6 +584,9 @@ async def test_openai_provider_llm_request_json_object(provider_settings):
         resp = await provider.generate(req)
         assert resp.content == "{\"key\": \"val\"}"
         assert resp.finish_reason == "stop"
+        assert resp.prompt_tokens is None
+        assert resp.completion_tokens is None
+        assert resp.total_tokens is None
         called_payload = mock_post.call_args[1]["json"]
         assert called_payload.get("response_format") == {"type": "json_object"}
 
@@ -597,6 +600,29 @@ async def test_openai_provider_aclose(provider_settings):
     provider = OpenAIProvider(provider_settings, client=mock_client)
     await provider.aclose()
     mock_client.aclose.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_openai_provider_does_not_turn_partial_usage_into_zero(provider_settings):
+    provider = OpenAIProvider(provider_settings)
+    mock_resp = httpx.Response(
+        status_code=200,
+        json={
+            "model": "test-gpt-model",
+            "choices": [{"message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10},
+        },
+        request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
+    )
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        mock_post.return_value = mock_resp
+        result = await provider.generate(
+            LLMRequest(messages=[LLMMessage(role="user", content="Test")])
+        )
+    assert isinstance(result, LLMResponse)
+    assert result.prompt_tokens == 10
+    assert result.completion_tokens is None
+    assert result.total_tokens is None
 
 
 

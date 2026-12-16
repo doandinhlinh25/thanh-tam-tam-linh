@@ -1,5 +1,6 @@
 """Application configuration loaded from environment variables."""
 
+import json
 import math
 import re
 from functools import lru_cache
@@ -53,6 +54,29 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
     AUTH_SECRET_KEY: str = "change-me-in-production"
+    CHAT_IDEMPOTENCY_HMAC_KEY_RING: SecretStr = SecretStr("")
+    CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION: str = "v1"
+
+    def idempotency_key_ring(self) -> dict[str, str]:
+        """Load the optional versioned idempotency fingerprint key ring."""
+        raw = self.CHAT_IDEMPOTENCY_HMAC_KEY_RING.get_secret_value().strip()
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except (TypeError, ValueError):
+            raise ValueError("CHAT_IDEMPOTENCY_HMAC_KEY_RING must be JSON") from None
+        if not isinstance(value, dict) or not value:
+            raise ValueError("CHAT_IDEMPOTENCY_HMAC_KEY_RING must be a non-empty object")
+        if any(
+            not isinstance(version, str)
+            or not version.strip()
+            or not isinstance(secret, str)
+            or len(secret) < 32
+            for version, secret in value.items()
+        ):
+            raise ValueError("Idempotency fingerprint keys must be versioned secrets")
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -105,6 +129,12 @@ class Settings(BaseSettings):
         if len(token) < 32 or not is_token68(token):
             raise ValueError(
                 "CHAT_SERVICE_TOKEN must be a Bearer token of at least 32 characters"
+            )
+
+        idempotency_keys = self.idempotency_key_ring()
+        if idempotency_keys and self.CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION not in idempotency_keys:
+            raise ValueError(
+                "CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION must exist in the key ring"
             )
 
         auth_url = self.AUTH_SERVICE_URL.strip()

@@ -1,6 +1,7 @@
 """Synthetic full Chat component flow through ASGI, HTTP boundaries and real Mongo rs0."""
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -41,6 +42,24 @@ class SyntheticLLM:
         return LLMResponse(
             content="Course deadline is December 20 [1].", model="synthetic-model"
         )
+
+
+class SyntheticFinalAuthorityVerifier:
+    def __init__(self, events):
+        self.events = events
+        self.sources = ()
+
+    async def verify_current_sources(
+        self, *, context, delegation_context, sources, deadline
+    ):
+        self.events.append("final_authority")
+        self.sources = tuple(sources)
+        assert context.tenant_id == TENANT
+        assert context.user_id == ACTOR
+        assert context.course_id == COURSE
+        assert delegation_context.session_cookie == "tokenAdmin=synthetic-session"
+        assert deadline > time.monotonic()
+        return True
 
 
 @pytest.mark.asyncio
@@ -175,7 +194,12 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
     )
     previous_state = {
         name: getattr(app.state, name, None)
-        for name in ("auth_actor_delegation_client", "retrieval_client", "llm_provider")
+        for name in (
+            "auth_actor_delegation_client",
+            "retrieval_client",
+            "llm_provider",
+            "final_authority_verifier",
+        )
     }
     app.state.auth_actor_delegation_client = auth_client
     retrieval_app_client = RetrievalClient(
@@ -186,6 +210,8 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
     app.state.retrieval_client = retrieval_app_client
     llm = SyntheticLLM(events)
     app.state.llm_provider = llm
+    final_verifier = SyntheticFinalAuthorityVerifier(events)
+    app.state.final_authority_verifier = final_verifier
 
     def context(course_id: str):
         return TenantContext(TENANT, ACTOR, course_id, "synthetic-request")
@@ -222,12 +248,15 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
         assert seen == {"auth_issue": 1, "auth_revoke": 1, "retrieval": 1}
         expected_events = ["issue", "retrieval", "revoke"]
         if revoke_status == 200 and retrieval_scenario == "candidate":
-            expected_events.append("llm")
+            expected_events.extend(["llm", "final_authority"])
         assert events == expected_events
         if revoke_status == 200 and retrieval_scenario == "candidate":
             assert response.status_code == 200, response.text
             body = response.json()
             assert body["status"] == "answered"
+            assert len(final_verifier.sources) == 1
+            assert final_verifier.sources[0].document_id == "document-1"
+            assert final_verifier.sources[0].document_version == 2
             assert (
                 body["citations"][0]["chunk_id"] == "evidence-1"
             )  # stable public alias
@@ -308,7 +337,15 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
                 assert response.json()["error"]["code"] == "AUTH_DEPENDENCY_FAILURE"
             assert llm.calls == 0
             for collection in await mongo_uow.database.list_collection_names():
-                assert await mongo_uow.database[collection].count_documents({}) == 0
+                expected = 1 if collection == "chat_operations" else 0
+                assert (
+                    await mongo_uow.database[collection].count_documents({})
+                    == expected
+                )
+            failed_operation = await mongo_uow.database["chat_operations"].find_one({})
+            if failed_operation is not None:
+                assert failed_operation["state"] == "FAILED_SAFE_TO_RETRY"
+                assert "question" not in failed_operation
     finally:
         app.dependency_overrides.clear()
         for name, value in previous_state.items():

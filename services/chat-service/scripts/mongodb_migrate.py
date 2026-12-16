@@ -7,6 +7,23 @@ from pymongo.errors import CollectionInvalid
 from app.integrations.database.session import close_database, get_database
 
 INDEXES = {
+    "chat_operations": [
+        (
+            [('tenantId', ASCENDING), ('operationId', ASCENDING)],
+            "operation_identity",
+            True,
+        ),
+        (
+            [('tenantId', ASCENDING), ('userId', ASCENDING), ('keyHash', ASCENDING)],
+            "operation_idempotency_scope",
+            True,
+            {"partialFilterExpression": {"keyHash": {"$type": "string"}}},
+        ),
+        (
+            [('tenantId', ASCENDING), ('state', ASCENDING), ('updatedAt', ASCENDING)],
+            "operation_recovery",
+        ),
+    ],
     "conversations": [
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('status', ASCENDING), ('createdAt', DESCENDING), ('_id', DESCENDING)], "conversation_owner_page"),
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('status', ASCENDING), ('courseId', ASCENDING), ('sourceScope', ASCENDING), ('createdAt', DESCENDING), ('_id', DESCENDING)], "conversation_filtered_page"),
@@ -21,7 +38,24 @@ INDEXES = {
         ([('tenantId', ASCENDING), ('messageId', ASCENDING), ('userId', ASCENDING)], "feedback_message_user", True),
         ([('tenantId', ASCENDING), ('ownerUserId', ASCENDING), ('conversationId', ASCENDING)], "feedback_conversation_owner"),
     ],
-    "model_usage": [([('tenantId', ASCENDING), ('requestId', ASCENDING)], "usage_request", True)],
+    "model_usage": [
+        ([('tenantId', ASCENDING), ('requestId', ASCENDING)], "usage_request", True),
+        (
+            [
+                ('tenantId', ASCENDING),
+                ('operationId', ASCENDING),
+                ('inferenceAttemptId', ASCENDING),
+            ],
+            "usage_attempt",
+            True,
+            {
+                "partialFilterExpression": {
+                    "operationId": {"$type": "string"},
+                    "inferenceAttemptId": {"$type": "string"},
+                }
+            },
+        ),
+    ],
     "outbox_events": [([('eventId', ASCENDING)], "outbox_event", True)],
 }
 
@@ -36,8 +70,12 @@ async def ensure_indexes(db) -> None:
                 pass
         collection = db[name]
         for spec in indexes:
-            keys, index_name, *unique = spec
-            await collection.create_index(keys, name=index_name, unique=bool(unique and unique[0]))
+            keys, index_name, *options = spec
+            unique = bool(options and options[0])
+            index_options = options[1] if len(options) > 1 else {}
+            await collection.create_index(
+                keys, name=index_name, unique=unique, **index_options
+            )
 
 
 async def migrate() -> None:
