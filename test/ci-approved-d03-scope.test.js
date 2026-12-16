@@ -97,3 +97,17 @@ test("auth workflow retains pinned dependency enforcement", () => {
   assert.ok(scope.includes(checkerBlob.stdout.trim()));
   assert.ok(scope.includes("set -euo pipefail"));
 });
+
+test("SEC01 dependency exceptions require exact reviewed blobs", { skip: process.platform === "win32" }, () => {
+  const files = ["apps/web/package.json", "apps/web/package-lock.json", "services/tenant-service/package.json", "services/tenant-service/services/tenant.service.ts", "services/tenant-service/test/public-tenant-course.integration.test.ts"];
+  const check = (file, blob) => spawnSync("bash", ["-c",
+    'git() { if [[ "$1" == ls-files ]]; then printf "100644 %s 0\\t%s\\n" "$SEC01_TEST_BLOB" "$4"; elif [[ "$1" == diff ]]; then return 0; else return 1; fi; }; export -f git; exec bash .github/scripts/check-auth-scope.sh'],
+    { input: file + "\n", encoding: "utf8", env: { ...process.env, SEC01_TEST_BLOB: blob } });
+  for (const file of files) {
+    const hash = spawnSync("git", ["hash-object", "--path=" + file, file], { encoding: "utf8" });
+    assert.equal(hash.status, 0);
+    assert.equal(check(file, hash.stdout.trim()).status, 0, file);
+    assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
+    assert.notEqual(check(file + ".other", hash.stdout.trim()).status, 0, file);
+  }
+});

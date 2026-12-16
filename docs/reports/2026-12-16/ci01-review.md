@@ -20,3 +20,16 @@ Acceptance remains conditional on successful remote CI, administrator
 activation and verification of trusted enforcement, and resolution or
 authorized acceptance of the dependency audit findings documented in
 `docs/engineering/ci01-administrator-security-handoff.md`.
+
+## SEC01 integration delta
+
+Independent delta review approved the combined scope gate, trusted pin and
+workflow identity checks. The SEC01 exact-blob controls and CI01 enforcement
+remain in place. Publication is conditional on the unresolved protected review.
+
+PR #55 merged at 4b09c2301662882eeef56bdd1df4106532d2812d with three successful
+checks and zero submitted reviews. Ruleset 25712741 rule suite 5868499757
+reports bypass and a failed pull-request rule requiring one approving review.
+This is not evidence of protected approval. Obtain an independent security
+review of the merged SEC01 SHA and an authorized governance disposition before
+publishing CI01. No bypass or waiver is authorized by this handoff.

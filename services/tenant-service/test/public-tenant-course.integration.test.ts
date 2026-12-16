@@ -53,9 +53,9 @@ before(async () => {
   await Promise.all([Tenant.init(), Membership.init(), Course.init(), CourseEnrollment.init(), LecturerAssignment.init()]);
   await Tenant.create([{ _id: tenant, name: "A", code: "a" }, { _id: hidden, name: "Hidden", code: "hidden", status: "suspended" }]);
   await Membership.create([{ tenantId: tenant, userId: actor, role: "student" }, { tenantId: hidden, userId: actor, role: "tenant_owner" }]);
-  await Membership.create(Object.entries(roles).filter(([role]) => role !== "student").map(([role, userId]) => ({ tenantId: tenant, userId, role })));
-  await Course.create(Object.entries(courses).map(([status, _id]) => ({ _id, tenantId: tenant, code: status.toUpperCase(),
-    name: status === "active" ? "Literal [CS]" : status, status: status === "unassigned" ? "active" : status,
+  await Promise.all(Object.entries(roles).filter(([role]) => role !== "student").map(([role, userId]) => Membership.create({ tenantId: tenant, userId, role: role as "tenant_owner" | "tenant_admin" | "lecturer" | "student" })));
+  await Promise.all(Object.entries(courses).map(([status, _id]) => Course.create({ _id, tenantId: tenant, code: status.toUpperCase(),
+    name: status === "active" ? "Literal [CS]" : status, status: status === "unassigned" ? "active" : status as "active" | "draft" | "archived",
     createdAt: new Date("2026-12-11T00:00:00Z") })));
   for (const courseId of [courses.active, courses.draft, courses.archived]) {
     await LecturerAssignment.create({ tenantId: tenant, courseId, userId: roles.lecturer });
