@@ -12,6 +12,16 @@ Mỗi file dưới đây là một yêu cầu độc lập và tối đa một c
 
 **Khi phát sinh API hoặc service:** Mỗi prompt có mục quy chuẩn áp dụng có điều kiện. Giữ cách tách trách nhiệm của `document-service`, contract có version và các ranh giới trong `docs/architecture/service-boundaries.md`; dùng quy ước theo Java, Node hoặc Python đang áp dụng cho service đó. Không mở rộng phạm vi prompt chỉ để tạo endpoint/service mới.
 
+## Ranh giới kiến trúc tham chiếu
+
+Đối chiếu [tài liệu kiến trúc V4](../../../../../architecture/document.pdf) với implementation và contract trên branch trước khi làm từng prompt. PDF mô tả kiến trúc đích; không dùng sơ đồ hoặc ví dụ TO-BE làm bằng chứng chức năng đã hoàn tất.
+
+- Document sở hữu metadata, ingestion, chunks, embeddings và retrieval; worker là process của Document, dùng cùng database và credential. PDF gốc ở S3/MinIO private; Redis Streams vận chuyển ingestion event, không lưu business data.
+- Tenant là nguồn chuẩn cho membership, course authorization và quota. Chat chỉ nhận evidence từ Document qua contract nội bộ; Document phải áp ACL trước khi trả candidate.
+- Retrieval đích yêu cầu quyền hiện hành, processing status `READY`, publication status `PUBLISHED`, cùng document/index version đang active. Hai trạng thái processing và publication không thay thế nhau.
+- Đích V4 dùng MongoDB database-per-service với quyền runtime riêng; Document và Chat trong code hiện tại vẫn dùng PostgreSQL. Document mới có upload; worker/index/retrieval chưa hoàn chỉnh. `document-contract-v1.md` còn ghi PostgreSQL/pgvector trong phần cần xác nhận; giải quyết khác biệt bằng contract/ADR được duyệt trước khi đổi storage, không phát sinh migration chỉ từ prompt.
+- Billing và Notification được đánh dấu `[LATER]` trong MVP. Không thêm dependency hoặc service riêng nếu prompt/contract đã duyệt không yêu cầu.
+
 | Tuần | # | Prompt | Commit dự kiến |
 | --- | ---: | --- | --- |
 | 1 | 01 | [Upload xuyên service](01-upload-e2e.md) | `test(document): verify authorized upload end to end` |
@@ -30,4 +40,4 @@ Mỗi file dưới đây là một yêu cầu độc lập và tối đa một c
 | 4 | 14 | [E2E Document](14-document-e2e.md) | `test(document): cover ingestion retrieval and deletion end to end` |
 | 4 | 15 | [Bàn giao MVP](15-document-handoff.md) | `docs(document): hand off validated retrieval MVP` |
 
-**Mốc nghiệm thu:** 25/11/2026. Các prompt tập trung vào phần việc của Linh; tiến độ thực tế còn phụ thuộc Auth/Tenant/hạ tầng của Duy Tâm và Chat/evidence của Thanh Tâm.
+**Mốc nghiệm thu theo kế hoạch ban đầu:** 25/11/2026 (đã qua). Ngày này không xác nhận prompt nào đã hoàn thành; trạng thái cần dựa trên tracker, implementation và bằng chứng nghiệm thu. Các prompt tập trung vào phần việc của Linh; tiến độ thực tế còn phụ thuộc Auth/Tenant/hạ tầng của Duy Tâm và Chat/evidence của Thanh Tâm.
