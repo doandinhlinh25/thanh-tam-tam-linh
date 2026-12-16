@@ -1311,6 +1311,20 @@ body:has(.real-auth-page) { min-width: 0; }
 .live-detail h3, .live-workspace .document-name-cell strong { overflow-wrap: anywhere; }
 .live-detail .extracted-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-workspace :focus-visible, .live-detail :focus-visible { outline: 3px solid #6150b9; outline-offset: 3px; }
+.live-heading-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.live-upload-panel { padding: 20px; display: grid; gap: 14px; }
+.live-upload-header h2 { margin: 0 0 6px; font-size: 16px; }
+.live-upload-header p { margin: 0; font-size: 13px; }
+.live-upload-form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: end; }
+.live-upload-field { display: grid; gap: 6px; }
+.live-upload-field label { font-size: 13px; font-weight: 600; }
+.live-upload-field input[type="file"] { min-height: 40px; padding: 8px; border: 1px solid #d5dbe7; border-radius: 8px; background: #fff; font-size: 13px; }
+.live-upload-actions { display: flex; align-items: center; gap: 10px; }
+.live-error-banner { display: grid; gap: 10px; justify-items: start; background: #fff0f1; color: #8c232d; }
+.live-error-banner p { margin: 0; }
+.live-upload-success { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 8px; background: #edf8f3; color: #195840; font-size: 13px; }
+.live-upload-success-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.live-detail-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 @media (max-width: 640px) {
   .live-header { padding: 16px; gap: 14px; }
   .live-header > span { flex-basis: calc(100% - 140px); }
@@ -1319,4 +1333,5 @@ body:has(.real-auth-page) { min-width: 0; }
   .live-recent-documents li { flex-wrap: wrap; }
   .live-recent-documents li > .button { flex-basis: 100%; }
   .live-workspace .pagination { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .live-heading-actions > *, .live-detail-actions > * { width: 100%; }
 }
