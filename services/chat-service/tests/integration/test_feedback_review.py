@@ -649,3 +649,41 @@ async def test_review_refuses_unproven_or_excessive_citation_sharing(mongo_uow):
             answer, OWNER, "negative", tenant_id=TENANT, share_for_review=True
         )
     assert (await FeedbackReviewService(mongo_uow.database).read(scope()))["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_wrong_source_feedback_is_flagged_for_review(mongo_uow):
+    service = FeedbackService(mongo_uow.feedbacks, mongo_uow.messages, mongo_uow)
+    cases = [
+        ("negative", " Wrong_Source "),
+        ("positive", "wrong_source"),
+        ("negative", "too_long"),
+    ]
+    answers = []
+    for rating, reason in cases:
+        _, answer = await seed(mongo_uow)
+        answers.append(answer)
+        await service.submit_feedback(
+            answer,
+            OWNER,
+            rating,
+            reason=reason,
+            tenant_id=TENANT,
+            share_for_review=True,
+        )
+    flags = [
+        (await mongo_uow.database["feedback"].find_one({"messageId": answer}))[
+            "needsReview"
+        ]
+        for answer in answers
+    ]
+    assert flags == [True, False, False]
+    review = FeedbackReviewService(mongo_uow.database)
+    summary = await review.read(scope(), include_items=False)
+    assert summary["needsReview"] == 1
+
+    # Changing the vote keeps the stored reason but clears the review flag.
+    await service.submit_feedback(answers[0], OWNER, "positive", tenant_id=TENANT)
+    stored = await mongo_uow.database["feedback"].find_one({"messageId": answers[0]})
+    assert stored["reason"] == " Wrong_Source " and stored["needsReview"] is False
+    assert (await review.read(scope(), include_items=False))["needsReview"] == 0

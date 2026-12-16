@@ -1043,6 +1043,7 @@ components:
         reason:
           type: string
           maxLength: 255
+          description: Optional reason. `wrong_source` with a negative rating marks the answer's sources as wrong and flags the feedback for lecturer review.
     FeedbackResult:
       type: object
       required: [feedback_id, message_id, rating, created_at]
@@ -1200,6 +1201,9 @@ components:
         positiveRate:
           type: number
           nullable: true
+        needsReview:
+          type: integer
+          description: Shared feedback rated negative with reason `wrong_source`, awaiting lecturer review.
         scopeFingerprint:
           type: string
         asOf:
@@ -1240,6 +1244,9 @@ components:
         positiveRate:
           type: number
           nullable: true
+        needsReview:
+          type: integer
+          description: Shared feedback rated negative with reason `wrong_source`, awaiting lecturer review.
         scopeFingerprint:
           type: string
         asOf:

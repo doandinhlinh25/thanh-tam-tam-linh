@@ -97,6 +97,7 @@ class FeedbackReviewSummary(BaseModel):
     positive: int
     negative: int
     positiveRate: float | None
+    needsReview: int = 0
     scopeFingerprint: str
     asOf: datetime
 

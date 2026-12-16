@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.exceptions import ValidationException
 from app.core.pagination import bson_datetime
-from app.domain.entities.feedback import Feedback
+from app.domain.entities.feedback import Feedback, needs_review
 
 
 class MongoFeedbackRepository:
@@ -71,7 +71,11 @@ class MongoFeedbackRepository:
             "userId": feedback.user_id,
             "ownerUserId": owner_user_id,
         }
-        values: dict = {"rating": str(feedback.rating), "updatedAt": now}
+        values: dict = {
+            "rating": str(feedback.rating),
+            "needsReview": needs_review(feedback.rating, feedback.reason),
+            "updatedAt": now,
+        }
         if feedback.comment is not None:
             values["comment"] = feedback.comment
         if feedback.reason is not None:

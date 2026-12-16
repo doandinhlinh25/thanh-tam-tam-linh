@@ -272,6 +272,10 @@ class FeedbackReviewService:
                         else {}
                     ),
                     "counts": [{"$group": {"_id": "$rating", "count": {"$sum": 1}}}],
+                    "needsReview": [
+                        {"$match": {"needsReview": True}},
+                        {"$count": "count"},
+                    ],
                 }
             },
         ]
@@ -280,6 +284,7 @@ class FeedbackReviewService:
         )
         result = rows[0] if rows else {"items": [], "counts": []}
         counts = {item["_id"]: item["count"] for item in result["counts"]}
+        flagged = result.get("needsReview") or [{"count": 0}]
         total = sum(counts.values())
         items = []
         for item in result.get("items", []):
@@ -326,6 +331,7 @@ class FeedbackReviewService:
             "positive": counts.get("positive", 0),
             "negative": counts.get("negative", 0),
             "positiveRate": counts.get("positive", 0) / total if total else None,
+            "needsReview": flagged[0]["count"],
             "scopeFingerprint": scope["scopeFingerprint"],
             "asOf": datetime.now(UTC).isoformat(),
         }
