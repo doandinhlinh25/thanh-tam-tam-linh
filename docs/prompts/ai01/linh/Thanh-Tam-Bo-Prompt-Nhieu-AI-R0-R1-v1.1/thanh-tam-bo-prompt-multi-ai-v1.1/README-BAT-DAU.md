@@ -1,5 +1,7 @@
 # THANH TÂM — BỘ PROMPT CHO NHIỀU AI / v1.1
 
+> **Ghi chú trạng thái (16/12/2026):** Gói R0/R1 này đã hoàn thành vai trò lịch sử. Trên `main`, Auth, Tenant, Document và Chat đều đã chạy MongoDB; các câu "không đổi PostgreSQL sang MongoDB" chỉ đúng tại baseline `6663a36`. Không dùng gói này để giao việc mới.
+
 **Dùng để:** phân công nhiều AI chỉnh sửa repo **theo tài liệu kiến trúc V4**, nhưng **CHỈ chạm phần đã được hiện thực hóa**. Không sinh tính năng mới từ TO-BE.  
 **Repo:** https://github.com/doandinhlinh25/thanh-tam-tam-linh  
 **Baseline khảo sát:** `6663a36b2c1ddb2cdfaee7ce7bfff55e33bc1d2b` (phải kiểm tra lại trước khi sửa).  

@@ -1,5 +1,7 @@
 # Prompt 06 — Embedding và chỉ mục có phiên bản
 
+> **Ghi chú trạng thái (16/12/2026):** Document hiện lưu metadata trên **MongoDB**, không phải PostgreSQL. Chưa có quyết định vector store; không tự dùng pgvector theo ví dụ trong prompt, phải chốt qua contract/ADR trước. Xem [README](README.md).
+
 **Tuần 2 · Phụ thuộc:** Prompt 03 và 05; model/dimension đã được chốt.  
 **Commit duy nhất:** `feat(document): index versioned chunk embeddings`
 

@@ -1,5 +1,7 @@
 # Prompt 13 — API inference nội bộ có version
 
+> **Ghi chú trạng thái (16/12/2026):** [ADR 0001](../../../architecture/adr/0001-standalone-retrieval-service.md) loại reranking và fine-tuning khỏi MVP và giao ranking/reranker tương lai cho **Retrieval Service**. Prompt này chỉ áp dụng sau khi ADR được cập nhật; route reranker đề xuất nằm ở `contracts/openapi/retrieval-evidence.yaml`. Xem [README](README.md).
+
 **Tuần 4 · Phụ thuộc:** Prompt 11–12; contract và service credential thống nhất với Người 2/4.  
 **Commit duy nhất:** `feat(retrieval): expose versioned reranker inference API`
 

@@ -1,5 +1,7 @@
 # Lộ trình prompt của Linh
 
+> **Ghi chú trạng thái (16/12/2026):** Mốc 25/11/2026 đã qua; dùng bảng dưới làm danh mục yêu cầu, không phải lịch. Trên `main`, Document và Chat đã chạy **MongoDB** (Chat chuyển ở `caf6f0d`), nên mọi chỗ nhắc PostgreSQL/pgvector trong các prompt là bối cảnh cũ. Extraction (D03, PR #51) và chunking (D04, PR #54) đã merge; embedding, vector index và vector search của Document chưa có. Theo [ADR 0001](../../../architecture/adr/0001-standalone-retrieval-service.md), MVP **không gồm** reranking và fine-tuning (Prompt 11–13), và ranking/reranker thuộc Retrieval Service, không thuộc Document.
+
 Mỗi file dưới đây là một yêu cầu độc lập và tối đa một commit. Dùng theo thứ tự; một prompt bị chặn phải được ghi nhận trước khi làm prompt phụ thuộc. Nếu chức năng đã có, kiểm tra mã/test rồi bỏ qua commit rỗng.
 
 **Quy tắc tiền kiểm cho mọi prompt:** Đọc toàn bộ prompt có số nhỏ hơn theo thứ tự, rồi đối chiếu đầu ra dự kiến của chúng với mã, contract, cấu hình, test, Git status và báo cáo mới nhất của dự án. Ghi bằng chứng phần đã có, thiếu hoặc bị chặn trước khi làm prompt hiện tại. Prompt 01 không có prompt trước; vẫn phải kiểm tra hiện trạng dự án. Chỉ tiếp tục phần phụ thuộc khi đầu vào thực tế đã sẵn sàng; một prompt hoặc commit cũ không tự chứng minh đã hoàn thành.

@@ -1,5 +1,7 @@
 # Prompt 01 — Kiểm chứng upload PDF xuyên service
 
+> **Ghi chú trạng thái (16/12/2026):** Document hiện lưu metadata trên **MongoDB**, không phải PostgreSQL. Chưa có quyết định vector store; không tự dùng pgvector theo ví dụ trong prompt, phải chốt qua contract/ADR trước. Xem [README](README.md).
+
 **Thời gian mục tiêu:** Tuần 1, 26/10–01/11/2026.  
 **Chủ việc:** Linh — Document & Retrieval.  
 **Người mở phụ thuộc:** Duy Tâm — Platform, Auth & Tenant.  
