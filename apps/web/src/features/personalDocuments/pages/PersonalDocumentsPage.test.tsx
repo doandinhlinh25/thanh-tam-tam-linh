@@ -30,7 +30,7 @@ let reads: number;
 
 beforeEach(() => {
   vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true"); vi.stubEnv("VITE_PERSONAL_DOCUMENTS_ENABLED", "true");
-  vi.stubEnv("VITE_DOCUMENT_READS_ENABLED", "false"); vi.stubEnv("VITE_FEEDBACK_REVIEW_ENABLED", "true");
+  vi.stubEnv("VITE_DOCUMENT_READS_ENABLED", "false");
   userId = account.id; reads = 0;
   list.mockReset().mockImplementation(async (_, init) => ok(personalPage(new Headers(init.headers).get("X-Tenant-Id") === tenantId ? [pdf] : [])));
   post.mockReset().mockImplementation(async () => ok(pdf, 202));
