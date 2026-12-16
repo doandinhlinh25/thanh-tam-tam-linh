@@ -2,6 +2,29 @@
 set -euo pipefail
 while IFS= read -r file; do
   case "$file" in
+    # Exact reviewed D04 blobs remain valid after squash or rebase.
+    .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
+      case "$file" in
+        .github/workflows/document-chunking.yml) d04_blob=21f60d750d2707a299e2bc050d968f6750695edd ;;
+        services/document-service/pom.xml) d04_blob=ff7854e19de0319119d55c3e57c4da876f693803 ;;
+        services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java) d04_blob=cc867e7740fa20c5377a25a2d8b80364d8505d14 ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java) d04_blob=4b83d9790dd541ce9790fa6f43de96adcffef768 ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java) d04_blob=388f5541e061137fe46b4f161e5f10e6d5152c0a ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java) d04_blob=0d9ad7c57fe4fdaa683b1e58ee460dcdc5b4d94c ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java) d04_blob=9852197f573afc3c2c178db8dc9315273d56b49f ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java) d04_blob=a917da39707384deed878a384c81ee144290fccd ;;
+        services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java) d04_blob=25ba30d6e760a0dceccee65259f38e9b0252b288 ;;
+        services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java) d04_blob=822bf00b6458afa228d4a1f406c00edd82e22ccf ;;
+        services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java) d04_blob=e789100c0afc21ccb9add22f683f3e8da841533a ;;
+        services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java) d04_blob=ee3822bf74a91fa0fee29881217deacb2bc3ca63 ;;
+        services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java) d04_blob=581776d8bb6453d6d3304600943d7995086b187c ;;
+        services/document-service/src/test/resources/chunking/cl100k-golden.json) d04_blob=aff378f19c800bf4a95fa6d5e22ed9186090520c ;;
+        services/document-service/src/test/resources/chunking/generate_golden.py) d04_blob=03331c3d9d22ca735da590f2b0486e1ae66306a4 ;;
+      esac
+      if [[ "$(git ls-tree HEAD -- "$file" 2>/dev/null)" != "100644 blob $d04_blob"$'\t'"$file" ]]; then
+        echo "Unreviewed D04 content: $file"; exit 1
+      fi ;;
+
     contracts/openapi/evaluation-management.v1.yaml|contracts/examples/evaluation-management.v1.json|services/chat-service/app/api/controllers/evaluation_controller.py|services/chat-service/app/repositories/mongodb/evaluation_repository.py|services/chat-service/app/schemas/evaluation.py|services/chat-service/app/services/evaluation_*.py|services/chat-service/scripts/evaluation_migrate.py|services/chat-service/tests/contract/test_evaluation_contract.py|services/chat-service/tests/unit/test_evaluation_metrics.py|services/chat-service/tests/integration/test_evaluation_management.py) ;;
     contracts/openapi/personal-documents.v1.yaml|contracts/examples/personal-documents.v1.json|services/tenant-service/routes/internal.route.ts|services/tenant-service/validates/internal.validate.ts|services/tenant-service/controllers/internal.controller.ts) ;;
     services/document-service/src/main/java/com/linh/document/services/business/PersonalDocument*.java|services/document-service/src/main/java/com/linh/document/services/authorization/PersonalDocumentAuthorizationGateway.java|services/document-service/src/main/java/com/linh/document/controller/PersonalDocument*.java|services/document-service/src/main/java/com/linh/document/configuration/PersonalDocumentConfiguration.java|services/document-service/src/test/java/com/linh/document/services/business/PersonalDocumentMongoTest.java|services/document-service/src/test/java/com/linh/document/controller/PersonalDocumentHttpTest.java|services/document-service/src/test/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImplTest.java) ;;
