@@ -273,3 +273,86 @@ def test_cli_resume_reuses_finished_cases(tmp_path, capsys):
     )
     manifest = json.loads((second / "manifest.json").read_text(encoding="utf-8"))
     assert len(manifest["resumed_case_ids"]) == manifest["cases_run"] == 10
+
+
+def _score_inputs(tmp_path, result, *, extra_label=None):
+    observations = tmp_path / "observations.jsonl"
+    observations.write_text(
+        "".join(
+            json.dumps(o.to_dict(), ensure_ascii=False) + "\n"
+            for o in result.observations
+        ),
+        encoding="utf-8",
+    )
+    answered = [
+        o.case_id for o in result.observations if o.actual_outcome == "answered"
+    ]
+    rows = [f"{case},1,2" for case in answered[:2]]
+    if extra_label:
+        rows.append(f"{extra_label},1,1")
+    labels = tmp_path / "labels.csv"
+    labels.write_bytes(
+        (
+            "\ufeffcase_id,claims_supported,claims_total\n" + "\n".join(rows) + "\n"
+        ).encode()
+    )
+    return observations, labels, answered
+
+
+def test_score_rescores_observations_with_ai_proposed_labels(tmp_path, result):
+    observations, labels, answered = _score_inputs(tmp_path, result)
+    target = tmp_path / "scored"
+    code = cli.main(
+        [
+            "score",
+            "--observations",
+            str(observations),
+            "--labels",
+            str(labels),
+            "--label-source",
+            "ai-proposed",
+            "--output",
+            str(target),
+        ]
+    )
+    assert code == 0
+    assert {p.name for p in target.iterdir()} == {
+        "score_manifest.json",
+        "metrics.json",
+        "metrics.csv",
+    }
+    manifest = json.loads((target / "score_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["label_source"] == "ai-proposed"
+    assert manifest["faithfulness_status"] == "proposed, not independently calibrated"
+    assert manifest["labelled_answers"] == 2 and manifest["answered"] == len(answered)
+    pooled = json.loads((target / "metrics.json").read_text(encoding="utf-8"))[
+        "all (descriptive only)"
+    ]
+    assert pooled["faithfulness"]["numerator"] == 2
+    assert pooled["faithfulness"]["denominator"] == 4
+    # Only aggregates are published: no answer text leaks into the score.
+    answer = next(o.answer for o in result.observations if o.case_id == answered[0])
+    assert answer not in (target / "metrics.json").read_text(encoding="utf-8")
+
+
+def test_score_rejects_unknown_cases_and_existing_output(tmp_path, result):
+    observations, labels, _ = _score_inputs(tmp_path, result, extra_label="nope")
+    args = [
+        "score",
+        "--observations",
+        str(observations),
+        "--labels",
+        str(labels),
+        "--label-source",
+        "human",
+        "--output",
+    ]
+    assert cli.main([*args, str(tmp_path / "out")]) == 3
+    existing = tmp_path / "exists"
+    existing.mkdir()
+    observations, labels, _ = _score_inputs(tmp_path, result)
+    assert cli.main([*args, str(existing)]) == 3
+    with pytest.raises(SystemExit):
+        cli.main(
+            [*args[:-3], "--label-source", "guess", "--output", str(tmp_path / "x")]
+        )

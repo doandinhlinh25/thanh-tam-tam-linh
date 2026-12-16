@@ -19,7 +19,12 @@ from app.evaluation.config import MODES, SPLIT_CHOICES, VARIANTS, EvalRunConfig
 from app.evaluation.dataset import DEFAULT_DATASET_DIR, DatasetError, load_dataset
 from app.evaluation.metrics.faithfulness import load_labels_csv
 from app.evaluation.observation import Observation
-from app.evaluation.report import ReportError, publish_report
+from app.evaluation.report import (
+    LABEL_SOURCES,
+    ReportError,
+    publish_report,
+    publish_scores,
+)
 from app.evaluation.runner import RUN_ABORTED_BUDGET, RUN_NOT_RUN, run_evaluation
 
 
@@ -56,6 +61,25 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--requests-per-minute", type=int, default=8)
     run.add_argument("--max-requests", type=int, default=120)
     run.add_argument("--max-total-tokens", type=int, default=200_000)
+
+    score = sub.add_parser(
+        "score",
+        help="re-score an earlier run's observations with faithfulness labels",
+    )
+    score.add_argument("--observations", type=Path, required=True)
+    score.add_argument("--labels", type=Path, required=True)
+    score.add_argument(
+        "--label-source",
+        choices=LABEL_SOURCES,
+        required=True,
+        help="who produced the labels: a person, or an AI reviewer (proposed)",
+    )
+    score.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="new absolute directory; existing paths are never overwritten",
+    )
     return parser
 
 
@@ -96,9 +120,48 @@ def _real_provider():
     return LLMFactory.get_provider(settings), settings.LLM_MODEL
 
 
+def _score(args: argparse.Namespace) -> int:
+    try:
+        observations_bytes = args.observations.read_bytes()
+        labels_bytes = args.labels.read_bytes()
+        observations = [
+            Observation.from_dict(json.loads(line))
+            for line in observations_bytes.decode("utf-8").splitlines()
+            if line.strip()
+        ]
+        labels = load_labels_csv(args.labels)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
+        published = publish_scores(
+            observations,
+            labels,
+            args.output,
+            observations_bytes=observations_bytes,
+            labels_bytes=labels_bytes,
+            label_source=args.label_source,
+            git_sha=_git_sha(Path(__file__).resolve().parent),
+        )
+    except ReportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
+    print(
+        f"label_source={args.label_source} cases={len(observations)} report={published}"
+    )
+    if args.label_source != "human":
+        print(
+            "note: AI-proposed labels; faithfulness is not an accepted benchmark result",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "score":
+        return _score(args)
     try:
         config = EvalRunConfig(
             variant=args.variant,
