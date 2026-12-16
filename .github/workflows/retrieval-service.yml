@@ -21,7 +21,7 @@ defaults:
 permissions:
   contents: read
 concurrency:
-  group: retrieval-service-${{ github.head_ref || github.ref_name }}
+  group: retrieval-service-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   retrieval:
