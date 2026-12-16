@@ -27,9 +27,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify tested candidate identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/verify-ci-candidate.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,13 +53,22 @@ jobs:
         run: |
           mkdir -p .test-data/ci-auth
           git rev-parse HEAD | tee .test-data/ci-auth/head.txt
-      - name: Enforce Auth and Actor dependency scope
+      - name: Validate shared CI change classification
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         run: |
           set -euo pipefail
-          # Gate implementation changes require an explicit reviewed pin update here.
-          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "6c3d80a4cbde6377b54ad5fd32df610798aba178"
+          node .github/scripts/classify-ci-changes.mjs --validate-policy
+          git diff --no-renames --name-status "${BASE_SHA}"...HEAD | node .github/scripts/classify-ci-changes.mjs
+      - name: Enforce Auth and Actor dependency scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          set -euo pipefail
+          # Reviewed gate implementations are pinned independently of change classification.
+          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "514a1cd704cf56ab3924d640b8556ae0bb9fea8e"
           test "$(git hash-object --no-filters .github/scripts/check-approved-d03-scope.mjs)" = "06b8b3d813f5deaa73ebe25f6b6b6a7836066107"
-          git diff --no-renames --name-only origin/main...HEAD | bash .github/scripts/check-auth-scope.sh
+          git diff --no-renames --name-only "$BASE_SHA"...HEAD | bash .github/scripts/check-auth-scope.sh
       - run: npm ci
       - name: Build and full Node/Auth/Tenant regression
         run: npm test 2>&1 | tee .test-data/ci-auth/tests.log
