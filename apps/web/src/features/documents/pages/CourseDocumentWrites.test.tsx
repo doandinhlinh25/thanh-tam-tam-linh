@@ -126,7 +126,8 @@ it("validates PDF client-side, uploads with CSRF/Idempotency-Key without X-Tenan
   const readsBefore = documentReads;
   fireEvent.click(screen.getByRole("button", { name: "Tải lên PDF" }));
 
-  const status = await screen.findByRole("status");
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("QUEUED"));
+  const status = screen.getByRole("status");
   expect(status).toHaveTextContent("Bài giảng 02.pdf");
   expect(status).toHaveTextContent("QUEUED");
   expect(uploadCalls).toHaveLength(1);
