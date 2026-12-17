@@ -194,11 +194,12 @@ before(async () => {
           res.setHeader("Content-Type", "application/json");
           if (mode === "slow-body") {
             res.flushHeaders();
-            const timer = setTimeout(() => res.end("{}"), 5000);
+            const timer = setTimeout(() => res.end("{}"), 7000);
             res.once("close", () => clearTimeout(timer)); return;
           }
           res.statusCode = mode === "credential" ? 401 : mode === "404" ? 404 : mode === "409" ? 409 : 200;
-          res.end(mode === "credential" ? JSON.stringify({ code: "error", reasonCode: "SERVICE_CREDENTIAL_INVALID" }) : "{}"); return;
+          res.end(mode === "credential" ? JSON.stringify({ code: "error", reasonCode: "SERVICE_CREDENTIAL_INVALID" })
+            : mode === "invalid-null" ? "null" : "{}"); return;
         }
         const result = await fetch(authUrl + req.url, { method: req.method,
           headers: { "Content-Type": "application/json", Cookie: req.headers.cookie || "", Authorization: req.headers.authorization || "" },
@@ -386,6 +387,7 @@ test("conditional validators preserve authenticated envelopes and HEAD status on
 test("dependency credential, invalid body, disconnect and body timeout are never SESSION_INVALID", async () => {
   try {
     for (const [fault, code] of [["credential", "AUTH_SERVICE_CREDENTIAL_INVALID"], ["invalid", "AUTH_RESPONSE_INVALID"],
+      ["invalid-null", "AUTH_RESPONSE_INVALID"],
       ["404", "AUTH_RESPONSE_INVALID"], ["409", "AUTH_RESPONSE_INVALID"], ["disconnect", "AUTH_SERVICE_UNAVAILABLE"], ["slow-body", "AUTH_SERVICE_UNAVAILABLE"]]) {
       mode = fault;
       failure(await request(tenantUrl, "/api/v1/tenants", "student"), 503, code);
