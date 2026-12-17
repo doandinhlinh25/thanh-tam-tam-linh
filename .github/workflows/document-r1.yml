@@ -7,6 +7,10 @@ on:
     branches: [Linh]
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -69,6 +73,12 @@ jobs:
         run: npm run sandbox:fixtures 2>&1 | tee .test-data/ci-document-r1/fixtures.log
       - name: Run every U1-U7 case
         run: npm run sandbox:upload-e2e 2>&1 | tee .test-data/ci-document-r1/upload-e2e.log
+      - name: Collect bounded sandbox diagnostics
+        if: failure()
+        run: |
+          if test -f infrastructure/sandbox/.env; then
+            npm run sandbox:logs > .test-data/ci-document-r1/runtime.log 2>&1 || true
+          fi
       - name: Record exact head and sanitize evidence
         if: always()
         env:

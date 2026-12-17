@@ -131,6 +131,9 @@ services:
       PORT: 8080
       MONGODB_URI: mongodb://${AUTH_MONGO_USERNAME}:${AUTH_MONGO_PASSWORD}@mongo:27017/auth_sandbox?authSource=auth_sandbox&replicaSet=sandbox-rs
       JWT_SECRET: ${JWT_SECRET:?Run npm run sandbox:init}
+      AUTH_MFA_ENCRYPTION_KEY: ${AUTH_MFA_ENCRYPTION_KEY:?Run npm run sandbox:init}
+      AUTH_MFA_KEY_ID: ${AUTH_MFA_KEY_ID:?Run npm run sandbox:init}
+      AUTH_MFA_ISSUER: ${AUTH_MFA_ISSUER:?Run npm run sandbox:init}
       AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN:?Run npm run sandbox:init}
       SUPER_ADMIN_ID: ${SUPER_ADMIN_ID}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL}
