@@ -59,8 +59,8 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
   assert.ok(script.includes(source));
   // Change only the file-list source; execute the workflow's real case/default logic.
   const fixtureScript = script.replace(source, 'printf \'%s\\n\' "$TENANT_COURSE_SCOPE_FILES"');
-  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', fixtureScript], {
-    env: { ...process.env, TENANT_COURSE_SCOPE_FILES: files.join('\n') }, encoding: 'utf8'
+  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-s'], {
+    input: fixtureScript, env: { ...process.env, TENANT_COURSE_SCOPE_FILES: files.join('\n') }, encoding: 'utf8'
   });
   const accepted = check([
     'contracts/openapi/tenant-course.v1.yaml', 'contracts/examples/tenant-course.v1.json',
