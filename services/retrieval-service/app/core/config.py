@@ -25,6 +25,19 @@ class Settings(BaseSettings):
     retrieval_max_query_length: int = Field(default=4000, ge=1, le=4000)
     retrieval_max_request_body_bytes: int = Field(default=65_536, ge=1)
 
+    # Variant B baseline reranker (ADR-0002). Disabled by default; Variant A never uses it.
+    retrieval_reranker_enabled: bool = False
+    retrieval_reranker_model_id: str = "BAAI/bge-reranker-v2-m3"
+    retrieval_reranker_model_revision: str | None = None
+    retrieval_reranker_version: str = "rerank-b-baseline-v1"
+    retrieval_reranker_timeout_seconds: float = Field(
+        default=4.0, gt=0, le=9.0, allow_inf_nan=False
+    )
+    retrieval_reranker_max_candidates: int = Field(default=100, ge=1, le=100)
+    retrieval_reranker_max_length: int = Field(default=512, ge=16, le=8192)
+    retrieval_reranker_batch_size: int = Field(default=16, ge=1, le=256)
+    retrieval_reranker_device: str | None = None
+
     retrieval_http_host: str = "127.0.0.1"
     retrieval_http_port: int = Field(default=8002, ge=1, le=65_535)
     retrieval_http_max_concurrency: int = Field(default=32, ge=1, le=1024)
@@ -210,6 +223,15 @@ class Settings(BaseSettings):
         ]
         if len(configured) != len(set(configured)):
             raise ValueError("service credentials for different edges must be distinct")
+        if self.retrieval_reranker_enabled and (
+            not self.retrieval_reranker_model_id.strip()
+            or not self.retrieval_reranker_version.strip()
+        ):
+            raise ValueError("enabled reranker requires a model id and version")
+        if self.retrieval_reranker_max_candidates > self.retrieval_max_k:
+            raise ValueError("reranker candidate limit exceeds configured maximum K")
+        if self.retrieval_reranker_timeout_seconds >= self.retrieval_total_timeout_seconds:
+            raise ValueError("reranker timeout must be less than the total request budget")
         if self.retrieval_default_candidate_k > self.retrieval_max_k:
             raise ValueError("default candidate K exceeds configured maximum")
         if self.retrieval_default_final_k > self.retrieval_default_candidate_k:
