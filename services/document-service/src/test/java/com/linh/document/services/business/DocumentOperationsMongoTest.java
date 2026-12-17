@@ -18,7 +18,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Real replica-set state/race tests; fake storage boundary is explicit, not an ingestion E2E. */
 class DocumentOperationsMongoTest {
     static SimpleMongoClientDatabaseFactory factory;
+    static SimpleMongoClientDatabaseFactory schemaFactory;
     static MongoTemplate mongo;
+    static MongoTemplate schemaMongo;
     static TransactionTemplate transactions;
     String tenant;
     DocumentOperationsService operations;
@@ -30,6 +32,15 @@ class DocumentOperationsMongoTest {
         assertTrue(Set.of("127.0.0.1", "localhost").contains(parsed.getHost()));
         assertEquals("/document_sandbox", parsed.getPath());
         factory = new SimpleMongoClientDatabaseFactory(uri); mongo = new MongoTemplate(factory);
+        String schemaUri = System.getenv("DOCUMENT_TEST_MONGODB_FIXTURE_URI");
+        if (schemaUri != null) {
+            var schemaAddress = URI.create(schemaUri);
+            assertEquals(parsed.getHost(), schemaAddress.getHost());
+            assertEquals(parsed.getPort(), schemaAddress.getPort());
+            assertEquals(parsed.getPath(), schemaAddress.getPath());
+            schemaFactory = new SimpleMongoClientDatabaseFactory(schemaUri);
+            schemaMongo = new MongoTemplate(schemaFactory);
+        } else schemaMongo = mongo;
         transactions = new TransactionTemplate(new MongoTransactionManager(factory));
         mongo.indexOps("ingestion_attempts").ensureIndex(new Index().on("tenantId", Sort.Direction.ASC)
                 .on("documentId", Sort.Direction.ASC).on("requestedBy", Sort.Direction.ASC).on("idempotencyKey", Sort.Direction.ASC)
@@ -43,7 +54,10 @@ class DocumentOperationsMongoTest {
         operations = new DocumentOperationsService(mongo, transactions, store, true, true, true);
         lifecycle = new IngestionLifecycleService(mongo, transactions, operations, store);
     }
-    @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
+    @AfterAll static void close() throws Exception {
+        if (schemaFactory != null) schemaFactory.destroy();
+        if (factory != null) factory.destroy();
+    }
     @AfterEach void cleanup() {
         for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit"))
             mongo.remove(Query.query(Criteria.where("tenantId").is(tenant)), collection);
@@ -269,7 +283,7 @@ class DocumentOperationsMongoTest {
     @Test void auditFailureRollsBackDocumentAttemptAndOutbox() {
         var row = failed();
         if (!mongo.collectionExists("document_operation_audit")) mongo.createCollection("document_operation_audit");
-        mongo.executeCommand(new Document("collMod", "document_operation_audit")
+        schemaMongo.executeCommand(new Document("collMod", "document_operation_audit")
                 .append("validator", new Document("$jsonSchema", new Document("required", List.of("never_present_in_ops_audit")))).append("validationLevel", "strict"));
         try {
             assertThrows(DocumentException.class, () -> operations.reprocess(row, "actor", "rollback"));
@@ -277,7 +291,7 @@ class DocumentOperationsMongoTest {
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
         } finally {
-            mongo.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
+            schemaMongo.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
         }
     }
     @Test void committedFlagAloneCannotReplaceARealManifest() {
