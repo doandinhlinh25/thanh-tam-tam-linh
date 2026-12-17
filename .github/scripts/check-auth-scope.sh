@@ -107,7 +107,7 @@ while IFS= read -r file; do
         services/chat-service/tests/unit/test_pagination.py) p04_blob=cec172fbcef98a59a67f8b4f6fef1bede9f0f09f ;;
         services/chat-service/tests/unit/test_postgres_backfill.py) p04_blob=fa369375062dd5b24f2bac07e439e20248245443 ;;
         services/chat-service/tests/unit/test_tenant_authorization_client.py) p04_blob=76fa5500cb27c0fcfec8a68ed5877af6037f2170 ;;
-        services/retrieval-service/README.md) p04_blob=251718f09ed5689cb71a5b5fe4e6d1d56cdb5acf ;;
+        services/retrieval-service/README.md) p04_blob=89e69e20231b5da2e9aa464a2e0f2fe77196ff8f ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $p04_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
@@ -125,6 +125,26 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sec01_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed SEC01 content: $file"; exit 1
+      fi ;;
+    # Reranker variant B (ADR-0002) retrieval-service files require exact reviewed regular-file blobs in the index and working tree.
+    services/retrieval-service/.env.example|services/retrieval-service/app/core/config.py|services/retrieval-service/app/observability/metrics.py|services/retrieval-service/app/retrieval/reranker.py|services/retrieval-service/evaluation/README.md|services/retrieval-service/evaluation/reranking/__init__.py|services/retrieval-service/evaluation/reranking/ab.py|services/retrieval-service/evaluation/reranking/cli.py|services/retrieval-service/pyproject.toml|services/retrieval-service/tests/evaluation/test_reranking_ab.py|services/retrieval-service/tests/unit/test_reranker.py|services/retrieval-service/uv.lock)
+      case "$file" in
+        services/retrieval-service/.env.example) rrb_blob=ecba32d4735d8027c55139b69921589826762ea8 ;;
+        services/retrieval-service/app/core/config.py) rrb_blob=a4554782a7db83d355daa331b7b17a7bdcea49d5 ;;
+        services/retrieval-service/app/observability/metrics.py) rrb_blob=f00c1bd3c6359cf86aa36a916d96001a057dc933 ;;
+        services/retrieval-service/app/retrieval/reranker.py) rrb_blob=c5b0d0b235285110e9486cd1e6556d2ebc005a12 ;;
+        services/retrieval-service/evaluation/README.md) rrb_blob=b0ba24763fafe5538b6a3367725314975bc1cd18 ;;
+        services/retrieval-service/evaluation/reranking/__init__.py) rrb_blob=f00074fb287c2505b985ed6781c98acf33640265 ;;
+        services/retrieval-service/evaluation/reranking/ab.py) rrb_blob=42d7a7009b23a80242f3bcbfa7e0d4210e0a7e76 ;;
+        services/retrieval-service/evaluation/reranking/cli.py) rrb_blob=548d35305b76f0b772faac2ac74fa1b7cce96298 ;;
+        services/retrieval-service/pyproject.toml) rrb_blob=81d84a2d981792c59d4b42db7506f150ae942b14 ;;
+        services/retrieval-service/tests/evaluation/test_reranking_ab.py) rrb_blob=14fcee19da33ebbee060199b65a149012d78a991 ;;
+        services/retrieval-service/tests/unit/test_reranker.py) rrb_blob=d7ae6f655a43aa0fbb550af4432c6848e7def7e0 ;;
+        services/retrieval-service/uv.lock) rrb_blob=27b755ce7db498f01ddeaf4b64f0a9ebdae6631b ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $rrb_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed reranker variant B content: $file"; exit 1
       fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
