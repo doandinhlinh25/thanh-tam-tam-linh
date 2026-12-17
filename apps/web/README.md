@@ -16,7 +16,7 @@ npm run dev
 
 `/login` signs in an issued account; `/signup` registers an ordinary account; `/account` shows the server profile after session verification. Real Auth is **disabled by default**, so the real entry pages show an unavailable state and a link to `/demo/login`. There is no automatic mock login for a real account.
 
-Copy `.env.example` to your own local `.env` when preparing a gateway environment. Browser settings are build-time values: `VITE_REAL_AUTH_ENABLED=true` opts in to network Auth; `VITE_PUBLIC_API_BASE_URL` optionally sets the public gateway origin. Unset, empty or whitespace-only values use the browser origin. Only HTTP(S) origins are accepted, without credentials, a path prefix, query or fragment. Never put internal/service URLs or secrets in Vite variables. Keep shared/live deployments disabled until the prerequisites below are verified.
+Copy `.env.example` to your own local `.env` when preparing a gateway environment. Browser settings are build-time values: `VITE_REAL_AUTH_ENABLED=true` opts in to network Auth; `VITE_DOCUMENT_READS_ENABLED=true` opts in to live workspace reads; `VITE_COURSE_DOCUMENT_WRITES_ENABLED=true` (requires `VITE_DOCUMENT_READS_ENABLED=true`) opts in to course PDF upload (`POST /api/v1/courses/{courseId}/documents`) and failed-document reprocess (`POST /api/v1/courses/{courseId}/documents/{documentId}/reprocess`); `VITE_PUBLIC_API_BASE_URL` optionally sets the public gateway origin. Unset, empty or whitespace-only values use the browser origin. Only HTTP(S) origins are accepted, without credentials, a path prefix, query or fragment. Never put internal/service URLs or secrets in Vite variables. Keep shared/live deployments disabled until the prerequisites below are verified.
 
 ## Configure local development
 
@@ -80,7 +80,12 @@ pagination, metadata/excerpts, and processing reads. Pending lists refresh every
 5 seconds; an open detail honors `pollAfterSeconds` and stops at terminal status,
 zero interval, or error. Hidden pages pause polling; scope/navigation/session
 changes cancel obsolete reads. Retry-After gates explicit retry. Unknown values
-stay unknown; there is no simulated progress or live upload/delete/reprocess.
+stay unknown; there is no simulated progress or live delete. Course PDF upload
+and failed-document reprocess are separately gated behind
+`VITE_COURSE_DOCUMENT_WRITES_ENABLED=true` (requiring
+`VITE_DOCUMENT_READS_ENABLED=true` plus deployed Kong `GATEWAY_UPLOAD_CONFIG`,
+`DOCUMENT_OPERATIONS_ENABLED=true`, `DOCUMENT_REPROCESS_ENABLED=true`,
+`DOCUMENT_ALLOWED_ORIGINS`, and `MAX_UPLOAD_BYTES=10485760`).
 
 All requests use the public gateway and no-store cookies. Query state stays in
 memory and is scoped by user/organization/course/filters; no old-scope placeholder
