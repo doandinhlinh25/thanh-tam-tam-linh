@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import net from "node:net";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose from "mongoose";
@@ -73,6 +74,17 @@ try {
       pwd: env[domain + "_MONGO_PASSWORD"],
       roles: [{ role: "readWrite", db }]
     });
+  // Only test schema setup gets dbAdmin; runtime app accounts remain readWrite.
+  const fixturePassword = randomBytes(32).toString("hex");
+  await admin.db("document_sandbox").command({
+    createUser: "document_fixture",
+    pwd: fixturePassword,
+    roles: [{ role: "dbAdmin", db: "document_sandbox" }]
+  });
+  const fixtureUri = new URL(replica.getUri("document_sandbox"));
+  fixtureUri.username = "document_fixture";
+  fixtureUri.password = fixturePassword;
+  fixtureUri.searchParams.set("authSource", "document_sandbox");
   for (const [domain, own] of specs) {
     const client = await MongoClient.connect(replica.getUri(own), {
       auth: {
@@ -126,7 +138,7 @@ try {
   ]) {
     const inherited = { ...process.env };
     for (const key of Object.keys(inherited))
-      if (/^(MONGO_|AUTH_MONGO_|TENANT_MONGO_|DOCUMENT_MONGO_|JWT_SECRET|SUPER_ADMIN_)/.test(key))
+      if (/^(MONGO_|AUTH_MONGO_|TENANT_MONGO_|DOCUMENT_MONGO_|AUTH_MFA_|JWT_SECRET|SUPER_ADMIN_)/.test(key))
         delete inherited[key];
     const log = fs.openSync(path.join(directory, service + ".log"), "a");
     const child = spawn(process.execPath, ["dist/index.js"], {
@@ -145,6 +157,9 @@ try {
         ...(domain === "AUTH"
           ? {
               JWT_SECRET: env.JWT_SECRET,
+              AUTH_MFA_ENCRYPTION_KEY: env.AUTH_MFA_ENCRYPTION_KEY,
+              AUTH_MFA_KEY_ID: env.AUTH_MFA_KEY_ID,
+              AUTH_MFA_ISSUER: env.AUTH_MFA_ISSUER,
               SUPER_ADMIN_ID: env.SUPER_ADMIN_ID,
               SUPER_ADMIN_EMAIL: env.SUPER_ADMIN_EMAIL,
               SUPER_ADMIN_PASSWORD: env.SUPER_ADMIN_PASSWORD
@@ -237,15 +252,32 @@ try {
   ];
   if (process.env.R1_MAVEN_CACHE && !/^[A-Za-z0-9_:/\\.-]+$/.test(process.env.R1_MAVEN_CACHE))
     throw new Error("Unsupported Maven cache path");
-  const run = spawnSync(process.platform === "win32" ? "mvn.cmd" : "mvn", args, {
-    cwd: root,
-    shell: process.platform === "win32",
-    windowsHide: true,
-    env: { ...process.env, DOCUMENT_TEST_MONGODB_URI: uri.toString() },
-    encoding: "utf8",
-    maxBuffer: 12 * 1024 * 1024
+  // Drain MongoMemoryServer output while Java is running; a synchronous wait can
+  // fill its child-process pipe and stall the otherwise healthy replica set.
+  const run = await new Promise((resolve) => {
+    const output = { stdout: "", stderr: "", status: null, error: null };
+    const child = spawn(process.platform === "win32" ? "mvn.cmd" : "mvn", args, {
+      cwd: root,
+      shell: process.platform === "win32",
+      windowsHide: true,
+      env: {
+        ...process.env,
+        DOCUMENT_TEST_MONGODB_URI: uri.toString(),
+        DOCUMENT_TEST_MONGODB_FIXTURE_URI: fixtureUri.toString()
+      }
+    });
+    for (const stream of ["stdout", "stderr"])
+      child[stream].on("data", (chunk) => {
+        if (output.stdout.length + output.stderr.length + chunk.length > 12 * 1024 * 1024) {
+          output.error = new Error("Maven output exceeded capture limit");
+          child.kill();
+        } else output[stream] += chunk.toString();
+      });
+    child.once("error", (error) => { output.error = error; });
+    child.once("close", (status) => { output.status = status; resolve(output); });
   });
   let log = (run.stdout || "") + "\n" + (run.stderr || "");
+  log = log.replaceAll(fixturePassword, "[redacted]");
   for (const value of Object.values(env).filter((v) => v.length >= 16))
     log = log.replaceAll(value, "[redacted]");
   fs.writeFileSync(path.join(directory, "maven.log"), log);

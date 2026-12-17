@@ -48,6 +48,7 @@ jobs:
         run: |
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
+              infrastructure/sandbox/verify-mongo.mjs) ;;
               .github/workflows/document-r1.yml|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/.env.example|test/sandbox-config.test.js) ;;
               services/notification-service/*|contracts/*/notifications.v1.*|test/notifications*|scripts/notification-migrate.mjs|services/tenant-service/*/notification*.ts|services/tenant-service/services/membership.service.ts|services/tenant-service/models/tenant-invitation.model.ts|services/document-service/src/main/java/com/linh/document/services/business/*Lifecycle*.java|services/document-service/src/main/java/com/linh/document/services/business/NotificationOutbox.java|services/document-service/src/main/java/com/linh/document/controller/NotificationOutboxController.java) ;;
               contracts/openapi/evaluation-management.v1.yaml|contracts/examples/evaluation-management.v1.json|services/chat-service/app/api/controllers/evaluation_controller.py|services/chat-service/app/repositories/mongodb/evaluation_repository.py|services/chat-service/app/schemas/evaluation.py|services/chat-service/app/services/evaluation_*.py|services/chat-service/scripts/evaluation_migrate.py|services/chat-service/tests/contract/test_evaluation_contract.py|services/chat-service/tests/unit/test_evaluation_metrics.py|services/chat-service/tests/integration/test_evaluation_management.py) ;;
