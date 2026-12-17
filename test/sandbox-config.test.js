@@ -87,6 +87,19 @@ test("sandbox environment generation preserves existing secrets and rejects unsa
       await import("../infrastructure/sandbox/runtime-credentials.mjs");
     const first = ensureRuntimeCredentials(file, ensureEnv(file));
     const second = ensureRuntimeCredentials(file, ensureEnv(file));
+    assert.equal(Buffer.from(first.AUTH_MFA_ENCRYPTION_KEY || "", "base64").length, 32);
+    assert.equal(
+      Buffer.from(first.AUTH_MFA_ENCRYPTION_KEY, "base64").toString("base64"),
+      first.AUTH_MFA_ENCRYPTION_KEY
+    );
+    assert.match(first.AUTH_MFA_KEY_ID, /^[\w-]{1,64}$/);
+    assert.ok(first.AUTH_MFA_ISSUER && first.AUTH_MFA_ISSUER.length <= 120);
+    for (const change of [
+      { AUTH_MFA_ENCRYPTION_KEY: "short" },
+      { AUTH_MFA_KEY_ID: "bad/key" },
+      { AUTH_MFA_ISSUER: "" }
+    ])
+      assert.throws(() => validateRuntimeCredentials({ ...first, ...change }));
     assert.throws(() =>
       validateRuntimeCredentials({ ...first, AUTH_MONGO_USERNAME: first.MONGO_USERNAME })
     );
@@ -128,6 +141,30 @@ test("runtime app URIs cannot use bootstrap Mongo root", () => {
     assert.ok(!uri.includes("\${MONGO_USERNAME}"));
     assert.equal(env.MONGO_PASSWORD, undefined);
   }
+});
+
+test("sandbox supplies required MFA configuration and Document CI propagates failed pipelines", () => {
+  for (const name of ["AUTH_MFA_ENCRYPTION_KEY", "AUTH_MFA_KEY_ID", "AUTH_MFA_ISSUER"])
+    assert.equal(config.services.auth.environment[name], "${" + name + ":?Run npm run sandbox:init}");
+  const workflow = parse(
+    fs.readFileSync(path.join(root, ".github/workflows/document-r1.yml"), "utf8")
+  );
+  assert.equal(workflow.defaults?.run?.shell, "bash");
+  const { execFileSync, spawnSync } = require("node:child_process");
+  const bash =
+    process.platform === "win32"
+      ? path.resolve(
+          execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+          "../../../bin/bash.exe"
+        )
+      : "bash";
+  const failed = spawnSync(
+    bash,
+    ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", "exit 7 | cat"],
+    { encoding: "utf8" }
+  );
+  assert.ifError(failed.error);
+  assert.equal(failed.status, 7, "failed pipeline must fail the CI step");
 });
 
 test("the runtime PDF is exactly the fixture parsed by PDFBox", async () => {
