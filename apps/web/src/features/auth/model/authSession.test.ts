@@ -11,6 +11,19 @@ function setup() {
   session.start(); return { api, clear, session };
 }
 describe("server session lifecycle", () => {
+  it("restricts writes to the verified account and keeps CSRF out of snapshots", async () => {
+    const { session, api } = setup(); await flush();
+    const write = vi.fn(async (_csrf: string) => "saved");
+    await expect(session.withCsrf(account.id, write)).rejects.toMatchObject({ status: 401 });
+    api.getMe.mockResolvedValue(account); await session.refresh();
+    await expect(session.withCsrf("other", write)).rejects.toMatchObject({ status: 401 });
+    expect(session.getSnapshot()).not.toHaveProperty("csrf");
+    await expect(session.withCsrf(account.id, write)).resolves.toBe("saved");
+    expect(write).toHaveBeenCalledWith("csrf");
+    session.dispose();
+    await expect(session.withCsrf(account.id, write)).rejects.toMatchObject({ status: 401 });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
   it("does not bootstrap disabled auth", () => {
     const api = setup().api; api.getMe.mockClear();
     const disabled = new AuthSession(api,false); disabled.start();
