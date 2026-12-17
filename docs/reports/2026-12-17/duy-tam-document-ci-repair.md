@@ -47,3 +47,22 @@ The test now supplies the unchanged real workflow script through bash stdin
 (-s), retaining pipefail, every allow/deny assertion and the same file fixture.
 No guard assertion or production policy is weakened. This narrowly coupled
 test-transport fix is included when porting the CI repair to the other branches.
+
+## Native-verifier follow-up
+
+Once pipefail exposed the actual native verification failure, its independently
+spawned Auth process also needed the same generated MFA settings. The verifier
+now passes those only to Auth and removes inherited MFA settings from other
+child environments. Java schema fault injection uses a separate disposable
+document_sandbox dbAdmin fixture account; application tests retain readWrite
+credentials and cross-database denial checks. Only the collMod setup/reset in
+the rollback test uses the fixture connection, preserving all rollback assertions.
+The Maven subprocess is awaited asynchronously so MongoMemoryServer output is
+drained; output capture remains bounded and fixture credentials are redacted.
+Runtime app privileges are not broadened and the evidence gate is unchanged.
+
+The revised native verifier ran locally with real authenticated Mongo and real
+Auth/Tenant processes:3 own-database probes,6 cross-read denials,6 cross-write
+denials, Auth login200 and Tenant transaction200. Maven completed88 tests,
+87pass/1 existing live-Redis environment skip,0 failures/errors. CI must still
+run the live Redis and Docker/U1-U7 stages on the final pushed head.
