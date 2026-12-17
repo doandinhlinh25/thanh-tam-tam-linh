@@ -40,3 +40,10 @@ protection additionally requires frontend and ci-required contexts; those
 workflows are currently additions in owner PR #58, not available on main. Do not
 relax required checks or modify that owner's branch. Integrating CI01 and
 updating feature branches against the reviewed baseline remain separate gates.
+
+Cross-platform scope-test follow-up: the extended exact-file allowlist exceeded
+Windows command-line limits in a feature branch's existing bash -c invocation.
+The test now supplies the unchanged real workflow script through bash stdin
+(-s), retaining pipefail, every allow/deny assertion and the same file fixture.
+No guard assertion or production policy is weakened. This narrowly coupled
+test-transport fix is included when porting the CI repair to the other branches.
