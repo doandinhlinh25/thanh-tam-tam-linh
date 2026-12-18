@@ -77,7 +77,9 @@ def test_contract_documents_exact_registered_public_business_routes():
         if method in item
     }
     library = yaml.safe_load(
-        (CONTRACT_PATH.parent / "conversation-library.v1.yaml").read_text(encoding="utf-8")
+        (CONTRACT_PATH.parent / "conversation-library.v1.yaml").read_text(
+            encoding="utf-8"
+        )
     )
     library_routes = {
         (normalize_path(path), method)
