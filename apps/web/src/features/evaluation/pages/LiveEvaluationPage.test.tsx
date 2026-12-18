@@ -262,4 +262,88 @@ describe("LiveEvaluationPage", () => {
     await user.click(screen.getByRole("button", { name: /Hủy lần chạy/i }));
     expect(await screen.findByText(/Đã hủy lần chạy\. Các kết quả đến muộn sẽ bị chặn/i)).toBeInTheDocument();
   });
+
+  it("handles edit modal 409 CONFLICT reload, single-step advance + resume, and run detail errors", async () => {
+    vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
+    vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
+    const base = makeAuthTenantsCourses("tenant_admin");
+
+    let currentSet = makeSetView({ revision: 1 });
+    let putAttempts = 0;
+    const queuedRun = makeRunView();
+    const step1Run = makeRunView({
+      status: "queued",
+      nextIndex: 1,
+      progress: 50,
+      summary: { ...queuedRun.summary, completed: 1 },
+      cases: [makeCompletedRunView().cases[0], queuedRun.cases[1]],
+    });
+    const completedRun = makeCompletedRunView();
+    let getRunErrorOnce = true;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me")) return json(base.me);
+      if (url.endsWith("/api/v1/auth/csrf")) return json(base.csrf);
+      if (url.includes("/api/v1/tenants?")) return json(base.tenants);
+      if (url.includes(`/api/v1/tenants/${EVAL_TENANT_ID}/courses`)) return json(base.courses);
+      if (url.includes("/evaluation-sets?")) {
+        return json({ successful: true, error: null, data: makeSetPage([makeSetSummary({ revision: currentSet.revision, name: currentSet.name })]) });
+      }
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}`) && method === "GET") {
+        return json({ successful: true, error: null, data: currentSet });
+      }
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}`) && method === "PUT") {
+        putAttempts += 1;
+        if (putAttempts === 1) {
+          currentSet = makeSetView({ revision: 2, name: "Bộ đã sửa ở phiên khác" });
+          return json({ successful: false, data: null, error: { errorCode: "CONFLICT", errorMessage: "Revision changed", fieldErrors: {} } }, 409);
+        }
+        const body = JSON.parse(String(init?.body));
+        currentSet = makeSetView({ revision: 3, name: body.name });
+        return json({ successful: true, error: null, data: currentSet }, 200);
+      }
+      if (url.includes("/evaluation-runs?")) {
+        return json({ successful: true, error: null, data: makeRunPage([queuedRun]) });
+      }
+      if (url.endsWith(`/evaluation-runs/${EVAL_RUN_ID}`) && method === "GET") {
+        if (getRunErrorOnce) {
+          getRunErrorOnce = false;
+          return json({ successful: false, data: null, error: { errorCode: "DEPENDENCY_UNAVAILABLE", errorMessage: "Unavailable", fieldErrors: {} } }, 503);
+        }
+        return json({ successful: true, error: null, data: queuedRun });
+      }
+      if (url.endsWith(`/evaluation-runs/${EVAL_RUN_ID}/advance`) && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        return json({ successful: true, error: null, data: body.expectedIndex === 0 ? step1Run : completedRun });
+      }
+      return json({ successful: true, error: null, data: queuedRun });
+    });
+
+    const { user } = renderApp(<App />, "/admin/evaluation");
+    await user.selectOptions(await screen.findByLabelText("Tổ chức"), EVAL_TENANT_ID);
+
+    // Edit modal 409 CONFLICT -> reload -> save succeeds
+    await user.click(await screen.findByRole("button", { name: /Chỉnh sửa Bộ đánh giá Giải tích 1/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /Lưu thay đổi/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/Dữ liệu đã thay đổi/i);
+    await user.click(within(dialog).getByRole("button", { name: /Tải lại bộ đánh giá/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText(/Tên bộ đánh giá/i)).toHaveValue("Bộ đã sửa ở phiên khác");
+    });
+    await user.click(within(dialog).getByRole("button", { name: /Lưu thay đổi/i }));
+    expect(await screen.findByText(/Đã cập nhật "Bộ đã sửa ở phiên khác" \(rev 3\)/i)).toBeInTheDocument();
+
+    // Open historical run -> first GET 503 surfaces alert -> retry succeeds -> 1-step advance -> resume
+    await user.click(screen.getByRole("button", { name: /Xem chi tiết/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/tạm thời chưa khả dụng/i);
+    await user.click(screen.getByRole("button", { name: /Thử lại/i }));
+    const stepBtn = await screen.findByRole("button", { name: /Chạy 1 câu/i });
+    await user.click(stepBtn);
+    expect(await screen.findByText(/Đã chạy xong bước #1/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Tiếp tục chạy/i }));
+    expect((await screen.findAllByText(/85\.5%/)).length).toBeGreaterThanOrEqual(2);
+  });
 });
