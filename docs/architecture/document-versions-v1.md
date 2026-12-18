@@ -15,8 +15,15 @@ back to version 1 or reactivates an old generation. No automatic historical
 backfill: a legacy current version 7 starts with only version 7 visible.
 
 The acceptance transaction includes root CAS, immutable retired snapshot,
-operation receipt, fresh attempt, canonical version job, ingestion outbox and
-audit. Existing worker claim/events enforce current version and attempt. HTTP
+operation receipt, D03-authority canonical version job, registered extraction
+ledger, pending publication intent and audit. No legacy attempt or provenance
+is fabricated; `attemptId` stays null until allocation by D03. The root starts
+UPLOADED. A feature-gated dispatcher scans at most 25 pending version operations,
+reuses IngestionIntentPublisher and its durable Redis/AOF claims, then moves
+both job and root to QUEUED in one transaction fenced by tenant, document and
+content version. An uncertain publication remains subject to main's existing
+reconciliation and is never unconditionally replayed. D03 reservation, commit
+preparation, extraction commit and current-version guards remain unchanged. HTTP
 202 means accepted for processing, not completed. Processing/error detail and
 reprocess use the existing document operations APIs. Retry keeps the same
 content version; replacement and restoration create new content versions.
@@ -68,7 +75,8 @@ the exact tenant/course/documentVersion, across all attempts/generations, verify
 there are no surviving writers, then acknowledge with its dedicated credential
 and live 120s lease. Expired leases must be re-claimed and deletion repeated
 idempotently. A matching completed lease can replay completion. Only then does
-Document transactionally delete exact-version jobs/attempts/outbox and produce a
+Document transactionally deletes exact-version jobs/attempts/outbox, D03
+registration/publication records and extracted pages, then produces a
 PURGED history tombstone. Audits and minimal operation receipts remain. Other
 versions, the current source and neighbouring documents remain intact.
 

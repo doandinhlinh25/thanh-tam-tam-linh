@@ -200,24 +200,28 @@ public class DocumentVersionService {
                     if (row.containsKey(field)) snapshot.put(field, row.get(field));
                 if (row.get("versionCreatedAt") instanceof Date versionDate) snapshot.put("createdAt", versionDate);
                 mongo.insert(snapshot, VERSIONS);
-                String attempt = UUID.randomUUID().toString(), job = IngestionJobIds.forVersion(id, next);
+                String job = IngestionJobIds.forVersion(id, next);
                 var updated = mongo.updateFirst(Query.query(Criteria.where("_id").is(id).and("tenantId").is(tenant).and("courseId").is(course).and("documentVersion").is(expected)
                         .and("status").in("COMPLETED", "FAILED")), new Update().set("documentVersion", next).set("storageKey", owned.getString("storageKey"))
-                        .set("fileName", name).set("byteSize", bytes.length).set("checksumSha256", checksum).set("status", "RETRY_PENDING")
-                        .set("currentAttemptId", attempt).set("updatedAt", now).set("versionCreatedAt", now).set("restoredFrom", restoredFrom).unset("activeGeneration")
+                        .set("fileName", name).set("byteSize", bytes.length).set("checksumSha256", checksum).set("status", "UPLOADED")
+                        .unset("currentAttemptId").set("updatedAt", now).set("versionCreatedAt", now).set("restoredFrom", restoredFrom).unset("activeGeneration")
                         .unset("artifactExcerpt").unset("finishedAt").unset("pageCount").unset("chunkCount").unset("failureCode"), "documents");
                 if (updated.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "VERSION_CONFLICT", "Phiên bản hiện tại đã thay đổi");
                 mongo.updateMulti(Query.query(Criteria.where("tenantId").is(tenant).and("documentId").is(id).and("documentVersion").is(expected).and("status").is("PENDING")),
                         new Update().set("status", "CANCELLED"), "ingestion_outbox");
-                mongo.insert(new Document("_id", attempt).append("tenantId", tenant).append("courseId", course).append("documentId", id)
-                        .append("documentVersion", next).append("jobId", job).append("manual", false).append("requestedBy", actor)
-                        .append("status", "RETRY_PENDING").append("stage", "dispatch_pending").append("createdAt", now), "ingestion_attempts");
+                // A new content version is a new D03 registration, never a fabricated legacy job.
+                // Registration and the version switch commit atomically; no execution attempt is allocated here.
                 mongo.insert(new Document("_id", job).append("tenantId", tenant).append("documentId", id).append("documentVersion", next)
-                        .append("currentAttemptId", attempt).append("status", "RETRY_PENDING").append("createdAt", now), "ingestion_jobs");
-                mongo.insert(new Document("_id", attempt).append("tenantId", tenant).append("documentId", id).append("documentVersion", next)
-                        .append("attemptId", attempt).append("jobId", job).append("status", "PENDING").append("createdAt", now).append("nextAt", now), "ingestion_outbox");
+                        .append("ingestionAuthority", "D03").append("status", "UPLOADED").append("createdAt", now), "ingestion_jobs");
+                mongo.insert(new Document("_id", job).append("tenantId", tenant).append("documentId", id).append("documentVersion", next)
+                        .append("registration", "D03_REGISTERED").append("attemptCount", 0).append("fencingToken", 0L)
+                        .append("state", "REGISTERED").append("createdAt", now), "extraction_message_attempts");
+                mongo.insert(new Document("_id", job).append("tenantId", tenant).append("documentId", id).append("documentVersion", next)
+                        .append("jobId", job).append("eventType", com.linh.document.constants.DocumentContract.INGEST_EVENT)
+                        .append("state", "PENDING").append("createdAt", now), "extraction_publication_intents");
                 mongo.updateFirst(Query.query(Criteria.where("_id").is(opId)), new Update().set("state", "ACCEPTED").set("acceptedVersion", next)
-                        .set("attemptId", attempt).set("jobId", job).set("acceptedAt", now).unset("claim"), OPERATIONS);
+                        .set("jobId", job).set("publicationState", "PENDING").set("publicationNextAt", now)
+                        .set("acceptedAt", now).unset("claim"), OPERATIONS);
                 mongo.updateFirst(Query.query(Criteria.where("_id").is(opId)), new Update().set("state", "CANCELLED"), CLEANUP);
                 mongo.insert(new Document("tenantId", tenant).append("documentId", id).append("actorId", actor).append("action", "document:version:" + kind)
                         .append("documentVersion", next).append("createdAt", now), "document_operation_audit");

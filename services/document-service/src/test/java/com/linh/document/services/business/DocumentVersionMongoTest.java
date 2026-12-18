@@ -25,6 +25,10 @@ class DocumentVersionMongoTest {
     DocumentVersionService versions;
     DocumentVersionCleanup cleanup;
     DocumentOperationsService operations;
+    DocumentVersionPublication publication;
+    boolean queueConfirmed;
+    int publicationSends;
+    Runnable publicationHook;
     static class Store implements IDocumentObjectStore {
         final Map<String, byte[]> blobs = new ConcurrentHashMap<>();
         int puts;
@@ -32,6 +36,14 @@ class DocumentVersionMongoTest {
         public synchronized void put(String key, byte[] bytes) { puts++; if (failPut) throw new IllegalStateException("storage offline"); blobs.put(key, bytes.clone()); }
         public void remove(String key) { if (failDelete) throw new IllegalStateException("storage offline"); blobs.remove(key); }
         public boolean exists(String key) { return blobs.containsKey(key); }
+        public byte[] get(String key, long expectedBytes, long maxBytes) {
+            byte[] bytes = blobs.get(key);
+            if (bytes == null || expectedBytes <= 0 || maxBytes <= 0
+                    || bytes.length != expectedBytes || bytes.length > maxBytes) {
+                throw new IllegalStateException("source missing/size mismatch/oversized");
+            }
+            return bytes.clone();
+        }
         public byte[] read(String key, int limit) { byte[] bytes = blobs.get(key); if (bytes == null || bytes.length > limit) throw new IllegalStateException("source missing/oversized"); return bytes.clone(); }
         public boolean removePrefix(String prefix) { if (failDelete) throw new IllegalStateException("storage offline"); blobs.keySet().removeIf(key -> key.startsWith(prefix)); return true; }
     }
@@ -55,6 +67,19 @@ class DocumentVersionMongoTest {
         tenant = UUID.randomUUID().toString().replace("-", "").substring(0, 24); id = UUID.randomUUID().toString();
         store = new Store(); operations = new DocumentOperationsService(mongo, tx, store, true, true, true);
         versions = new DocumentVersionService(mongo, operations, store, true, true, true, 10485760);
+        queueConfirmed = true; publicationSends = 0; publicationHook = () -> {};
+        // Only Redis is a test adapter. Registration, publication claims, transactions,
+        // reservation and extraction commit below use the actual main implementations.
+        var queue = org.mockito.Mockito.mock(com.linh.document.services.queue.impl.RedisIngestionQueueImpl.class, invocation -> {
+            if (invocation.getMethod().getName().equals("enqueueDurably")) {
+                publicationSends++; publicationHook.run(); return queueConfirmed;
+            }
+            return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
+        });
+        var publisher = new com.linh.document.services.queue.impl.IngestionIntentPublisher(
+                new com.linh.document.repository.ExtractionAttemptsRepository(mongo),
+                new com.linh.document.repository.IngestionPublicationClaims(mongo), queue);
+        publication = new DocumentVersionPublication(mongo, operations, publisher, 60000);
         cleanup = new DocumentVersionCleanup(mongo, operations, store, true, true);
         source = tenant + "/" + course + "/" + id + "/1.pdf"; store.blobs.put(source, pdf);
         mongo.insert(new Document("_id", id).append("tenantId", tenant).append("courseId", course).append("accessScope", "COURSE")
@@ -64,7 +89,7 @@ class DocumentVersionMongoTest {
                 .append("artifactExcerpt", "private extracted content").append("activeGeneration", "old-generation"), "documents");
     }
     @AfterEach void clear() {
-        for (String collection : List.of("documents", "document_versions", "document_version_operations", "document_version_cleanup", "ingestion_attempts", "ingestion_jobs", "ingestion_outbox", "document_operation_audit"))
+        for (String collection : List.of("documents", "document_versions", "document_version_operations", "document_version_cleanup", "ingestion_attempts", "ingestion_jobs", "ingestion_outbox", "document_operation_audit", "extraction_message_attempts", "extraction_publication_intents", "extracted_pages", "extraction_message_audit"))
             mongo.remove(Query.query(Criteria.where("tenantId").is(tenant)), collection);
     }
     @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
@@ -76,9 +101,15 @@ class DocumentVersionMongoTest {
 
     @Test void replacementKeepsIdentityAndSourceAndReplayDoesNotRollBack() {
         var receipt = replace("first", 1); assertEquals(2, receipt.get("acceptedVersion")); assertEquals("ACCEPTED", receipt.get("state"));
-        assertEquals(id, root().getString("_id")); assertEquals("RETRY_PENDING", root().getString("status"));
+        assertEquals(id, root().getString("_id")); assertEquals("UPLOADED", root().getString("status"));
         assertFalse(root().containsKey("artifactExcerpt")); assertFalse(root().containsKey("activeGeneration")); assertTrue(store.exists(source));
-        assertEquals(1, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+        assertNull(receipt.get("attemptId"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+        var registration = mongo.findById(receipt.get("jobId"), Document.class, "extraction_message_attempts");
+        assertEquals("D03_REGISTERED", registration.getString("registration")); assertEquals(0, registration.getInteger("attemptCount"));
+        assertEquals("D03", mongo.findById(receipt.get("jobId"), Document.class, "ingestion_jobs").getString("ingestionAuthority"));
+        assertEquals("PENDING", mongo.findById(receipt.get("jobId"), Document.class, "extraction_publication_intents").getString("state"));
         assertEquals(true, versions.detail(tenant, course, id, 1).get("restorable"));
         var publicData = versions.list(tenant, course, id, 1, 1);
         assertEquals(1, ((List<?>) publicData.get("items")).size()); assertEquals(2L, publicData.get("total"));
@@ -92,18 +123,60 @@ class DocumentVersionMongoTest {
     @Test void restoreCopiesVerifiedSourceIntoNewVersionAndFencesOldWorker() {
         var second = replace("replace", 1);
         var lifecycle = new IngestionLifecycleService(mongo, tx, operations, store);
-        String jobId = second.get("jobId").toString(), attempt = second.get("attemptId").toString();
-        var claimed = lifecycle.claim(jobId, attempt); String lease = claimed.get("leaseToken").toString();
-        store.blobs.put(claimed.get("artifactManifestKey").toString(), "manifest fixture".getBytes());
-        lifecycle.event(jobId, attempt, lease, "COMPLETED", 2, 4, null, true, attempt);
+        String jobId = second.get("jobId").toString(), attempt = UUID.randomUUID().toString();
+        assertThrows(DocumentException.class, () -> lifecycle.claim(jobId, null));
+        publication.dispatch(); assertEquals("QUEUED", root().getString("status"));
+        var reservations = new com.linh.document.services.extraction.impl.ExtractionReservationService(mongo, tx);
+        var claimed = reservations.reserveWithSource(tenant, id, 2, jobId, "version-worker", attempt, 60000, 0, 5,
+                "document:ingest", "version-fixture", "1-0").orElseThrow();
+        var pages = new com.linh.document.repository.ExtractedPagesRepository(mongo);
+        pages.initializeIndexes();
+        var commits = new com.linh.document.services.extraction.impl.ExtractionCommitService(mongo, tx, pages);
+        var extracted = List.of(new com.linh.document.services.extraction.ExtractedPage(1, "page one"),
+                new com.linh.document.services.extraction.ExtractedPage(2, "page two"));
+        long fence = ((Number) claimed.get("fencingToken")).longValue();
+        assertTrue(reservations.prepareCommit(tenant, id, 2, jobId, "version-worker", attempt, fence));
+        commits.commitSourceBound(tenant, id, 2, jobId, attempt, "version-worker", fence, extracted);
         assertEquals(2, root().getInteger("pageCount"));
+        assertEquals("EXTRACTED", mongo.findById(jobId, Document.class, "extraction_message_attempts").getString("state"));
+        // Embedding/vector completion is an external boundary; this fixture allows the next content revision.
+        finish();
         var restored = versions.restore(tenant, course, id, actor, "restore", 2, 1, () -> {});
         assertEquals(3, restored.get("acceptedVersion")); assertEquals(1, root().getInteger("restoredFrom"));
         assertNotEquals(source, root().getString("storageKey")); assertArrayEquals(pdf, store.read(root().getString("storageKey"), 100));
-        assertNotEquals(second.get("attemptId"), restored.get("attemptId"));
-        assertThrows(DocumentException.class, () -> lifecycle.claim(second.get("jobId").toString(), second.get("attemptId").toString()));
-        assertThrows(DocumentException.class, () -> lifecycle.event(jobId, attempt, lease, "COMPLETED", 2, 4, null, true, attempt));
+        assertNotEquals(second.get("jobId"), restored.get("jobId")); assertNull(restored.get("attemptId"));
+        assertThrows(DocumentException.class, () -> lifecycle.claim(jobId, attempt));
+        assertThrows(IllegalStateException.class, () -> reservations.reserve(tenant, id, 2, jobId,
+                "old-worker", UUID.randomUUID().toString(), 60000, 0, 5));
+        assertThrows(IllegalStateException.class, () -> commits.commitSourceBound(tenant, id, 2, jobId,
+                attempt, "version-worker", fence, extracted));
         assertEquals(3, root().getInteger("documentVersion"));
+        versions.purge(tenant, course, id, 2, 3, actor); due(); cleanup.sweep();
+        var vectorClaim = (Map<?, ?>) ((List<?>) cleanup.claimVectors().get("items")).get(0);
+        cleanup.completeVectors(vectorClaim.get("jobId").toString(), vectorClaim.get("leaseToken").toString());
+        assertNull(mongo.findById(jobId, Document.class, "extraction_message_attempts"));
+        assertNull(mongo.findById(jobId, Document.class, "extraction_publication_intents"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant).and("documentId").is(id).and("documentVersion").is(2)), "extracted_pages"));
+        assertNotNull(mongo.findById(restored.get("jobId"), Document.class, "extraction_message_attempts"));
+        assertTrue(store.exists(root().getString("storageKey")));
+    }
+    @Test void uncertainPublicationDoesNotQueueAllocateOrReplay() {
+        var receipt = replace("uncertain", 1); queueConfirmed = false;
+        publication.dispatch(); assertEquals(1, publicationSends); assertEquals("UPLOADED", root().getString("status"));
+        assertEquals("RECONCILIATION_REQUIRED", mongo.findById(receipt.get("jobId"), Document.class, "extraction_publication_intents").getString("state"));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(receipt.get("operationId"))), new Update().set("publicationNextAt", new Date(0)), DocumentVersionService.OPERATIONS);
+        queueConfirmed = true; publication.dispatch();
+        assertEquals(1, publicationSends); assertEquals("UPLOADED", root().getString("status"));
+        assertEquals(0, mongo.findById(receipt.get("jobId"), Document.class, "extraction_message_attempts").getInteger("attemptCount"));
+    }
+    @Test void publicationOfOldVersionCannotQueueNewerRestoredRoot() {
+        var old = replace("race-publication", 1);
+        publicationHook = () -> { finish(); versions.restore(tenant, course, id, actor, "race-restore", 2, 1, () -> {}); };
+        publication.dispatch();
+        assertEquals(3, root().getInteger("documentVersion")); assertEquals("UPLOADED", root().getString("status"));
+        assertEquals("SUPERSEDED", mongo.findById(old.get("operationId"), Document.class, DocumentVersionService.OPERATIONS).getString("publicationState"));
+        assertEquals("UPLOADED", mongo.findById(com.linh.document.utils.IngestionJobIds.forVersion(id, 3), Document.class, "ingestion_jobs").getString("status"));
+        publicationHook = () -> {}; publication.dispatch(); assertEquals("QUEUED", root().getString("status"));
     }
     @Test void failedAcceptanceTransactionRollsBackHistoryRootAndQueueTogether() {
         String jobId = com.linh.document.utils.IngestionJobIds.forVersion(id, 2);
@@ -112,6 +185,8 @@ class DocumentVersionMongoTest {
         assertEquals(1, root().getInteger("documentVersion")); assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "document_versions"));
         assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
         assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "extraction_message_attempts"));
+        assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "extraction_publication_intents"));
         due(); cleanup.sweep(); assertEquals(1, store.blobs.size()); assertTrue(store.exists(source));
     }
     @Test void startupRequiresCompatibleIndexesAndDistinctCleanupCredential() {

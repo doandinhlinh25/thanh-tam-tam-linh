@@ -119,7 +119,8 @@ public class DocumentVersionCleanup {
             var current = mongo.findOne(Query.query(Criteria.where("_id").is(job.getString("documentId")).and("tenantId").is(job.getString("tenantId"))), Document.class, "documents");
             if (current != null && number(current) <= job.getInteger("documentVersion")) throw error(HttpStatus.CONFLICT, "CURRENT_VERSION_PROTECTED", "Không xóa dữ liệu phiên bản hiện hành");
             var scope = Criteria.where("tenantId").is(job.getString("tenantId")).and("documentId").is(job.getString("documentId")).and("documentVersion").is(job.getInteger("documentVersion"));
-            for (String collection : List.of("ingestion_attempts", "ingestion_jobs", "ingestion_outbox")) mongo.remove(Query.query(scope), collection);
+            for (String collection : List.of("ingestion_attempts", "ingestion_jobs", "ingestion_outbox",
+                    "extraction_message_attempts", "extraction_publication_intents", "extracted_pages")) mongo.remove(Query.query(scope), collection);
             mongo.updateFirst(Query.query(Criteria.where("_id").is(snapshotId(job.getString("tenantId"), job.getString("documentId"), job.getInteger("documentVersion")))
                     .and("state").is("PURGING")), new Update().set("state", "PURGED").set("purgedAt", new Date()).unset("storageKey")
                             .unset("checksumSha256").unset("currentAttemptId").unset("activeGeneration"), VERSIONS);
