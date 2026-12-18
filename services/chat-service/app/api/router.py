@@ -1,8 +1,8 @@
 """Central API router aggregating all controller endpoints."""
 
 from fastapi import APIRouter
-from app.api.controllers.ai_usage_controller import router as ai_usage_router
 
+from app.api.controllers.ai_usage_controller import router as ai_usage_router
 from app.api.controllers.chat_controller import router as chat_router
 from app.api.controllers.conversation_controller import router as conversation_router
 from app.api.controllers.evaluation_controller import router as evaluation_router
