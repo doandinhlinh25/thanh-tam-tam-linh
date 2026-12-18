@@ -30,6 +30,8 @@ db.getSiblingDB("tt_chat_db").createUser({
 })
 ```
 
+Staging/production rollout steps and pass criteria: [go-no-go/01-mongo-chat-principal.md](go-no-go/01-mongo-chat-principal.md).
+
 Evidence that the principal is isolated comes from `tests/integration/test_mongodb_principal_isolation.py`. These tests check that the chat principal cannot read or write `tt_document_db`, `tt_tenant_db` or `tt_auth_db`, that `listDatabases` returns only its own database, and that `tt_document_app` cannot read `tt_chat_db`. To run them:
 
 ```powershell
@@ -150,8 +152,8 @@ Mapping rules:
 | Citations map to the snapshot; insufficient evidence is not reported as a retrieval error | `test_chat_final_component.py` (real Mongo: `empty` returns 200 `insufficient_evidence`; 503, 504 and 502 are distinct) |
 | PostgreSQL is not deleted before backfill, compare and sign-off | §6; the tool reads exports only |
 | An LLM refusal is not reported as a technical error | **Known gap (F1):** with a real model, refusals that carry no `[n]` token become `LLM_INVALID_RESPONSE` (502) instead of `insufficient_evidence`. Evidence: `docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md` §4. Fix is a separate PR. |
-| Restore from backup tested on staging | **Outstanding:** §5 drill |
-| E2E with two real tenants | **Outstanding:** DevOps/QA environment |
+| Restore from backup tested on staging | **Outstanding:** §5 drill; step-by-step drill and pass criteria in [go-no-go/02-restore-drill.md](go-no-go/02-restore-drill.md) |
+| E2E with two real tenants | **Outstanding:** DevOps/QA environment; scenario and pass criteria in [go-no-go/03-e2e-two-tenants.md](go-no-go/03-e2e-two-tenants.md) |
 
 ## 9. Evaluation (A/B/C)
 
