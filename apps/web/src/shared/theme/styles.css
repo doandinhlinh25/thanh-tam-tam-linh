@@ -1322,7 +1322,16 @@ body:has(.real-auth-page) { min-width: 0; }
 }
 
 /* Course-scoped live AI Evaluation Management */
+.live-workspace .page-stack, .eval-run-stack { grid-template-columns: minmax(0, 1fr); }
 .eval-live-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.eval-live-grid > *, .eval-run-stack, .eval-run-stack > *, .live-workspace .panel { min-width: 0; max-width: 100%; overflow-x: clip; }
+.live-workspace .panel-heading { flex-wrap: wrap; gap: 10px; }
+.live-workspace .eval-set-search { min-width: 0; flex-wrap: wrap; }
+.live-workspace .table-scroll { max-width: 100%; overflow-x: auto; }
+.live-workspace .evaluation-run-card { flex-wrap: wrap; min-width: 0; }
+.live-workspace .run-card-copy, .live-workspace .run-card-copy > div { min-width: 0; overflow-wrap: anywhere; }
+.live-workspace .run-card-actions { flex-wrap: wrap; }
+.eval-metric-footnote code { overflow-wrap: anywhere; word-break: break-word; }
 .eval-set-search { margin-bottom: 14px; }
 .eval-set-list, .eval-history-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
 .eval-set-item, .eval-history-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #e3e7ef; border-radius: 10px; background: #fff; min-width: 0; }
