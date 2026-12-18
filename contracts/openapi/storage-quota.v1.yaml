@@ -1,0 +1,93 @@
+openapi: 3.0.3
+info:
+  title: Tenant original-source storage quota
+  version: 1.0.0
+  description: |
+    Document owns source-file usage for course and personal libraries. Tenant owns
+    maxStorageMB;1 MB means1048576 bytes. Source files only: embeddings, vectors,
+    manifests, backups and provider storage overhead are outside this accounting.
+    Writes reserve bytes before S3 and commit after durable metadata. Retained or
+    ambiguous writes continue consuming quota. No TTL-based refunds.
+    Feature defaults off; initialize every tenant under paused uploads/cleanup.
+paths:
+  /api/v1/tenants/{tenantId}/storage:
+    get:
+      summary: Read tenant-wide quota (current tenant owner/admin only)
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: tenantId, in: path, required: true, schema: {$ref: '#/components/schemas/TenantId'}}
+        - {name: X-Tenant-Id, in: header, required: true, schema: {$ref: '#/components/schemas/TenantId'}}
+      responses:
+        '200':
+          description: No-store snapshot; selected tenant must match path; authority rechecked after read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [successful, data, error]
+                properties:
+                  successful: {type: boolean, enum: [true]}
+                  error: {nullable: true}
+                  data: {$ref: '#/components/schemas/Usage'}
+        '400': {description: VALIDATION_FAILED (invalid/duplicate selector or unexpected query)}
+        '401': {description: SESSION_INVALID}
+        '403': {description: ACCESS_DENIED or FEATURE_DISABLED}
+        '503': {description: STORAGE_ACCOUNT_NOT_READY / STORAGE_ACCOUNT_UNAVAILABLE / STORAGE_POLICY_UNAVAILABLE}
+  /internal/storage/policy:
+    post:
+      summary: Document service reads authoritative active-tenant byte limit; never accepts a client limit
+      security: [{documentCredential: []}]
+      requestBody: {$ref: '#/components/requestBodies/Selector'}
+      responses:
+        '200':
+          description: code=success; data={tenantId,limitBytes}; no user identity supplied
+        '400': {description: VALIDATION_FAILED}
+        '401': {description: SERVICE_CREDENTIAL_INVALID}
+        '403': {description: TENANT_ACCESS_DENIED (inactive/deleted/missing tenant)}
+        '503': {description: DEPENDENCY_UNAVAILABLE (invalid/missing quota)}
+  /internal/storage/authorize:
+    post:
+      summary: Document service verifies current session and owner/admin membership
+      security: [{documentCredential: [], sessionCookie: []}]
+      requestBody: {$ref: '#/components/requestBodies/Selector'}
+      responses:
+        '200': {description: 'code=success; data={tenantId,actorId,role}'}
+        '400': {description: VALIDATION_FAILED}
+        '401': {description: SESSION_INVALID or SERVICE_CREDENTIAL_INVALID}
+        '403': {description: ACCESS_DENIED}
+        '503': {description: Auth dependency unavailable; never treat service credential errors as logout}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: tokenAdmin}
+    documentCredential: {type: http, scheme: bearer}
+  requestBodies:
+    Selector:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [tenantId]
+            properties:
+              tenantId: {$ref: '#/components/schemas/TenantId'}
+  schemas:
+    TenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
+    Usage:
+      type: object
+      additionalProperties: false
+      required: [tenantId, limitBytes, usedBytes, reservedBytes, allocatedBytes, remainingBytes, fileCount, overQuota, accountingScope, asOf]
+      properties:
+        tenantId: {$ref: '#/components/schemas/TenantId'}
+        limitBytes: {type: integer, format: int64, minimum: 1}
+        usedBytes: {type: integer, format: int64, minimum: 0}
+        reservedBytes: {type: integer, format: int64, minimum: 0}
+        allocatedBytes: {type: integer, format: int64, minimum: 0}
+        remainingBytes: {type: integer, format: int64, minimum: 0}
+        fileCount: {type: integer, format: int64, minimum: 0}
+        overQuota: {type: boolean}
+        accountingScope: {type: string, enum: [original_source_files]}
+        asOf: {type: string, format: date-time}
+    UploadQuotaFailure:
+      description: Existing course/private upload endpoints additionally return409 STORAGE_QUOTA_EXCEEDED;503 STORAGE_POLICY_UNAVAILABLE, STORAGE_ACCOUNT_NOT_READY or STORAGE_ACCOUNT_UNAVAILABLE. Retry with the same Idempotency-Key after a dependency failure.
+      type: object

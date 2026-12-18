@@ -1,0 +1,7 @@
+{
+  "request": { "method": "GET", "path": "/api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/storage", "headers": { "X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa", "Cookie": "tokenAdmin=<session>" } },
+  "success": { "successful": true, "data": { "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa", "limitBytes": 524288000, "usedBytes": 10485760, "reservedBytes": 2097152, "allocatedBytes": 12582912, "remainingBytes": 511705088, "fileCount": 3, "overQuota": false, "accountingScope": "original_source_files", "asOf": "2026-12-15T03:00:00Z" }, "error": null },
+  "quotaExceeded": { "successful": false, "data": null, "error": { "errorCode": "STORAGE_QUOTA_EXCEEDED", "errorMessage": "Tenant đã đạt hạn mức dung lượng", "fieldErrors": {} } },
+  "internalPolicy": { "request": { "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa" }, "response": { "code": "success", "data": { "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa", "limitBytes": 524288000 } } },
+  "internalAuthorization": { "request": { "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa" }, "response": { "code": "success", "data": { "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa", "actorId": "bbbbbbbbbbbbbbbbbbbbbbbb", "role": "tenant_owner" } } }
+}
