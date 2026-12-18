@@ -371,3 +371,21 @@ test("native Mongo migrations, Python review privacy and Java transaction/lease 
     ? ["/d", "/s", "/c", "mvn.cmd -B -ntp -f services/document-service/pom.xml test"]
     : ["-B", "-ntp", "-f", "services/document-service/pom.xml", "test"], root, "java-native");
 });
+
+test("storage policy is Document-only and tenant usage is restricted to owners/admins", async () => {
+  const body = { tenantId: ids.tenant };
+  const service = { Authorization: "Bearer " + docKey };
+  assert.equal((await request(tenantUrl, "/internal/storage/policy", body, owner, { Authorization: "Bearer " + chatKey })).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/storage/policy", { ...body, limitBytes: 1 }, undefined, service)).status, 400);
+  const policy = await request(tenantUrl, "/internal/storage/policy", body, undefined, service);
+  assert.equal(policy.status, 200);
+  assert.ok(Number.isSafeInteger(policy.body.data.limitBytes) && policy.body.data.limitBytes > 0);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, undefined, service)).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, student, service)).status, 403);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, owner, service)).body.data.actorId, ids.owner);
+  const membership = await tenantDb.collection("tenant_memberships").findOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner) });
+  assert.ok(membership);
+  await tenantDb.collection("tenant_memberships").updateOne({ _id: membership._id }, { $set: { status: "revoked" } });
+  try { assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, owner, service)).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne({ _id: membership._id }, { $set: { status: membership.status } }); }
+});
