@@ -18,6 +18,9 @@ export function EvaluationRunPanel({
   selectedSet,
   activeRun,
   loadingRun,
+  runError,
+  runErrorRetryAt,
+  onRetryRun,
   onRunUpdated,
   onStartRun,
   onAdvanceRun,
@@ -31,6 +34,9 @@ export function EvaluationRunPanel({
   selectedSet?: SetView;
   activeRun: RunView | null;
   loadingRun: boolean;
+  runError?: string;
+  runErrorRetryAt?: number;
+  onRetryRun?: () => void;
   onRunUpdated: (run: RunView) => void;
   onStartRun: (setId: string, setRevision: number, idempotencyKey: string) => Promise<RunView>;
   onAdvanceRun: (runId: string, expectedIndex: number) => Promise<RunView>;
@@ -299,6 +305,17 @@ export function EvaluationRunPanel({
         <SectionCard title="Chi tiết lần chạy">
           <p role="status">Đang tải chi tiết lần chạy…</p>
         </SectionCard>
+      ) : runError && !activeRun ? (
+        <SectionCard title="Chi tiết lần chạy">
+          <div className="eval-form-alert" role="alert">
+            <p>{runError}</p>
+            {onRetryRun && (
+              <RetryAction retryAt={runErrorRetryAt} onRetry={async () => { onRetryRun(); }}>
+                Thử lại
+              </RetryAction>
+            )}
+          </div>
+        </SectionCard>
       ) : !activeRun ? (
         <SectionCard title="Kết quả lần chạy">
           <EmptyState
@@ -310,7 +327,7 @@ export function EvaluationRunPanel({
         <>
           <SectionCard
             title={`Lần chạy ${activeRun.id.slice(0, 14)}…`}
-            subtitle={`Trạng thái: ${runStatusLabel(activeRun.status)} · ${activeRun.summary.completed}/${activeRun.summary.total} câu đã xử lý · ${activeRun.summary.technicalErrors} lỗi kỹ thuật`}
+            subtitle={`Bộ: ${activeRun.setName} (rev ${activeRun.setRevision}) · Trạng thái: ${runStatusLabel(activeRun.status)} · ${activeRun.summary.completed}/${activeRun.summary.total} câu đã xử lý · ${activeRun.summary.technicalErrors} lỗi kỹ thuật`}
             action={
               <div className="eval-export-actions">
                 <Button

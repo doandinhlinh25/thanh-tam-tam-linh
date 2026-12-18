@@ -223,7 +223,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
 
   const runDetailQuery = useQuery({
     ...readOptions,
-    enabled: !isStudent && selectedRunId !== null,
+    enabled: !isStudent && selectedRunId !== null && liveRun?.id !== selectedRunId,
     queryKey: evalKey(userId, tenant.id, "run", selectedRunId),
     queryFn: ({ signal }) => evaluationApi.getRun(tenant.id, selectedRunId!, signal),
   });
@@ -302,6 +302,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
     const started = await session.withCsrf(userId, (csrf) =>
       evaluationApi.startRun(tenant.id, setId, setRevision, csrf, idempotencyKey),
     );
+    void queryClient.cancelQueries({ queryKey: evalKey(userId, tenant.id, "run", started.id) });
     setSelectedRunId(started.id);
     setLiveRun(started);
     queryClient.setQueryData(evalKey(userId, tenant.id, "run", started.id), started);
@@ -312,6 +313,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
     const updated = await session.withCsrf(userId, (csrf) =>
       evaluationApi.advanceRun(tenant.id, runId, expectedIndex, csrf),
     );
+    void queryClient.cancelQueries({ queryKey: evalKey(userId, tenant.id, "run", updated.id) });
     queryClient.setQueryData(evalKey(userId, tenant.id, "run", updated.id), updated);
     return updated;
   };
@@ -320,6 +322,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
     const cancelled = await session.withCsrf(userId, (csrf) =>
       evaluationApi.cancelRun(tenant.id, runId, csrf),
     );
+    void queryClient.cancelQueries({ queryKey: evalKey(userId, tenant.id, "run", cancelled.id) });
     queryClient.setQueryData(evalKey(userId, tenant.id, "run", cancelled.id), cancelled);
     return cancelled;
   };
@@ -335,12 +338,32 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
   };
 
   const setsMappedError = setsQuery.isError ? mapEvaluationError(setsQuery.error) : null;
+  const setDetailMappedError = setDetailQuery.isError ? mapEvaluationError(setDetailQuery.error) : null;
   const runsMappedError = runsQuery.isError ? mapEvaluationError(runsQuery.error) : null;
+  const runDetailMappedError = runDetailQuery.isError ? mapEvaluationError(runDetailQuery.error) : null;
+
   useEffect(() => {
-    if (setsMappedError?.expired || runsMappedError?.expired) {
+    if (
+      setsMappedError?.expired ||
+      setDetailMappedError?.expired ||
+      runsMappedError?.expired ||
+      runDetailMappedError?.expired
+    ) {
       handleSessionExpired();
     }
-  }, [setsMappedError?.expired, runsMappedError?.expired, handleSessionExpired]);
+  }, [
+    setsMappedError?.expired,
+    setDetailMappedError?.expired,
+    runsMappedError?.expired,
+    runDetailMappedError?.expired,
+    handleSessionExpired,
+  ]);
+
+  useEffect(() => {
+    if (modalMode === "edit" && setDetailQuery.isError) {
+      setModalMode(null);
+    }
+  }, [modalMode, setDetailQuery.isError]);
 
   const activeRun = liveRun && liveRun.id === selectedRunId ? liveRun : runDetailQuery.data ?? null;
 
@@ -476,8 +499,12 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
                             className="eval-set-select-btn"
                             aria-current={active ? "true" : undefined}
                             onClick={() => {
-                              setSelectedSetId(item.id);
-                              setRunPage(1);
+                              if (selectedSetId !== item.id) {
+                                setSelectedSetId(item.id);
+                                setSelectedRunId(null);
+                                setLiveRun(null);
+                                setRunPage(1);
+                              }
                             }}
                           >
                             <strong>{item.name}</strong>
@@ -536,11 +563,32 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
             />
           </div>
 
+          {setDetailMappedError && (
+            <div className="eval-form-alert" role="alert">
+              <p>Không tải được chi tiết bộ đánh giá: {setDetailMappedError.message}</p>
+              {!setDetailMappedError.expired && !setDetailMappedError.featureDisabled && (
+                <RetryAction
+                  retryAt={setDetailMappedError.retryAt}
+                  onRetry={async () => {
+                    await setDetailQuery.refetch();
+                  }}
+                >
+                  Thử lại
+                </RetryAction>
+              )}
+            </div>
+          )}
+
           <EvaluationRunPanel
             tenantId={tenant.id}
             selectedSet={setDetailQuery.data}
             activeRun={activeRun}
             loadingRun={selectedRunId !== null && !liveRun && runDetailQuery.isPending}
+            runError={runDetailMappedError?.message}
+            runErrorRetryAt={runDetailMappedError?.retryAt}
+            onRetryRun={() => {
+              void runDetailQuery.refetch();
+            }}
             onRunUpdated={(run) => {
               setSelectedRunId(run.id);
               setLiveRun(run);
