@@ -72,6 +72,11 @@ async function verifyProxy(origin, ca) {
   const mutation = await request(origin + "/api/v1/auth/logout?fixture=1", { ca, method: "POST", body, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Content-Type": "application/json" } });
   assert.equal(mutation.status, 200);
   assert.deepEqual(JSON.parse(mutation.body), { path: "/api/v1/auth/logout?fixture=1", method: "POST", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body });
+  const advancePath = `/api/v1/tenants/507f1f77bcf86cd799439011/evaluation-runs/evr-${"b".repeat(64)}/advance`;
+  const advanceBody = JSON.stringify({ expectedIndex: 0 });
+  const advance = await request(origin + advancePath, { ca, method: "POST", body: advanceBody, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "X-Tenant-Id": "507f1f77bcf86cd799439011", "Content-Type": "application/json" } });
+  assert.equal(advance.status, 200);
+  assert.deepEqual(JSON.parse(advance.body), { path: advancePath, method: "POST", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body: advanceBody });
 }
 
 test("Vite same-origin proxy preserves public API paths, Origin, cookies and CSRF", async t => {
