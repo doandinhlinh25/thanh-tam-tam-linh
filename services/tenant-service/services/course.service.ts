@@ -118,7 +118,8 @@ export class CourseService {
           { session }
         );
         return course;
-      }
+      },
+      (course) => ({ action: "course:create", courseId: String(course._id), resourceType: "course", resourceId: String(course._id) })
     );
   }
 
@@ -198,7 +199,8 @@ export class CourseService {
         });
         await course.save({ session });
         return course;
-      }
+      },
+      { action: "course:update", courseId, resourceType: "course", resourceId: courseId }
     );
   }
 
@@ -220,7 +222,8 @@ export class CourseService {
           { session }
         );
         await LecturerAssignment.deleteMany({ tenantId, courseId }, { session });
-      }
+      },
+      { action: "course:delete", courseId, resourceType: "course", resourceId: courseId }
     );
   }
 
@@ -251,7 +254,8 @@ export class CourseService {
           throw new ServiceError("Môn học hoặc giảng viên không hợp lệ!", 404);
         const [assignment] = await LecturerAssignment.create([data], { session });
         return assignment;
-      }
+      },
+      { action: "course:lecturer:assign", courseId: data.courseId, resourceType: "course", resourceId: data.courseId, targetUserId: data.userId }
     );
   }
 
@@ -266,7 +270,8 @@ export class CourseService {
           { session }
         );
         if (!result.deletedCount) throw new ServiceError("Không tìm thấy phân công!", 404);
-      }
+      },
+      { action: "course:lecturer:remove", courseId, resourceType: "course", resourceId: courseId, targetUserId: userId }
     );
   }
 
@@ -305,7 +310,8 @@ export class CourseService {
           { status: "active", enrolledAt: new Date(), completedAt: null },
           { upsert: true, new: true, session }
         );
-      }
+      },
+      { action: "course:student:enroll", courseId: data.courseId, resourceType: "course", resourceId: data.courseId, targetUserId: data.userId }
     );
   }
 
@@ -326,7 +332,8 @@ export class CourseService {
           { new: true, session }
         );
         if (!enrollment) throw new ServiceError("Không tìm thấy ghi danh!", 404);
-      }
+      },
+      { action: "course:student:unenroll", courseId, resourceType: "course", resourceId: courseId, targetUserId: userId }
     );
   }
 

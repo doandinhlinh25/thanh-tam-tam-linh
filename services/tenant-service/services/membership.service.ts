@@ -7,7 +7,7 @@ import { AuthClient } from "../helpers/auth.helper";
 import { createToken, hashToken } from "../helpers/token.helper";
 import { sendMail } from "../helpers/mail.helper";
 import { ServiceError } from "../helpers/error.helper";
-import { withTenant } from "../helpers/tenant.helper";
+import { withTenant, recordActivity } from "../helpers/tenant.helper";
 
 export class MembershipService {
   static async resendInvitation(tenantId: string, invitationId: string, actorId: string) {
@@ -28,7 +28,8 @@ export class MembershipService {
         if (!this.canManageRole(actor!.role, invitation.role))
           throw new ServiceError("Không đủ quyền gửi lại lời mời!", 403);
         return { email: invitation.email, role: invitation.role };
-      }
+      },
+      { action: "invitation:resend:requested", resourceType: "invitation", resourceId: invitationId }
     );
     return this.createInvitation({
       tenantId,
@@ -91,7 +92,8 @@ export class MembershipService {
           },
           { new: true, upsert: true, session }
         );
-      }
+      },
+      (member) => ({ action: "member:add", resourceType: "member", resourceId: String(member!._id), targetUserId: data.userId })
     );
   }
 
@@ -166,7 +168,8 @@ export class MembershipService {
         member.role = role;
         await member.save({ session });
         return member;
-      }
+      },
+      (member) => ({ action: "member:role:update", resourceType: "member", resourceId: memberId, targetUserId: String(member.userId) })
     );
   }
 
@@ -208,7 +211,8 @@ export class MembershipService {
           { status: "dropped" },
           { session }
         );
-      }
+      },
+      { action: "member:revoke", resourceType: "member", resourceId: memberId }
     );
   }
 
@@ -266,7 +270,8 @@ export class MembershipService {
           { session }
         );
         return record;
-      }
+      },
+      (invitation) => ({ action: "invitation:create", resourceType: "invitation", resourceId: String(invitation._id) })
     );
     try {
       const account = await AuthClient.provisionAccount(data.email);
@@ -377,6 +382,7 @@ export class MembershipService {
         },
         { upsert: true, session }
       );
+      await recordActivity(String(tenant._id), userId, { action: "invitation:accept", resourceType: "invitation", resourceId: String(invitation._id), targetUserId: userId }, session);
       return {
         message: "Chấp nhận lời mời thành công!",
         tenantId: tenant._id,
@@ -404,7 +410,8 @@ export class MembershipService {
           throw new ServiceError("Không đủ quyền thu hồi lời mời này!", 403);
         invitation.status = "revoked";
         await invitation.save({ session });
-      }
+      },
+      { action: "invitation:revoke", resourceType: "invitation", resourceId: invitationId }
     );
   }
 }
