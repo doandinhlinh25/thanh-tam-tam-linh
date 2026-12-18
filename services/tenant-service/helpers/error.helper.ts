@@ -5,7 +5,8 @@ export class ServiceError extends Error {
   constructor(
     message: string,
     public status = 400,
-    public reasonCode?: string
+    public reasonCode?: string,
+    public quota?: { limit: number; used: number; resetAt?: string }
   ) {
     super(message);
   }
@@ -15,12 +16,17 @@ export class ServiceError extends Error {
 export const errorResponse = (res: Response, error: unknown) => {
   const details = error as { code?: number; name?: string; type?: string };
   if (error instanceof ServiceError) {
+    if (error.status === 429 && error.quota?.resetAt) {
+      res.set("Retry-After", String(Math.max(1, Math.ceil((Date.parse(error.quota.resetAt) - Date.now()) / 1000))));
+    }
     res
       .status(error.status)
       .json({
         code: "error",
         message: error.message,
-        ...(error.reasonCode ? { reasonCode: error.reasonCode } : {})
+        ...(error.reasonCode ? { reasonCode: error.reasonCode } : {}),
+        ...(error.quota ? { limit: error.quota.limit, used: error.quota.used,
+          ...(error.quota.resetAt ? { resetAt: error.quota.resetAt } : {}) } : {})
       });
     return;
   }

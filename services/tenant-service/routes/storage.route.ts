@@ -5,6 +5,7 @@ import Membership from "../models/tenant-membership.model";
 import { verifyService } from "../middlewares/security.middleware";
 import { AuthClient } from "../helpers/auth.helper";
 import { ServiceError, errorResponse } from "../helpers/error.helper";
+import { effectiveQuota } from "../configs/quota-policy.config";
 
 const router = Router();
 const selector = Joi.object({ tenantId: Joi.string().pattern(/^[a-f0-9]{24}$/).required() }).required();
@@ -16,8 +17,8 @@ router.post("/internal/storage/policy", verifyService("DOCUMENT_SERVICE_TOKEN"),
     if (error) throw new ServiceError("Tenant không hợp lệ!", 400, "VALIDATION_FAILED");
     const tenant = await Tenant.findOne({ _id: value.tenantId, deleted: false, status: "active" }).lean();
     if (!tenant) throw new ServiceError("Tenant không khả dụng!", 403, "TENANT_ACCESS_DENIED");
-    const maxStorageMB = tenant.quota?.maxStorageMB;
-    if (!Number.isSafeInteger(maxStorageMB) || maxStorageMB < 1 || !Number.isSafeInteger(maxStorageMB * 1048576))
+    const maxStorageMB = effectiveQuota(tenant).maxStorageMB;
+    if (!Number.isSafeInteger(maxStorageMB) || maxStorageMB < 0 || !Number.isSafeInteger(maxStorageMB * 1048576))
       throw new ServiceError("Hạn mức chưa hợp lệ!", 503, "DEPENDENCY_UNAVAILABLE");
     res.set("Cache-Control", "no-store").json({ code: "success", data: { tenantId: value.tenantId, limitBytes: maxStorageMB * 1048576 } });
   } catch (error) { errorResponse(res, error); }

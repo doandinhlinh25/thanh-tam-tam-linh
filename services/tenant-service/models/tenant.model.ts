@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from "mongoose";
+import { planQuota, TenantQuota } from "../configs/quota-policy.config";
 
 export interface ITenant extends Document {
   revision: number;
@@ -14,7 +15,10 @@ export interface ITenant extends Document {
     maxStorageMB: number;
     maxCourses: number;
     maxDailyChats: number;
+    maxDailyChatsPerUser: number;
   };
+  quotaPolicyVersion?: number;
+  quotaOverrides?: Partial<TenantQuota>;
   createdBy?: mongoose.Types.ObjectId;
   search?: string;
   deleted: boolean;
@@ -64,21 +68,35 @@ const tenantSchema = new Schema<ITenant>(
     quota: {
       maxUsers: {
         type: Number,
-        default: 50
+        default: function(this: ITenant) { return planQuota(this.plan).maxUsers; },
+        min: 0
       },
       maxStorageMB: {
         type: Number,
-        default: 500
+        default: function(this: ITenant) { return planQuota(this.plan).maxStorageMB; },
+        min: 0
       },
       maxCourses: {
         type: Number,
-        default: 10
+        default: function(this: ITenant) { return planQuota(this.plan).maxCourses; },
+        min: 0
       },
       maxDailyChats: {
         type: Number,
-        default: 100
+        default: function(this: ITenant) { return planQuota(this.plan).maxDailyChats; },
+        min: 0
+      },
+      maxDailyChatsPerUser: {
+        type: Number,
+        default: function(this: ITenant) { return planQuota(this.plan).maxDailyChatsPerUser; },
+        min: 0
       }
     },
+    quotaPolicyVersion: { type: Number, enum: [1] },
+    quotaOverrides: { type: new Schema({
+      maxUsers: Number, maxCourses: Number, maxStorageMB: Number,
+      maxDailyChats: Number, maxDailyChatsPerUser: Number
+    }, { _id: false }), default: undefined },
     createdBy: {
       type: Schema.Types.ObjectId,
       default: null
