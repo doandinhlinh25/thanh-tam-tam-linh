@@ -92,6 +92,89 @@ class RedisIngestionQueueImplTest {
         }
     }
 
+    @Test
+    void durableCandidateUsesDedicatedNonReconnectingConnectionOnAofRedis() {
+        String portValue = System.getenv(REDIS_PORT_ENV);
+        assumeTrue(portValue != null && !portValue.isBlank(), "isolated Redis port not configured");
+        var configuration = new org.springframework.data.redis.connection.RedisStandaloneConfiguration(LOCALHOST,
+                Integer.parseInt(portValue));
+        var options = io.lettuce.core.ClientOptions.builder().autoReconnect(false).build();
+        var client = org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration.builder()
+                .clientOptions(options).build();
+        var factory = new LettuceConnectionFactory(configuration, client);
+        factory.setShareNativeConnection(false);
+        factory.afterPropertiesSet();
+        try {
+            StringRedisTemplate redis = new StringRedisTemplate(factory);
+            redis.afterPropertiesSet();
+            Documents record = document(UUID.randomUUID().toString());
+            long before = redis.opsForStream().size(DocumentContract.INGEST_STREAM);
+            RedisIngestionQueueImpl queue = new RedisIngestionQueueImpl(redis, new ObjectMapper());
+            assertEquals(true, queue.enqueueDurably(record, 3000));
+            assertEquals(before + 1, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
+            assertEquals(false, queue.enqueueDurably(record, 3000));
+            assertEquals(before + 1, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
+        } finally { factory.destroy(); }
+    }
+
+    @Test
+    void durableCandidateRejectsSharedConnectionBeforePublishing() {
+        String portValue = System.getenv(REDIS_PORT_ENV);
+        assumeTrue(portValue != null && !portValue.isBlank(), "isolated Redis port not configured");
+        LettuceConnectionFactory factory = new LettuceConnectionFactory(LOCALHOST, Integer.parseInt(portValue));
+        factory.afterPropertiesSet();
+        try {
+            StringRedisTemplate redis = new StringRedisTemplate(factory);
+            redis.afterPropertiesSet();
+            Documents record = document(UUID.randomUUID().toString());
+            RedisIngestionQueueImpl queue = new RedisIngestionQueueImpl(redis, new ObjectMapper());
+            assertThrows(IllegalStateException.class, () -> queue.enqueueDurably(record, 3000));
+            assertEquals(Boolean.FALSE, redis.hasKey(DEDUP_PREFIX + IngestionJobIds.forDocument(record)));
+        } finally { factory.destroy(); }
+    }
+
+    @Test
+    void durableCandidateRejectsAutoReconnectBeforePublishing() {
+        String portValue = System.getenv(REDIS_PORT_ENV);
+        assumeTrue(portValue != null && !portValue.isBlank(), "isolated Redis port not configured");
+        LettuceConnectionFactory factory = new LettuceConnectionFactory(LOCALHOST, Integer.parseInt(portValue));
+        factory.setShareNativeConnection(false);
+        factory.afterPropertiesSet();
+        try {
+            StringRedisTemplate redis = new StringRedisTemplate(factory);
+            redis.afterPropertiesSet();
+            Documents record = document(UUID.randomUUID().toString());
+            RedisIngestionQueueImpl queue = new RedisIngestionQueueImpl(redis, new ObjectMapper());
+            assertThrows(IllegalStateException.class, () -> queue.enqueueDurably(record, 3000));
+            assertEquals(Boolean.FALSE, redis.hasKey(DEDUP_PREFIX + IngestionJobIds.forDocument(record)));
+        } finally { factory.destroy(); }
+    }
+
+    @Test
+    void missingAofFailsAfterWriteWithoutClaimingConfirmation() {
+        String portValue = System.getenv("D03_REDIS_NO_AOF_PORT");
+        assumeTrue(portValue != null && !portValue.isBlank(), "isolated Redis without AOF not configured");
+        var configuration = new org.springframework.data.redis.connection.RedisStandaloneConfiguration(LOCALHOST,
+                Integer.parseInt(portValue));
+        var options = io.lettuce.core.ClientOptions.builder().autoReconnect(false).build();
+        var client = org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration.builder()
+                .clientOptions(options).build();
+        var factory = new LettuceConnectionFactory(configuration, client);
+        factory.setShareNativeConnection(false);
+        factory.afterPropertiesSet();
+        try {
+            StringRedisTemplate redis = new StringRedisTemplate(factory);
+            redis.afterPropertiesSet();
+            Documents record = document(UUID.randomUUID().toString());
+            long before = redis.opsForStream().size(DocumentContract.INGEST_STREAM);
+            RedisIngestionQueueImpl queue = new RedisIngestionQueueImpl(redis, new ObjectMapper());
+            assertThrows(RuntimeException.class, () -> queue.enqueueDurably(record, 1000));
+            assertEquals(before + 1, redis.opsForStream().size(DocumentContract.INGEST_STREAM));
+            assertEquals(Boolean.TRUE, redis.hasKey(DEDUP_PREFIX + IngestionJobIds.forDocument(record)));
+            assertEquals(false, queue.enqueueDurably(record, 1000));
+        } finally { factory.destroy(); }
+    }
+
     private Documents document() {
         return document(DOCUMENT_ID);
     }

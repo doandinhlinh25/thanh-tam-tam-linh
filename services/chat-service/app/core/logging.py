@@ -1,4 +1,5 @@
 """Structured logger configuration."""
+
 import logging
 import sys
 

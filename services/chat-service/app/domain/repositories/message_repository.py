@@ -1,4 +1,5 @@
 """Message repository interface."""
+
 from abc import ABC, abstractmethod
 
 from app.domain.entities.message import Message
@@ -6,7 +7,9 @@ from app.domain.entities.message import Message
 
 class IMessageRepository(ABC):
     @abstractmethod
-    async def get_by_id(self, message_id: str, tenant_id: str, owner_user_id: str) -> Message | None:
+    async def get_by_id(
+        self, message_id: str, tenant_id: str, owner_user_id: str
+    ) -> Message | None:
         """Fetch message by ID."""
 
     @abstractmethod
@@ -25,5 +28,7 @@ class IMessageRepository(ABC):
         """Persist message with serialized citations and status/refusal metadata."""
 
     @abstractmethod
-    async def delete_by_conversation(self, conversation_id: str, tenant_id: str, owner_user_id: str) -> int:
+    async def delete_by_conversation(
+        self, conversation_id: str, tenant_id: str, owner_user_id: str
+    ) -> int:
         """Delete all messages associated with a conversation."""

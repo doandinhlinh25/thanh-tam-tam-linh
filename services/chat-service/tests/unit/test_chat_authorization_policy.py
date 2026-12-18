@@ -26,6 +26,41 @@ def test_valid_authorization_settings_are_accepted() -> None:
     valid_settings().validate_chat_authorization()
 
 
+def test_optional_idempotency_key_ring_can_be_disabled():
+    settings = valid_settings(CHAT_IDEMPOTENCY_HMAC_KEY_RING="")
+
+    assert settings.idempotency_key_ring() == {}
+    settings.validate_chat_authorization()
+
+
+@pytest.mark.parametrize(
+    "key_ring",
+    [
+        "not-json",
+        "[]",
+        "{}",
+        '{"v1":"short"}',
+        '{"v1":null}',
+        '{"":' + '"' + "x" * 32 + '"}',
+    ],
+)
+def test_invalid_idempotency_key_rings_fail_closed(key_ring: str):
+    settings = valid_settings(CHAT_IDEMPOTENCY_HMAC_KEY_RING=key_ring)
+
+    with pytest.raises(ValueError):
+        settings.idempotency_key_ring()
+
+
+def test_configured_idempotency_key_version_must_exist_in_ring():
+    settings = valid_settings(
+        CHAT_IDEMPOTENCY_HMAC_KEY_RING='{"v1":"' + "x" * 32 + '"}',
+        CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION="v2",
+    )
+
+    with pytest.raises(ValueError, match="must exist in the key ring"):
+        settings.validate_chat_authorization()
+
+
 @pytest.mark.parametrize(
     "changes",
     [

@@ -8,6 +8,18 @@ local schema = {
         type = "record",
         fields = {
           {
+            upload_lookup = {
+              type = "boolean",
+              default = false,
+            },
+          },
+          {
+            tenant_url = {
+              type = "string",
+              default = "http://tenant-service:8080/internal/authorization/gateway-document-upload",
+            },
+          },
+          {
             opa_url = {
               type = "string",
               required = true,

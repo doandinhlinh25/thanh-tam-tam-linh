@@ -144,7 +144,9 @@ def test_non_integer_or_negative_limit_disables_enforcement(bad):
 
 def test_settings_limit_defaults_off_and_rejects_negative():
     assert Settings().CHAT_TENANT_DAILY_REQUEST_LIMIT == 0
-    assert Settings(chat_tenant_daily_request_limit=5).CHAT_TENANT_DAILY_REQUEST_LIMIT == 5
+    assert (
+        Settings(chat_tenant_daily_request_limit=5).CHAT_TENANT_DAILY_REQUEST_LIMIT == 5
+    )
     with pytest.raises(ValueError):
         Settings(chat_tenant_daily_request_limit=-1)
 

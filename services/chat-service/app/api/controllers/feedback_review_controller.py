@@ -1,18 +1,29 @@
 """Read-only course feedback administration with explicit sharing consent."""
+
 import hmac
 import re
 from datetime import datetime
 from typing import Literal
+
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.exceptions import (
+    AppBaseException,
+    ForbiddenException,
+    NotFoundException,
+    UnauthorizedException,
+    ValidationException,
+)
 from app.dependencies import get_uow
-from app.core.exceptions import AppBaseException, ForbiddenException, NotFoundException, ValidationException, UnauthorizedException
 from app.services.feedback_review_service import FeedbackReviewService, reporting_scope
+
 
 class OperationsRoute(APIRoute):
     """Apply the new operations error/cache contract without changing existing Chat APIs."""
+
     def get_route_handler(self):
         handler = super().get_route_handler()
 
@@ -20,12 +31,21 @@ class OperationsRoute(APIRoute):
             try:
                 response = await handler(request)
             except AppBaseException as error:
-                error.error_code = {"FORBIDDEN": "ACCESS_DENIED", "NOT_FOUND": "RESOURCE_NOT_FOUND",
-                                    "VALIDATION_ERROR": "VALIDATION_FAILED"}.get(error.error_code, error.error_code)
-                response = await request.app.exception_handlers[AppBaseException](request, error)
+                error.error_code = {
+                    "FORBIDDEN": "ACCESS_DENIED",
+                    "NOT_FOUND": "RESOURCE_NOT_FOUND",
+                    "VALIDATION_ERROR": "VALIDATION_FAILED",
+                }.get(error.error_code, error.error_code)
+                response = await request.app.exception_handlers[AppBaseException](
+                    request, error
+                )
             except RequestValidationError:
                 response = await request.app.exception_handlers[AppBaseException](
-                    request, operations_error(ValidationException, "Request không hợp lệ", "VALIDATION_FAILED"))
+                    request,
+                    operations_error(
+                        ValidationException, "Request không hợp lệ", "VALIDATION_FAILED"
+                    ),
+                )
             response.headers["Cache-Control"] = "no-store"
             return response
 
@@ -77,6 +97,7 @@ class FeedbackReviewSummary(BaseModel):
     positive: int
     negative: int
     positiveRate: float | None
+    needsReview: int = 0
     scopeFingerprint: str
     asOf: datetime
 
@@ -109,21 +130,45 @@ uow_dependency = Depends(get_uow)
 
 def enabled(request):
     if not request.app.state.settings.FEEDBACK_REVIEW_ENABLED:
-        raise operations_error(ForbiddenException, "Feedback review is disabled", "FEATURE_DISABLED")
+        raise operations_error(
+            ForbiddenException, "Feedback review is disabled", "FEATURE_DISABLED"
+        )
 
 
-@router.get("/api/v1/tenants/{tenant_id}/feedback", response_model=FeedbackReviewEnvelope)
-@router.get("/api/v1/tenants/{tenant_id}/feedback-summary", response_model=FeedbackReviewSummaryEnvelope)
-async def list_feedback(tenant_id: str, request: Request, q: str = Query("", max_length=100),
+@router.get(
+    "/api/v1/tenants/{tenant_id}/feedback", response_model=FeedbackReviewEnvelope
+)
+@router.get(
+    "/api/v1/tenants/{tenant_id}/feedback-summary",
+    response_model=FeedbackReviewSummaryEnvelope,
+)
+async def list_feedback(
+    tenant_id: str,
+    request: Request,
+    q: str = Query("", max_length=100),
     student: str = Query("", max_length=100),
-    rating: Literal["positive", "negative"] | None = None, courseId: str | None = None,
-    start: datetime | None = Query(None, alias="from"), end: datetime | None = Query(None, alias="to"),
-    page: int = Query(1, ge=1, le=10000), pageSize: int = Query(20, ge=1, le=100), uow=uow_dependency):
+    rating: Literal["positive", "negative"] | None = None,
+    courseId: str | None = None,
+    start: datetime | None = Query(None, alias="from"),  # noqa: B008 - FastAPI query parameters
+    end: datetime | None = Query(None, alias="to"),  # noqa: B008 - FastAPI query parameters
+    page: int = Query(1, ge=1, le=10000),
+    pageSize: int = Query(20, ge=1, le=100),
+    uow=uow_dependency,
+):
     enabled(request)
     scope = await reporting_scope(request, tenant_id, courseId)
     summary_only = request.url.path.endswith("feedback-summary")
-    data = await FeedbackReviewService(uow.database).read(scope, q=q, student=student, rating=rating, start=start, end=end,
-        page=page, page_size=pageSize, include_items=not summary_only)
+    data = await FeedbackReviewService(uow.database).read(
+        scope,
+        q=q,
+        student=student,
+        rating=rating,
+        start=start,
+        end=end,
+        page=page,
+        page_size=pageSize,
+        include_items=not summary_only,
+    )
     latest = await reporting_scope(request, tenant_id, courseId)
     if latest["scopeFingerprint"] != scope["scopeFingerprint"]:
         raise ForbiddenException("Reporting scope changed")
@@ -132,11 +177,18 @@ async def list_feedback(tenant_id: str, request: Request, q: str = Query("", max
     return {"successful": True, "data": data, "error": None}
 
 
-@router.get("/api/v1/tenants/{tenant_id}/feedback/{feedback_id}", response_model=FeedbackReviewDetailEnvelope)
-async def feedback_detail(tenant_id: str, feedback_id: str, request: Request, uow=uow_dependency):
+@router.get(
+    "/api/v1/tenants/{tenant_id}/feedback/{feedback_id}",
+    response_model=FeedbackReviewDetailEnvelope,
+)
+async def feedback_detail(
+    tenant_id: str, feedback_id: str, request: Request, uow=uow_dependency
+):
     enabled(request)
     scope = await reporting_scope(request, tenant_id)
-    data = await FeedbackReviewService(uow.database).read(scope, feedback_id=feedback_id)
+    data = await FeedbackReviewService(uow.database).read(
+        scope, feedback_id=feedback_id
+    )
     if not data["items"]:
         raise NotFoundException("Feedback not found")
     latest = await reporting_scope(request, tenant_id)
@@ -155,18 +207,35 @@ class SummaryRequest(BaseModel):
 
 
 @router.post("/internal/reporting/summary")
-async def feedback_summary(payload: SummaryRequest, request: Request, uow=uow_dependency):
+async def feedback_summary(
+    payload: SummaryRequest, request: Request, uow=uow_dependency
+):
     enabled(request)
     key = request.app.state.settings.CHAT_REPORTING_TOKEN.get_secret_value()
-    if len(key) < 32 or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + key):
-        raise operations_error(UnauthorizedException, "Reporting service credential invalid", "SERVICE_CREDENTIAL_INVALID")
+    if len(key) < 32 or not hmac.compare_digest(
+        request.headers.get("authorization", ""), "Bearer " + key
+    ):
+        raise operations_error(
+            UnauthorizedException,
+            "Reporting service credential invalid",
+            "SERVICE_CREDENTIAL_INVALID",
+        )
     reference = request.headers.get("x-actor-delegation", "")
     if not re.fullmatch(r"ad1_[A-Za-z0-9_-]{43}", reference):
         raise ValidationException("Management actor required")
-    scope = await reporting_scope(request, payload.tenantId, payload.courseId, reference)
-    data = await FeedbackReviewService(uow.database).read(scope, start=payload.start, end=payload.end,
-        page_size=payload.recentLimit, include_items=False)
-    latest = await reporting_scope(request, payload.tenantId, payload.courseId, reference)
+    scope = await reporting_scope(
+        request, payload.tenantId, payload.courseId, reference
+    )
+    data = await FeedbackReviewService(uow.database).read(
+        scope,
+        start=payload.start,
+        end=payload.end,
+        page_size=payload.recentLimit,
+        include_items=False,
+    )
+    latest = await reporting_scope(
+        request, payload.tenantId, payload.courseId, reference
+    )
     if latest["scopeFingerprint"] != scope["scopeFingerprint"]:
         raise ForbiddenException("Reporting scope changed")
     data.pop("items", None)

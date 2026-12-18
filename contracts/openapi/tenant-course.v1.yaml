@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: |
     Authenticated read boundary owned by Tenant. PR 2A provides direct service
-    handlers; Kong publication and browser integration require PR 2B.
+    handlers; configured Kong HTTPS publication and real-service fixture are covered by PR 2B.
+    Browser and production deployment remain separate gates.
     Identity comes from live Auth session introspection, never selector headers.
     Each request checks Auth again and reads a fresh Tenant snapshot before reply.
     No atomic transaction spans Auth and Tenant; revocation after the final check
@@ -474,4 +475,4 @@ x-direct-service-methods:
   errorCode: METHOD_NOT_ALLOWED
   allow: GET, HEAD, OPTIONS
   schema: {$ref: '#/components/schemas/Failure'}
-x-gateway-publication: pending-pr-2b
+x-gateway-publication: configured-pr-2b
