@@ -1,6 +1,6 @@
 # Faithfulness Variant A — chấm lại bằng nhãn đề xuất ngày 2026-12-16
 
-**Trạng thái:** nhãn do AI đề xuất (một lượt chấm). Tam (Người 4) đã xác nhận bốn ca biên q-007, q-008, q-017, q-019 ngày 2026-12-16 (xem bên dưới). Nhãn vẫn chưa được người chấm độc lập hiệu chuẩn, nên không dùng số liệu này như kết quả benchmark đã nghiệm thu.
+**Trạng thái:** nhãn do AI đề xuất (một lượt chấm). Tam (Người 4) đã xác nhận bốn ca biên q-007, q-008, q-017, q-019 ngày 2026-12-16 (xem bên dưới). Nhãn vẫn chưa được người chấm độc lập hiệu chuẩn, nên không dùng số liệu này như kết quả benchmark đã nghiệm thu. Ngày 2026-12-18 một người chấm độc lập đã chấm lại và khớp 55/56 claim (kappa 0,79), xem [so sánh](../../2026-12-18/faithfulness-independent-review/README.md).
 
 ## Nguồn
 
