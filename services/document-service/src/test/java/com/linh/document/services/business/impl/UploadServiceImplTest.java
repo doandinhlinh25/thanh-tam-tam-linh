@@ -3,9 +3,13 @@ package com.linh.document.services.business.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -82,6 +86,34 @@ class UploadServiceImplTest {
         assertEquals(DocumentContract.QUEUED, result.status());
         verify(objectStore).put(saved.getValue().storageKey(), PDF_BYTES);
         verify(publisher).publish(any(Documents.class), eq(60000L));
+    }
+
+    @Test void rejectsQuotaBeforeWritingAndRetainsReservationUntilCleanupConfirmation() {
+        var quota = mock(com.linh.document.services.storage.StorageQuotaService.class);
+        ((UploadServiceImpl) service).setStorageQuota(quota);
+        doThrow(new DocumentException(org.springframework.http.HttpStatus.CONFLICT, "STORAGE_QUOTA_EXCEEDED", "full"))
+                .when(quota).reserve(eq(TENANT_ID), eq("course"), anyString(), eq((long) PDF_BYTES.length));
+        assertThrows(DocumentException.class, () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, new AuthorizedUploader(TENANT_ID, USER_ID)));
+        verifyNoInteractions(objectStore);
+        reset(quota);
+        when(quota.enabled()).thenReturn(true);
+        doThrow(new IllegalStateException("uncertain S3 write")).when(objectStore).put(anyString(), any());
+        doThrow(new IllegalStateException("cleanup failed")).when(objectStore).remove(anyString());
+        assertThrows(IllegalStateException.class, () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, new AuthorizedUploader(TENANT_ID, USER_ID)));
+        verify(quota, never()).release(anyString(), anyString(), anyString());
+        reset(objectStore);
+        doThrow(new IllegalStateException("S3 failed")).when(objectStore).put(anyString(), any());
+        assertThrows(IllegalStateException.class, () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, new AuthorizedUploader(TENANT_ID, USER_ID)));
+        verify(quota).release(eq(TENANT_ID), eq("course"), anyString());
+    }
+    @Test void quotaEnabledDoesNotRefundOrRemoveObjectsAfterAnAmbiguousInsert() {
+        var quota = mock(com.linh.document.services.storage.StorageQuotaService.class);
+        when(quota.enabled()).thenReturn(true);
+        ((UploadServiceImpl) service).setStorageQuota(quota);
+        when(repository.createIfAbsent(any(Documents.class))).thenThrow(new IllegalStateException("unknown insert outcome"));
+        assertThrows(IllegalStateException.class, () -> service.upload(COURSE_ID, KEY, FILE_NAME, PDF_BYTES, new AuthorizedUploader(TENANT_ID, USER_ID)));
+        verify(objectStore, never()).remove(anyString());
+        verify(quota, never()).release(anyString(), anyString(), anyString());
     }
 
     @Test

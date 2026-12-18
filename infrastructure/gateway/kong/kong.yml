@@ -2,6 +2,20 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: document-storage-quota
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 15000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-storage-usage
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/storage$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: notification-inbox-service
     host: notification-service
     port: 8080
