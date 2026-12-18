@@ -1,6 +1,6 @@
 # Người 3 — Document, Retrieval & Fine-tuning Lead
 
-**Trạng thái:** Chưa có Document Service, worker, dữ liệu huấn luyện hoặc Python inference.<br>
+**Cập nhật 18/12/2026** — Document đã có upload, extraction và chunking trên main tại b9139ef. Embedding và index tại b060997 còn cần tích hợp. Dùng [mục lục Linh](../../prompts/ai01/linh/README.md) để chọn việc còn lại. Lịch bên dưới là kế hoạch ban đầu.<br>
 **Nguồn:** Sổ tay AI-01, mục 5.3–5.4, 6–7, 9.3, 10 và 14.<br>
 **Phạm vi mã nguồn dự kiến:** `services/document-service/`, `services/document-worker/`, `ai/datasets/`, `ai/training/`, `ai/inference/`, `ai/reports/` và contract giao tiếp liên quan. Chỉ tạo các thư mục này khi có mã/dữ liệu phù hợp.
 
