@@ -346,4 +346,153 @@ describe("LiveEvaluationPage", () => {
     await user.click(screen.getByRole("button", { name: /Tiếp tục chạy/i }));
     expect((await screen.findAllByText(/85\.5%/)).length).toBeGreaterThanOrEqual(2);
   });
+
+  it("advances a newly started Run 2 to completion even while Run 1 is already displayed (Finding #1 regression)", async () => {
+    vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
+    vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
+    const base = makeAuthTenantsCourses("tenant_admin");
+
+    const run1Id = EVAL_RUN_ID;
+    const run2Id = `evr-${"c".repeat(64)}`;
+    const run1Completed = makeCompletedRunView({ id: run1Id });
+    const run2Queued = makeRunView({ id: run2Id });
+    const run2Step1 = makeRunView({
+      id: run2Id,
+      status: "queued",
+      nextIndex: 1,
+      progress: 50,
+      summary: { ...run2Queued.summary, completed: 1 },
+      cases: [run1Completed.cases[0], run2Queued.cases[1]],
+    });
+    const run2Completed = makeCompletedRunView({ id: run2Id });
+    const run2Advanced: number[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me")) return json(base.me);
+      if (url.endsWith("/api/v1/auth/csrf")) return json(base.csrf);
+      if (url.includes("/api/v1/tenants?")) return json(base.tenants);
+      if (url.includes(`/api/v1/tenants/${EVAL_TENANT_ID}/courses`)) return json(base.courses);
+      if (url.includes("/evaluation-sets?")) return json({ successful: true, error: null, data: makeSetPage() });
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}`)) return json({ successful: true, error: null, data: makeSetView() });
+      if (url.includes("/evaluation-runs?")) return json({ successful: true, error: null, data: makeRunPage([run1Completed]) });
+      if (url.endsWith(`/evaluation-runs/${run1Id}`)) return json({ successful: true, error: null, data: run1Completed });
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}/runs`) && method === "POST") {
+        return json({ successful: true, error: null, data: run2Queued }, 202);
+      }
+      if (url.endsWith(`/evaluation-runs/${run2Id}/advance`) && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        run2Advanced.push(body.expectedIndex);
+        return json({ successful: true, error: null, data: body.expectedIndex === 0 ? run2Step1 : run2Completed });
+      }
+      return json({ successful: true, error: null, data: run2Completed });
+    });
+
+    const { user } = renderApp(<App />, "/admin/evaluation");
+    await user.selectOptions(await screen.findByLabelText("Tổ chức"), EVAL_TENANT_ID);
+
+    // Open Run 1 first so activeRun is non-null ("evr-bbb...")
+    await user.click(await screen.findByRole("button", { name: /Xem chi tiết/i }));
+    await screen.findByText(new RegExp(`Lần chạy ${run1Id.slice(0, 14)}`));
+
+    // Start Run 2 while Run 1 is displayed — must advance both [0, 1] to completion
+    await user.click(screen.getByRole("button", { name: /Chạy đánh giá/i }));
+    await waitFor(() => {
+      expect(run2Advanced).toEqual([0, 1]);
+    });
+    expect(await screen.findByText(new RegExp(`Lần chạy ${run2Id.slice(0, 14)}`))).toBeInTheDocument();
+  });
+
+  it("pauses auto-advance cleanly mid-loop and creates a set with optional expectedSources", async () => {
+    vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
+    vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
+    const base = makeAuthTenantsCourses("tenant_admin");
+
+    const queuedRun = makeRunView();
+    const step1Run = makeRunView({
+      status: "queued",
+      nextIndex: 1,
+      progress: 50,
+      summary: { ...queuedRun.summary, completed: 1 },
+      cases: [makeCompletedRunView().cases[0], queuedRun.cases[1]],
+    });
+    const completedRun = makeCompletedRunView();
+    let resolveStep0: ((res: Response) => void) | null = null;
+    const advanceIndexes: number[] = [];
+    let createdPayload: unknown = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me")) return json(base.me);
+      if (url.endsWith("/api/v1/auth/csrf")) return json(base.csrf);
+      if (url.includes("/api/v1/tenants?")) return json(base.tenants);
+      if (url.includes(`/api/v1/tenants/${EVAL_TENANT_ID}/courses`)) return json(base.courses);
+      if (url.includes("/evaluation-sets?")) return json({ successful: true, error: null, data: makeSetPage() });
+      if (url.endsWith("/evaluation-sets") && method === "POST") {
+        createdPayload = JSON.parse(String(init?.body));
+        const body = createdPayload as { name: string; courseId: string; questions: unknown[] };
+        return json({ successful: true, error: null, data: makeSetView({ name: body.name, questionCount: body.questions.length }) }, 201);
+      }
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}`)) return json({ successful: true, error: null, data: makeSetView() });
+      if (url.includes("/evaluation-runs?")) return json({ successful: true, error: null, data: makeRunPage([]) });
+      if (url.endsWith(`/evaluation-sets/${EVAL_SET_ID}/runs`) && method === "POST") {
+        return json({ successful: true, error: null, data: queuedRun }, 202);
+      }
+      if (url.endsWith(`/evaluation-runs/${EVAL_RUN_ID}/advance`) && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        advanceIndexes.push(body.expectedIndex);
+        if (body.expectedIndex === 0) {
+          return new Promise<Response>((resolve) => {
+            resolveStep0 = resolve;
+          });
+        }
+        return json({ successful: true, error: null, data: completedRun });
+      }
+      return json({ successful: true, error: null, data: completedRun });
+    });
+
+    const { user } = renderApp(<App />, "/admin/evaluation");
+    await user.selectOptions(await screen.findByLabelText("Tổ chức"), EVAL_TENANT_ID);
+
+    // 1. Create Set via modal including optional expectedSources
+    await user.click(await screen.findByRole("button", { name: /Tạo bộ đánh giá/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Tên bộ đánh giá/i), "Bộ mới có nguồn");
+    await user.type(within(dialog).getByLabelText(/Nội dung câu hỏi/i), "Định nghĩa giới hạn?");
+    await user.type(within(dialog).getByLabelText(/Đáp án tham chiếu/i), "Giới hạn dãy số hội tụ.");
+    await user.click(within(dialog).getByRole("button", { name: /Thêm nguồn kỳ vọng/i }));
+    await user.type(within(dialog).getByLabelText(/Câu hỏi #1 mã tài liệu #1/i), "doc-99");
+    await user.type(within(dialog).getByLabelText(/Câu hỏi #1 mã chunk #1/i), "chunk-7");
+    await user.click(within(dialog).getByRole("button", { name: /^Tạo bộ đánh giá$/i }));
+
+    await waitFor(() => {
+      expect(createdPayload).toMatchObject({
+        name: "Bộ mới có nguồn",
+        questions: [
+          {
+            question: "Định nghĩa giới hạn?",
+            referenceAnswer: "Giới hạn dãy số hội tụ.",
+            expectedSources: [{ documentId: "doc-99", chunkId: "chunk-7" }],
+          },
+        ],
+      });
+    });
+
+    // 2. Start run, click Pause while step 0 is in-flight, verify loop stops before step 1, then Resume
+    await user.click(screen.getByRole("button", { name: /Chạy đánh giá/i }));
+    const pauseBtn = await screen.findByRole("button", { name: /Tạm dừng/i });
+    await user.click(pauseBtn);
+    expect(resolveStep0).not.toBeNull();
+    resolveStep0!(json({ successful: true, error: null, data: step1Run }));
+
+    expect(await screen.findByText(/Đã tạm dừng vòng lặp trên trình duyệt/i)).toBeInTheDocument();
+    expect(advanceIndexes).toEqual([0]);
+
+    await user.click(screen.getByRole("button", { name: /Tiếp tục chạy/i }));
+    await waitFor(() => {
+      expect(advanceIndexes).toEqual([0, 1]);
+    });
+  });
 });
