@@ -81,6 +81,8 @@ Giá niêm yết, gói trả phí, USD trên 1 triệu token, đọc ngày 2026-
 
 Nguồn giá: OpenAI lấy từ https://developers.openai.com/api/docs/pricing. Giá Gemini 2.5 Flash **chưa xác minh được trên trang chính thức**: trang giá của Google AI Studio hiện không còn mục này, nên con số lấy từ một bảng tổng hợp bên thứ ba (morphllm.com). Bảng đó còn ghi rằng từ 2026-12-01 Google chuyển request `gemini-2.5-flash` sang model mới và tính theo giá model mới. Tuy nhiên bản trang deprecations của Google mà mình đọc được (lưu ngày 2026-11-02) vẫn ghi "No shutdown date announced". Trước khi chốt, cần đối chiếu với trang Billing của AI Studio.
 
+**Hiện trạng:** dự án đang dùng tầng miễn phí (`docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md`), nên chi phí thật hiện bằng 0. Khi còn ở tầng miễn phí, ghi `costStatus = "free_tier"`, `costEstimate = 0`, và ghi thêm `shadowCostEstimate` tính theo giá trả phí ở bảng trên. Có số này thì tính được trần ngân sách cho lúc chuyển sang trả phí.
+
 Tầng miễn phí của AI Studio có chi phí 0 nhưng bị giới hạn lượt gọi, và Google có thể dùng dữ liệu gửi lên để cải thiện sản phẩm. Vì vậy không dùng tầng miễn phí cho tài liệu tenant thật trên production. Bảng giá này áp dụng cho tầng trả phí.
 
 Thinking tokens của Gemini 2.5 Flash được tính theo giá output. Do đó `outputTokens` phải lấy cả phần thinking nếu provider trả về; cần kiểm tra adapter.
