@@ -1,29 +1,27 @@
 # Retrieval Service
 
-Internal Python/FastAPI service skeleton for the approved RET-01 architecture.
+Internal Python/FastAPI service for authorized course retrieval (RET-01). Chat calls it; it verifies the actor with Tenant, asks Document for ACL-filtered candidates, and returns evidence for Chat's evidence gate.
 
 ## Current implementation status
 
-Implemented in this task:
+Implemented:
 
 - Typed environment configuration with validated retrieval defaults and hard limits.
 - Chat-to-Retrieval service bearer authentication using a dedicated credential.
-- An ActorContextVerifier interface with a production default that always fails closed.
-- Common success/failure response DTOs and sanitized error handlers.
-- Liveness and readiness probes.
-- POST /internal/v1/retrieval/search request/response schemas and route registration.
-- A standalone Document provider Protocol and provisional HTTPX adapter, tested only with MockTransport.
-- An isolated Dense Retrieval Variant A orchestrator with full candidate validation, provider-order deduplication, final Top-K selection, and deterministic evidence mapping; tested with fake providers and HTTPX MockTransport.
+- Actor verification through Tenant (`/internal/authorization/actor-delegation`) using the opaque `X-Actor-Delegation` reference. It runs before the Document call and again before the response is released; a changed or revoked authority is denied. Without Tenant configuration the verifier fails closed.
+- `POST /internal/v1/retrieval/search` wired end to end: service auth, Tenant pre-check, Document search, Tenant post-check, with a 9-second total budget split into Tenant and Document phases.
+- Dense Retrieval Variant A orchestration: full candidate validation, provider-order deduplication, final Top-K selection, and deterministic evidence IDs.
+- A provisional HTTPX adapter for the Document provider, tested with HTTPX MockTransport.
+- Sanitized error envelopes, liveness/readiness probes, request logs, low-cardinality metrics, and W3C tracing.
+- Offline evaluation runner for Variant A on a synthetic dataset (see `evaluation/`).
 
-Not implemented:
+Not implemented, waiting on other owners:
 
-- Actor delegation/verification mechanism.
-- Document owner/provider runtime API and ACL implementation.
-- Dense vector search (owned by Document), reranker/hybrid retrieval, and Chat integration.
-
-The implemented algorithm is not wired into the FastAPI route or startup. The search route cannot return evidence. With a valid service caller it currently returns 503 ACTOR_VERIFICATION_UNAVAILABLE. It does not call Document and does not turn this condition into an empty successful result. Readiness is 503 until actor verification and the retrieval backend are available; the backend is intentionally absent in this task. Liveness is independent and returns 200.
-
-The Document adapter is not constructed during FastAPI startup and is not connected to the search route. Its endpoint and wire format are provisional, not approved or provider-verified. It can be exercised only through local tests using HTTPX MockTransport.
+- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The adapter's `POST /internal/v1/documents/vector-search` endpoint and wire format are proposals that Document has not approved.
+- Because of that, the Document provider is never constructed at startup. With a valid caller and Tenant configured, search returns `503 DEPENDENCY_UNAVAILABLE` after actor verification; without Tenant configuration it returns `503 ACTOR_VERIFICATION_UNAVAILABLE`. It never turns either case into an empty successful result. Readiness stays 503 for the same reason, while liveness returns 200.
+- Hybrid retrieval for Variant C, and runtime wiring of the Variant B reranker (the module exists but is not wired; see below).
+- Index-version consistency checks that depend on Document's `indexVersion`.
+- Human-labelled evaluation data. The current evaluation set is synthetic.
 
 The internal route must not be exposed by the public gateway. Swagger, ReDoc, and runtime OpenAPI routes are disabled in every environment; contracts/openapi/retrieval.v1.yaml is the single published contract source.
 
@@ -115,13 +113,13 @@ From this directory:
 - Check formatting: uv run ruff format --check .
 - Start on loopback only: uv run --env-file .env uvicorn app.main:app --host 127.0.0.1 --port 8002
 
-The service supports Python 3.11 or newer. Do not bind this internal skeleton to a public interface.
+The service supports Python 3.11 or newer. Do not bind this internal service to a public interface.
 
 ## Endpoints
 
 - GET /health/live — process liveness; does not inspect external services or credentials.
-- GET /health/ready — readiness; returns 503 while service authentication, actor verification, or the not-yet-implemented retrieval backend is unavailable.
-- POST /internal/v1/retrieval/search — contract-shaped request; currently fail-closed with 503.
+- GET /health/ready — readiness; returns 503 while service authentication, actor verification, or the Document retrieval backend is unavailable.
+- POST /internal/v1/retrieval/search — authorized course search; fails closed with 503 until the Document provider is available.
 
 Malformed JSON maps to 400 INVALID_JSON. Parsed but invalid request fields map to 422 REQUEST_VALIDATION_FAILED. FastAPI parses the request body before resolving route dependencies, so malformed JSON receives 400 before service authentication is evaluated. For parseable JSON, the service-auth dependency runs before Pydantic model validation: a missing caller credential receives 401 even if a field is invalid. Tests pin both observed cases. Error responses never include raw body, query, token, Pydantic input, or exception details.
 
@@ -129,18 +127,18 @@ The application body-size boundary returns 413 before auth for oversized request
 
 ## Contract
 
-contracts/openapi/retrieval.v1.yaml is the Chat-facing contract source of truth. The Document provider contract is still provisional. Actor delegation is unresolved; plain tenant/course/actor JSON fields and service bearer authentication do not prove actor authorization.
+contracts/openapi/retrieval.v1.yaml is the Chat-facing contract source of truth. The Document provider contract is still provisional. Plain tenant/course/actor JSON fields and service bearer authentication do not prove actor authorization; only the Tenant-verified `X-Actor-Delegation` reference does.
 
 ## Checks
 
-The service has a dedicated pyproject.toml and uv.lock. Tests use httpx AsyncClient with ASGITransport for in-process requests; they are unit/contract/security tests, not runtime E2E.
+The service has a dedicated pyproject.toml and uv.lock. Tests use httpx AsyncClient with ASGITransport for in-process requests; they are unit/contract/security tests, not runtime E2E. The `retrieval-service` GitHub workflow runs lint, the format check, and the full test suite.
 
 
 ## Isolated Dense Retrieval Variant A
 
 The service-local orchestrator validates the complete normalized provider response, rejects provenance conflicts, preserves provider order, deduplicates by tenant/course/document/version/chunk identity, selects final K, and maps deterministic SHA-256 evidence IDs into the existing response DTO. It does not calculate embeddings or similarity, sort on provider score/rank, or apply thresholds. Details and provisional provider assumptions are in docs/dense-retrieval-variant-a.md.
 
-This is isolated business logic only. Production route wiring remains disabled; actor delegation and Document provider/runtime guarantees remain unresolved.
+The route calls this orchestrator once a Document provider is configured. Until Document ships its vector-search capability, production search stays fail-closed.
 
 
 ## Container and infrastructure reference
@@ -157,3 +155,10 @@ The Uvicorn entrypoint fixes one worker and uses bounded concurrency, backlog, k
 
 Structured request logs contain an internal correlation ID, validated trace ID when available, route template, method, status, duration and event only. Low-cardinality metrics are available at internal-only /internal/metrics; the service does not publish that path through a public gateway. W3C trace propagation is enabled; OTLP export remains disabled unless an approved internal endpoint is explicitly configured. See docs/infrastructure.md for trust boundaries and deployment checks.
 
+## Baseline reranker (Variant B, not wired)
+
+`app/retrieval/reranker.py` holds a baseline cross-encoder reranker behind a `Reranker` interface ([ADR-0002](../../docs/architecture/adr/0002-reranker-variant-b.md)). It only reorders the validated, ACL-filtered candidates it receives and rejects any output that is not an exact permutation. It is disabled by default (`RETRIEVAL_RERANKER_ENABLED=false`), the search route still accepts only Variant A, and the ML dependency is optional:
+
+    uv sync --locked --extra dev --extra reranker
+
+Timeout, load failure and invalid output raise `RerankerError` with `RERANKER_TIMEOUT`, `RERANKER_UNAVAILABLE` or `RERANKER_INVALID_OUTPUT`. `rerank_or_fallback` turns any of these into a degraded result: the Variant A order of the same candidates with `reranker_degraded=true`, a `reranker_degraded` log event and the `retrieval_reranker_requests{outcome="degraded"}` metric. It never returns 503 for a reranker failure.

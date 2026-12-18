@@ -35,7 +35,11 @@ def _rewrite_jsonl(path: Path, mutate) -> None:
     rows = parse_jsonl(path.read_bytes(), path.name)
     mutate(rows)
     path.write_bytes(
-        ("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows)).encode()
+        (
+            "".join(
+                json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows
+            )
+        ).encode()
     )
 
 
@@ -65,7 +69,9 @@ def test_shipped_dataset_loads_with_expected_shape():
 def test_unanswerable_questions_exist_and_have_no_supporting_chunk():
     dataset = load_dataset()
     unanswerable = [
-        c for c in dataset.cases if c.kind == "query" and c.expected_outcome == "insufficient_evidence"
+        c
+        for c in dataset.cases
+        if c.kind == "query" and c.expected_outcome == "insufficient_evidence"
     ]
     assert unanswerable
     assert all(not c.supporting_ids for c in unanswerable)
@@ -82,7 +88,9 @@ def test_relevant_chunk_outside_the_authorized_pool_never_counts_as_supporting()
 def test_pools_never_cross_tenant_or_course():
     corpus = {
         row["corpus_id"]: row
-        for row in parse_jsonl((DEFAULT_DATASET_DIR / "corpus.jsonl").read_bytes(), "corpus")
+        for row in parse_jsonl(
+            (DEFAULT_DATASET_DIR / "corpus.jsonl").read_bytes(), "corpus"
+        )
     }
     for case in load_dataset().cases:
         if case.kind != "query":
@@ -97,11 +105,17 @@ def test_copied_files_are_byte_identical_to_their_declared_source():
     if not RETRIEVAL_DATASET.is_dir():
         pytest.skip("retrieval-service dataset not present")
     manifest = load_dataset().manifest
-    source = json.loads((RETRIEVAL_DATASET / "manifest.json").read_text(encoding="utf-8"))
+    source = json.loads(
+        (RETRIEVAL_DATASET / "manifest.json").read_text(encoding="utf-8")
+    )
     provenance = manifest["provenance"]
     assert provenance["source_fingerprint"] == source["dataset_fingerprint"]
     for name in provenance["copied_files_byte_identical"]:
-        assert manifest["files"][name] == source["files"][name] == provenance["copied_file_hashes"][name]
+        assert (
+            manifest["files"][name]
+            == source["files"][name]
+            == provenance["copied_file_hashes"][name]
+        )
 
 
 def test_every_hashed_file_is_covered_by_the_manifest():
@@ -122,7 +136,9 @@ def test_missing_file_is_rejected(dataset_copy):
 
 
 def test_duplicate_hard_case_id_is_rejected(dataset_copy):
-    _rewrite_jsonl(dataset_copy / "hard_cases.jsonl", lambda rows: rows.append(dict(rows[0])))
+    _rewrite_jsonl(
+        dataset_copy / "hard_cases.jsonl", lambda rows: rows.append(dict(rows[0]))
+    )
     _reseal(dataset_copy)
     with pytest.raises(DatasetError, match="duplicated"):
         load_dataset(dataset_copy)

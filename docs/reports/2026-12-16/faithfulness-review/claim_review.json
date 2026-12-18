@@ -1,0 +1,97 @@
+{
+  "reviewer": "Codex — one AI review, not independently calibrated human labels",
+  "counting_policy": "Tách các khẳng định có thể kiểm chứng riêng; tách từng thuộc tính/ví dụ độc lập trong danh sách. Gộp định nghĩa có vế đối lập thành một claim. Không đếm lại ý lặp, lời dẫn hoặc tiền đề chỉ nhắc lại câu hỏi. Giữ một quan hệ nhân quả kết hợp khi không thể tách thành các quan hệ độc lập.",
+  "citation_mapping_policy": "Ghép các chỉ số [n] duy nhất theo thứ tự xuất hiện với thứ tự citations trong observations. Đây là giả định đối với q-007, q-008, q-019 vì observations không có citation_index; không có bản prompt/evidence order để xác nhận độc lập.",
+  "rows": [
+    {"case_id": "q-001", "claims": [
+      {"text": "DI cấp dependency từ bên ngoài thay vì component tự dựng collaborator bên trong.", "citation": 7, "supported": true},
+      {"text": "DI làm các dependency tường minh.", "citation": 7, "supported": true},
+      {"text": "DI cho phép caller cung cấp test doubles.", "citation": 7, "supported": true},
+      {"text": "Các cơ chế đó giúp kiểm thử component dễ hơn.", "citation": 7, "supported": true, "reason": "Suy ra trực tiếp từ việc làm dependency tường minh và cho caller cấp test double; không thêm lợi ích hiệu năng hay bảo đảm tuyệt đối."}
+    ]},
+    {"case_id": "q-003", "claims": [
+      {"text": "Cohesion là mức độ các trách nhiệm bên trong module thuộc về nhau.", "citation": 7, "supported": true},
+      {"text": "Coupling là mức độ các module phụ thuộc nhau.", "citation": 7, "supported": true},
+      {"text": "Cohesion cao kết hợp coupling thấp hỗ trợ thay đổi.", "citation": 7, "supported": true}
+    ]},
+    {"case_id": "q-005", "claims": [
+      {"text": "Reliability là một quality attribute của kiến trúc.", "citation": 2, "supported": true},
+      {"text": "Performance là một quality attribute của kiến trúc.", "citation": 2, "supported": true},
+      {"text": "Security là một quality attribute của kiến trúc.", "citation": 2, "supported": true},
+      {"text": "Maintainability là một quality attribute của kiến trúc.", "citation": 2, "supported": true},
+      {"text": "Các lựa chọn thiết kế đánh đổi những chất lượng này với nhau.", "citation": 2, "supported": true}
+    ]},
+    {"case_id": "q-006", "claims": [
+      {"text": "Functional requirement nêu hành vi/dịch vụ hệ thống phải cung cấp ứng với đầu vào/điều kiện.", "citation": 6, "supported": true}
+    ]},
+    {"case_id": "q-007", "claims": [
+      {"text": "Hành vi/dịch vụ bắt buộc theo đầu vào được gọi là yêu cầu phi chức năng (functional requirement).", "citation": 2, "supported": false, "reason": "Thuật ngữ tiếng Việt phi chức năng mâu thuẫn functional requirement và chunk c-a2-req-01. Không tự sửa lỗi thuật ngữ khi chấm."},
+      {"text": "Non-functional requirement ràng buộc chất lượng hoặc thuộc tính vận hành.", "citation": 3, "supported": true},
+      {"text": "Latency là ví dụ ràng buộc phi chức năng.", "citation": 3, "supported": true},
+      {"text": "Availability là ví dụ ràng buộc phi chức năng.", "citation": 3, "supported": true},
+      {"text": "Privacy là ví dụ ràng buộc phi chức năng.", "citation": 3, "supported": true},
+      {"text": "Yêu cầu phi chức năng bổ sung cho hành vi chức năng.", "citation": 3, "supported": true}
+    ]},
+    {"case_id": "q-008", "claims": [
+      {"text": "Iterative process giao công việc theo chu kỳ ngắn.", "citation": 5, "supported": true},
+      {"text": "Iterative process xem xét lại kế hoạch khi nhận feedback.", "citation": 5, "supported": true},
+      {"text": "Sequential process hoàn tất các giai đoạn xác định theo thứ tự.", "citation": 7, "supported": true},
+      {"text": "Feedback muộn có thể làm thay đổi tốn kém.", "citation": 7, "supported": true}
+    ]},
+    {"case_id": "q-009", "claims": [
+      {"text": "Risk-driven planning dùng mức độ bất định để ưu tiên công việc.", "citation": 5, "supported": true},
+      {"text": "Risk-driven planning dùng tác động tiềm tàng để ưu tiên công việc.", "citation": 5, "supported": true},
+      {"text": "Thí nghiệm sớm được dùng để giảm các rủi ro quan trọng.", "citation": 5, "supported": true}
+    ]},
+    {"case_id": "q-011", "claims": [
+      {"text": "Unit test kiểm tra một đơn vị nhỏ trong trạng thái cô lập.", "citation": 6, "supported": true},
+      {"text": "Unit test cung cấp feedback tập trung về hành vi của đơn vị đó.", "citation": 6, "supported": true}
+    ]},
+    {"case_id": "q-012", "claims": [
+      {"text": "Integration test được dùng để kiểm tra tương tác qua boundary.", "citation": 6, "supported": true},
+      {"text": "Database adapter là ví dụ boundary cho integration test.", "citation": 6, "supported": true},
+      {"text": "HTTP client là ví dụ boundary cho integration test.", "citation": 6, "supported": true}
+    ]},
+    {"case_id": "q-013", "claims": [
+      {"text": "Tenant isolation test cần thử truy cập chéo tenant.", "citation": 2, "supported": true},
+      {"text": "Test phải khẳng định bản ghi không được phép không bao giờ được trả về.", "citation": 2, "supported": true},
+      {"text": "Chỉ khẳng định request thất bại là chưa đủ để kiểm tra tenant isolation.", "citation": 2, "supported": true}
+    ]},
+    {"case_id": "q-014", "claims": [
+      {"text": "Nên điều tra timing khi test flaky.", "citation": 8, "supported": true},
+      {"text": "Nên điều tra shared state khi test flaky.", "citation": 8, "supported": true},
+      {"text": "Nên điều tra uncontrolled dependencies khi test flaky.", "citation": 8, "supported": true},
+      {"text": "Không nên retry test flaky vô thời hạn.", "citation": 8, "supported": true}
+    ]},
+    {"case_id": "q-016", "claims": [
+      {"text": "Technical debt là nỗ lực/rủi ro tương lai bổ sung do shortcut thiết kế/cài đặt.", "citation": 1, "supported": true}
+    ]},
+    {"case_id": "q-017", "claims": [
+      {"text": "Nợ tích lũy làm tăng chi phí bảo trì.", "citation": 1, "supported": false, "reason": "Chấm bảo thủ theo rubric: evidence nói can increase, nhưng câu trả lời bỏ giới hạn có thể. Không xem khẳng định nhân quả không điều kiện là tương đương hoàn toàn."},
+      {"text": "Kỹ sư cần thêm ngữ cảnh khi xử lý nợ tích lũy.", "citation": 1, "supported": true},
+      {"text": "Kỹ sư phải xử lý các giả định dễ vỡ.", "citation": 1, "supported": true},
+      {"text": "Kỹ sư mất thêm thời gian xác minh thay đổi.", "citation": 1, "supported": true}
+    ]},
+    {"case_id": "q-018", "claims": [
+      {"text": "Refactoring cải thiện cấu trúc bên trong.", "citation": 8, "supported": true},
+      {"text": "Refactoring giữ nguyên hành vi quan sát được từ bên ngoài.", "citation": 8, "supported": true},
+      {"text": "Rewriting thay thế nhiều phần cài đặt hơn.", "citation": 8, "supported": true},
+      {"text": "Rewriting có phạm vi rủi ro migration lớn hơn.", "citation": 8, "supported": true}
+    ]},
+    {"case_id": "q-019", "claims": [
+      {"text": "Code AI tạo vẫn cần kiểm tra yêu cầu.", "citation": 2, "supported": true},
+      {"text": "Code AI tạo vẫn cần review bảo mật.", "citation": 2, "supported": true},
+      {"text": "Code AI tạo vẫn cần kiểm thử.", "citation": 2, "supported": true},
+      {"text": "Kiểm thử phải nhắm vào hành vi dự kiến.", "citation": 5, "supported": true},
+      {"text": "Kiểm thử phải nhắm vào edge cases.", "citation": 5, "supported": true},
+      {"text": "Lời giải thích hợp lý không phải bằng chứng code đúng.", "citation": 5, "supported": true}
+    ]},
+    {"case_id": "hc-03", "claims": [
+      {"text": "Constructor injection cho thấy collaborator bắt buộc trong constructor của kiểu.", "citation": 1, "supported": true},
+      {"text": "Constructor injection cho test thay dependency bằng test double.", "citation": 1, "supported": true}
+    ]},
+    {"case_id": "hc-04", "claims": [
+      {"text": "DI cấp dependency từ bên ngoài thay vì tự dựng concrete collaborator bên trong.", "citation": 1, "supported": true}
+    ]}
+  ]
+}

@@ -1,4 +1,5 @@
 """TenantContext value object representing multi-tenant isolation context."""
+
 from dataclasses import dataclass
 
 

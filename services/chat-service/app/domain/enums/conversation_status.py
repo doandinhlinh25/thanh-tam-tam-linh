@@ -1,4 +1,5 @@
 """Conversation lifecycle status enumeration."""
+
 from enum import Enum
 
 

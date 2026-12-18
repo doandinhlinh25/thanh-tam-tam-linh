@@ -64,6 +64,7 @@ def register_error_handlers(app: FastAPI) -> None:
         if request.url.path.startswith("/api/"):
             return JSONResponse(
                 status_code=exc.status_code,
+                headers=getattr(exc, "headers", None),
                 content={
                     "successful": False,
                     "data": None,
