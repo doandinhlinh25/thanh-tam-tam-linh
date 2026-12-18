@@ -113,6 +113,39 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed Person 04 chat content: $file"; exit 1
       fi ;;
+    # Frontend PR #62 (PR-FE-3) evaluation files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/evaluation.fixture.spec.ts|apps/web/nginx/default.conf.template|apps/web/playwright.config.ts|apps/web/playwright.evaluation.config.ts|apps/web/src/app/App.tsx|apps/web/src/features/auth/model/authSession.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/evaluation/api/evaluationApi.test.ts|apps/web/src/features/evaluation/api/evaluationApi.ts|apps/web/src/features/evaluation/api/evaluationApi.types.ts|apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx|apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx|apps/web/src/features/evaluation/components/EvaluationSetModal.tsx|apps/web/src/features/evaluation/config/evaluationConfig.ts|apps/web/src/features/evaluation/model/evaluationHelpers.test.ts|apps/web/src/features/evaluation/model/evaluationHelpers.ts|apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx|apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/test/evaluationFixtures.ts|apps/web/test/gateway-deployment.test.mjs)
+      case "$file" in
+        apps/web/.env.example) fe03_blob=1de293123a447a1f683788bf6105631de1bbd05c ;;
+        apps/web/Dockerfile) fe03_blob=58fca03775c87a9e8dc691385c2c07034fb62aea ;;
+        apps/web/README.md) fe03_blob=006e56ad8f52d249aeda9d969dcd0a9c2cbace08 ;;
+        apps/web/e2e/evaluation.fixture.spec.ts) fe03_blob=3ab2632e6498764c0cdcbfeb61c3cd1783cff4d7 ;;
+        apps/web/nginx/default.conf.template) fe03_blob=d69440e82d718839b1f5cabfa5e77bf00254770e ;;
+        apps/web/playwright.config.ts) fe03_blob=cb2aa724e1617079443dfe51506183c261c3057f ;;
+        apps/web/playwright.evaluation.config.ts) fe03_blob=597557ab139b5b6d1b900652c152218611be3a91 ;;
+        apps/web/src/app/App.tsx) fe03_blob=f8702629a1a1a2164b7dd579788b8e4f8076250a ;;
+        apps/web/src/features/auth/model/authSession.ts) fe03_blob=42313a11d1601f4bfc2ddbc90b537816c9d98203 ;;
+        apps/web/src/features/auth/pages/AccountPage.tsx) fe03_blob=681d2038462eb7bb607ec1c9230047469bcd4c36 ;;
+        apps/web/src/features/evaluation/api/evaluationApi.test.ts) fe03_blob=edbb8f9605e18848aef86a24115de89a8fb7c922 ;;
+        apps/web/src/features/evaluation/api/evaluationApi.ts) fe03_blob=a7da9e2427e7b43f57364fe92008887818210d92 ;;
+        apps/web/src/features/evaluation/api/evaluationApi.types.ts) fe03_blob=30e4554a1a51811638c09d3cbbbb3a730e5415b4 ;;
+        apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx) fe03_blob=eb54c9104b5a61502a90907e28be2e2efba8dca8 ;;
+        apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx) fe03_blob=9d0fcf0c0d0963a3042f96bd5d4f1738c6a3355c ;;
+        apps/web/src/features/evaluation/components/EvaluationSetModal.tsx) fe03_blob=a4d2742b58291cb86450edfc23b1ece82bf30176 ;;
+        apps/web/src/features/evaluation/config/evaluationConfig.ts) fe03_blob=6a4246494a73e56c0a2ef5a2bde79b62b5d844ec ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.test.ts) fe03_blob=6747485eb39e2206d9cab598e8823bb097091118 ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.ts) fe03_blob=7773bf1685f7e5e06fba6f5db21cc771bbbb5c55 ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx) fe03_blob=4e45b597f15480de3da24cb3fa0837f339bdf82f ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) fe03_blob=ac008673206bf13d86fbd75c0304f5741a6ced6d ;;
+        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe03_blob=ddbf98a216044b3710357d192ffb5fe71e706a77 ;;
+        apps/web/src/shared/theme/styles.css) fe03_blob=f22ed435e35550dab6b19787743b8b88ab04796b ;;
+        apps/web/src/test/evaluationFixtures.ts) fe03_blob=102a98601285375e7100e79092635c994afa9370 ;;
+        apps/web/test/gateway-deployment.test.mjs) fe03_blob=07c1f1dee18e6b752811a6122ce7c2869af8848b ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $fe03_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed frontend PR #62 content: $file"; exit 1
+      fi ;;
     # SEC01 files require exact reviewed regular-file blobs in the index and working tree.
     apps/web/package.json|apps/web/package-lock.json|services/tenant-service/package.json|services/tenant-service/services/tenant.service.ts|services/tenant-service/test/public-tenant-course.integration.test.ts)
       case "$file" in

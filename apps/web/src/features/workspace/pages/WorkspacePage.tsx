@@ -12,6 +12,8 @@ import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
 import { workspaceEnabled } from "../config/workspaceConfig";
+import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
+import { routes } from "../../../app/routes";
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -57,7 +59,7 @@ function TenantWorkspace({ tenant, userId }: { tenant: TenantSummary; userId: st
   if (pathname === "/workspace" || pathname === "/workspace/") return <Navigate to={dashboard ? "/workspace/dashboard" : "/workspace/documents"} replace />;
   const known = overview || pathname === "/workspace/documents";
   return <>
-    <nav className="live-tabs" aria-label="Điều hướng không gian tài liệu">{dashboard && <Link to="/workspace/dashboard" aria-current={overview ? "page" : undefined}>Tổng quan</Link>}<Link to="/workspace/documents" aria-current={!overview ? "page" : undefined}>Tài liệu</Link></nav>
+    <nav className="live-tabs" aria-label="Điều hướng không gian tài liệu">{dashboard && <Link to="/workspace/dashboard" aria-current={overview ? "page" : undefined}>Tổng quan</Link>}<Link to="/workspace/documents" aria-current={!overview ? "page" : undefined}>Tài liệu</Link>{dashboard && evaluationManagementEnabled() && <Link to={routes.admin.evaluation}>Đánh giá AI</Link>}</nav>
     <section className="panel live-scope" aria-label="Chọn môn học">
       <label htmlFor="live-course">Môn học</label>
       {courses.isError ? <ReadError error={courses.error} onRetry={() => void courses.refetch()} /> : courses.isPending ? <p role="status">Đang tải môn học…</p> : <>
