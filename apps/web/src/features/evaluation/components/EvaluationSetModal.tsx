@@ -70,15 +70,17 @@ export function EvaluationSetModal({
   const idempotencyKeyRef = useRef<string | null>(null);
   const nextSeedRef = useRef(2);
 
+  const firstCourseId = courses[0]?.id ?? "";
+
   useEffect(() => {
     if (!open) return;
     setName(mode === "edit" && initialSet ? initialSet.name : "");
-    setCourseId(mode === "edit" && initialSet ? initialSet.courseId : defaultCourseId || courses[0]?.id || "");
+    setCourseId(mode === "edit" && initialSet ? initialSet.courseId : defaultCourseId || firstCourseId);
     setQuestions(mode === "edit" && initialSet ? toDraftQuestions(initialSet) : [makeEmptyQuestion(1)]);
     setErrorMessage("");
     setIsConflict(false);
     idempotencyKeyRef.current = null;
-  }, [open, mode, initialSet, defaultCourseId, courses]);
+  }, [open, mode, initialSet, defaultCourseId, firstCourseId]);
 
   const markDirty = () => {
     idempotencyKeyRef.current = null;

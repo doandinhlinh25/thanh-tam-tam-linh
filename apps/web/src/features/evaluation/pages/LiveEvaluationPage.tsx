@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
-import type { TenantSummary } from "../../workspace/api/workspaceApi.types";
+import type { CourseSummary, TenantSummary } from "../../workspace/api/workspaceApi.types";
 import { workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { readOptions } from "../../workspace/model/readQueries";
@@ -32,6 +32,8 @@ import { EvaluationHistoryCard } from "../components/EvaluationHistoryCard";
 import { EvaluationRunPanel } from "../components/EvaluationRunPanel";
 import { EvaluationSetModal } from "../components/EvaluationSetModal";
 import { mapEvaluationError } from "../model/evaluationHelpers";
+
+const EMPTY_COURSES: CourseSummary[] = [];
 
 const evalKey = (userId: string, tenantId: string, ...parts: unknown[]) => [
   "evaluation",
@@ -178,7 +180,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
     queryKey: ["workspace", userId, tenant.id, "courses", coursePage],
     queryFn: ({ signal }) => workspaceApi.courses(tenant.id, coursePage, signal),
   });
-  const courses = coursesQuery.data?.courses ?? [];
+  const courses = coursesQuery.data?.courses ?? EMPTY_COURSES;
 
   const setsQuery = useQuery({
     ...readOptions,
@@ -431,6 +433,11 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
                     onPageChange={(next) => {
                       setCourseId("");
                       setCoursePage(next);
+                      setSetPage(1);
+                      setRunPage(1);
+                      setSelectedSetId(null);
+                      setSelectedRunId(null);
+                      setLiveRun(null);
                     }}
                   />
                 )}
@@ -517,7 +524,12 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
                             <Button
                               variant="ghost"
                               onClick={() => {
-                                setSelectedSetId(item.id);
+                                if (selectedSetId !== item.id) {
+                                  setSelectedSetId(item.id);
+                                  setSelectedRunId(null);
+                                  setLiveRun(null);
+                                  setRunPage(1);
+                                }
                                 setModalMode("edit");
                               }}
                               aria-label={`Chỉnh sửa ${item.name}`}

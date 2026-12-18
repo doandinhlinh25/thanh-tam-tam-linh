@@ -59,6 +59,8 @@ export function EvaluationRunPanel({
   const pauseRequestedRef = useRef(false);
   const startKeyRef = useRef<{ target: string; key: string } | null>(null);
   const mountedRef = useRef(true);
+  const selectedSetIdRef = useRef<string | null>(selectedSet?.id ?? null);
+  selectedSetIdRef.current = selectedSet?.id ?? null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -140,6 +142,8 @@ export function EvaluationRunPanel({
 
   const handleStart = async () => {
     if (!selectedSet || selectedSet.questionCount === 0 || starting || advancing || cancelling) return;
+    const startSetId = selectedSet.id;
+    const startLoopToken = loopIdRef.current;
     setStarting(true);
     setActionError("");
     setRetryAt(undefined);
@@ -151,7 +155,12 @@ export function EvaluationRunPanel({
       }
       const createdRun = await onStartRun(selectedSet.id, selectedSet.revision, startKeyRef.current.key);
       startKeyRef.current = null;
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || loopIdRef.current !== startLoopToken || selectedSetIdRef.current !== startSetId) {
+        if (mountedRef.current) setStarting(false);
+        return;
+      }
+      // Record the newly started run before React flushes activeRunId so the scope effect does not cancel its loop.
+      prevScopeRef.current = { tenantId, runId: createdRun.id };
       onRunUpdated(createdRun);
       onRefreshRuns();
       setStarting(false);
@@ -205,9 +214,11 @@ export function EvaluationRunPanel({
     setActionError("");
     try {
       const result = await onExportRun(activeRun.id, format);
+      if (!mountedRef.current) return;
       triggerBlobDownload(result.blob, result.filename);
       setStatusNotice(`Đã tải xuống báo cáo ${format.toUpperCase()} (${result.filename}).`);
     } catch (error) {
+      if (!mountedRef.current) return;
       const mapped = mapEvaluationError(error, `Không thể xuất file ${format.toUpperCase()}.`);
       if (mapped.expired) onSessionExpired();
       setActionError(mapped.message);
