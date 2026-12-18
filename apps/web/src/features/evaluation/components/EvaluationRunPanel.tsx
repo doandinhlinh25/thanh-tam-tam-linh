@@ -62,13 +62,22 @@ export function EvaluationRunPanel({
     };
   }, []);
 
-  // Stop any active loop if tenant changes or a different run is opened externally.
+  // Stop any active loop and clear stale notices only when switching tenant or switching between two different runs.
   const activeRunId = activeRun?.id ?? null;
+  const prevScopeRef = useRef<{ tenantId: string; runId: string | null }>({ tenantId, runId: activeRunId });
   useEffect(() => {
-    setActionError("");
-    setRetryAt(undefined);
-    setStatusNotice("");
-    setPaused(false);
+    const prev = prevScopeRef.current;
+    prevScopeRef.current = { tenantId, runId: activeRunId };
+    const tenantChanged = prev.tenantId !== tenantId;
+    const switchedBetweenRuns = prev.runId !== null && prev.runId !== activeRunId;
+    if (tenantChanged || switchedBetweenRuns) {
+      loopIdRef.current += 1;
+      setAdvancing(false);
+      setActionError("");
+      setRetryAt(undefined);
+      setStatusNotice("");
+      setPaused(false);
+    }
   }, [tenantId, activeRunId]);
 
   const runAdvanceLoop = useCallback(
