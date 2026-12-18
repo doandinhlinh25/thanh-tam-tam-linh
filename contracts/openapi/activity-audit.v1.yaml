@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: Tenant activity history
+  version: 1.0.0
+  description: |
+    Current tenant owner/admin only. Source=tenant; Auth security history,
+    Document processing logs and Chat runtime logs are not aggregated here.
+    Entries describe committed Tenant DB operations, not failed attempts or SMTP
+    delivery success. Legacy tenant_write entries retain version1 and unknown
+    course/resource metadata; never infer historical course assignments.
+    The read feature defaults off (ACTIVITY_AUDIT_ENABLED=false). New structured
+    writes are additive and transactionally committed with the business change.
+security: [{sessionCookie: []}]
+paths:
+  /api/v1/tenants/{tenantId}/activity:
+    get:
+      summary: Search tenant activity metadata in stable descending time/id order
+      parameters:
+        - {$ref: '#/components/parameters/Tenant'}
+        - {$ref: '#/components/parameters/SelectedTenant'}
+        - {$ref: '#/components/parameters/Search'}
+        - {$ref: '#/components/parameters/User'}
+        - {$ref: '#/components/parameters/TargetUser'}
+        - {$ref: '#/components/parameters/Course'}
+        - {$ref: '#/components/parameters/Action'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 10000, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 'No-store code=success envelope. data={items,total,page,pageSize,totalPages,window,coverage}. Reuse returned window across pages.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: [success]}
+                  data:
+                    type: object
+                    properties:
+                      items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/Event'}}
+                      total: {type: integer, minimum: 0}
+                      page: {type: integer, minimum: 1}
+                      pageSize: {type: integer, minimum: 1, maximum: 100}
+                      totalPages: {type: integer, minimum: 0}
+                      window: {$ref: '#/components/schemas/Window'}
+                      coverage: {$ref: '#/components/schemas/Coverage'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Session'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/tenants/{tenantId}/activity/{eventId}:
+    get:
+      summary: Read a tenant-scoped event, including events for a deleted course
+      parameters:
+        - {$ref: '#/components/parameters/Tenant'}
+        - {$ref: '#/components/parameters/SelectedTenant'}
+        - {name: eventId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      responses:
+        '200':
+          description: 'No-store code=success; data is an Event. No query parameters accepted.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: [success]}
+                  data: {$ref: '#/components/schemas/Event'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Session'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '404': {description: RESOURCE_NOT_FOUND (also hides other-tenant events)}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/tenants/{tenantId}/activity/export:
+    get:
+      summary: Export all matching metadata as an attachment without silent truncation
+      parameters:
+        - {$ref: '#/components/parameters/Tenant'}
+        - {$ref: '#/components/parameters/SelectedTenant'}
+        - {$ref: '#/components/parameters/Search'}
+        - {$ref: '#/components/parameters/User'}
+        - {$ref: '#/components/parameters/TargetUser'}
+        - {$ref: '#/components/parameters/Course'}
+        - {$ref: '#/components/parameters/Action'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+        - {name: format, in: query, schema: {type: string, enum: [json, csv], default: json}}
+      responses:
+        '200':
+          description: |
+            No-store attachment; JSON={tenantId,items,count,window,coverage}.
+            CSV includes the Event columns, UTF8 BOM and spreadsheet formula
+            protection. All matching rows included, max5000 rows/4MiB; no page
+            parameters. Current authority checked again before sending bytes.
+          content:
+            application/json: {schema: {type: object}}
+            text/csv: {schema: {type: string}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Session'}
+        '403': {$ref: '#/components/responses/Denied'}
+        '413': {description: EXPORT_TOO_LARGE; narrow the time/action filters}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: tokenAdmin}
+  parameters:
+    Tenant: {name: tenantId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    SelectedTenant: {name: X-Tenant-Id, in: header, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Search: {name: q, in: query, description: Literal substring of action code; no regular expressions, schema: {type: string, maxLength: 100}}
+    User: {name: userId, in: query, description: Verified actor ID who performed the action, schema: {$ref: '#/components/schemas/Id'}}
+    TargetUser: {name: targetUserId, in: query, description: Affected user ID where recorded; legacy events may omit it, schema: {$ref: '#/components/schemas/Id'}}
+    Course: {name: courseId, in: query, description: Course ID recorded at operation time; deleted course history remains readable by tenant managers, schema: {$ref: '#/components/schemas/Id'}}
+    Action: {name: action, in: query, schema: {$ref: '#/components/schemas/Action'}}
+    From: {name: from, in: query, description: Inclusive RFC3339 with explicit timezone; default30 days before to; maximum366-day window, schema: {type: string, format: date-time}}
+    To: {name: to, in: query, description: Exclusive RFC3339 with explicit timezone; default request time, schema: {type: string, format: date-time}}
+  responses:
+    Invalid: {description: VALIDATION_FAILED; rejects duplicate/unknown parameters, invalid selectors or GET body}
+    Session: {description: SESSION_INVALID; missing/duplicate/invalid/revoked tokenAdmin}
+    Denied: {description: ACCESS_DENIED or FEATURE_DISABLED; requires active tenant owner/admin, rechecked after reading}
+    Unavailable: {description: DEPENDENCY_UNAVAILABLE / DEPENDENCY_TIMEOUT or explicit Auth service error; bad service credentials are not SESSION_INVALID}
+  schemas:
+    Id: {type: string, pattern: '^[a-f0-9]{24}$'}
+    Action:
+      type: string
+      enum: [tenant_write, 'tenant:create', 'tenant:update', 'tenant:status', 'tenant:delete', 'tenant:settings:update', 'course:create', 'course:update', 'course:delete', 'course:lecturer:assign', 'course:lecturer:remove', 'course:student:enroll', 'course:student:unenroll', 'member:add', 'member:role:update', 'member:revoke', 'invitation:create', 'invitation:resend:requested', 'invitation:revoke', 'invitation:accept']
+    Window:
+      type: object
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+    Coverage:
+      type: object
+      properties:
+        sources: {type: array, items: {type: string, enum: [tenant]}}
+        includesFailedAttempts: {type: boolean, enum: [false]}
+        legacyCourseAttribution: {type: string, enum: [unavailable]}
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, tenantId, userId, action, version, source, outcome, courseId, resourceType, resourceId, targetUserId, createdAt]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        tenantId: {$ref: '#/components/schemas/Id'}
+        userId: {$ref: '#/components/schemas/Id'}
+        action: {type: string, description: New writes follow Action enum; legacy action text is preserved}
+        version: {type: integer, enum: [1, 2]}
+        source: {type: string, enum: [tenant]}
+        outcome: {type: string, enum: [committed]}
+        courseId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+        resourceType: {type: string, nullable: true, enum: [tenant, course, member, invitation, null]}
+        resourceId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+        targetUserId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+        createdAt: {type: string, format: date-time}
