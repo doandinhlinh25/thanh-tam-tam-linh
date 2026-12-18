@@ -18,4 +18,3 @@ class LLMFactory:
         if normalized in ("openai", "openai_compatible", "openai-compatible"):
             return OpenAIProvider(cfg)
         raise ValueError(f"Unknown LLM provider: {provider_name}")
-

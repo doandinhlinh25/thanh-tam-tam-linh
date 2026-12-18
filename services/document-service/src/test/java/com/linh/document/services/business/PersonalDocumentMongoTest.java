@@ -40,6 +40,14 @@ class PersonalDocumentMongoTest {
             }
             data.put(key, bytes.clone());
         }
+        /** {@inheritDoc} */
+        public byte[] get(String key, long expectedBytes, long maxBytes) {
+            byte[] bytes = data.get(key);
+            if (bytes == null || expectedBytes != bytes.length || expectedBytes > maxBytes) {
+                throw new IllegalStateException("Stored fixture size mismatch");
+            }
+            return bytes.clone();
+        }
         public void remove(String key) { data.remove(key); }
         public boolean exists(String key) { return data.containsKey(key); }
         public byte[] read(String key, int max) { return data.get(key).clone(); }

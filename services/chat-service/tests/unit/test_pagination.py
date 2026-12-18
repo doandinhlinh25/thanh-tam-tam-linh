@@ -1,4 +1,5 @@
 """Cursor format compatibility and BSON timestamp precision tests."""
+
 import base64
 from datetime import UTC, datetime
 
@@ -15,7 +16,9 @@ def test_v2_cursor_round_trip_includes_string_tie_breaker():
 def test_legacy_base64_and_raw_timestamp_cursors_remain_accepted():
     value = "2026-01-02T03:04:05.123456+00:00"
     legacy = base64.b64encode(value.encode()).decode()
-    assert decode_cursor(legacy).created_at == bson_datetime(datetime.fromisoformat(value))
+    assert decode_cursor(legacy).created_at == bson_datetime(
+        datetime.fromisoformat(value)
+    )
     assert decode_cursor(value).identifier is None
 
 

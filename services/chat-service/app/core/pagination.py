@@ -1,4 +1,5 @@
 """Stable cursor encoding with compatibility for timestamp-only cursors."""
+
 import base64
 import binascii
 import json
@@ -23,8 +24,16 @@ def bson_datetime(value: datetime) -> datetime:
 
 
 def encode_cursor(created_at: datetime, identifier: str) -> str:
-    value = {"v": 2, "createdAt": bson_datetime(created_at).isoformat(), "id": identifier}
-    return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).decode().rstrip("=")
+    value = {
+        "v": 2,
+        "createdAt": bson_datetime(created_at).isoformat(),
+        "id": identifier,
+    }
+    return (
+        base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode())
+        .decode()
+        .rstrip("=")
+    )
 
 
 def decode_cursor(raw: str | None) -> Cursor | None:
@@ -38,7 +47,10 @@ def decode_cursor(raw: str | None) -> Cursor | None:
             try:
                 payload = json.loads(text)
                 if payload.get("v") == 2:
-                    decoded = Cursor(bson_datetime(datetime.fromisoformat(payload["createdAt"])), str(payload["id"]))
+                    decoded = Cursor(
+                        bson_datetime(datetime.fromisoformat(payload["createdAt"])),
+                        str(payload["id"]),
+                    )
             except (ValueError, TypeError, AttributeError, KeyError):
                 decoded = Cursor(bson_datetime(datetime.fromisoformat(text)), None)
         except (ValueError, UnicodeDecodeError, binascii.Error):
@@ -46,5 +58,12 @@ def decode_cursor(raw: str | None) -> Cursor | None:
         if decoded is None:
             raise ValueError("Unsupported cursor")
         return decoded
-    except (ValueError, TypeError, AttributeError, KeyError, UnicodeDecodeError, binascii.Error) as exc:
+    except (
+        ValueError,
+        TypeError,
+        AttributeError,
+        KeyError,
+        UnicodeDecodeError,
+        binascii.Error,
+    ) as exc:
         raise ValidationException("Invalid pagination cursor") from exc

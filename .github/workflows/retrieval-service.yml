@@ -1,0 +1,46 @@
+name: Retrieval service lint and tests
+on:
+  push:
+    branches: ['claude/**', 'feat/person04-*']
+    paths:
+      - 'services/retrieval-service/**'
+      - 'contracts/openapi/retrieval.v1.yaml'
+      - '.github/workflows/retrieval-service.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'services/retrieval-service/**'
+      - 'contracts/openapi/retrieval.v1.yaml'
+      - '.github/workflows/retrieval-service.yml'
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+    working-directory: services/retrieval-service
+
+permissions:
+  contents: read
+concurrency:
+  group: retrieval-service-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  retrieval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install uv
+      # The lockfile pins every tool, including ruff, so CI matches local runs.
+      - name: Install locked environment
+        run: uv sync --locked --extra dev
+      - name: Lint
+        run: uv run --locked --no-sync ruff check .
+      - name: Format
+        run: uv run --locked --no-sync ruff format --check .
+      - name: Unit, contract and security tests
+        run: uv run --locked --no-sync pytest -q

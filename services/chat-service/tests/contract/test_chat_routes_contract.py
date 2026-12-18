@@ -65,12 +65,26 @@ def test_contract_documents_exact_registered_public_business_routes():
 
     assert documented == PUBLIC_ROUTES
     # Management evaluations have a separate contract; keep exact coverage of both.
-    evaluation = yaml.safe_load((CONTRACT_PATH.parent / "evaluation-management.v1.yaml").read_text(encoding="utf-8"))
-    evaluation_routes = {(normalize_path(path), method) for path, item in evaluation["paths"].items()
-                         for method in ("get", "post", "delete") if method in item}
-    library = yaml.safe_load((CONTRACT_PATH.parent / "conversation-library.v1.yaml").read_text(encoding="utf-8"))
-    library_routes = {(normalize_path(path), method) for path, item in library["paths"].items()
-                      for method in ("get", "patch") if method in item}
+    evaluation = yaml.safe_load(
+        (CONTRACT_PATH.parent / "evaluation-management.v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    evaluation_routes = {
+        (normalize_path(path), method)
+        for path, item in evaluation["paths"].items()
+        for method in ("get", "post", "delete")
+        if method in item
+    }
+    library = yaml.safe_load(
+        (CONTRACT_PATH.parent / "conversation-library.v1.yaml").read_text(encoding="utf-8")
+    )
+    library_routes = {
+        (normalize_path(path), method)
+        for path, item in library["paths"].items()
+        for method in ("get", "patch")
+        if method in item
+    }
     assert runtime == PUBLIC_ROUTES | evaluation_routes | library_routes
 
 
@@ -148,7 +162,13 @@ def test_personal_chat_is_preserved_as_fail_closed_and_legacy_feedback_matches_r
     )
     schema = contract["components"]["schemas"]["LegacyFeedbackRequest"]
     assert schema["required"] == ["rating"]
-    assert set(schema["properties"]) == {"message_id", "rating", "comment", "reason", "shareForReview"}
+    assert set(schema["properties"]) == {
+        "message_id",
+        "rating",
+        "comment",
+        "reason",
+        "shareForReview",
+    }
     runtime_schemas = app.openapi()["components"]["schemas"]
     assert "FeedbackCreateRequest" in runtime_schemas
     assert set(runtime_schemas["FeedbackCreateRequest"]["properties"]) >= {

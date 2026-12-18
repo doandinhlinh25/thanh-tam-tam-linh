@@ -69,6 +69,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         app.state.auth_actor_delegation_client = None
         app.state.retrieval_client = None
         app.state.llm_provider = None
+        app.state.final_authority_verifier = None
         try:
             await initialize_database()
             mongo_initialized = True
@@ -100,6 +101,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             app.state.auth_actor_delegation_client = None
             app.state.retrieval_client = None
             app.state.llm_provider = None
+            app.state.final_authority_verifier = None
             resources: list[tuple[str, Callable[[], Awaitable[None]]]] = []
             if llm_provider is not None:
                 resources.append(("LLM provider", llm_provider.aclose))
@@ -167,6 +169,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             "X-Tenant-Id",
             "X-CSRF-Token",
             "X-Request-ID",
+            "Idempotency-Key",
         ],
     )
 

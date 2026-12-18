@@ -1,0 +1,78 @@
+openapi: 3.0.3
+info:
+  title: Tenant Chat quota consumer contract
+  version: 0.1.0
+  description: |
+    Provisional Chat-side projection of the existing Tenant quota consume route.
+    Tenant owner approval is still required for stable failure reason codes,
+    quota limits, retention and duplicate semantics before runtime activation.
+servers:
+  - url: http://tenant:8080
+security:
+  - chatCredential: []
+    userSession: []
+paths:
+  /internal/quota/chat/consume:
+    post:
+      operationId: consumeAuthorizedChatQuota
+      summary: Consume daily quota for one authorized logical chat operation
+      description: |
+        Chat supplies the verified Tenant selector and course and a stable UUIDv4
+        operation identifier. Tenant derives the actor from the verified user
+        session cookie. Chat must not send a userId body field. The endpoint's
+        quota-exceeded and request-conflict failure codes are not yet distinguished
+        in an approved contract; Chat fails closed for every non-200 response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tenantId, courseId, requestId]
+              properties:
+                tenantId:
+                  $ref: '#/components/schemas/ObjectId'
+                courseId:
+                  $ref: '#/components/schemas/ObjectId'
+                requestId:
+                  type: string
+                  format: uuid
+                  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+      responses:
+        '200':
+          description: Tenant accepted or recognized this logical operation.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                required: [code, consumed, requestId]
+                properties:
+                  code:
+                    type: string
+                    enum: [success]
+                  consumed:
+                    type: boolean
+                  requestId:
+                    type: string
+                    format: uuid
+        default:
+          description: |
+            Failure response shape and stable reasonCode semantics require Tenant
+            owner confirmation. Chat does not parse messages or infer quota denial.
+components:
+  securitySchemes:
+    chatCredential:
+      type: http
+      scheme: bearer
+      bearerFormat: CHAT_SERVICE_TOKEN
+    userSession:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[a-fA-F0-9]{24}$'
+x-contract-status: provisional-owner-review-required

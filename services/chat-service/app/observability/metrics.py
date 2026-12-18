@@ -15,10 +15,18 @@ from typing import Any
 from prometheus_client import Counter, Histogram
 
 REQUEST_STATUSES = frozenset(
-    {"answered", "insufficient_evidence", "client_error", "quota_exceeded", "technical_error"}
+    {
+        "answered",
+        "insufficient_evidence",
+        "client_error",
+        "quota_exceeded",
+        "technical_error",
+    }
 )
 STEPS = frozenset({"retrieval", "llm", "total"})
-REFUSAL_REASONS = frozenset({"empty_query", "insufficient_evidence", "semantic_refusal"})
+REFUSAL_REASONS = frozenset(
+    {"empty_query", "insufficient_evidence", "semantic_refusal"}
+)
 TOKEN_KINDS = frozenset({"prompt", "completion"})
 
 # Error codes that Chat itself defines (class constants and fixed mapping

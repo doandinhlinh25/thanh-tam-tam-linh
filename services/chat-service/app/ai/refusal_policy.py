@@ -1,5 +1,6 @@
 """Refusal policy returning standard courteous answers when evidence is missing."""
 
+
 class RefusalPolicy:
     STANDARD_REFUSAL_MESSAGE = (
         "Xin lỗi, tài liệu khóa học và tài liệu được cấp quyền không chứa đủ "

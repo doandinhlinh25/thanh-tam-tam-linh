@@ -1,0 +1,30 @@
+# Standalone D03 acceptance target. The shared sandbox Redis and its volume are not used.
+name: tttl-d03-redis
+services:
+  redis:
+    image: redis@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    command:
+      - redis-server
+      - --bind
+      - 0.0.0.0
+      - --protected-mode
+      - "yes"
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - always
+      - --aclfile
+      - /etc/redis/users.acl
+    ports:
+      - "127.0.0.1:${D03_REDIS_PORT:-16395}:6379"
+    volumes:
+      - type: bind
+        source: ${D03_REDIS_ACL_FILE:?Provide a D03 sandbox ACL file}
+        target: /etc/redis/users.acl
+        read_only: true
+      - type: volume
+        source: d03-data
+        target: /data
+    restart: "no"
+volumes:
+  d03-data:
