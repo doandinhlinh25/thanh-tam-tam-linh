@@ -17,7 +17,7 @@ test('public Tenant/course contract has four read-only shapes with HEAD and anon
     for (const response of Object.values(path.head.responses)) assert.equal(response.content, undefined);
   }
   assert.equal(contract.components.securitySchemes.sessionCookie.name, 'tokenAdmin');
-  assert.equal(contract['x-gateway-publication'], 'pending-pr-2b');
+  assert.equal(contract['x-gateway-publication'], 'configured-pr-2b');
 });
 test('every checked-in reference resolves and examples conform to explicit public schemas', () => {
   function visit(value) {
@@ -55,14 +55,14 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
     ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe') : 'bash';
   const syntax = spawnSync(bash, ['-n'], { input: script, encoding: 'utf8' });
   assert.ifError(syntax.error); assert.equal(syntax.status, 0, syntax.stderr);
-  const source = 'git diff --name-only origin/main...HEAD';
-  assert.ok(script.includes(source));
-  // Change only the file-list source; execute the workflow's real case/default logic.
-  const fixtureScript = script.replace(source, 'printf \'%s\\n\' "$TENANT_COURSE_SCOPE_FILES"');
-  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-s'], {
-    input: fixtureScript, env: { ...process.env, TENANT_COURSE_SCOPE_FILES: files.join('\n') }, encoding: 'utf8'
+  assert.ok(script.includes('bash .github/scripts/check-auth-scope.sh'));
+  // Execute the same scope checker used by the workflow with a controlled file list.
+  const check = (files) => spawnSync(bash, ['--noprofile', '--norc', '-e', '-o', 'pipefail', '.github/scripts/check-auth-scope.sh'], {
+    input: files.join('\n') + '\n', encoding: 'utf8'
   });
   const accepted = check([
+    'test/gateway-tenant-course-config.test.js', 'test/gateway-tenant-course.e2e.mjs',
+    'test/gateway-tenant-course-auth-probe.mjs', 'test/helpers/gateway-https-client.mjs', 'infrastructure/gateway/test/mongo-fault.js',
     'contracts/openapi/tenant-course.v1.yaml', 'contracts/examples/tenant-course.v1.json',
     'test/tenant-course-contract.test.js', 'test/helpers/tenant-course-contract.cjs', 'test/tenant-course.integration.ts',
     'services/tenant-service/configs/public-tenant-course.config.ts',
@@ -80,7 +80,7 @@ test('actual CI scope script accepts public-read files and rejects unrelated Ten
   ]);
   assert.ifError(accepted.error); assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
   for (const file of ['services/tenant-service/routes/unrelated.route.ts',
-    'services/tenant-service/models/course.model.ts', 'services/tenant-service/services/public-tenant-course-extra.ts', 'unknown/package.json']) {
+    'services/tenant-service/models/course.model.ts', 'services/tenant-service/services/public-tenant-course-extra.ts', 'infrastructure/gateway/test/unrelated.js', 'infrastructure/gateway/opa/policies/authz.rego', 'unknown/package.json']) {
     const rejected = check([file]);
     assert.ifError(rejected.error); assert.equal(rejected.status, 1);
     assert.match(rejected.stdout, /Outside dependency scope:/);

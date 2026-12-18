@@ -28,14 +28,43 @@ def sync_db(mongo_test_uri):
 
 def _plan():
     return build_plan(
-        [{"id": "c1", "tenant_id": T, "user_id": U, "course_id": "k",
-          "title": "t", "created_at": "2026-11-01T10:00:00+00:00"}],
-        [{"id": "m1", "conversation_id": "c1", "role": "user", "content": "q",
-          "created_at": "2026-11-01T10:00:01+00:00"},
-         {"id": "m2", "conversation_id": "c1", "role": "assistant", "content": "a",
-          "refused": False, "created_at": "2026-11-01T10:00:02+00:00"}],
-        [{"id": "f1", "message_id": "m2", "user_id": U, "rating": 4,
-          "comment": None, "created_at": "2026-11-01T11:00:00+00:00"}],
+        [
+            {
+                "id": "c1",
+                "tenant_id": T,
+                "user_id": U,
+                "course_id": "k",
+                "title": "t",
+                "created_at": "2026-11-01T10:00:00+00:00",
+            }
+        ],
+        [
+            {
+                "id": "m1",
+                "conversation_id": "c1",
+                "role": "user",
+                "content": "q",
+                "created_at": "2026-11-01T10:00:01+00:00",
+            },
+            {
+                "id": "m2",
+                "conversation_id": "c1",
+                "role": "assistant",
+                "content": "a",
+                "refused": False,
+                "created_at": "2026-11-01T10:00:02+00:00",
+            },
+        ],
+        [
+            {
+                "id": "f1",
+                "message_id": "m2",
+                "user_id": U,
+                "rating": 4,
+                "comment": None,
+                "created_at": "2026-11-01T11:00:00+00:00",
+            }
+        ],
     )
 
 

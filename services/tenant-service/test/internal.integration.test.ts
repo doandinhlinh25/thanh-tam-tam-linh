@@ -58,7 +58,8 @@ const originalIdentity = AuthClient.getIdentity;
 const originalEnvironment = {
   ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
   DOCUMENT_SERVICE_TOKEN: process.env.DOCUMENT_SERVICE_TOKEN,
-  CHAT_SERVICE_TOKEN: process.env.CHAT_SERVICE_TOKEN
+  CHAT_SERVICE_TOKEN: process.env.CHAT_SERVICE_TOKEN,
+  GATEWAY_TENANT_TOKEN: process.env.GATEWAY_TENANT_TOKEN
 };
 const databaseRoot = resolve(tmpdir(), "p02-tenant-tests");
 let databasePath: string | undefined;
@@ -94,13 +95,14 @@ const request = async (
   credential?: string,
   extraHeaders: Record<string, string> = {}
 ) => {
-  const headers: Record<string, string> = { Origin: TEST.origin, ...extraHeaders };
+  const headers: Record<string, string> = { Origin: TEST.origin };
   if (actor) {
     headers.Cookie = ["session=", actor].join("");
     headers["X-CSRF-Token"] = TEST.csrf;
   }
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (credential) headers.Authorization = ["Bearer ", credential].join("");
+  Object.assign(headers, extraHeaders);
   const response = await fetch([baseUrl, path].join(""), {
     method,
     headers,
@@ -135,6 +137,7 @@ before(async () => {
   process.env.ALLOWED_ORIGINS = TEST.origin;
   process.env.DOCUMENT_SERVICE_TOKEN = TEST.documentToken;
   process.env.CHAT_SERVICE_TOKEN = TEST.chatToken;
+  process.env.GATEWAY_TENANT_TOKEN = "p06-gateway-service-token-for-tests-only";
   AuthClient.getIdentity = async (cookie: string) => {
     const actor = cookie.match(/(?:^|;\s*)session=([^;]+)/)?.[1];
     if (!actor || !identities[actor]) throw new ServiceError("Invalid test session", 401);
@@ -205,6 +208,24 @@ after(async () => {
     assert.ok(resolved.startsWith([databaseRoot, sep].join("")), "Unsafe test cleanup path");
     await rm(resolved, { recursive: true, force: true });
   }
+});
+
+test("Gateway upload lookup is scoped to verified sessions, course permission and CSRF", async () => {
+  const path = "/internal/authorization/gateway-document-upload";
+  const credential = process.env.GATEWAY_TENANT_TOKEN!;
+  const body = { courseId: String(IDs.activeCourse), requestId: "a".repeat(32), action: "document:upload" };
+  const allowed = await request("POST", path, "lecturer", body, credential);
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(allowed.body.data, { ...body, subjectId: String(IDs.lecturer),
+    tenantId: String(IDs.tenantA), sessionVerified: true, permissionGranted: true, csrfVerified: true });
+  for (const actor of ["student", "outsider"] as const)
+    assert.equal((await request("POST", path, actor, body, credential)).status, 403);
+  assert.equal((await request("POST", path, "owner", { ...body, courseId: String(IDs.draftCourse) }, credential)).status, 403);
+  assert.equal((await request("POST", path, "owner", { ...body, action: "course:read" }, credential)).status, 400);
+  assert.equal((await request("POST", path, "owner", body, TEST.documentToken)).status, 401);
+  assert.equal((await request("POST", path, undefined, body, credential)).status, 401);
+  assert.equal((await request("POST", path, "owner", body, credential, { Origin: "https://evil.example" })).status, 403);
+  assert.equal((await request("POST", path, "owner", body, credential, { "X-CSRF-Token": "invalid" })).status, 403);
 });
 
 test("owner and admin cannot upload or consume Chat quota on draft or archived courses", async () => {

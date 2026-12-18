@@ -1,4 +1,5 @@
 """MongoDB client lifecycle and database access."""
+
 from datetime import UTC
 from typing import Any
 

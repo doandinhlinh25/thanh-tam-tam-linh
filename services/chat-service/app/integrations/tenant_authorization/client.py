@@ -14,6 +14,8 @@ from app.integrations.tenant_authorization.errors import (
 )
 from app.integrations.tenant_authorization.schemas import (
     AuthorizationAction,
+    ChatQuotaConsumeRequest,
+    ChatQuotaConsumeSuccess,
     ContextRequest,
     ContextSuccess,
     CourseAuthorizationRequest,
@@ -109,6 +111,37 @@ class TenantAuthorizationClient:
         )
         try:
             return CourseAuthorizationSuccess.model_validate(response.json())
+        except (ValueError, ValidationError, TypeError):
+            raise invalid_dependency_response() from None
+
+    async def consume_chat_quota(
+        self,
+        *,
+        tenant_id: str,
+        course_id: str,
+        request_id: str,
+        session_cookie: str,
+    ) -> ChatQuotaConsumeSuccess:
+        """Consume the existing Tenant quota with a durable operation UUID.
+
+        Stable quota failure reason codes remain an external Tenant contract
+        prerequisite; unknown error responses therefore fail closed.
+        """
+        try:
+            request = ChatQuotaConsumeRequest(
+                tenantId=tenant_id,
+                courseId=course_id,
+                requestId=request_id,
+            )
+        except ValidationError:
+            raise validation_error() from None
+        response = await self._post(
+            "/internal/quota/chat/consume",
+            request.model_dump(by_alias=True),
+            self._headers(session_cookie),
+        )
+        try:
+            return ChatQuotaConsumeSuccess.model_validate(response.json())
         except (ValueError, ValidationError, TypeError):
             raise invalid_dependency_response() from None
 

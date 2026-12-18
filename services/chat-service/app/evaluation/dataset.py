@@ -165,7 +165,9 @@ def build_manifest(
         "judgment_source": "synthetic_author",
         "human_review_status": human_review_status,
         "binary_relevance_threshold": RELEVANCE_THRESHOLD,
-        "counts": {name.removesuffix(".jsonl"): len(value) for name, value in rows.items()},
+        "counts": {
+            name.removesuffix(".jsonl"): len(value) for name, value in rows.items()
+        },
         "files": hashes,
         "dataset_fingerprint": compute_fingerprint(hashes),
         "provenance": provenance,
@@ -185,7 +187,9 @@ def _chunk_from_row(
         (corpus_row["document_id"], int(corpus_row["document_version"]))
     )
     if document is None:
-        raise DatasetError(f"corpus {corpus_row['corpus_id']}: unknown document version")
+        raise DatasetError(
+            f"corpus {corpus_row['corpus_id']}: unknown document version"
+        )
     return EvalChunk(
         corpus_id=corpus_row["corpus_id"],
         chunk_id=corpus_row["chunk_id"],
@@ -249,8 +253,16 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
     for row in corpus.values():
         _require(
             row,
-            ("chunk_id", "document_id", "document_version", "page_from", "page_to",
-             "text", "tenant_id", "course_id"),
+            (
+                "chunk_id",
+                "document_id",
+                "document_version",
+                "page_from",
+                "page_to",
+                "text",
+                "tenant_id",
+                "course_id",
+            ),
             f"corpus {row.get('corpus_id')}",
         )
 
@@ -258,7 +270,9 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
     for qrel in raw["qrels.jsonl"]:
         _require(qrel, ("query_id", "corpus_id", "relevance"), "qrels")
         if qrel["query_id"] not in queries or qrel["corpus_id"] not in corpus:
-            raise DatasetError(f"qrels: unknown reference {qrel['query_id']}/{qrel['corpus_id']}")
+            raise DatasetError(
+                f"qrels: unknown reference {qrel['query_id']}/{qrel['corpus_id']}"
+            )
         if qrel["relevance"] >= threshold:
             supporting.setdefault(qrel["query_id"], set()).add(qrel["corpus_id"])
 
@@ -268,7 +282,9 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
             continue
         query_id = auth.get("query_id")
         if query_id in canonical:
-            raise DatasetError(f"authorization_cases: duplicate canonical case for {query_id}")
+            raise DatasetError(
+                f"authorization_cases: duplicate canonical case for {query_id}"
+            )
         canonical[query_id] = auth
 
     cases: list[EvalCase] = []
@@ -276,8 +292,15 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
     for query_id, query in queries.items():
         _require(
             query,
-            ("query", "split", "expected_outcome", "tenant_id", "course_id",
-             "actor_id", "query_group_id"),
+            (
+                "query",
+                "split",
+                "expected_outcome",
+                "tenant_id",
+                "course_id",
+                "actor_id",
+                "query_group_id",
+            ),
             f"query {query_id}",
         )
         if query["split"] not in QUALITY_SPLITS:
@@ -290,13 +313,20 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
             raise DatasetError(f"query group {group!r} spans more than one split")
         auth = canonical.get(query_id)
         if auth is None or auth.get("partition_complete") is not True:
-            raise DatasetError(f"query {query_id}: no complete canonical authorization case")
+            raise DatasetError(
+                f"query {query_id}: no complete canonical authorization case"
+            )
         pool: list[EvalChunk] = []
         for corpus_id in auth["eligible_corpus_ids"]:
             row = corpus.get(corpus_id)
             if row is None:
-                raise DatasetError(f"query {query_id}: unknown eligible chunk {corpus_id}")
-            if row["tenant_id"] != query["tenant_id"] or row["course_id"] != query["course_id"]:
+                raise DatasetError(
+                    f"query {query_id}: unknown eligible chunk {corpus_id}"
+                )
+            if (
+                row["tenant_id"] != query["tenant_id"]
+                or row["course_id"] != query["course_id"]
+            ):
                 raise DatasetError(
                     f"query {query_id}: eligible chunk {corpus_id} crosses tenant/course"
                 )
@@ -306,9 +336,13 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
         pool_ids = {chunk.corpus_id for chunk in pool}
         support = frozenset(supporting.get(query_id, set()) & pool_ids)
         if outcome == "answered" and not support:
-            raise DatasetError(f"query {query_id}: answerable query has no supporting chunk")
+            raise DatasetError(
+                f"query {query_id}: answerable query has no supporting chunk"
+            )
         if outcome == "insufficient_evidence" and support:
-            raise DatasetError(f"query {query_id}: unanswerable query has supporting chunks")
+            raise DatasetError(
+                f"query {query_id}: unanswerable query has supporting chunks"
+            )
         cases.append(
             EvalCase(
                 case_id=query_id,
@@ -332,14 +366,26 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
     }
     for split in QUALITY_SPLITS:
         if sorted(splits.get(split, [])) != expected_membership[split]:
-            raise DatasetError(f"splits.json disagrees with queries for split {split!r}")
+            raise DatasetError(
+                f"splits.json disagrees with queries for split {split!r}"
+            )
 
     seen_hard: set[str] = set()
     for hard in raw["hard_cases.jsonl"]:
         _require(
             hard,
-            ("case_id", "category", "split", "question", "tenant_id", "course_id",
-             "actor_id", "expected_outcome", "pool", "supporting_ids"),
+            (
+                "case_id",
+                "category",
+                "split",
+                "question",
+                "tenant_id",
+                "course_id",
+                "actor_id",
+                "expected_outcome",
+                "pool",
+                "supporting_ids",
+            ),
             f"hard case {hard.get('case_id')}",
         )
         case_id = hard["case_id"]
@@ -350,8 +396,12 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
             raise DatasetError(f"hard case {case_id}: split must be {HARD_SPLIT!r}")
         if hard["expected_outcome"] not in OUTCOMES:
             raise DatasetError(f"hard case {case_id}: invalid expected_outcome")
-        if hard["expected_outcome"] == "technical_error" and not hard.get("expected_error"):
-            raise DatasetError(f"hard case {case_id}: technical_error needs expected_error")
+        if hard["expected_outcome"] == "technical_error" and not hard.get(
+            "expected_error"
+        ):
+            raise DatasetError(
+                f"hard case {case_id}: technical_error needs expected_error"
+            )
         failure = hard.get("retrieval_failure")
         if failure is not None and failure not in RETRIEVAL_FAILURES:
             raise DatasetError(f"hard case {case_id}: invalid retrieval_failure")
@@ -359,8 +409,16 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
         for index, chunk in enumerate(hard["pool"]):
             _require(
                 chunk,
-                ("corpus_id", "chunk_id", "document_id", "document_name",
-                 "document_version", "page_from", "page_to", "text"),
+                (
+                    "corpus_id",
+                    "chunk_id",
+                    "document_id",
+                    "document_name",
+                    "document_version",
+                    "page_from",
+                    "page_to",
+                    "text",
+                ),
                 f"hard case {case_id} chunk {index}",
             )
             pool.append(
@@ -406,7 +464,9 @@ def load_dataset(dataset_dir: Path | str = DEFAULT_DATASET_DIR) -> EvalDataset:
     return EvalDataset(path=root, manifest=manifest, cases=tuple(cases))
 
 
-def _index(rows: list[dict[str, Any]], key: str, name: str) -> dict[str, dict[str, Any]]:
+def _index(
+    rows: list[dict[str, Any]], key: str, name: str
+) -> dict[str, dict[str, Any]]:
     result: dict[str, dict[str, Any]] = {}
     for row in rows:
         if key not in row:

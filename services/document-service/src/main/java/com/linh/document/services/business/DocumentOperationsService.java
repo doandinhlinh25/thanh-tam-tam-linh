@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Document-owned metadata, durable retry acceptance and per-attempt worker fencing. */
 @Service
 public class DocumentOperationsService {
+    private static final int MAX_EXTRACTION_ATTEMPTS = 5;
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     private final IDocumentObjectStore objects;
@@ -143,6 +144,13 @@ public class DocumentOperationsService {
         return result;
     }
 
+    /**
+     * Prepares a retry under the durable authority recorded for its canonical job.
+     * @param input tenant-scoped document snapshot
+     * @param actorId authorized actor identity
+     * @param key idempotency key for the retry request
+     * @return stable prepared or legacy attempt view
+     */
     public Map<String, Object> reprocess(Document input, String actorId, String key) {
         requireEnabled();
         if (!retryEnabled) throw error(HttpStatus.FORBIDDEN, "FEATURE_DISABLED", "Chưa xác nhận worker hỗ trợ retry v2");
@@ -170,11 +178,58 @@ public class DocumentOperationsService {
                 throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Phiên bản tài liệu đã thay đổi");
             if (!"FAILED".equals(row.getString("status")) || !retryable(row.getString("failureCode")))
                 throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Chỉ xử lý lại tài liệu lỗi có thể retry");
+            String jobId = IngestionJobIds.forVersion(documentId, row.getInteger("documentVersion"));
+            var authority = new com.linh.document.repository.IngestionAuthorityRepository(mongo)
+                    .guard(tenantId, documentId, row.getInteger("documentVersion"), jobId);
+            if (authority == com.linh.document.repository.IngestionAuthorityRepository.Authority.UNKNOWN) {
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Authority của job chưa được xác minh");
+            }
             if (mongo.count(Query.query(Criteria.where("tenantId").is(tenantId).and("documentId").is(documentId)
                     .and("manual").is(true).and("createdAt").gte(Date.from(Instant.now().minusSeconds(3600)))), "ingestion_attempts") >= 3)
                 throw error(HttpStatus.TOO_MANY_REQUESTS, "RETRY_RATE_LIMITED", "Vượt giới hạn xử lý lại trong giờ");
+            if (authority == com.linh.document.repository.IngestionAuthorityRepository.Authority.D03) {
+                var ledgerGuard = Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId)
+                        .and("documentId").is(documentId).and("documentVersion").is(row.get("documentVersion"))
+                        .and("registration").is("D03_REGISTERED").and("attemptCount").lt(MAX_EXTRACTION_ATTEMPTS)
+                        .and("commitPhase").ne("PREPARED"));
+                if (mongo.updateFirst(ledgerGuard, new Update().inc("reprocessGuardRevision", 1),
+                        "extraction_message_attempts").getMatchedCount() != 1) {
+                    throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Extraction cần đối soát hoặc đã hết lượt");
+                }
+                if (actorId == null || actorId.isBlank())
+                    throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần actor hợp lệ");
+                String identityVersion = Objects.toString(row.get("documentVersion"), "");
+                String identity = tenantId.length() + ":" + tenantId + documentId.length() + ":" + documentId
+                        + identityVersion.length() + ":" + identityVersion + actorId.length() + ":" + actorId
+                        + key.length() + ":" + key;
+                String preparedId = UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+                var preparation = new com.linh.document.services.extraction.impl.PreparedAttemptService(mongo, transactions);
+                if (!preparation.prepare(tenantId, documentId, row.getInteger("documentVersion"), jobId,
+                        preparedId, actorId, key)) {
+                    throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Extraction cần đối soát hoặc đã hết lượt");
+                }
+                Date preparedAt = new Date();
+                var documentGuard = Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId)
+                        .and("documentVersion").is(row.get("documentVersion")).and("status").is("FAILED")
+                        .and("currentAttemptId").is(row.get("currentAttemptId")));
+                var jobGuard = Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId)
+                        .and("documentId").is(documentId).and("documentVersion").is(row.get("documentVersion"))
+                        .and("status").is("FAILED"));
+                var documentUpdate = new Update().set("status", "RETRY_PENDING").set("currentAttemptId", preparedId)
+                        .set("updatedAt", preparedAt).unset("failureCode").unset("finishedAt").unset("pageCount")
+                        .unset("chunkCount").unset("artifactExcerpt");
+                if (mongo.updateFirst(documentGuard, documentUpdate, "documents").getMatchedCount() != 1
+                        || mongo.updateFirst(jobGuard, new Update().set("status", "RETRY_PENDING")
+                                .set("currentAttemptId", preparedId).set("updatedAt", preparedAt), "ingestion_jobs")
+                                .getMatchedCount() != 1) {
+                    throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job đã thay đổi");
+                }
+                mongo.insert(new Document("tenantId", tenantId).append("documentId", documentId).append("actorId", actorId)
+                        .append("action", "document:reprocess").append("attemptId", preparedId).append("createdAt", preparedAt),
+                        "document_operation_audit");
+                return attemptView(mongo.findById(preparedId, Document.class, "ingestion_attempts"));
+            }
             String attemptId = UUID.randomUUID().toString();
-            String jobId = IngestionJobIds.forVersion(documentId, row.getInteger("documentVersion"));
             Date now = new Date();
             var accepted = new Document("_id", attemptId).append("tenantId", tenantId).append("documentId", documentId)
                     .append("courseId", row.getString("courseId")).append("documentVersion", row.getInteger("documentVersion"))

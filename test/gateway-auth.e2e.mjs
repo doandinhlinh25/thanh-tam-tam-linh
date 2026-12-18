@@ -75,6 +75,19 @@ async function main() {
   if (mode === "fault-server") {
     let count = 0;
     createServer((req, res) => {
+      if (req.url.startsWith('/upload-fault/')) {
+        req.resume();
+        if (req.url.endsWith('/timeout')) return;
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.endsWith('/deny')) return res.end(JSON.stringify({ result: { allow: false } }));
+        if (req.url.endsWith('/undefined')) return res.end('{}');
+        if (req.url.endsWith('/mismatch')) return res.end(JSON.stringify({ code: 'success', data: {
+          requestId: '0'.repeat(32), subjectId: '1'.repeat(24), tenantId: '2'.repeat(24),
+          courseId: '3'.repeat(24), action: 'document:upload', sessionVerified: true,
+          permissionGranted: true, csrfVerified: true
+        } }));
+        return res.end('not-json');
+      }
       if (req.url === "/stats") { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ count })); }
       else { count += 1; req.resume(); } // Intentionally stall, never log or persist payloads.
     }).listen(8080, "0.0.0.0");
@@ -83,6 +96,13 @@ async function main() {
   if (mode === "client2") {
     await login();
     console.log("PASS client2: independent network IP is not limited by client1");
+    return;
+  }
+  if (mode === "upload-direct") {
+    await assert.rejects(fetch('http://document-service:8080/api/v1/courses/0123456789abcdef01234567/documents', {
+      method: 'POST', signal: AbortSignal.timeout(3000)
+    }), 'An edge-only client must not reach Document directly');
+    console.log('PASS upload-direct: Document is private to its network');
     return;
   }
   if (mode === "mongo-down") {

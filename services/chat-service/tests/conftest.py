@@ -17,7 +17,9 @@ from app.schemas.llm import Usage
 def mongo_test_uri():
     uri = os.getenv("MONGODB_TEST_URI")
     if not uri:
-        pytest.skip("MONGODB_TEST_URI is not configured; replica-set integration tests not run")
+        pytest.skip(
+            "MONGODB_TEST_URI is not configured; replica-set integration tests not run"
+        )
     return uri
 
 
@@ -36,7 +38,9 @@ async def mongo_uow(mongo_test_uri):
     try:
         hello = await client.admin.command("hello")
         if hello.get("setName") != "rs0" or not hello.get("isWritablePrimary"):
-            pytest.fail("MongoDB integration target is not a writable rs0 replica-set primary")
+            pytest.fail(
+                "MongoDB integration target is not a writable rs0 replica-set primary"
+            )
         database = client.get_database(
             f"tt_chat_test_{uuid.uuid4().hex}",
             codec_options=CodecOptions(tz_aware=True, tzinfo=UTC),
@@ -48,6 +52,7 @@ async def mongo_uow(mongo_test_uri):
         if "uow" in locals():
             await uow.close()
         from app.main import app
+
         app.dependency_overrides.pop(get_uow, None)
         if "database" in locals():
             await client.drop_database(database.name)
@@ -57,7 +62,12 @@ async def mongo_uow(mongo_test_uri):
 class FakeProvider:
     def __init__(self, result=None, error=None):
         self.calls = 0
-        self.result = result or ProviderResult("fake-model", "Xin chào", "stop", Usage(input_tokens=1, output_tokens=2, total_tokens=3))
+        self.result = result or ProviderResult(
+            "fake-model",
+            "Xin chào",
+            "stop",
+            Usage(input_tokens=1, output_tokens=2, total_tokens=3),
+        )
         self.error = error
 
     async def generate(self, request):
@@ -86,6 +96,8 @@ def fake_provider():
 async def client(settings, fake_provider):
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_provider] = lambda: fake_provider
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as value:
         yield value
     app.dependency_overrides.clear()

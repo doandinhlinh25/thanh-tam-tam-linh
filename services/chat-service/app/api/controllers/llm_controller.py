@@ -64,8 +64,15 @@ def resolve_request_id(request: Request, x_request_id: str | None = None) -> str
 class LLMServiceErrorWithStatus(LLMServiceError):
     """Lỗi xác thực có request ID để handler dùng."""
 
-    def __init__(self, code: str, status_code: int, message: str, request_id: str) -> None:
-        self.code, self.status_code, self.message, self.request_id = code, status_code, message, request_id
+    def __init__(
+        self, code: str, status_code: int, message: str, request_id: str
+    ) -> None:
+        self.code, self.status_code, self.message, self.request_id = (
+            code,
+            status_code,
+            message,
+            request_id,
+        )
 
 
 @router.post(

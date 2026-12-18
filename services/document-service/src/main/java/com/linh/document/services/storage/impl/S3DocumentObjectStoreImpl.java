@@ -10,12 +10,17 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import java.io.IOException;
 
 /** Ghi dữ liệu PDF vào bucket riêng tương thích với S3. */
 @Component
 public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     private static final String ERROR_CODE = "DOCUMENT_STORAGE_UNAVAILABLE";
     private static final String ERROR_MESSAGE = "Không thể lưu tệp PDF";
+    private static final int HTTP_REQUEST_TIMEOUT = 408;
+    private static final int HTTP_TOO_MANY_REQUESTS = 429;
+    private static final int HTTP_SERVER_ERROR = 500;
     private final S3Client client;
     private final String bucket;
 
@@ -46,6 +51,41 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
         } catch (RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public byte[] get(String key, long expectedBytes, long maxBytes) {
+        if (key == null || key.isBlank() || expectedBytes <= 0 || maxBytes <= 0
+                || expectedBytes > maxBytes || expectedBytes >= Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Invalid stored document size");
+        }
+        try (var input = client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            byte[] bytes = input.readNBytes(Math.toIntExact(expectedBytes + 1));
+            if (bytes.length != expectedBytes) throw new IllegalStateException("Stored document size mismatch");
+            return bytes;
+        } catch (IOException | RuntimeException error) {
+            DocumentException unavailable = new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
+            if (isTransientReadFailure(error)) unavailable.initCause(new java.net.ConnectException("Storage connection unavailable"));
+            throw unavailable;
+        }
+    }
+
+    private boolean isTransientReadFailure(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof java.net.ConnectException
+                    || current instanceof java.net.SocketTimeoutException
+                    || current instanceof java.net.UnknownHostException
+                    || current instanceof java.net.NoRouteToHostException
+                    || current instanceof java.net.SocketException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallTimeoutException
+                    || current instanceof software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException) return true;
+            if (current instanceof software.amazon.awssdk.services.s3.model.S3Exception serviceError) {
+                int status = serviceError.statusCode();
+                if (status == HTTP_REQUEST_TIMEOUT || status == HTTP_TOO_MANY_REQUESTS || status >= HTTP_SERVER_ERROR) return true;
+            }
+        }
+        return false;
     }
 
     /** {@inheritDoc} */

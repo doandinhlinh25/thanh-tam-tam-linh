@@ -13,6 +13,12 @@ from pydantic import (
 )
 
 ObjectId = Annotated[str, StringConstraints(pattern=r"^[a-fA-F0-9]{24}$")]
+UUIDv4String = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    ),
+]
 AuthorizationAction = Literal[
     "course:read",
     "document:read",
@@ -120,6 +126,26 @@ class CourseAuthorizationSuccess(BaseModel):
         if value is not True:
             raise ValueError("Tenant course envelope was not successful")
         return value
+
+
+class ChatQuotaConsumeRequest(BaseModel):
+    """As-is request shape for Tenant's existing internal quota consumer."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    tenant_id: ObjectId = Field(alias="tenantId")
+    course_id: ObjectId = Field(alias="courseId")
+    request_id: UUIDv4String = Field(alias="requestId")
+
+
+class ChatQuotaConsumeSuccess(BaseModel):
+    """Flattened success response returned by Tenant's quota controller."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    code: Literal["success"]
+    consumed: StrictBool
+    request_id: UUIDv4String = Field(alias="requestId")
 
 
 class FailureEnvelope(BaseModel):

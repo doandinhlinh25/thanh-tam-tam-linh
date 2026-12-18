@@ -69,7 +69,9 @@ def test_docs_disabled_in_production_enabled_in_development():
 
 def test_resolve_request_id_sanitizes_untrusted_header():
     uuid_fallback = "12345678-1234-5678-1234-567812345678"
-    assert _resolve_request_id("req-envelope-test", uuid_fallback) == "req-envelope-test"
+    assert (
+        _resolve_request_id("req-envelope-test", uuid_fallback) == "req-envelope-test"
+    )
     assert _resolve_request_id("bad\r\nid", uuid_fallback) == uuid_fallback
     assert _resolve_request_id("has spaces", uuid_fallback) == uuid_fallback
     assert _resolve_request_id("x" * 200, uuid_fallback) == uuid_fallback
@@ -160,7 +162,9 @@ async def test_semantic_refusal_records_llm_tokens_and_model():
         csrf_token="csrf-1",
     )
 
-    result = await pipeline.run("Hỏi ngoài phạm vi?", ctx, delegation_context=delegation)
+    result = await pipeline.run(
+        "Hỏi ngoài phạm vi?", ctx, delegation_context=delegation
+    )
 
     assert result.result_state == "insufficient_evidence"
     assert result.metadata["reason"] == "semantic_refusal"
@@ -184,7 +188,12 @@ async def test_openai_provider_reuses_client_and_sleeps_on_retry():
         status_code=200,
         json={
             "model": "test-model",
-            "choices": [{"message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": "OK"},
+                    "finish_reason": "stop",
+                }
+            ],
             "usage": None,
         },
         request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
@@ -198,9 +207,16 @@ async def test_openai_provider_reuses_client_and_sleeps_on_retry():
     try:
         with (
             patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post,
-            patch("app.ai.llm.providers.openai_provider.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+            patch(
+                "app.ai.llm.providers.openai_provider.asyncio.sleep",
+                new_callable=AsyncMock,
+            ) as mock_sleep,
         ):
-            mock_post.side_effect = [httpx.TimeoutException("timeout"), ok_resp, ok_resp]
+            mock_post.side_effect = [
+                httpx.TimeoutException("timeout"),
+                ok_resp,
+                ok_resp,
+            ]
             res1 = await provider.generate(req)
             first_client = provider._client
             res2 = await provider.generate(req)
@@ -339,6 +355,7 @@ def test_cross_lingual_vietnamese_answer_against_english_chunk_validates():
     )
     assert validator.validate(faithful_vi, en_context) is True
 
-    disjoint_vi = "Hôm nay thời tiết rất đẹp và xe buýt chạy rất nhanh trên cao tốc [1]."
+    disjoint_vi = (
+        "Hôm nay thời tiết rất đẹp và xe buýt chạy rất nhanh trên cao tốc [1]."
+    )
     assert validator.validate(disjoint_vi, en_context) is False
-

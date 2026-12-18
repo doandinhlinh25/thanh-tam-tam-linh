@@ -39,6 +39,12 @@ uvicorn app.main:app --reload --port 8000
 
 Chat Service uses its own MongoDB database (`tt_chat_db`). Local development requires a MongoDB replica set because conversation/message/citation and delete operations use multi-document transactions. Configure `MONGODB_URI` and `MONGODB_DATABASE` through environment variables; production credentials must come from deployment secrets. For repository integration tests on Windows with Docker Desktop, run `docker compose -f tests/integration/mongo-replica-set.compose.yaml up -d --wait`, then initialize the member with `docker compose -f tests/integration/mongo-replica-set.compose.yaml exec mongo mongosh --port 27018 --quiet --file /tmp/mongo-init.js`. Set `MONGODB_TEST_URI=mongodb://localhost:27018/?replicaSet=rs0` for pytest; the fixture verifies that the host connection sees a writable `rs0` primary.
 
+## Idempotency, usage, and source authority
+
+`Idempotency-Key` is an optional UUIDv4 and is separate from `X-Request-Id`. Legacy callers without the key have no cross-request deduplication guarantee. Configure `CHAT_IDEMPOTENCY_HMAC_KEY_RING` as a JSON object mapping retained key versions to independently generated secrets of at least 32 characters, and set `CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION` to one version in that object. Keep old versions available until their operation records are eligible for deletion under an approved retention policy. Keyed calls fail closed if the ring is absent or malformed.
+
+Chat writes content-free operation and per-attempt usage facts before/after inference. Missing token counts remain unknown, and cost estimates remain null until a pricing policy is approved. Per-attempt usage facts are stored in `inference_usage`; `model_usage` keeps one record per persisted answer for the daily tenant request limit (`CHAT_TENANT_DAILY_REQUEST_LIMIT`). The Tenant quota HTTP adapter is typed, but Tenant quota consumption is not activated until the Tenant reason-code contract and product charge/refund policy are approved. The Document exact-source verification provider is also not implemented, so `CHAT_REQUIRE_FINAL_AUTHORITY` defaults to `false`. When it is set to `true`, public Chat fails closed after inference if no approved verifier is configured and does not persist or release the answer. This can incur model usage without a user-visible answer; the usage record remains for reconciliation.
+
 ## Consent-aware feedback review
 
 `FEEDBACK_REVIEW_ENABLED` defaults false. Existing submission optionally accepts

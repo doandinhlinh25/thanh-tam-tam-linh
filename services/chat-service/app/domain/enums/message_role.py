@@ -1,4 +1,5 @@
 """Message role enumeration."""
+
 from enum import Enum
 
 
