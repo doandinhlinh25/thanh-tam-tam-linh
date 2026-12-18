@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/duy-tam-document-versioning-*', 'feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*']
+    branches: ['feat/duy-tam-document-versioning-*', 'feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*', 'feat/duy-tam-storage-quota-*']
   workflow_dispatch:
 defaults:
   run:
@@ -12,7 +12,7 @@ defaults:
 permissions:
   contents: read
 concurrency:
-  group: backend-operations-${{ github.head_ref || github.ref_name }}
+  group: backend-operations-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   operations:

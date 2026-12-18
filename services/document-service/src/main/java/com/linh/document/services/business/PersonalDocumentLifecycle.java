@@ -153,9 +153,12 @@ public class PersonalDocumentLifecycle {
                 library.transaction(() -> {
                     var changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id")).and("claimOwner").is(claim).and("status").is("PENDING")),
                             new Update().set("status", "DONE").unset("claimOwner").unset("claimUntil"), PersonalDocumentService.CLEANUP);
-                    if (changed.getModifiedCount() == 1) mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))
+                    if (changed.getModifiedCount() == 1) {
+                        library.releaseStorage(actor, row.getString("_id"));
+                        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))
                             .and("tenantId").is(actor.tenantId()).and("ownerUserId").is(actor.userId()).and("deletedAt").ne(null)),
                             new Update().set("status", "DELETED").unset("storageKey").unset("fileName").unset("checksum").unset("pageCount").unset("chunkCount"), PersonalDocumentService.FILES);
+                    }
                     return true;
                 });
             } catch (RuntimeException e) { retry(PersonalDocumentService.CLEANUP, row, claim, true); }

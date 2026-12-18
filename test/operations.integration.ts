@@ -86,7 +86,8 @@ before(async () => {
       email: role + "@operations.example.com", password: await bcrypt.hash(password, 10), platformRole: "user", status: "active", deleted: false, authVersion: 0 });
   }
   ids.tenant = new mongoose.Types.ObjectId().toString(); ids.course = new mongoose.Types.ObjectId().toString(); ids.hidden = new mongoose.Types.ObjectId().toString();
-  await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false });
+  await tenantDb.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(ids.tenant), name: "Operations", code: "operations", status: "active", deleted: false,
+    quota: { maxStorageMB: 500, maxUsers: 50, maxCourses: 10, maxDailyChats: 100 } });
   for (const role of ["owner", "admin", "student", "lecturer"]) await tenantDb.collection("tenant_memberships").insertOne({
     tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids[role]),
     role: role === "owner" ? "tenant_owner" : role === "admin" ? "tenant_admin" : role, status: "active", deleted: false });
@@ -294,4 +295,22 @@ test("native Mongo migrations, Python review privacy and Java transaction/lease 
   await run(process.platform === "win32" ? "cmd.exe" : "mvn", process.platform === "win32"
     ? ["/d", "/s", "/c", "mvn.cmd -B -ntp -f services/document-service/pom.xml test"]
     : ["-B", "-ntp", "-f", "services/document-service/pom.xml", "test"], root, "java-native");
+});
+
+test("storage policy is Document-only and tenant usage is restricted to owners/admins", async () => {
+  const body = { tenantId: ids.tenant };
+  const service = { Authorization: "Bearer " + docKey };
+  assert.equal((await request(tenantUrl, "/internal/storage/policy", body, owner, { Authorization: "Bearer " + chatKey })).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/storage/policy", { ...body, limitBytes: 1 }, undefined, service)).status, 400);
+  const policy = await request(tenantUrl, "/internal/storage/policy", body, undefined, service);
+  assert.equal(policy.status, 200);
+  assert.ok(Number.isSafeInteger(policy.body.data.limitBytes) && policy.body.data.limitBytes > 0);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, undefined, service)).status, 401);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, student, service)).status, 403);
+  assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, owner, service)).body.data.actorId, ids.owner);
+  const membership = await tenantDb.collection("tenant_memberships").findOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.owner) });
+  assert.ok(membership);
+  await tenantDb.collection("tenant_memberships").updateOne({ _id: membership._id }, { $set: { status: "revoked" } });
+  try { assert.equal((await request(tenantUrl, "/internal/storage/authorize", body, owner, service)).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne({ _id: membership._id }, { $set: { status: membership.status } }); }
 });
