@@ -87,6 +87,7 @@ class DocumentOperationsMongoTest {
         String job = (String) retry.get("jobId"), attempt = (String) retry.get("attemptId");
         var notifications = new IngestionLifecycleService(mongo, transactions, operations, new IDocumentObjectStore() {
             public void put(String key, byte[] bytes) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException("notification lifecycle must not read object bytes"); }
         }, true);
         String lease = (String) notifications.claim(job, attempt).get("leaseToken");
         notifications.event(job, attempt, lease, "COMPLETED", 1, 2, null, true, attempt);
@@ -113,6 +114,7 @@ class DocumentOperationsMongoTest {
         String job = (String) retry.get("jobId"), attempt = (String) retry.get("attemptId");
         var notifications = new IngestionLifecycleService(mongo, transactions, operations, new IDocumentObjectStore() {
             public void put(String key, byte[] bytes) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException("notification lifecycle must not read object bytes"); }
         }, true);
         String lease = (String) notifications.claim(job, attempt).get("leaseToken");
         mongo.insert(new Document("_id", "document:" + attempt), "notification_outbox");
