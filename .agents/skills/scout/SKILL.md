@@ -58,4 +58,4 @@ Report: what was completed, artifact paths, blockers or decisions needed, and yo
 - Ask questions about the findings.
 - Stop here.
 
-Do not start the next stage until the user chooses it.
+When the request authorizes the full workflow, continue automatically to the next applicable stage. Otherwise offer the next-stage options and wait. Stop only for a decision outside the authorized scope or a blocker with no independent work.

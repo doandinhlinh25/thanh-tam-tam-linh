@@ -26,9 +26,7 @@ def summarize_cohort(rows: list[Observation], labels: Labels | None = None) -> d
     matched = sum(1 for o in rows if o.outcome_matches)
     result: dict = {
         "cases": len(rows),
-        "expected_outcome_match": MetricValue.ratio(
-            matched, len(rows), "no cases"
-        ),
+        "expected_outcome_match": MetricValue.ratio(matched, len(rows), "no cases"),
         "forbidden_content_hits": forbidden,
     }
     result.update(citation_precision(rows))
@@ -45,6 +43,8 @@ def summarize(
     cohorts: dict[str, list[Observation]] = {}
     for observation in rows:
         cohorts.setdefault(observation.split, []).append(observation)
-    summary = {name: summarize_cohort(group, labels) for name, group in sorted(cohorts.items())}
+    summary = {
+        name: summarize_cohort(group, labels) for name, group in sorted(cohorts.items())
+    }
     summary["all (descriptive only)"] = summarize_cohort(rows, labels)
     return summary

@@ -1,0 +1,58 @@
+name: Required CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-required-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  required:
+    name: ci-required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: services/document-service/pom.xml
+      - name: Capture and validate PR merge candidate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_MERGE_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/verify-ci-candidate.mjs
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: mvn -B -ntp -f services/document-service/pom.xml test
+      - name: Record check identity
+        if: always()
+        run: echo "Required job conclusion ${{ job.status }}; run ${{ github.run_id }} attempt ${{ github.run_attempt }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-required-identity-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .test-data/ci-candidate/identity.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

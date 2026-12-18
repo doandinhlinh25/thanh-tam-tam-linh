@@ -1,4 +1,5 @@
 """Validates LLM answer against hallucination and boundary rules."""
+
 import re
 from typing import ClassVar
 
@@ -29,14 +30,63 @@ class AnswerValidator:
     ]
 
     STOPWORDS: ClassVar[set[str]] = {
-        "là", "và", "của", "có", "trong", "được", "cho", "với", "các", "những",
-        "này", "đó", "một", "theo", "về", "đến", "từ", "khi", "như", "đã", "sẽ",
-        "thì", "mà", "nếu", "bởi", "vì", "ra", "vào", "lại", "cũng",
-        "the", "a", "an", "is", "are", "was", "were", "in", "on", "at", "to",
-        "for", "of", "and", "or", "by", "with", "from",
+        "là",
+        "và",
+        "của",
+        "có",
+        "trong",
+        "được",
+        "cho",
+        "với",
+        "các",
+        "những",
+        "này",
+        "đó",
+        "một",
+        "theo",
+        "về",
+        "đến",
+        "từ",
+        "khi",
+        "như",
+        "đã",
+        "sẽ",
+        "thì",
+        "mà",
+        "nếu",
+        "bởi",
+        "vì",
+        "ra",
+        "vào",
+        "lại",
+        "cũng",
+        "the",
+        "a",
+        "an",
+        "is",
+        "are",
+        "was",
+        "were",
+        "in",
+        "on",
+        "at",
+        "to",
+        "for",
+        "of",
+        "and",
+        "or",
+        "by",
+        "with",
+        "from",
     }
 
-    CONTEXT_HEADER_WORDS: ClassVar[set[str]] = {"source", "content", "page", "pages", "unknown"}
+    CONTEXT_HEADER_WORDS: ClassVar[set[str]] = {
+        "source",
+        "content",
+        "page",
+        "pages",
+        "unknown",
+    }
 
     BILINGUAL_EQUIVALENTS: ClassVar[dict[str, tuple[str, ...]]] = {
         "accumulated": ("tích lũy",),
@@ -116,7 +166,9 @@ class AnswerValidator:
             clean_text,
             flags=re.IGNORECASE,
         )
-        clean_text = re.sub(r"\(([0-9ivx\s,;–—\-to]+)\)", "", clean_text, flags=re.IGNORECASE)
+        clean_text = re.sub(
+            r"\(([0-9ivx\s,;–—\-to]+)\)", "", clean_text, flags=re.IGNORECASE
+        )
         words = re.findall(r"\b\w{2,}\b", clean_text)
         substantive_words = [w for w in words if w not in self.STOPWORDS]
 
@@ -125,7 +177,9 @@ class AnswerValidator:
             return True
 
         lower_context = context.lower()
-        context_words = set(re.findall(r"\b\w{2,}\b", lower_context)) - self.CONTEXT_HEADER_WORDS
+        context_words = (
+            set(re.findall(r"\b\w{2,}\b", lower_context)) - self.CONTEXT_HEADER_WORDS
+        )
         matched = sum(1 for w in substantive_words if w in context_words)
         if matched == 0:
             for ctx_word in context_words:

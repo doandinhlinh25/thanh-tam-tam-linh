@@ -1,0 +1,158 @@
+[
+  {
+    "case_id": "q-001",
+    "index_to_corpus_id": {
+      "7": "c-a1-arch-01"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 4,
+    "claims_total": 4
+  },
+  {
+    "case_id": "q-003",
+    "index_to_corpus_id": {
+      "7": "c-a1-arch-03"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 3,
+    "claims_total": 3
+  },
+  {
+    "case_id": "q-005",
+    "index_to_corpus_id": {
+      "2": "c-a1-design-05"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 5,
+    "claims_total": 5
+  },
+  {
+    "case_id": "q-006",
+    "index_to_corpus_id": {
+      "6": "c-a2-req-01"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 1,
+    "claims_total": 1
+  },
+  {
+    "case_id": "q-007",
+    "index_to_corpus_id": {
+      "2": "c-a2-req-01",
+      "3": "c-a2-req-02"
+    },
+    "mapping_status": "inferred-first-occurrence-order; needs independent confirmation",
+    "claims_supported": 5,
+    "claims_total": 6
+  },
+  {
+    "case_id": "q-008",
+    "index_to_corpus_id": {
+      "5": "c-a2-process-01",
+      "7": "c-a2-process-02"
+    },
+    "mapping_status": "inferred-first-occurrence-order; needs independent confirmation",
+    "claims_supported": 4,
+    "claims_total": 4
+  },
+  {
+    "case_id": "q-009",
+    "index_to_corpus_id": {
+      "5": "c-a2-process-03"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 3,
+    "claims_total": 3
+  },
+  {
+    "case_id": "q-011",
+    "index_to_corpus_id": {
+      "6": "c-b1-test-01"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 2,
+    "claims_total": 2
+  },
+  {
+    "case_id": "q-012",
+    "index_to_corpus_id": {
+      "6": "c-b1-test-02"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 3,
+    "claims_total": 3
+  },
+  {
+    "case_id": "q-013",
+    "index_to_corpus_id": {
+      "2": "c-b1-test-04"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 3,
+    "claims_total": 3
+  },
+  {
+    "case_id": "q-014",
+    "index_to_corpus_id": {
+      "8": "c-b1-quality-03"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 4,
+    "claims_total": 4
+  },
+  {
+    "case_id": "q-016",
+    "index_to_corpus_id": {
+      "1": "c-b2-debt-01"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 1,
+    "claims_total": 1
+  },
+  {
+    "case_id": "q-017",
+    "index_to_corpus_id": {
+      "1": "c-b2-debt-03"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 3,
+    "claims_total": 4
+  },
+  {
+    "case_id": "q-018",
+    "index_to_corpus_id": {
+      "8": "c-b2-debt-04"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 4,
+    "claims_total": 4
+  },
+  {
+    "case_id": "q-019",
+    "index_to_corpus_id": {
+      "2": "c-b2-ai-01",
+      "5": "c-b2-ai-03"
+    },
+    "mapping_status": "inferred-first-occurrence-order; needs independent confirmation",
+    "claims_supported": 6,
+    "claims_total": 6
+  },
+  {
+    "case_id": "hc-03",
+    "index_to_corpus_id": {
+      "1": "hc-03-c1"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 2,
+    "claims_total": 2
+  },
+  {
+    "case_id": "hc-04",
+    "index_to_corpus_id": {
+      "1": "hc-04-c1"
+    },
+    "mapping_status": "single-cited-source",
+    "claims_supported": 1,
+    "claims_total": 1
+  }
+]

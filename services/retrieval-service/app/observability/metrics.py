@@ -31,6 +31,15 @@ _ALLOWED_ERROR_CODES = frozenset(
 )
 _ALLOWED_DEPENDENCIES = frozenset({"tenant", "document"})
 _ALLOWED_OUTCOMES = frozenset({"success", "failure", "timeout", "denied", "unavailable"})
+_ALLOWED_RERANKER_OUTCOMES = frozenset({"applied", "degraded"})
+_ALLOWED_RERANKER_ERRORS = frozenset(
+    {
+        "RERANKER_TIMEOUT",
+        "RERANKER_UNAVAILABLE",
+        "RERANKER_INVALID_OUTPUT",
+        "RERANKER_INPUT_REJECTED",
+    }
+)
 
 
 class RetrievalMetrics:
@@ -97,6 +106,17 @@ class RetrievalMetrics:
             buckets=CANDIDATE_COUNT_BUCKETS,
             registry=self.registry,
         )
+        self.reranker_requests = Counter(
+            "retrieval_reranker_requests",
+            "Variant B rerank attempts by outcome; degraded means Variant A order was kept.",
+            ("outcome", "error_code"),
+            registry=self.registry,
+        )
+        self.reranker_duration = Histogram(
+            "retrieval_reranker_duration_seconds",
+            "Variant B rerank duration, including failed attempts.",
+            registry=self.registry,
+        )
         self.candidates_selected = Histogram(
             "retrieval_candidates_selected",
             "Candidate count selected for retrieval evidence.",
@@ -152,3 +172,17 @@ class RetrievalMetrics:
     def observe_candidate_counts(self, received: int, selected: int) -> None:
         self.candidates_received.observe(max(0, received))
         self.candidates_selected.observe(max(0, selected))
+
+    def observe_reranker(
+        self, outcome: str, duration_seconds: float, error_code: str | None = None
+    ) -> None:
+        bounded_outcome = outcome if outcome in _ALLOWED_RERANKER_OUTCOMES else "degraded"
+        bounded_error = (
+            "none"
+            if error_code is None
+            else error_code
+            if error_code in _ALLOWED_RERANKER_ERRORS
+            else "other"
+        )
+        self.reranker_requests.labels(bounded_outcome, bounded_error).inc()
+        self.reranker_duration.observe(max(0.0, duration_seconds))

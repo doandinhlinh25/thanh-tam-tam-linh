@@ -1,4 +1,5 @@
 """Base abstract class and protocol for LLM providers."""
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Protocol
@@ -27,5 +28,7 @@ class LLMProvider(Protocol):
 
 class BaseLLMProvider(ABC):
     @abstractmethod
-    async def generate(self, request: LLMRequest | GenerateRequest) -> LLMResponse | ProviderResult:
+    async def generate(
+        self, request: LLMRequest | GenerateRequest
+    ) -> LLMResponse | ProviderResult:
         pass

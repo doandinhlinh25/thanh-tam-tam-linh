@@ -17,6 +17,7 @@ Usage (from services/chat-service)::
 
 Mongo target comes from ``--mongo-uri``/``--database`` or MONGODB_URI/MONGODB_DATABASE.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,14 +42,35 @@ EXPORT_SQL = {
 
 # Fields covered by the compare checksum (legacy-derived, stable fields only).
 CHECKSUM_FIELDS = {
-    "conversations": ("_id", "tenantId", "ownerUserId", "courseId", "title", "createdAt"),
+    "conversations": (
+        "_id",
+        "tenantId",
+        "ownerUserId",
+        "courseId",
+        "title",
+        "createdAt",
+    ),
     "messages": (
-        "_id", "tenantId", "ownerUserId", "conversationId", "role", "content",
-        "refused", "refusalReason", "createdAt",
+        "_id",
+        "tenantId",
+        "ownerUserId",
+        "conversationId",
+        "role",
+        "content",
+        "refused",
+        "refusalReason",
+        "createdAt",
     ),
     "feedback": (
-        "_id", "tenantId", "ownerUserId", "conversationId", "messageId",
-        "userId", "rating", "comment", "createdAt",
+        "_id",
+        "tenantId",
+        "ownerUserId",
+        "conversationId",
+        "messageId",
+        "userId",
+        "rating",
+        "comment",
+        "createdAt",
     ),
 }
 
@@ -239,7 +261,9 @@ def build_plan(
         key = (doc["tenantId"], mid, user)
         previous = latest.get(key)
         if previous is not None:
-            older, newer = sorted((previous, doc), key=lambda d: (d["createdAt"], d["_id"]))
+            older, newer = sorted(
+                (previous, doc), key=lambda d: (d["createdAt"], d["_id"])
+            )
             skip("feedback", older["_id"], "duplicate_natural_key")
             latest[key] = newer
         else:
@@ -337,7 +361,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--compare", action="store_true")
     parser.add_argument("--mongo-uri", default=os.getenv("MONGODB_URI"))
-    parser.add_argument("--database", default=os.getenv("MONGODB_DATABASE", "tt_chat_db"))
+    parser.add_argument(
+        "--database", default=os.getenv("MONGODB_DATABASE", "tt_chat_db")
+    )
     args = parser.parse_args(argv)
 
     plan = load_plan(args.input)

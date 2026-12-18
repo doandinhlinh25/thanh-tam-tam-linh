@@ -52,21 +52,35 @@ class OpenAIProvider(BaseLLMProvider):
                 return raw
         return ""
 
-    async def generate(self, request: GenerateRequest | LLMRequest) -> ProviderResult | LLMResponse:
+    async def generate(
+        self, request: GenerateRequest | LLMRequest
+    ) -> ProviderResult | LLMResponse:
         """Gửi request tới upstream LLM và chuẩn hóa kết quả."""
         if isinstance(request, LLMRequest):
             payload: dict[str, object] = {
                 "model": self._resolve_model(),
-                "messages": [{"role": getattr(m, "role", "user"), "content": getattr(m, "content", "")} for m in request.messages],
+                "messages": [
+                    {
+                        "role": getattr(m, "role", "user"),
+                        "content": getattr(m, "content", ""),
+                    }
+                    for m in request.messages
+                ],
                 "max_tokens": request.max_tokens,
                 "temperature": request.temperature,
             }
             if getattr(request, "output_format", "text") == "json_object":
                 payload["response_format"] = {"type": "json_object"}
             result = await self._send_completion_request(payload)
-            prompt_tokens = result.usage.input_tokens if result.usage and result.usage.input_tokens is not None else 0
-            completion_tokens = result.usage.output_tokens if result.usage and result.usage.output_tokens is not None else 0
-            total_tokens = result.usage.total_tokens if result.usage and result.usage.total_tokens is not None else (prompt_tokens + completion_tokens)
+            prompt_tokens = result.usage.input_tokens if result.usage else None
+            completion_tokens = result.usage.output_tokens if result.usage else None
+            total_tokens = result.usage.total_tokens if result.usage else None
+            if (
+                total_tokens is None
+                and prompt_tokens is not None
+                and completion_tokens is not None
+            ):
+                total_tokens = prompt_tokens + completion_tokens
             return LLMResponse(
                 content=result.text,
                 model=result.model,
@@ -104,7 +118,9 @@ class OpenAIProvider(BaseLLMProvider):
         """Bounded exponential backoff between retries (0.25s, 0.5s, 1.0s, max 2.0s)."""
         return min(2.0, 0.25 * (2 ** max(0, attempt - 1)))
 
-    async def _send_completion_request(self, payload: dict[str, object]) -> ProviderResult:
+    async def _send_completion_request(
+        self, payload: dict[str, object]
+    ) -> ProviderResult:
         """Gửi completion payload tới upstream LLM provider và xử lý kết quả."""
         raw_base_url = (
             getattr(self.settings, "LLM_BASE_URL", None)
@@ -194,15 +210,19 @@ class OpenAIProvider(BaseLLMProvider):
             raw_model = data.get("model") or payload.get("model") or "gpt-4o"
             model = str(raw_model).strip() if raw_model else "gpt-4o"
             finish_reason = choice["finish_reason"]
-            if not isinstance(text, str) or not text.strip() or not isinstance(finish_reason, str):
+            if (
+                not isinstance(text, str)
+                or not text.strip()
+                or not isinstance(finish_reason, str)
+            ):
                 raise ValueError("Response text or finish_reason invalid")
             raw_usage = data.get("usage")
             if raw_usage is not None:
                 p_tokens = raw_usage.get("prompt_tokens")
                 c_tokens = raw_usage.get("completion_tokens")
                 t_tokens = raw_usage.get("total_tokens")
-                if t_tokens is None and (p_tokens is not None or c_tokens is not None):
-                    t_tokens = (p_tokens or 0) + (c_tokens or 0)
+                if t_tokens is None and p_tokens is not None and c_tokens is not None:
+                    t_tokens = p_tokens + c_tokens
                 usage = Usage(
                     input_tokens=p_tokens,
                     output_tokens=c_tokens,
@@ -210,7 +230,9 @@ class OpenAIProvider(BaseLLMProvider):
                 )
             else:
                 usage = None
-            return ProviderResult(model=model, text=text, finish_reason=finish_reason, usage=usage)
+            return ProviderResult(
+                model=model, text=text, finish_reason=finish_reason, usage=usage
+            )
         except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
             raise ProviderInvalidResponseError from exc
 

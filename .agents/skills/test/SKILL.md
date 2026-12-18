@@ -52,7 +52,7 @@ Never report a check as passing unless it actually ran and succeeded.
 
 Report: the overall status, the report path, failures and blockers, and your recommended next action. Options:
 
-- If the status is `PASS` or `PARTIAL`, continue to `$review`.
+- If the status is `PASS` or `PARTIAL`, continue to `$review` automatically when authorized. A `PARTIAL` result never authorizes a push.
 - If the status is `FAIL`, return to `$cook` to fix the failures.
 - Add the missing tests, if authorized.
-- Stop here.
+- Stop only for a blocker with no independent work or a decision outside the approved scope.
