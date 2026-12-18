@@ -1,0 +1,6 @@
+{
+  "listRequest": { "method": "GET", "path": "/api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/activity?courseId=cccccccccccccccccccccccc&from=2026-12-01T00:00:00Z&to=2026-12-16T00:00:00Z&pageSize=20", "headers": { "Cookie": "tokenAdmin=<session>", "X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa" } },
+  "listResponse": { "code": "success", "data": { "items": [{ "id": "dddddddddddddddddddddddd", "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa", "userId": "bbbbbbbbbbbbbbbbbbbbbbbb", "action": "course:update", "version": 2, "source": "tenant", "outcome": "committed", "courseId": "cccccccccccccccccccccccc", "resourceType": "course", "resourceId": "cccccccccccccccccccccccc", "targetUserId": null, "createdAt": "2026-12-15T07:30:00.000Z" }], "total": 1, "page": 1, "pageSize": 20, "totalPages": 1, "window": { "from": "2026-12-01T00:00:00.000Z", "to": "2026-12-16T00:00:00.000Z" }, "coverage": { "sources": ["tenant"], "includesFailedAttempts": false, "legacyCourseAttribution": "unavailable" } } },
+  "exportRequest": { "method": "GET", "path": "/api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/activity/export?format=csv&userId=bbbbbbbbbbbbbbbbbbbbbbbb" },
+  "denied": { "code": "error", "message": "Không có quyền xem nhật ký tenant!", "reasonCode": "ACCESS_DENIED" }
+}

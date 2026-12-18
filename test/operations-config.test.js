@@ -3,18 +3,15 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
-test("storage usage gateway is an exact HTTPS read route with no private policy exposure", () => {
+test("activity gateway exposes only exact HTTPS history and export reads", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
-  const service = kong.services.find(s => s.name === "document-storage-quota");
-  assert.equal(service.retries, 0);
+  const service = kong.services.find(s => s.name === "tenant-activity-service");
   const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
-  const path = "/api/v1/tenants/" + "a".repeat(24) + "/storage";
-  assert.deepEqual(route.methods, ["GET", "OPTIONS"]);
-  assert.deepEqual(route.protocols, ["https"]);
-  assert.equal(route.strip_path, false);
-  assert.ok(pattern.test(path));
-  for (const invalid of ["/prefix" + path, path + "/extra", "/internal/storage/policy", path.replace("a".repeat(24), "wrong")])
-    assert.equal(pattern.test(invalid), false);
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/activity";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]); assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(service.retries, 0); assert.equal(route.strip_path, false);
+  for (const value of [path, path + "/export", path + "/" + "b".repeat(24)]) assert.ok(pattern.test(value));
+  for (const value of ["/prefix" + path, path + "/export/extra", path + "/delete", "/admin/tenant-audit"]) assert.equal(pattern.test(value), false);
 });
 
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
@@ -108,4 +105,18 @@ test("personal library routes are exact, owner-private and distinct from persona
   const config = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
   assert.match(config, /document.personal.enabled=\$\{PERSONAL_DOCUMENTS_ENABLED:false\}/);
   assert.match(config, /document.personal.worker-ready=\$\{PERSONAL_DOCUMENT_WORKER_READY:false\}/);
+});
+
+test("storage usage gateway is an exact HTTPS read route with no private policy exposure", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "document-storage-quota");
+  assert.equal(service.retries, 0);
+  const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/storage";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]);
+  assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(route.strip_path, false);
+  assert.ok(pattern.test(path));
+  for (const invalid of ["/prefix" + path, path + "/extra", "/internal/storage/policy", path.replace("a".repeat(24), "wrong")])
+    assert.equal(pattern.test(invalid), false);
 });
