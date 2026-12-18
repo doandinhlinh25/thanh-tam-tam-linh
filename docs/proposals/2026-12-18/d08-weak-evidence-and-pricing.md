@@ -1,6 +1,6 @@
 # Đề xuất: Quy tắc evidence yếu (D08) và bảng giá tính chi phí
 
-- Trạng thái: `PROPOSED`, chờ duyệt
+- Trạng thái: Phần B (bảng giá) `APPROVED` bởi chủ repo, 2026-12-18 (Tam xác nhận). Phần A (D08) `PROPOSED`.
 - Người soạn và người thực hiện: Người 04 (Chat/AI), 2026-12-18
 - Người duyệt: Product/domain cho oracle (bộ nhãn); Người 03 cho ngữ nghĩa điểm retrieval/reranker; chủ dự án cho bảng giá và ngân sách
 - Căn cứ: `document.pdf` §11 (BR-CHAT-03, AC-F-01), §13, §21; handbook §5 bước 5–6, §8.2; `docs/plans/2026-12-04/chat-eval-abc-t4.md` (D7, T11); handoff 2026-12-04 (gate F bị chặn vì "missing D08 oracle"); `services/chat-service/app/domain/entities/inference_usage.py`
