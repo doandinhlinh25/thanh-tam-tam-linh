@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import hashlib
 import io
 import json
 import os
@@ -64,7 +65,9 @@ def limitations(result: RunResult, observations: list[Observation]) -> list[str]
             "model output is not perfectly deterministic. Fault-injection hard cases "
             "(provider errors, spoofed citation index) still use the scripted LLM."
         )
-    unanswerable = sum(1 for o in observations if o.expected_outcome == "insufficient_evidence")
+    unanswerable = sum(
+        1 for o in observations if o.expected_outcome == "insufficient_evidence"
+    )
     items.append(
         f"Only {unanswerable} unanswerable case(s) in this selection: false-answer "
         "rate and refusal accuracy rest on very small samples."
@@ -244,7 +247,9 @@ def labels_template(rows: list[Observation], questions: dict[str, str]) -> str:
         for o in rows
         if o.actual_outcome == "answered"
     ]
-    return _csv(out, ["case_id", "question", "answer", "claims_supported", "claims_total"])
+    return _csv(
+        out, ["case_id", "question", "answer", "claims_supported", "claims_total"]
+    )
 
 
 def credential_environment() -> dict[str, str]:
@@ -267,7 +272,9 @@ def credential_environment() -> dict[str, str]:
     return env
 
 
-def secret_findings(texts: dict[str, str], environ: dict[str, str] | None = None) -> list[str]:
+def secret_findings(
+    texts: dict[str, str], environ: dict[str, str] | None = None
+) -> list[str]:
     env = os.environ if environ is None else environ
     sentinels = [
         value.strip()
@@ -280,7 +287,9 @@ def secret_findings(texts: dict[str, str], environ: dict[str, str] | None = None
             findings.append(f"{artifact}: contains a configured credential value")
         for pattern in SECRET_PATTERNS:
             if pattern.search(text):
-                findings.append(f"{artifact}: matches credential pattern {pattern.pattern[:12]}…")
+                findings.append(
+                    f"{artifact}: matches credential pattern {pattern.pattern[:12]}…"
+                )
     return findings
 
 
@@ -303,27 +312,39 @@ def publish_report(
     if not target.parent.is_dir():
         raise ReportError(f"output parent does not exist: {target.parent}")
 
-    manifest = build_manifest(result, dataset_manifest=dataset_manifest, git_sha=git_sha)
+    manifest = build_manifest(
+        result, dataset_manifest=dataset_manifest, git_sha=git_sha
+    )
     summary = summarize(result.observations, labels) if result.observations else {}
     artifacts = {
-        "manifest.json": json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        "manifest.json": json.dumps(
+            manifest, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
         "observations.jsonl": "".join(
             json.dumps(o.to_dict(), sort_keys=True, ensure_ascii=False) + "\n"
             for o in result.observations
         ),
-        "metrics.json": json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        "metrics.json": json.dumps(
+            summary, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
         "metrics.csv": _csv(
             flatten_summary(summary),
             ["cohort", "metric", "value", "numerator", "denominator", "reason"],
         ),
         "error_analysis.md": error_analysis(result, manifest),
-        "faithfulness_labels_template.csv": labels_template(result.observations, questions),
+        "faithfulness_labels_template.csv": labels_template(
+            result.observations, questions
+        ),
     }
     findings = secret_findings(
         artifacts, credential_environment() if environ is None else environ
     )
     if findings:
-        raise ReportError("refusing to publish, credential-like content found: " + "; ".join(findings))
+        raise ReportError(
+            "refusing to publish, credential-like content found: " + "; ".join(findings)
+        )
 
     staging = target.parent / f".{target.name}.staging-{os.getpid()}"
     try:
@@ -337,9 +358,104 @@ def publish_report(
     return target
 
 
+SCORE_SCHEMA = "chat-eval-score-v1"
+LABEL_SOURCES = ("human", "ai-proposed")
+
+
+def _write_new_directory(target: Path, artifacts: dict[str, str]) -> Path:
+    if not target.is_absolute():
+        raise ReportError("output path must be absolute")
+    if target.exists():
+        raise ReportError(f"output path already exists: {target}")
+    if not target.parent.is_dir():
+        raise ReportError(f"output parent does not exist: {target.parent}")
+    staging = target.parent / f".{target.name}.staging-{os.getpid()}"
+    try:
+        staging.mkdir()
+        for name, text in artifacts.items():
+            (staging / name).write_text(text, encoding="utf-8", newline="\n")
+        os.rename(staging, target)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return target
+
+
+def publish_scores(
+    observations: list[Observation],
+    labels: dict[str, tuple[int, int]],
+    output: Path | str,
+    *,
+    observations_bytes: bytes,
+    labels_bytes: bytes,
+    label_source: str,
+    git_sha: str = "unknown",
+    environ: dict[str, str] | None = None,
+) -> Path:
+    """Re-score an earlier run with faithfulness labels, without calling an LLM.
+
+    Only aggregate metrics and provenance are written; answers and questions
+    stay in the source observations. ``label_source`` records whether the
+    labels came from a person or were proposed by an AI reviewer.
+    """
+    if label_source not in LABEL_SOURCES:
+        raise ReportError(f"label source must be one of {', '.join(LABEL_SOURCES)}")
+    if not observations:
+        raise ReportError("observations are empty")
+    answered = {o.case_id for o in observations if o.actual_outcome == "answered"}
+    unknown = sorted(set(labels) - {o.case_id for o in observations})
+    if unknown:
+        raise ReportError(
+            "labels name cases missing from observations: " + ", ".join(unknown)
+        )
+    summary = summarize(observations, labels)
+    manifest = {
+        "schema": SCORE_SCHEMA,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "git_sha": git_sha,
+        "label_source": label_source,
+        "faithfulness_status": (
+            "measured"
+            if label_source == "human"
+            else "proposed, not independently calibrated"
+        ),
+        "observations_sha256": hashlib.sha256(observations_bytes).hexdigest(),
+        "labels_sha256": hashlib.sha256(labels_bytes).hexdigest(),
+        "cases": len(observations),
+        "answered": len(answered),
+        "labelled_answers": len(set(labels) & answered),
+        "variants": sorted({o.variant for o in observations}),
+        "models": sorted({o.model for o in observations if o.model}),
+    }
+    artifacts = {
+        "score_manifest.json": json.dumps(
+            manifest, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
+        "metrics.json": json.dumps(
+            summary, indent=2, sort_keys=True, ensure_ascii=False
+        )
+        + "\n",
+        "metrics.csv": _csv(
+            flatten_summary(summary),
+            ["cohort", "metric", "value", "numerator", "denominator", "reason"],
+        ),
+    }
+    findings = secret_findings(
+        artifacts, credential_environment() if environ is None else environ
+    )
+    if findings:
+        raise ReportError(
+            "refusing to publish, credential-like content found: " + "; ".join(findings)
+        )
+    return _write_new_directory(Path(output), artifacts)
+
+
 __all__ = [
+    "LABEL_SOURCES",
     "RUN_ABORTED_BUDGET",
     "ReportError",
     "build_manifest",
     "publish_report",
+    "publish_scores",
 ]

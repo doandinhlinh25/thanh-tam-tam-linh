@@ -18,7 +18,10 @@ class LLMService:
     async def generate(self, request: GenerateRequest) -> ProviderResult:
         """Thực hiện generate mà không làm lộ dữ liệu nhạy cảm."""
         input_chars = sum(len(message.content) for message in request.messages)
-        if input_chars > self.settings.llm_max_input_chars or request.max_output_tokens > self.settings.llm_max_output_tokens:
+        if (
+            input_chars > self.settings.llm_max_input_chars
+            or request.max_output_tokens > self.settings.llm_max_output_tokens
+        ):
             raise RequestLimitError
         result = await self.provider.generate(request)
         if request.output_format == "json_object":

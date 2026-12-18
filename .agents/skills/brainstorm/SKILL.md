@@ -40,7 +40,7 @@ For substantial work, write `docs/reports/YYYY-MM-DD/<task-id>-brainstorm.md` wi
 - Acceptance criteria
 - Unresolved decisions
 
-Append a Brainstorm section to `docs/handoffs/<task-id>.md` using [the handoff template](../../../docs/workflow/templates/handoff.md). After the user approves a direction, record it under **Approved decisions** in the handoff. If the decision affects future work beyond this task, also record it in `docs/decisions/NNNN-<slug>.md` (context, decision, consequences, date).
+Append a Brainstorm section to `docs/handoffs/<task-id>.md` using [the handoff template](../../../docs/workflow/templates/handoff.md). When the request authorizes end-to-end execution, select the best-supported option within scope and record its rationale under **Approved decisions** in the handoff. Pause only when a material decision exceeds the user's authorization. If the decision affects future work beyond this task, also record it in `docs/decisions/NNNN-<slug>.md` (context, decision, consequences, date).
 
 ## Completion criteria
 
@@ -52,9 +52,9 @@ Append a Brainstorm section to `docs/handoffs/<task-id>.md` using [the handoff t
 
 Report: what was completed, artifact paths, the decisions needed (with your recommendation for each), and your recommended next action. Options:
 
-- Approve the recommendation and continue to `$plan`.
+- Continue to `$plan` when the request authorizes the workflow.
 - Choose a different option or revise the requirements.
 - Return to `$scout` for missing facts.
 - Stop here.
 
-`$plan` requires an approved direction. Do not proceed on silence.
+`$plan` requires an approved direction. The user's explicit authorization for end-to-end work approves decisions that remain within that scope; do not infer approval for out-of-scope decisions.

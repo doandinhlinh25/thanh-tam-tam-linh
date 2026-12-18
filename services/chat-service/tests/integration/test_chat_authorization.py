@@ -513,9 +513,10 @@ async def test_cors_preflight_does_not_allow_client_user_identity_header(tenant_
 
     assert allowed.status_code == 200
     assert forged.status_code == 400
-    assert "x-user-id" not in allowed.headers.get(
-        "access-control-allow-headers", ""
-    ).lower()
+    assert (
+        "x-user-id"
+        not in allowed.headers.get("access-control-allow-headers", "").lower()
+    )
 
 
 @pytest.mark.asyncio

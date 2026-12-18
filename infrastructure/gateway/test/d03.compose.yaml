@@ -1,0 +1,41 @@
+# Overlay for the isolated Gateway fixture. No host ports are published.
+services:
+  runner:
+    environment:
+      D03_OPERATOR_PASSWORD: ${D03_OPERATOR_PASSWORD}
+  redis:
+    image: redis@sha256:43092204f39bfd5500a4ee6d9a73105ba42157a6af8a80e6a51357400a46984b
+    command: [redis-server, --bind, 0.0.0.0, --protected-mode, "yes", --appendonly, "yes", --appendfsync, always, --aclfile, /run/users.acl]
+    volumes:
+      - ${GATEWAY_TEST_DATA}/users.acl:/run/users.acl:ro
+      - d03-redis-data:/data
+  document-service:
+    environment:
+      DOCUMENT_REDIS_URL: redis://producer:${D03_PRODUCER_PASSWORD}@redis:6379/0
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, "http://127.0.0.1:8080/health/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 15s
+  d03-e2e:
+    image: gateway-auth-d03:${GATEWAY_TEST_ID}
+    build:
+      context: ../../..
+      dockerfile: infrastructure/sandbox/D03-e2e.Dockerfile
+    environment:
+      D03_GATEWAY_E2E: "true"
+      D03_AUTH_PASSWORD: ${GATEWAY_TEST_PASSWORD}
+      D03_CA: /run/ca.pem
+      DOCUMENT_MONGODB_URI: mongodb://${DOCUMENT_MONGO_USERNAME}:${DOCUMENT_MONGO_PASSWORD}@mongo:27017/document_gateway?authSource=document_gateway&replicaSet=gateway-rs
+      D03_WORKER_REDIS: redis://worker:${D03_WORKER_PASSWORD}@redis:6379/0
+      D03_OPERATOR_REDIS: redis://operator:${D03_OPERATOR_PASSWORD}@redis:6379/0
+      D03_S3_ENDPOINT: http://s3:9000
+      D03_S3_ACCESS: ${S3_ACCESS_KEY}
+      D03_S3_SECRET: ${S3_SECRET_KEY}
+    volumes:
+      - ${GATEWAY_TEST_DATA}/cert.pem:/run/ca.pem:ro
+    networks: [edge, database]
+    profiles: [test]
+volumes:
+  d03-redis-data:

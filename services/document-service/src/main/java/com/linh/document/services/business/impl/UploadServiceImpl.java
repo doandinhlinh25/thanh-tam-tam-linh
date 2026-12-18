@@ -2,12 +2,13 @@ package com.linh.document.services.business.impl;
 
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.exception.DocumentException;
+import com.linh.document.exception.RegistrationOutcomeUnknownException;
 import com.linh.document.entity.Documents;
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.business.IUploadService;
 import com.linh.document.services.authorization.AuthorizedUploader;
 import com.linh.document.services.storage.IDocumentObjectStore;
-import com.linh.document.services.queue.IIngestionQueue;
+import com.linh.document.services.queue.impl.IngestionIntentPublisher;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -27,28 +28,35 @@ public class UploadServiceImpl implements IUploadService {
     private static final String KEY_CONFLICT_CODE = "DOCUMENT_IDEMPOTENCY_CONFLICT";
     private static final String KEY_CONFLICT_MESSAGE = "Khóa upload đã được dùng cho nội dung khác";
     private static final String MISSING_CONCURRENT_MESSAGE = "Không tìm thấy tài liệu sau xung đột khóa upload";
+    private static final String QUEUE_ERROR_CODE = "DOCUMENT_QUEUE_UNAVAILABLE";
+    private static final String QUEUE_ERROR_MESSAGE = "Không thể xác nhận yêu cầu xử lý tài liệu";
     private final DocumentsRepository repository;
     private final IDocumentObjectStore objectStore;
-    private final IIngestionQueue queue;
+    private final IngestionIntentPublisher publisher;
     private final Validator validator;
     private com.linh.document.services.storage.StorageQuotaService storageQuota;
     @org.springframework.beans.factory.annotation.Autowired
     public void setStorageQuota(com.linh.document.services.storage.StorageQuotaService storageQuota) { this.storageQuota = storageQuota; }
+    private final long publicationLeaseMillis;
 
     /**
      * Kết nối quy trình tải lên với các bộ kết nối hạ tầng.
      *
      * @param repository kho tài liệu MongoDB
      * @param objectStore kho lưu trữ tệp PDF
-     * @param queue bộ gửi yêu cầu xử lý dữ liệu
+     * @param publisher publisher yêu cầu xử lý đã đăng ký bền vững
      * @param validator bộ kiểm tra ràng buộc dữ liệu của thực thể
+     * @param publicationLeaseMillis thời hạn claim publisher
      */
     public UploadServiceImpl(DocumentsRepository repository, IDocumentObjectStore objectStore,
-            IIngestionQueue queue, Validator validator) {
+            IngestionIntentPublisher publisher, Validator validator,
+            @org.springframework.beans.factory.annotation.Value("${document.publication.lease-ms:60000}") long publicationLeaseMillis) {
         this.repository = repository;
         this.objectStore = objectStore;
-        this.queue = queue;
+        this.publisher = publisher;
         this.validator = validator;
+        if (publicationLeaseMillis <= 0) throw new IllegalArgumentException("Invalid publication lease");
+        this.publicationLeaseMillis = publicationLeaseMillis;
     }
 
     /**
@@ -94,8 +102,9 @@ public class UploadServiceImpl implements IUploadService {
         try {
             created = repository.createIfAbsent(document);
         } catch (RuntimeException error) {
-            // The insert outcome may be ambiguous: retain both object and reservation.
-            // A successful retry repairs accounting through reuseExisting; reconcile orphans offline.
+            // An ambiguous registration retains its object and quota reservation for retry/reconciliation.
+            if (error instanceof RegistrationOutcomeUnknownException) throw error;
+            // Preserve conservative accounting for other failures while quota enforcement is enabled.
             if (storageQuota == null || !storageQuota.enabled()) {
                 try { objectStore.remove(storageKey); }
                 catch (RuntimeException cleanupError) { error.addSuppressed(cleanupError); }
@@ -132,7 +141,9 @@ public class UploadServiceImpl implements IUploadService {
         if (!DocumentContract.UPLOADED.equals(record.status())) {
             return record;
         }
-        queue.enqueue(record);
+        if (!publisher.publish(record, publicationLeaseMillis)) {
+            throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, QUEUE_ERROR_CODE, QUEUE_ERROR_MESSAGE);
+        }
         return repository.markQueued(record);
     }
 

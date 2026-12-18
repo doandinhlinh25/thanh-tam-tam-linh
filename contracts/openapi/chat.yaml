@@ -250,6 +250,18 @@ paths:
             type: string
             pattern: '^[a-fA-F0-9]{24}$'
         - $ref: '#/components/parameters/RequestId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            Optional UUIDv4 for durable request deduplication. It is distinct from
+            X-Request-Id, which is correlation only. Reusing a key with a different
+            request payload returns 409. Legacy callers without this header do not
+            receive cross-request deduplication guarantees.
+          schema:
+            type: string
+            format: uuid
+            pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
       requestBody:
         required: true
         content:
@@ -1031,6 +1043,7 @@ components:
         reason:
           type: string
           maxLength: 255
+          description: Optional reason. `wrong_source` with a negative rating marks the answer's sources as wrong and flags the feedback for lecturer review.
     FeedbackResult:
       type: object
       required: [feedback_id, message_id, rating, created_at]
@@ -1188,6 +1201,9 @@ components:
         positiveRate:
           type: number
           nullable: true
+        needsReview:
+          type: integer
+          description: Shared feedback rated negative with reason `wrong_source`, awaiting lecturer review.
         scopeFingerprint:
           type: string
         asOf:
@@ -1228,6 +1244,9 @@ components:
         positiveRate:
           type: number
           nullable: true
+        needsReview:
+          type: integer
+          description: Shared feedback rated negative with reason `wrong_source`, awaiting lecturer review.
         scopeFingerprint:
           type: string
         asOf:

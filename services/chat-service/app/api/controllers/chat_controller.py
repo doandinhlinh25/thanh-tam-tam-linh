@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Request
 
 from app.ai.pipeline import AIPipeline
+from app.core.config import get_settings
 from app.core.exceptions import ForbiddenException
 from app.dependencies import (
     get_course_chat_context,
@@ -81,12 +82,17 @@ async def get_chat_service(
     delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
     uow: UnitOfWork = _UOW_DEPENDENCY,
 ) -> AsyncIterator[ChatService]:
+    app_settings = getattr(request.app.state, "settings", get_settings())
     pipeline = AIPipeline(
         retrieval_client=getattr(request.app.state, "retrieval_client", None),
         llm_provider=getattr(request.app.state, "llm_provider", None),
         auth_delegation_client=getattr(
             request.app.state, "auth_actor_delegation_client", None
         ),
+        final_authority_verifier=getattr(
+            request.app.state, "final_authority_verifier", None
+        ),
+        require_final_authority=app_settings.CHAT_REQUIRE_FINAL_AUTHORITY,
     )
     settings = getattr(request.app.state, "settings", None)
     chat_service = ChatService(
@@ -95,6 +101,9 @@ async def get_chat_service(
         message_repo=uow.messages,
         pipeline=pipeline,
         delegation_context=delegation_context,
+        idempotency_key_ring=app_settings.idempotency_key_ring(),
+        idempotency_key_version=app_settings.CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION,
+        provider_name=app_settings.LLM_PROVIDER,
         usage_repo=getattr(uow, "usage", None),
         tenant_daily_request_limit=getattr(
             settings, "CHAT_TENANT_DAILY_REQUEST_LIMIT", 0
@@ -113,12 +122,31 @@ _CHAT_SERVICE_DEPENDENCY = Depends(get_chat_service)
 async def ask_course_chat(
     course_id: str,
     payload: CourseChatRequest,
+    request: Request,
     x_request_id: str | None = Header(None),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     context: TenantContext = _COURSE_CONTEXT_DEPENDENCY,
     delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
     chat_service: ChatService = _CHAT_SERVICE_DEPENDENCY,
 ):
     """Ask a question using authorized course and personal documents."""
+    key_headers = request.headers.getlist("Idempotency-Key")
+    if len(key_headers) > 1:
+        from app.core.exceptions import ValidationException
+
+        raise ValidationException("Only one Idempotency-Key is allowed.")
+    if key_headers:
+        idempotency_key = key_headers[0]
+        try:
+            parsed_key = uuid.UUID(idempotency_key)
+        except (ValueError, TypeError, AttributeError):
+            from app.core.exceptions import ValidationException
+
+            raise ValidationException("Idempotency-Key must be UUIDv4.") from None
+        if parsed_key.version != 4:
+            from app.core.exceptions import ValidationException
+
+            raise ValidationException("Idempotency-Key must be UUIDv4.")
     req_id = _resolve_request_id(x_request_id, context.request_id)
     context = TenantContext(
         tenant_id=context.tenant_id,
@@ -137,11 +165,15 @@ async def ask_course_chat(
     scope = "course_only"
 
     # Pass question, and if conversation_id is present or service accepts it
+    chat_options = {}
+    if idempotency_key is not None:
+        chat_options["idempotency_key"] = idempotency_key
     result = await chat_service.answer_question(
         context=context,
         question=payload.question,
         conversation_id=payload.conversation_id,
         source_scope=scope,
+        **chat_options,
     )
 
     citations = [

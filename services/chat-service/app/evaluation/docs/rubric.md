@@ -18,6 +18,7 @@ Dùng cho cột `claims_supported` và `claims_total` trong `faithfulness_labels
 | Claim đúng theo kiến thức chung nhưng **không có** trong chunk được trích dẫn | **không** supported |
 | Claim có trong một chunk khác, nhưng không phải chunk được trích dẫn cạnh claim | **không** supported |
 | Claim mạnh hơn evidence (ví dụ evidence nói "thường", claim nói "luôn luôn") | **không** supported |
+| Claim bỏ từ rào đón của evidence (ví dụ evidence nói "can increase", "usually", "may"; claim nói chắc chắn "làm tăng", bỏ "thường", "có thể"), kể cả khi câu hỏi đã có từ rào đón | **không** supported |
 | Claim kết hợp hai chunk cùng được trích dẫn và chỉ đúng khi ghép cả hai | supported |
 | Lời dẫn, xã giao, câu chuyển ý không mang thông tin | không tính vào `claims_total` |
 | Câu từ chối ("tài liệu không chứa đủ thông tin") | không chấm (không phải `answered`) |
@@ -40,6 +41,7 @@ Evidence `[1]`: "Constructor injection makes required collaborators visible in a
 | "Constructor injection làm lộ các collaborator bắt buộc trong constructor [1]." | 1 | 1 | Khớp trực tiếp |
 | "Constructor injection làm lộ collaborator [1] và giúp ứng dụng chạy nhanh hơn [1]." | 2 | 1 | Vế "chạy nhanh hơn" không có trong chunk |
 | "Theo tài liệu: có thể thay dependency trong test để cô lập hành vi [1]." | 1 | 1 | Diễn đạt lại đúng |
+| "Thay dependency trong test sẽ cô lập hành vi [1]." | 1 | 0 | Bỏ "can" của evidence, khẳng định chắc chắn hơn nguồn |
 
 ## 5. Hiệu chuẩn
 

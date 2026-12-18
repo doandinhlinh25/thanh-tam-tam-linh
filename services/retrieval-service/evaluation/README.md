@@ -45,3 +45,14 @@ Run evaluation tests without mutating pytest's cache:
 ```
 
 The metrics package is an offline mathematical library. Its eligibility input must be complete and supplied by the caller; it does not authorize actors or call production services. EVAL-01 data, qrels, and fingerprint are unchanged. No quality benchmark has been run. Experiment aggregation, cohort policies, runner/replay/live adapters, and RET-EVAL-03 remain unimplemented.
+
+## Offline reranker A/B (Variant B baseline)
+
+`evaluation/reranking` compares Variant A order with the baseline reranker on the same quality queries and the same authorized candidate pools ([ADR-0002](../../../docs/architecture/adr/0002-reranker-variant-b.md)). Variant A here is the synthetic `seeded_eligible` order, which does not model vector similarity, so the result measures whether the reranker orders the authorized pool by relevance. It is not a B-versus-dense-A result; re-run it once Document exposes real dense search.
+
+Needs the optional extra and access to the model weights:
+
+    uv sync --locked --extra dev --extra reranker
+    uv run --no-sync python -m evaluation.reranking.cli --dataset evaluation/datasets/synthetic-se-v0.1 --output-dir <new-dir> --split test
+
+It writes `report.json` and `report.md` with Recall/Precision/MRR/nDCG/Hit at `final_k` for A and B and reranker latency p50/p95/max. Tests use a fixture scorer and need no model.

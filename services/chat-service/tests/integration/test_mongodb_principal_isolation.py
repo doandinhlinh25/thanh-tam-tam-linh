@@ -103,8 +103,6 @@ async def test_document_principal_cannot_read_chat_db(principals):
         await _assert_denied(
             client[principals["chat_db"]]["messages"].find_one({"_id": "m1"})
         )
-        await _assert_denied(
-            client[principals["chat_db"]]["messages"].delete_many({})
-        )
+        await _assert_denied(client[principals["chat_db"]]["messages"].delete_many({}))
     finally:
         await client.close()

@@ -1,4 +1,5 @@
 """Chat response schemas matching contracts/openapi/chat.yaml and backward compatibility."""
+
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
