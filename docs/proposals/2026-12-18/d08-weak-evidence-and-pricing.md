@@ -81,7 +81,7 @@ Giá niêm yết, gói trả phí, USD trên 1 triệu token, đọc ngày 2026-
 
 Nguồn giá: OpenAI lấy từ https://developers.openai.com/api/docs/pricing. Giá Gemini 2.5 Flash **chưa xác minh được trên trang chính thức**: trang giá của Google AI Studio hiện không còn mục này, nên con số lấy từ một bảng tổng hợp bên thứ ba (morphllm.com). Bảng đó còn ghi rằng từ 2026-12-01 Google chuyển request `gemini-2.5-flash` sang model mới và tính theo giá model mới. Tuy nhiên bản trang deprecations của Google mà mình đọc được (lưu ngày 2026-11-02) vẫn ghi "No shutdown date announced". Trước khi chốt, cần đối chiếu với trang Billing của AI Studio.
 
-**Hiện trạng:** dự án đang dùng tầng miễn phí (`docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md`), nên chi phí thật hiện bằng 0. Khi còn ở tầng miễn phí, ghi `costStatus = "free_tier"`, `costEstimate = 0`, và ghi thêm `shadowCostEstimate` tính theo giá trả phí ở bảng trên. Có số này thì tính được trần ngân sách cho lúc chuyển sang trả phí.
+**Hiện trạng:** dự án đang dùng tầng miễn phí (`docs/reports/2026-12-06/2026-12-06-chat-eval-abc-variant-a.md`), nên chi phí thật hiện bằng 0. Khi còn ở tầng miễn phí (`LLM_BILLING_TIER=free`), ghi `costStatus = "free_tier"`. Lúc này `costEstimate` là số tiền **sẽ phải trả nếu dùng giá trả phí**, còn số tiền bị tính thật là 0. Có số này thì đặt được trần ngân sách cho lúc chuyển sang trả phí.
 
 Tầng miễn phí của AI Studio có chi phí 0 nhưng bị giới hạn lượt gọi, và Google có thể dùng dữ liệu gửi lên để cải thiện sản phẩm. Vì vậy không dùng tầng miễn phí cho tài liệu tenant thật trên production. Bảng giá này áp dụng cho tầng trả phí.
 
@@ -94,18 +94,18 @@ Model không có trong bảng thì ghi `costStatus = "unpriced"` và không tự
 ### B2. Công thức (khớp với các trường hiện có trong `InferenceUsage`)
 
 ```
-costEstimate = (inputTokens − cachedTokens) × giá_input / 1e6
-             + cachedTokens × giá_cached / 1e6
+costEstimate = inputTokens × giá_input / 1e6
              + outputTokens × giá_output / 1e6
 ```
 
 - `currency = "USD"`, `pricingVersion = "pricing-2026-12-18"`, làm tròn đến 6 chữ số thập phân.
 - `costStatus`:
-  - `known` khi có đủ token và model nằm trong bảng.
-  - `estimated` khi provider timeout trước khi trả usage. Lúc đó ước input từ số token của prompt (tokenizer `cl100k_base`), output lấy bằng `max_output_tokens` (§13: "ghi estimate + đối soát").
-  - `unpriced` khi model không có trong bảng.
-  - `unknown` khi không có token nào.
-- Bảng giá là file có phiên bản, đặt trong repo (`services/chat-service/app/pricing/pricing-2026-12-18.json`). Không sửa file cũ, đổi giá thì tạo phiên bản mới. Bản ghi cũ giữ nguyên `pricingVersion` của nó.
+  - `known`: tầng trả phí, có đủ token và model nằm trong bảng.
+  - `free_tier`: tầng miễn phí, `costEstimate` tính theo giá trả phí.
+  - `unpriced`: model không có trong bảng.
+  - `unknown`: thiếu số token.
+- Chưa tính giá cached input, vì adapter chưa đọc số token cached (nên số ước tính có thể hơi cao). Chưa làm trạng thái `estimated` cho trường hợp provider timeout trước khi trả usage; để giai đoạn sau.
+- Bảng giá là bảng có phiên bản trong `services/chat-service/app/services/pricing.py`. Không sửa file cũ, đổi giá thì tạo phiên bản mới. Bản ghi cũ giữ nguyên `pricingVersion` của nó.
 - Chi phí embedding lúc ingest do Document ghi theo cùng bảng giá (Người 03).
 
 ### B3. Ước tính chi phí một câu hỏi
