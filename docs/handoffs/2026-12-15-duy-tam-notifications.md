@@ -73,3 +73,14 @@ Full Node/typecheck, notification 12/12, operations 10/10, Python and Java check
 passed. Independent review found no blocker. See the test/review reports under
 docs/reports/2026-12-19/pr48-main-conflict-*.md. Push updates existing PR48 only;
 remote candidate CI remains a separate check. No main merge or production action.
+
+
+## Refresh after PR47 entered main (2026-12-19)
+
+Main advanced externally from ea67fa8 to cbfc1ff through PR47 after the prior
+PR48 verification. Renewed user conflict report reproduced four shared Kong/CI
+conflicts. Combined both feature scopes and preserved all source parent blobs;
+no business logic or frontend edits. Fresh full Node/typecheck, native operations,
+631 Python cases and Java checks passed; independent review found no blocker.
+See docs/reports/2026-12-19/pr48-after-pr47-{test,review}.md. Push updates PR48
+only; fresh candidate CI and final current-main check follow. No main merge.
