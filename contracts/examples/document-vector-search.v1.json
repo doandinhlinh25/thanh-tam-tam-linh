@@ -1,0 +1,98 @@
+{
+  "request": {
+    "requestId": "req-123",
+    "scope": "course_only",
+    "tenantId": "tenant-001",
+    "courseId": "course-001",
+    "actorUserId": "user-001",
+    "action": "chat:ask",
+    "query": "Kiến trúc phần mềm là gì?",
+    "candidateK": 20
+  },
+  "requestWithExpectedIndex": {
+    "requestId": "req-124",
+    "scope": "course_only",
+    "tenantId": "tenant-001",
+    "courseId": "course-001",
+    "actorUserId": "user-001",
+    "action": "chat:ask",
+    "query": "Kiến trúc phần mềm là gì?",
+    "candidateK": 20,
+    "expectedIndexVersion": "index-v1"
+  },
+  "success": {
+    "successful": true,
+    "data": {
+      "requestId": "req-123",
+      "indexVersion": "index-v1",
+      "embeddingModelVersion": "embedding-v1",
+      "candidates": [
+        {
+          "tenantId": "tenant-001",
+          "courseId": "course-001",
+          "chunkId": "chunk-001",
+          "documentId": "document-001",
+          "documentVersion": 1,
+          "documentName": "lecture-04.pdf",
+          "pageFrom": 4,
+          "pageTo": 5,
+          "text": "Kiến trúc phần mềm mô tả cấu trúc nền tảng của hệ thống.",
+          "retrievalScore": 0.83,
+          "rank": 1
+        }
+      ]
+    },
+    "error": null
+  },
+  "empty": {
+    "successful": true,
+    "data": {
+      "requestId": "req-123",
+      "indexVersion": "index-v1",
+      "embeddingModelVersion": "embedding-v1",
+      "candidates": []
+    },
+    "error": null
+  },
+  "accessDenied": {
+    "status": 403,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "ACCESS_DENIED",
+        "errorMessage": "Không có quyền truy cập môn học.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  "indexVersionMismatch": {
+    "status": 409,
+    "body": {
+      "successful": false,
+      "data": null,
+      "error": {
+        "errorCode": "INDEX_VERSION_MISMATCH",
+        "errorMessage": "Phiên bản chỉ mục yêu cầu không còn hoạt động.",
+        "fieldErrors": {}
+      }
+    }
+  },
+  "rejectedRequestChanges": {
+    "missingScope": { "remove": "scope" },
+    "missingAction": { "remove": "action" },
+    "otherScope": { "set": { "scope": "personal_only" } },
+    "otherAction": { "set": { "action": "document:read" } },
+    "nullIndexVersion": { "set": { "expectedIndexVersion": null } },
+    "candidateKTooLarge": { "set": { "candidateK": 101 } },
+    "unknownField": { "set": { "finalK": 8 } }
+  },
+  "rejectedCandidateChanges": {
+    "evidenceIdFromDocument": { "set": { "evidenceId": "ev-9c4f" } },
+    "missingTenant": { "remove": "tenantId" },
+    "missingCourse": { "remove": "courseId" },
+    "missingRank": { "remove": "rank" },
+    "zeroRank": { "set": { "rank": 0 } },
+    "zeroBasedPage": { "set": { "pageFrom": 0 } }
+  }
+}

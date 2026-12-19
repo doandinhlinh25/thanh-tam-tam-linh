@@ -17,7 +17,7 @@ Implemented:
 
 Not implemented, waiting on other owners:
 
-- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The adapter's `POST /internal/v1/documents/vector-search` endpoint and wire format are proposals that Document has not approved.
+- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The wire format for `POST /internal/v1/documents/vector-search` is settled in `contracts/openapi/document.v1.yaml`; only the Document runtime is missing.
 - Default startup keeps search and readiness unavailable until Document supplies an approved capability check for its ACL-filtered index. URL and token configuration alone leaves readiness at 503. Liveness is independent.
 - Hybrid retrieval for Variant C. The Variant B reranker is wired but disabled by default, and Chat does not request it yet (see below).
 - Index-version consistency checks that depend on Document's `indexVersion`.
@@ -108,9 +108,9 @@ Copy .env.example to a local .env and set CHAT_TO_RETRIEVAL_SERVICE_TOKEN to a l
 
 Runtime integrations remain default-off. Tenant and Document each require a fixed base URL and a distinct service credential; partial configuration leaves search unavailable. Tenant and Document credentials are never interchangeable, and browser cookies/CSRF values are never forwarded. The 9-second total request budget includes bounded Tenant pre-check, Document search, Tenant post-check, and response reserve. Readiness returns 503 until service auth and the complete verifier/provider graph are configured.
 
-## Provisional Document provider adapter
+## Document provider adapter
 
-The adapter proposes `POST /internal/v1/documents/vector-search`, sends `course_only` / `chat:ask` and actor fields from the request-local Tenant-verified context, and transports the opaque delegation reference in `X-Actor-Delegation`. It never accepts raw actor claims as authorization. It omits `expectedIndexVersion` when no version is requested; explicit null is not sent. Provider response fields, proof transport, current ACL enforcement, status/error mapping, identity binding, ranking metadata, and timeout/size defaults are documented as `PROVISIONAL — NOT OWNER APPROVED` in `docs/document-provider-contract-provisional.md`.
+The adapter calls `POST /internal/v1/documents/vector-search`, sends `course_only` / `chat:ask` and actor fields from the request-local Tenant-verified context, and transports the opaque delegation reference in `X-Actor-Delegation`. It never accepts raw actor claims as authorization. It omits `expectedIndexVersion` when no version is requested; explicit null is not sent. The request, response and error contract is `contracts/openapi/document.v1.yaml`; `docs/document-provider-contract-provisional.md` describes how the adapter applies it and which operational limits are still provisional. A Document 409 `INDEX_VERSION_MISMATCH` reaches Chat as 503 with the same code.
 
 MockTransport and ASGI tests exercise the Retrieval component only. They do not verify a live Tenant or Document service, Document-side ACL prefiltering, Chat's ability to issue/forward the delegation reference, production network policy, or cross-service availability. Until the relevant owners approve and provide those capabilities, production search remains fail-closed.
 
