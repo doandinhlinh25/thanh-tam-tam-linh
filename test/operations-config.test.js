@@ -18,6 +18,17 @@ test("conversation history utilities expose exact owner API routes without retri
   assert.equal(matches("/api/v1/conversation-library/conv-123/export", "PATCH"), false);
 });
 
+test("activity gateway exposes only exact HTTPS history and export reads", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "tenant-activity-service");
+  const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/activity";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]); assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(service.retries, 0); assert.equal(route.strip_path, false);
+  for (const value of [path, path + "/export", path + "/" + "b".repeat(24)]) assert.ok(pattern.test(value));
+  for (const value of ["/prefix" + path, path + "/export/extra", path + "/delete", "/admin/tenant-audit"]) assert.equal(pattern.test(value), false);
+});
+
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const service = kong.services.find((s) => s.name === "chat-evaluation-service");

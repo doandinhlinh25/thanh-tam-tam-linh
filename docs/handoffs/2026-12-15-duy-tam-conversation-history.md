@@ -36,3 +36,14 @@ legal conversation ID `export`: detail/PATCH incorrectly accepted the export
 registered route template and adds a real Mongo/HTTP regression. See
 [PR #47 review](../reports/2026-12-15/pr47-conversation-history-followup.md).
 Remote CI states are reported on the PR for the exact checked head.
+
+
+## Current-main conflict repair (2026-12-19)
+
+User reported PR47 conflicts. Normal merge of current main ea67fa8 into own f2b1160
+reproduced five shared Kong/config-test/CI conflicts. Resolution retains both
+conversation and activity routes/tests, branch triggers and protected scopes.
+No conversation behavior redesign or frontend change. Full Node/typecheck,
+631 Python cases, native operations/Java and CI-pinned Ruff passed; independent
+review found no blocker. See docs/reports/2026-12-19/pr47-main-conflict-{test,review}.md.
+Push updates the existing PR47 only; fresh remote CI remains a separate check.
