@@ -126,6 +126,36 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed SEC01 content: $file"; exit 1
       fi ;;
+    # PR-FE-5 frontend notifications inbox files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/notifications.fixture.spec.ts|apps/web/playwright.config.ts|apps/web/playwright.notifications.config.ts|apps/web/src/app/App.tsx|apps/web/src/app/routes.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/notifications/api/notificationsApi.test.ts|apps/web/src/features/notifications/api/notificationsApi.ts|apps/web/src/features/notifications/api/notificationsApi.types.ts|apps/web/src/features/notifications/components/NotificationBell.test.tsx|apps/web/src/features/notifications/components/NotificationBell.tsx|apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx|apps/web/src/features/notifications/config/notificationsConfig.ts|apps/web/src/features/notifications/model/useNotificationsInbox.ts|apps/web/src/features/notifications/pages/NotificationsPage.tsx|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/shared/ui/Icon.tsx|apps/web/src/vite-env.d.ts)
+      case "$file" in
+        apps/web/.env.example) fe05_blob=ec06a766b965e097a558163c64d6b9a5f3f80fdb ;;
+        apps/web/Dockerfile) fe05_blob=33cf31a3edecebf7c0399f9e24fca9705e97f588 ;;
+        apps/web/README.md) fe05_blob=fca706b7ac9c947200759cea697d2fe0f4fe1f09 ;;
+        apps/web/e2e/notifications.fixture.spec.ts) fe05_blob=6c4aaa3969c253b26115e117d6b792492ec77d6b ;;
+        apps/web/playwright.config.ts) fe05_blob=507a376dd7ec3123975097c2869ecea119ee7b71 ;;
+        apps/web/playwright.notifications.config.ts) fe05_blob=a4ead83ab60846ba91042e30844e186fe8c98712 ;;
+        apps/web/src/app/App.tsx) fe05_blob=fc4779398e3a056d39becb6a78b4a8dc2aaf8788 ;;
+        apps/web/src/app/routes.ts) fe05_blob=e72588167810a4692e9dc317f8052fe07eebadb9 ;;
+        apps/web/src/features/auth/pages/AccountPage.tsx) fe05_blob=d55532845c78a5dedc14908760e374c22f017770 ;;
+        apps/web/src/features/notifications/api/notificationsApi.test.ts) fe05_blob=d04d3364bc4b1f9775e4faa48075553720b7c9cc ;;
+        apps/web/src/features/notifications/api/notificationsApi.ts) fe05_blob=fa42e267aca2da6debd1611537527192c2beed69 ;;
+        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe05_blob=0bed99e4db4ff0894ed709ec2b6bb0421ea022f1 ;;
+        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe05_blob=e77f579816c5ac5b88dd184be666823b3d7d7bcb ;;
+        apps/web/src/features/notifications/components/NotificationBell.tsx) fe05_blob=b3220b3a9cd201e228ed563354763b07a2ead302 ;;
+        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe05_blob=2dbee69f929a7fbc5afae3a6fc014f0581f75c91 ;;
+        apps/web/src/features/notifications/config/notificationsConfig.ts) fe05_blob=0417968715761e7759abe67e9cf0dca873f7c700 ;;
+        apps/web/src/features/notifications/model/useNotificationsInbox.ts) fe05_blob=3a2c0391c364a832514b4067d055392e9a0a43e2 ;;
+        apps/web/src/features/notifications/pages/NotificationsPage.tsx) fe05_blob=59b9fbecc1e2e9ac4abb21f7779e474c5eb293c7 ;;
+        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe05_blob=30a7b183c8ced629a4664812c55c7abfb42b1444 ;;
+        apps/web/src/shared/theme/styles.css) fe05_blob=88861448e1aaf0390506e0696854a9b9a4d0bd84 ;;
+        apps/web/src/shared/ui/Icon.tsx) fe05_blob=93edaf4a4854f5e9aba7fe1fac1a103cc688eab9 ;;
+        apps/web/src/vite-env.d.ts) fe05_blob=a6b017df956d519e7a4279ba4bd0777d9e5004a6 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $fe05_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed PR-FE-5 notifications inbox content: $file"; exit 1
+      fi ;;
     # Reranker variant B (ADR-0002) retrieval-service files require exact reviewed regular-file blobs in the index and working tree.
     services/retrieval-service/.env.example|services/retrieval-service/app/core/config.py|services/retrieval-service/app/observability/metrics.py|services/retrieval-service/app/retrieval/reranker.py|services/retrieval-service/evaluation/README.md|services/retrieval-service/evaluation/reranking/__init__.py|services/retrieval-service/evaluation/reranking/ab.py|services/retrieval-service/evaluation/reranking/cli.py|services/retrieval-service/pyproject.toml|services/retrieval-service/tests/evaluation/test_reranking_ab.py|services/retrieval-service/tests/unit/test_reranker.py|services/retrieval-service/uv.lock)
       case "$file" in
