@@ -185,7 +185,8 @@ public class IngestionLifecycleService {
                 throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job không thuộc quyền lifecycle đã xác minh");
             }
             var processing = Query.query(documentFor(attempt).and("status").is("PROCESSING"));
-            if (!mongo.exists(processing, "documents"))
+            var document = mongo.findOne(processing, Document.class, "documents");
+            if (document == null)
                 throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt không còn hiện hành");
             var update = new Update().set("heartbeatAt", now);
             if ("HEARTBEAT".equals(type)) {
