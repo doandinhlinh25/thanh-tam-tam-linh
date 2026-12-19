@@ -1,7 +1,17 @@
+from http.cookiejar import Cookie, DefaultCookiePolicy
+from urllib.request import Request
+
 import httpx
 
 from app.core.config import Settings
 from app.core.errors import RetrievalUnavailableError
+
+
+class _RejectDocumentCookies(DefaultCookiePolicy):
+    """The pooled client serves multiple actors. Never retain an upstream session."""
+
+    def set_ok(self, cookie: Cookie, request: Request) -> bool:
+        return False
 
 
 def create_document_httpx_client(
@@ -18,7 +28,7 @@ def create_document_httpx_client(
         write=settings.document_write_timeout_seconds,
         pool=settings.document_pool_timeout_seconds,
     )
-    return httpx.AsyncClient(
+    client = httpx.AsyncClient(
         base_url=settings.document_base_url,
         timeout=timeout,
         limits=httpx.Limits(
@@ -31,3 +41,5 @@ def create_document_httpx_client(
         headers={},
         transport=transport,
     )
+    client.cookies.jar.set_policy(_RejectDocumentCookies())
+    return client

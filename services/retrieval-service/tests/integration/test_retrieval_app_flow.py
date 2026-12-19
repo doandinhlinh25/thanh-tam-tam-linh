@@ -216,6 +216,8 @@ def upstreams(monkeypatch):
                 return
             payload = json.dumps(data).encode()
             self.send_response(status)
+            if self.path == "/internal/v1/documents/vector-search":
+                self.send_header("Set-Cookie", "session=synthetic; Path=/; HttpOnly")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -235,6 +237,20 @@ def upstreams(monkeypatch):
         finally:
             server.shutdown()
             thread.join(timeout=2)
+
+
+async def test_document_session_cookie_is_never_replayed(upstreams):
+    _, calls = upstreams
+
+    async def capability():
+        return True
+
+    app = create_app(document_capability=capability)
+    async with app.router.lifespan_context(app):
+        assert (await call(app)).status_code == 200
+        assert (await call(app)).status_code == 200
+    assert len(calls) == 6
+    assert all("Cookie" not in headers for _, headers, _ in calls)
 
 
 async def test_configured_http_lifespan_readiness_and_pre_post_checks(upstreams, monkeypatch):
