@@ -9,6 +9,7 @@ from app.integrations.tenant_authorization.errors import (
     authorization_timeout,
     dependency_unavailable,
     invalid_dependency_response,
+    map_quota_failure,
     map_upstream_failure,
     validation_error,
 )
@@ -122,10 +123,12 @@ class TenantAuthorizationClient:
         request_id: str,
         session_cookie: str,
     ) -> ChatQuotaConsumeSuccess:
-        """Consume the existing Tenant quota with a durable operation UUID.
+        """Consume Tenant's daily chat quota with a durable operation UUID.
 
-        Stable quota failure reason codes remain an external Tenant contract
-        prerequisite; unknown error responses therefore fail closed.
+        Follows contracts/openapi/tenant-chat-quota.v1.yaml: 429 tenant/user
+        exceeded maps to QuotaExceededException with Retry-After, 409
+        IDEMPOTENCY_CONFLICT and 503 quota rollout states fail closed, and any
+        other non-200 uses the shared authorization mapping.
         """
         try:
             request = ChatQuotaConsumeRequest(
@@ -139,6 +142,7 @@ class TenantAuthorizationClient:
             "/internal/quota/chat/consume",
             request.model_dump(by_alias=True),
             self._headers(session_cookie),
+            quota=True,
         )
         try:
             return ChatQuotaConsumeSuccess.model_validate(response.json())
@@ -150,6 +154,8 @@ class TenantAuthorizationClient:
         path: str,
         payload: dict,
         headers: dict[str, str],
+        *,
+        quota: bool = False,
     ) -> httpx.Response:
         headers["Authorization"] = f"Bearer {self._service_token}"
         headers["Content-Type"] = "application/json"
@@ -169,6 +175,14 @@ class TenantAuthorizationClient:
                 body = response.json()
             except (ValueError, TypeError):
                 body = None
+            if quota:
+                quota_error = map_quota_failure(
+                    response.status_code,
+                    body,
+                    response.headers.get("Retry-After"),
+                )
+                if quota_error is not None:
+                    raise quota_error
             raise map_upstream_failure(response.status_code, body)
         return response
 
