@@ -28,13 +28,21 @@ def test_pending_queries_preserve_split_and_actor_without_inheriting_judgments()
     for line in review.read_text(encoding="utf-8").splitlines():
         item = json.loads(line)
         assert set(item) == {
-            "query_id", "parent_id", "query_group_id", "split", "language", "review_status", "query"
+            "query_id",
+            "parent_id",
+            "query_group_id",
+            "split",
+            "language",
+            "review_status",
+            "query",
         }
         assert item.pop("review_status") == "pending"
         parent = index.queries_by_id[item.pop("parent_id")]
         query = QueryRecord.model_validate({**parent.model_dump(), **item})
         assert query.language == "vi"
         assert (query.split, query.query_group_id) == (parent.split, parent.query_group_id)
+        assert parent.query_id in getattr(dataset.splits, query.split)
+        assert query.query_id not in getattr(dataset.splits, query.split)
         assert query.query_id not in ids
         assert query.query_id not in index.qrels_by_query
         assert query.query_id not in index.canonical_cases_by_query
@@ -42,7 +50,9 @@ def test_pending_queries_preserve_split_and_actor_without_inheriting_judgments()
         auth = index.canonical_cases_by_query[parent.query_id]
         assert auth.partition_complete
         assert (query.tenant_id, query.course_id, query.actor_id) == (
-            auth.tenant_id, auth.course_id, auth.actor_id
+            auth.tenant_id,
+            auth.course_id,
+            auth.actor_id,
         )
         ids.add(query.query_id)
         texts.add(normalized(query.query))
