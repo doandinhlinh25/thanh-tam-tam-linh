@@ -99,3 +99,16 @@ AC2 and AC6 PASS durable HTTP PDF upload through MinIO, Redis, Mongo and D04 wit
 3. Đối chiếu [Document v1](../../contracts/openapi/document.v1.yaml), [operations](../../contracts/openapi/document-operations.v1.yaml) và [đề xuất Retrieval](../../services/retrieval-service/docs/document-provider-contract-provisional.md) trước khi duyệt vector search và probe index. Mặc định Retrieval vẫn trả 503. Không có đường tắt qua DB.
 4. Thanh Tâm cần duyệt nhãn và phối hợp kiểm thử citation sau khi có READY thật. Chưa chạy E2E xóa hoặc thu hồi quyền sau Chat. H11–H13 ngoài phạm vi.
 5. CI01 cần xem xét danh sách tệp được duyệt. `git diff --no-renames --name-only origin/main...HEAD | bash .github/scripts/check-auth-scope.sh` trả 1 ở CommittedChunkReader.java. Chưa có review độc lập hoặc kết quả CI từ xa.
+
+### Hợp nhất vào codex/linh-document-ingestion
+
+Các commit được chuyển sang nhánh này trên main 6e077cb. SHA ở các mục trên thuộc nhánh cũ codex/linh-ingestion-retrieval. Phần còn thiếu 1 đến 4 vẫn giữ nguyên. Mục 5 đã cập nhật pin cho cổng Auth, còn chờ review độc lập.
+
+| Commit | Nội dung |
+| --- | --- |
+| 325874e, 359e882, 4c92514 | Chia chunk từ bản trích xuất đã xác minh, chặn worker cũ, test upload lặp |
+| 215dd78 | Sửa lỗi biên dịch khi ghép với thông báo mới trên main |
+| 5160a17 | Không gửi thông báo FAILED khi lease hết hạn cho tài liệu đang xóa hoặc đã xóa. Test lỗi trước sửa, pass sau sửa |
+| f446ccd, be61b33, af5938d, cd4ef79 | HTTP client và readiness của Retrieval, truy vấn nháp tiếng Việt, từ chối cookie từ Document |
+
+Kết quả trên nhánh này: Document 311 ca, 300 PASS, 11 SKIP (2 MongoReplicaFailoverTest, 9 RedisAclPersistenceTest cần binary riêng). Retrieval 963 PASS, Ruff check và format PASS. Node build, typecheck PASS, test/*.test.js 55 PASS, 6 SKIP trên Windows. Upstream Document trong test Retrieval vẫn là giả lập.
