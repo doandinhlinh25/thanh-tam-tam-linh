@@ -71,6 +71,7 @@ class MongoConversationRepository:
             "tenantId": tenant_id,
             "ownerUserId": user_id,
             "status": "active",
+            "library.archived": {"$ne": True},
         }
         if course_id is not None:
             query["courseId"] = course_id
@@ -122,6 +123,14 @@ class MongoConversationRepository:
         ):
             raise PermissionError("Conversation ownership conflict")
         doc["feedbackFence"] = existing.get("feedbackFence", 0) if existing else 0
+        # Preserve organization metadata written since Chat read this entity.
+        # The parent write remains inside the existing Mongo transaction.
+        if existing and "library" in existing:
+            doc["library"] = existing["library"]
+            if existing["library"].get("customTitle") is True:
+                doc["title"] = existing.get("title")
+            if existing.get("updatedAt") and existing["updatedAt"] > doc["updatedAt"]:
+                doc["updatedAt"] = existing["updatedAt"]
         await self.collection.replace_one(
             {"_id": conversation.id}, doc, upsert=True, session=session
         )

@@ -77,9 +77,29 @@ class PersonalDocumentMongoTest {
     @AfterEach void cleanup() {
         for (String collection : List.of(PersonalDocumentService.FILES, PersonalDocumentService.OUTBOX, PersonalDocumentService.CLEANUP))
             mongo.remove(Query.query(Criteria.where("tenantId").is(owner.tenantId())), collection);
+        mongo.remove(Query.query(Criteria.where("event.tenantId").is(owner.tenantId())), "notification_outbox");
     }
     @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
     String upload(String key) { return (String) library.upload(owner, key, "private.pdf", null, pdf).get("id"); }
+    @Test void privateFailureNotificationContainsOnlyOwnerSafeReference() {
+        org.springframework.test.util.ReflectionTestUtils.setField(lifecycle, "notificationsEnabled", true);
+        String id = upload("private-notification"), attempt = library.find(owner, id, false).getString("attemptId");
+        var lease = lifecycle.claim(owner, id, attempt);
+        lifecycle.event(owner, id, attempt, (String) lease.get("leaseToken"), "FAILED", null, null, null, "INGESTION_FAILED", false, null);
+        var event = mongo.findById("document:" + attempt, Document.class, "notification_outbox").get("event", Document.class);
+        assertEquals("document.failed", event.getString("kind")); assertEquals(owner.userId(), event.getString("recipientUserId"));
+        assertNull(event.get("courseId")); assertEquals(id, event.getString("resourceId")); assertFalse(event.containsKey("storageKey"));
+    }
+    @Test void privateExpiredLeaseCreatesExactlyOneFailureAlert() {
+        org.springframework.test.util.ReflectionTestUtils.setField(lifecycle, "notificationsEnabled", true);
+        String id = upload("private-expiry-alert"), attempt = library.find(owner, id, false).getString("attemptId");
+        lifecycle.claim(owner, id, attempt);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("leaseUntil", new Date(0)), PersonalDocumentService.FILES);
+        lifecycle.tick(); lifecycle.tick();
+        assertEquals("FAILED", library.find(owner, id, false).getString("status"));
+        assertEquals(1, mongo.count(Query.query(Criteria.where("event.tenantId").is(owner.tenantId())), "notification_outbox"));
+        assertEquals("document.failed", mongo.findById("document:" + attempt, Document.class, "notification_outbox").get("event", Document.class).getString("kind"));
+    }
     @Test void filesAreOwnerPrivateAndNeverAppearInCourseCollections() {
         String id = upload("owner-private");
         assertArrayEquals(pdf, library.content(owner, id));

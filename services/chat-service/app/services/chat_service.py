@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from app.ai.pipeline import AIPipeline, PipelineResult
+from app.core.config import get_settings
 from app.core.exceptions import (
     ConflictException,
     NotFoundException,
@@ -37,6 +38,7 @@ from app.services.errors import (
     IdempotencyInProgressError,
     IdempotencyOutcomeUnresolvedError,
 )
+from app.services.pricing import estimate_cost
 
 
 @dataclass
@@ -115,8 +117,12 @@ class ChatService:
         provider_name: str = "configured",
         usage_repo: Any | None = None,
         tenant_daily_request_limit: int = 0,
+        billing_tier: str | None = None,
     ):
         self.usage_repo = usage_repo
+        if billing_tier is None:
+            billing_tier = get_settings().LLM_BILLING_TIER
+        self.billing_tier = "free" if billing_tier == "free" else "paid"
         self.tenant_daily_request_limit = (
             tenant_daily_request_limit
             if isinstance(tenant_daily_request_limit, int)
@@ -388,6 +394,12 @@ class ChatService:
 
                 async def persist_usage(facts: dict[str, Any]) -> None:
                     nonlocal usage_has_been_recorded
+                    cost = estimate_cost(
+                        facts["model"],
+                        facts["input_tokens"],
+                        facts["output_tokens"],
+                        billing_tier=self.billing_tier,
+                    )
                     await usage_repo.save(
                         InferenceUsage(
                             tenant_id=context.tenant_id,
@@ -402,6 +414,10 @@ class ChatService:
                             output_tokens=facts["output_tokens"],
                             total_tokens=facts["total_tokens"],
                             provider_outcome=facts["provider_outcome"],
+                            cost_status=cost.cost_status,
+                            cost_estimate=cost.cost_estimate,
+                            currency=cost.currency,
+                            pricing_version=cost.pricing_version,
                         )
                     )
                     moved = await operation_repo.transition(

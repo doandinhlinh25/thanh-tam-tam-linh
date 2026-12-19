@@ -112,3 +112,54 @@ async def test_reconciliation_report_is_read_only_and_never_exposes_content(mong
     assert entry["state"] == "OUTCOME_UNKNOWN"
     assert "question" not in entry and "answer" not in entry
     assert before == after
+
+
+class PricedInferencePipeline:
+    """Reports provider usage through the pipeline callbacks, then refuses."""
+
+    async def run(self, *, inference_started=None, usage_recorded=None, **_kwargs):
+        await inference_started()
+        await usage_recorded(
+            {
+                "model": "models/gemini-2.5-flash",
+                "input_tokens": 4_800,
+                "output_tokens": 400,
+                "total_tokens": 5_200,
+                "usage_status": "known",
+                "provider_outcome": "success",
+            }
+        )
+        return PipelineResult(
+            "insufficient_evidence",
+            "Không tìm thấy đủ bằng chứng.",
+            metadata={"llm_called": True, "reason": "semantic_refusal"},
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("tier", "status"), [("paid", "known"), ("free", "free_tier")])
+async def test_inference_usage_records_priced_cost(mongo_uow, tier, status):
+    tenant = f"t-cost-{tier}"
+    service = ChatService(
+        pipeline=PricedInferencePipeline(),
+        uow=mongo_uow,
+        idempotency_key_ring={"v1": "test-idempotency-secret-" + "x" * 32},
+        billing_tier=tier,
+    )
+
+    await service.answer_question(
+        TenantContext(tenant, "u1", "course-1", "correlation-cost"),
+        "Question",
+        idempotency_key=str(uuid4()),
+    )
+
+    rows = (
+        await mongo_uow.database["inference_usage"]
+        .find({"tenantId": tenant})
+        .to_list(length=5)
+    )
+    assert len(rows) == 1
+    assert rows[0]["costStatus"] == status
+    assert rows[0]["costEstimate"] == pytest.approx(0.00244)
+    assert rows[0]["currency"] == "USD"
+    assert rows[0]["pricingVersion"] == "pricing-2026-12-18"

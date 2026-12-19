@@ -4,7 +4,7 @@ import json
 import math
 import re
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # Usage is always recorded in tt_chat_db.model_usage.
     CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
     AI_USAGE_REPORTS_ENABLED: bool = False
+    # "free" records costStatus=free_tier with the paid-rate estimate (nothing
+    # is billed); "paid" records costStatus=known. See app/services/pricing.py.
+    LLM_BILLING_TIER: Literal["paid", "free"] = "paid"
 
     # Readiness: ping MongoDB (bounded and cached). Set READINESS_CHECK_MONGODB
     # to false only as an emergency switch to restore config-only readiness.
@@ -70,6 +73,7 @@ class Settings(BaseSettings):
     CHAT_SERVICE_TOKEN: SecretStr = SecretStr("")
     CHAT_REPORTING_TOKEN: SecretStr = SecretStr("")
     FEEDBACK_REVIEW_ENABLED: bool = False
+    CONVERSATION_LIBRARY_ENABLED: bool = False
     EVALUATION_MANAGEMENT_ENABLED: bool = False
     EVALUATION_DAILY_CASE_LIMIT: int = Field(default=100, ge=1, le=10000)
     TENANT_AUTHORIZATION_TIMEOUT_SECONDS: float = 5.0
