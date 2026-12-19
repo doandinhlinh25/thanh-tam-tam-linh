@@ -1,6 +1,6 @@
 import { ApiError } from "../../../shared/api/apiError";
 import { isAborted, sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
-import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingState, Scope, Section, TenantSummary } from "./workspaceApi.types";
+import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingState, Scope, Section, StorageUsage, TenantSummary } from "./workspaceApi.types";
 
 export class WorkspaceError extends ApiError {
   constructor(kind: ApiError["kind"], status?: number, code?: string, readonly retryAt?: number) {
@@ -162,6 +162,41 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
       return { document, progress: null, pollAfterSeconds: v.pollAfterSeconds,
         attempt: a && { attemptId: text(a.attemptId), status: text(a.status), stage: a.stage === null ? null : text(a.stage), leaseExpired: bool(a.leaseExpired) },
         dispatch: d && { status: text(d.status), error: e && { reasonCode: text(e.reasonCode), message: text(e.message) } } };
+    },
+    async storageUsage(tenantId: string, signal?: AbortSignal): Promise<StorageUsage> {
+      const targetTenant = id(tenantId);
+      const v = object(await read(`/api/v1/tenants/${targetTenant}/storage`, "shared", signal, targetTenant));
+      const actualTenant = id(v.tenantId);
+      match(actualTenant, targetTenant);
+      const limitBytes = count(v.limitBytes, 1);
+      const usedBytes = count(v.usedBytes, 0);
+      const reservedBytes = count(v.reservedBytes, 0);
+      const allocatedBytes = count(v.allocatedBytes, 0);
+      const remainingBytes = count(v.remainingBytes, 0);
+      const fileCount = count(v.fileCount, 0);
+      const overQuota = bool(v.overQuota);
+      const accountingScope = text(v.accountingScope);
+      const asOf = instant(v.asOf);
+      if (
+        accountingScope !== "original_source_files" ||
+        allocatedBytes !== usedBytes + reservedBytes ||
+        remainingBytes !== Math.max(0, limitBytes - allocatedBytes) ||
+        overQuota !== (allocatedBytes > limitBytes)
+      ) {
+        throw invalid();
+      }
+      return {
+        tenantId: actualTenant,
+        limitBytes,
+        usedBytes,
+        reservedBytes,
+        allocatedBytes,
+        remainingBytes,
+        fileCount,
+        overQuota,
+        accountingScope,
+        asOf,
+      };
     },
   };
 }
