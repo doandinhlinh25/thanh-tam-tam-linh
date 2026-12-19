@@ -113,6 +113,33 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed Person 04 chat content: $file"; exit 1
       fi ;;
+    # Frontend PR #69 (PR-FE-4) storage quota files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/storage-quota.fixture.spec.ts|apps/web/playwright.config.ts|apps/web/playwright.storage-quota.config.ts|apps/web/src/features/storage/components/StorageQuotaCard.test.tsx|apps/web/src/features/storage/components/StorageQuotaCard.tsx|apps/web/src/features/storage/model/storageFormatting.ts|apps/web/src/features/storage/model/storageQuotaErrors.test.ts|apps/web/src/features/storage/model/storageQuotaErrors.ts|apps/web/src/features/workspace/api/workspaceApi.test.ts|apps/web/src/features/workspace/api/workspaceApi.ts|apps/web/src/features/workspace/api/workspaceApi.types.ts|apps/web/src/features/workspace/config/workspaceConfig.ts|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/test/workspaceFixtures.ts|apps/web/src/vite-env.d.ts)
+      case "$file" in
+        apps/web/.env.example) fe04_blob=27255afe996836f97aa0686d8be8e894d7820bbe ;;
+        apps/web/Dockerfile) fe04_blob=33d9341a807f16066e1ab1baa60dc9e130f9f82d ;;
+        apps/web/README.md) fe04_blob=e4db442e31486106bcc8c8aaefc45399f3c79a00 ;;
+        apps/web/e2e/storage-quota.fixture.spec.ts) fe04_blob=b109f21ca1baea664978204c1fcce8fb503144ca ;;
+        apps/web/playwright.config.ts) fe04_blob=84f525e381249654abde0db1e8173a1565a895dd ;;
+        apps/web/playwright.storage-quota.config.ts) fe04_blob=4dd124b5c6dcd89db5408a80e4091f2d01da22a5 ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.test.tsx) fe04_blob=9cdbe002e0bc80d06b6c2244e7efe462f329115f ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.tsx) fe04_blob=45c9a0b659caf64d27e876b254821549445845bd ;;
+        apps/web/src/features/storage/model/storageFormatting.ts) fe04_blob=3283769a35be7e1e12b7bed0413f4631fbb2142e ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.test.ts) fe04_blob=acde3dd5e1e619f3e17b36f4a6a9dba7ad441dcd ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.ts) fe04_blob=f97a9aa7349df5f616ea7cf4ba9340f5be63cd4d ;;
+        apps/web/src/features/workspace/api/workspaceApi.test.ts) fe04_blob=191ff52e6f60ec65973f168c54988cd3e29547f5 ;;
+        apps/web/src/features/workspace/api/workspaceApi.ts) fe04_blob=c2b3932ff33db22aa6eb92f911d4010b170a9cd8 ;;
+        apps/web/src/features/workspace/api/workspaceApi.types.ts) fe04_blob=40a5cd9c3b6917c43701028c81f02a6710c826c6 ;;
+        apps/web/src/features/workspace/config/workspaceConfig.ts) fe04_blob=948a1410cdd9317993a9e5133531e72bd383d609 ;;
+        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe04_blob=077e3bda8eda3499b8dd8358d6d745747a469d81 ;;
+        apps/web/src/shared/theme/styles.css) fe04_blob=f7ae3fa71404dcd85d8f70ffb9d531db0d05e1f0 ;;
+        apps/web/src/test/workspaceFixtures.ts) fe04_blob=fedab94b0f647509cabf2f51f15b8dac4a45aec3 ;;
+        apps/web/src/vite-env.d.ts) fe04_blob=c732710a8b5efd0f63040b7397b51c97030ece2f ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $fe04_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed frontend PR #69 content: $file"; exit 1
+      fi ;;
     # SEC01 files require exact reviewed regular-file blobs in the index and working tree.
     apps/web/package.json|apps/web/package-lock.json|services/tenant-service/package.json|services/tenant-service/services/tenant.service.ts|services/tenant-service/test/public-tenant-course.integration.test.ts)
       case "$file" in
