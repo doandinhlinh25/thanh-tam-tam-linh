@@ -7,6 +7,7 @@ import TenantMembership from "../models/tenant-membership.model";
 import Tenant from "../models/tenant.model";
 import { ServiceError } from "../helpers/error.helper";
 import { withTenant, escapeRegex } from "../helpers/tenant.helper";
+import { effectiveQuota } from "../configs/quota-policy.config";
 
 const COURSE_READ_ACTION = "course:read";
 const DOCUMENT_UPLOAD_ACTION = "document:upload";
@@ -101,8 +102,9 @@ export class CourseService {
           tenantId: data.tenantId,
           deleted: false
         }).session(session);
-        if (count >= tenant.quota.maxCourses)
-          throw new ServiceError("Tenant đã đạt quota môn học!", 409);
+        const limit = effectiveQuota(tenant).maxCourses;
+        if (count >= limit)
+          throw new ServiceError("Tenant đã đạt quota môn học!", 409, "QUOTA_COURSES_EXCEEDED", { limit, used: count });
         const [course] = await Course.create(
           [
             {

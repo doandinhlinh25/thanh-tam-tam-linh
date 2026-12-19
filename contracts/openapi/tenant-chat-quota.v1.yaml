@@ -1,11 +1,14 @@
 openapi: 3.0.3
 info:
   title: Tenant Chat quota consumer contract
-  version: 0.1.0
+  version: 1.0.0
   description: |
-    Provisional Chat-side projection of the existing Tenant quota consume route.
-    Tenant owner approval is still required for stable failure reason codes,
-    quota limits, retention and duplicate semantics before runtime activation.
+    Tenant-owned MVP policy. The day resets at midnight Asia/Ho_Chi_Minh.
+    Tenant and per-user allowances are consumed atomically for one logical request.
+    A successful consume is not refunded, including insufficient evidence or later
+    provider/technical failure. Deploy only after verified migration, stopped legacy
+    quota writers and coordinated Chat reason-code handling. Chat must disable its
+    independent production quota counter. Cost accounting remains phase 2.
 servers:
   - url: http://tenant:8080
 security:
@@ -20,8 +23,11 @@ paths:
         Chat supplies the verified Tenant selector and course and a stable UUIDv4
         operation identifier. Tenant derives the actor from the verified user
         session cookie. Chat must not send a userId body field. The endpoint's
-        quota-exceeded and request-conflict failure codes are not yet distinguished
-        in an approved contract; Chat fails closed for every non-200 response.
+        quota-exceeded status is 429, while a reused identifier with a different
+        verified user or course is 409 IDEMPOTENCY_CONFLICT. Identifiers are normalized
+        to lowercase; retries are idempotent across day boundaries for at least seven
+        days. Authorization is rechecked on every retry. Unknown/dependency failures
+        remain fail closed; they are not a browser logout. No actor fields are accepted.
       requestBody:
         required: true
         content:
@@ -57,11 +63,64 @@ paths:
                   requestId:
                     type: string
                     format: uuid
-        default:
-          description: |
-            Failure response shape and stable reasonCode semantics require Tenant
-            owner confirmation. Chat does not parse messages or infer quota denial.
+                  date: {type: string, format: date, description: Vietnam day of the original acceptance}
+                  timezone: {type: string, enum: [Asia/Ho_Chi_Minh]}
+                  resetAt: {type: string, format: date-time}
+                  limit: {type: integer, minimum: 0}
+                  used: {type: integer, minimum: 0}
+                  remaining: {type: integer, minimum: 0}
+                  userLimit: {type: integer, minimum: 0}
+                  userUsed: {type: integer, minimum: 0}
+                  userRemaining: {type: integer, minimum: 0}
+        '400': {$ref: '#/components/responses/Failure'}
+        '401':
+          description: SESSION_INVALID for a missing/invalid browser session; SERVICE_CREDENTIAL_INVALID for the caller credential.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403': {$ref: '#/components/responses/Failure'}
+        '404': {$ref: '#/components/responses/Failure'}
+        '409':
+          description: Same tenant/requestId was already accepted for another verified user or course. No new consumption.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Error'}
+                  - type: object
+                    required: [reasonCode]
+                    properties:
+                      reasonCode: {type: string, enum: [IDEMPOTENCY_CONFLICT]}
+        '429':
+          description: Tenant or user daily cap reached, including zero-disabled capacity. Neither counter is incremented.
+          headers:
+            Retry-After:
+              description: Seconds until the next Vietnam midnight; minimum one second.
+              schema: {type: integer, minimum: 1}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Error'}
+                  - type: object
+                    required: [reasonCode, limit, used, resetAt]
+                    properties:
+                      reasonCode: {type: string, enum: [QUOTA_TENANT_DAILY_CHAT_EXCEEDED, QUOTA_USER_DAILY_CHAT_EXCEEDED]}
+                      limit: {type: integer, minimum: 0}
+                      used: {type: integer, minimum: 0}
+                      resetAt: {type: string, format: date-time}
+        '503':
+          description: QUOTA_MIGRATION_REQUIRED, QUOTA_HISTORY_INCOMPLETE, QUOTA_POLICY_INVALID or an unavailable dependency. Do not retry with a new requestId or log the user out.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 components:
+  responses:
+    Failure:
+      description: Invalid selector/body, no current membership/course permission, changed tenant lifecycle or dependency failure; no new consumption.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
   securitySchemes:
     chatCredential:
       type: http
@@ -72,7 +131,17 @@ components:
       in: cookie
       name: tokenAdmin
   schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [error]}
+        message: {type: string}
+        reasonCode: {type: string}
     ObjectId:
       type: string
       pattern: '^[a-fA-F0-9]{24}$'
-x-contract-status: provisional-owner-review-required
+x-contract-status: implemented-consumer-rollout-required
+x-quota-timezone: Asia/Ho_Chi_Minh
+x-idempotency-retention-seconds: 604800
+x-zero-quota-means: disabled

@@ -8,7 +8,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run build && node --test test/*.test.js && npm run test --workspaces --if-present && npm run test:platform && npm run test:auth-features && npm run test:actor-delegation && npm run test:tenant-course && npm run test:activity",
+    "test": "npm run build && node --test test/*.test.js && npm run test --workspaces --if-present && npm run test:platform && npm run test:auth-features && npm run test:actor-delegation && npm run test:tenant-course && npm run test:activity && npm run test:tenant-quota-policy",
     "test:activity": "node --import tsx --test services/tenant-service/test/activity.test.ts && node --import tsx --test --test-concurrency=1 --test-name-pattern=activity test/operations.integration.ts",
     "test:tenant-course": "node --import tsx --test --test-concurrency=1 services/tenant-service/test/public-tenant-course.test.ts && node --import tsx --test --test-concurrency=1 services/tenant-service/test/public-tenant-course.integration.test.ts && node --import tsx --test --test-concurrency=1 test/tenant-course.integration.ts",
     "test:actor-delegation": "tsx --test --test-concurrency=1 test/actor-delegation.integration.ts",
@@ -26,7 +26,9 @@
     "sandbox:logs": "node scripts/sandbox.mjs logs",
     "sandbox:smoke": "node scripts/sandbox.mjs smoke",
     "sandbox:fixtures": "node scripts/sandbox-fixtures.mjs",
-    "sandbox:upload-e2e": "node scripts/sandbox-upload-e2e.mjs"
+    "sandbox:upload-e2e": "node scripts/sandbox-upload-e2e.mjs",
+    "test:tenant-quota-policy": "node --import tsx --test --test-concurrency=1 services/tenant-service/test/quota-policy.integration.test.ts services/tenant-service/test/internal.integration.test.ts",
+    "quota:chat:migrate": "node --import tsx scripts/tenant-chat-quota-migrate.mjs"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

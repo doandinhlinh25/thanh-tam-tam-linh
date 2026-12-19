@@ -11,10 +11,11 @@ const fields = {
     .allow(""),
   plan: Joi.string().valid("free", "pro", "enterprise"),
   quota: Joi.object({
-    maxUsers: Joi.number().integer().min(1).max(1000000),
-    maxStorageMB: Joi.number().integer().min(1).max(100000000),
-    maxCourses: Joi.number().integer().min(1).max(100000),
-    maxDailyChats: Joi.number().integer().min(1).max(10000000)
+    maxUsers: Joi.number().integer().min(0).max(1000000),
+    maxStorageMB: Joi.number().integer().min(0).max(100000000),
+    maxCourses: Joi.number().integer().min(0).max(100000),
+    maxDailyChats: Joi.number().integer().min(0).max(10000000),
+    maxDailyChatsPerUser: Joi.number().integer().min(0).max(10000000)
   }).min(1)
 };
 
@@ -32,7 +33,7 @@ export const createTenant = validateBody(
     plan: fields.plan.default("free")
   })
 );
-export const editTenant = validateBody(Joi.object(fields).min(1));
+export const editTenant = validateBody(Joi.object({ ...fields, resetQuotaOverrides: Joi.boolean() }).min(1));
 export const editSettings = validateBody(
   Joi.object({
     name: fields.name,

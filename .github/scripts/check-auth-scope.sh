@@ -7,7 +7,7 @@ while IFS= read -r file; do
       case "$file" in
         .github/workflows/chat-service.yml) p04_blob=4202fc661c779f71a2da6806d6d113d383e013bd ;;
         .github/workflows/retrieval-service.yml) p04_blob=32e47ee6a22b188bfe20edae03029b64ef458245 ;;
-        contracts/openapi/tenant-chat-quota.v1.yaml) p04_blob=bef783f383716309481000d028fc0ee9a940b69c ;;
+        contracts/openapi/tenant-chat-quota.v1.yaml) p04_blob=2110ad4db4e0a68a47d409c04af1a1bfb8e5fbd2 ;;
         services/chat-service/app/ai/answer_validator.py) p04_blob=2efd35b1e2c38dfc9333839be9f7b979e4bf442e ;;
         services/chat-service/app/ai/llm/base.py) p04_blob=c84d8b5918c696df16479bea2058b51f3f6a96ce ;;
         services/chat-service/app/ai/llm/errors.py) p04_blob=73a632476c3a9e5610a75b7f2c754f7ca1fb2acd ;;
@@ -119,7 +119,7 @@ while IFS= read -r file; do
         apps/web/package.json) sec01_blob=7ce1f4038524f6ac8cb81c1eb596dfd0ed40b5fc ;;
         apps/web/package-lock.json) sec01_blob=041df68de6c76e41199c4b7c663d3bf7525eeb91 ;;
         services/tenant-service/package.json) sec01_blob=48ef2fb29554d5d62dc64fe09c9ed3bfd33250f8 ;;
-        services/tenant-service/services/tenant.service.ts) sec01_blob=0aab093b2e00c05c21a8ae22a929556adc170394 ;;
+        services/tenant-service/services/tenant.service.ts) sec01_blob=060e5d6e1407729c766c1e6b06653afc1b4a6f8b ;;
         services/tenant-service/test/public-tenant-course.integration.test.ts) sec01_blob=80725a2b677d4d8b5016d28954de9af33610066c ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sec01_blob 0"$'\t'"$file" ]] ||
@@ -201,6 +201,9 @@ while IFS= read -r file; do
     # Exact feature and CI integration paths reviewed for this PR; protected blob cases remain above.
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/activity-audit.v1.json|contracts/openapi/activity-audit.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/activity-audit-migrate.mjs|services/tenant-service/configs/activity.config.ts|services/tenant-service/controllers/admin/tenant.controller.ts|services/tenant-service/dto/request/activity.request.ts|services/tenant-service/helpers/tenant.helper.ts|services/tenant-service/models/tenant-audit.model.ts|services/tenant-service/routes/activity.route.ts|services/tenant-service/services/activity.service.ts|services/tenant-service/services/course.service.ts|services/tenant-service/services/membership.service.ts|services/tenant-service/test/activity.test.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/storage-quota.v1.json|contracts/openapi/storage-quota.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/storage-quota-migrate.mjs|services/document-service/src/main/java/com/linh/document/configuration/StorageQuotaCors.java|services/document-service/src/main/java/com/linh/document/controller/StorageQuotaController.java|services/document-service/src/main/java/com/linh/document/services/business/impl/UploadServiceImpl.java|services/document-service/src/test/java/com/linh/document/controller/StorageQuotaHttpTest.java|services/document-service/src/test/java/com/linh/document/services/business/impl/UploadServiceImplTest.java|services/document-service/src/test/java/com/linh/document/services/storage/StorageQuotaMongoTest.java|services/tenant-service/routes/storage.route.ts|test/sandbox-config.test.js|test/storage-quota-migration.test.js|test/ci-candidate.test.js) ;;
+    contracts/examples/tenant-chat-quota.v1.json|scripts/tenant-chat-quota-migrate.mjs|services/tenant-service/helpers/quota-index.helper.ts|services/tenant-service/helpers/quota-migration.helper.ts|services/tenant-service/models/quota-usage.model.ts|services/tenant-service/services/quota.service.ts|services/tenant-service/test/internal.integration.test.ts) ;;
+    # Reviewed Tenant quota policy paths; protected blob cases remain above.
+    services/tenant-service/helpers/error.helper.ts|services/tenant-service/models/tenant.model.ts|services/tenant-service/validates/admin/tenant.validate.ts|services/tenant-service/configs/quota-policy.config.ts|services/tenant-service/helpers/chat-quota-history.helper.ts|services/tenant-service/helpers/quota-period.helper.ts|services/tenant-service/test/quota-policy.integration.test.ts) ;;
   *) if ! node .github/scripts/check-approved-d03-scope.mjs "$file"; then
        echo "Outside dependency scope: $file"; exit 1
      fi ;;
