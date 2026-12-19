@@ -11,6 +11,7 @@ import { readOptions, workspaceKey } from "../model/readQueries";
 import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
+import { StorageQuotaCard } from "../../storage/components/StorageQuotaCard";
 import { workspaceEnabled } from "../config/workspaceConfig";
 
 export function WorkspacePage() {
@@ -65,6 +66,9 @@ function TenantWorkspace({ tenant, userId }: { tenant: TenantSummary; userId: st
         {courses.data.pagination.totalPages > 1 && <Pagination page={coursePage} pageSize={courses.data.pagination.limit} total={courses.data.pagination.total} onPageChange={next => { setSelected(null); setCourseId(""); setCoursePage(next); }} />}
       </>}
     </section>
+    {known && (overview ? dashboard : true) && (
+      <StorageQuotaCard userId={userId} tenantId={tenant.id} tenantRole={tenant.role} variant={overview ? "full" : "compact"} />
+    )}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
       {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
         : <LiveDocumentsPage scope={scope} courses={courses.data.courses} selected={selected} onSelect={setSelected} />}

@@ -1,4 +1,4 @@
-import type { Dashboard, DocumentMetadata, ProcessingState } from "../features/workspace/api/workspaceApi.types";
+import type { Dashboard, DocumentMetadata, ProcessingState, StorageUsage } from "../features/workspace/api/workspaceApi.types";
 
 // Synthetic fixtures, shaped by dashboard/document-operations and the PR 2A
 // tenant-course contract. No fixture is a fallback for production reads.
@@ -22,3 +22,54 @@ export const failure = (errorCode: string) => ({ successful: false, data: null, 
 export const pageOf = (items: DocumentMetadata[] = [document], page = 1, total = items.length) => ({ items, page, pageSize: 20, total, totalPages: Math.ceil(total / 20), hasPreviousPage: total > 0 && page > 1, hasNextPage: page < Math.ceil(total / 20) });
 export const tenantPage = (tenants: unknown[] = [tenant]) => ({ tenants, pagination: { page: 1, limit: 20, total: tenants.length, totalPages: Math.ceil(tenants.length / 20) } });
 export const coursePage = (courses: unknown[] = [course]) => ({ courses, pagination: { page: 1, limit: 20, total: courses.length, totalPages: Math.ceil(courses.length / 20) } });
+
+// Synthetic fixtures shaped by PR #44 contracts/openapi/storage-quota.v1.yaml.
+export const storageUsage: StorageUsage = {
+  tenantId,
+  limitBytes: 524_288_000, // 500 MiB
+  usedBytes: 10_485_760, // 10 MiB
+  reservedBytes: 2_097_152, // 2 MiB
+  allocatedBytes: 12_582_912, // 12 MiB
+  remainingBytes: 511_705_088, // 488 MiB
+  fileCount: 3,
+  overQuota: false,
+  accountingScope: "original_source_files",
+  asOf: now,
+};
+export const storageUsageWarning: StorageUsage = {
+  ...storageUsage,
+  usedBytes: 419_430_400, // 400 MiB
+  reservedBytes: 20_971_520, // 20 MiB
+  allocatedBytes: 440_401_920, // 420 MiB (84%)
+  remainingBytes: 83_886_080, // 80 MiB
+  fileCount: 18,
+  overQuota: false,
+};
+export const storageUsageOverQuota: StorageUsage = {
+  ...storageUsage,
+  usedBytes: 629_145_600, // 600 MiB
+  reservedBytes: 0,
+  allocatedBytes: 629_145_600,
+  remainingBytes: 0,
+  fileCount: 24,
+  overQuota: true,
+};
+export const storageUsageEmpty: StorageUsage = {
+  ...storageUsage,
+  usedBytes: 0,
+  reservedBytes: 0,
+  allocatedBytes: 0,
+  remainingBytes: 524_288_000,
+  fileCount: 0,
+  overQuota: false,
+};
+export const storageUsageLarge3Gb: StorageUsage = {
+  ...storageUsage,
+  limitBytes: 5_368_709_120, // 5 GiB
+  usedBytes: 3_221_225_472, // 3 GiB
+  reservedBytes: 0,
+  allocatedBytes: 3_221_225_472,
+  remainingBytes: 2_147_483_648, // 2 GiB
+  fileCount: 42,
+  overQuota: false,
+};
