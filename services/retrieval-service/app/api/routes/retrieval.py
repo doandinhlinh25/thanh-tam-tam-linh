@@ -31,6 +31,9 @@ from app.core.errors import (
 )
 from app.core.security import ServicePrincipal, authenticate_service
 
+# Left after the rerank deadline for falling back and building the evidence.
+_RERANK_FALLBACK_MARGIN_SECONDS = 0.1
+
 router = APIRouter(prefix="/internal/v1/retrieval", tags=["internal-retrieval"])
 
 
@@ -204,14 +207,24 @@ async def search(
     )
     if document_deadline <= time.monotonic():
         raise UpstreamTimeoutError()
+    # Variant B may also use the budget Document left over. Variant A keeps its own bound.
+    evidence_deadline = document_deadline
+    rerank_deadline = None
+    if body.pipeline_variant == "B":
+        evidence_deadline = total_deadline - settings.retrieval_prerelease_reserve_seconds - 1.0
+        rerank_deadline = evidence_deadline - _RERANK_FALLBACK_MARGIN_SECONDS
     try:
-        async with asyncio.timeout(document_deadline - time.monotonic()):
+        async with asyncio.timeout(evidence_deadline - time.monotonic()):
             if request.app.state.document_capability is not None:
                 await require_document_capability(
                     request.app.state.document_capability, document_deadline - time.monotonic()
                 )
             result = await retrieval_service.search(
-                body, verified, transport, deadline=document_deadline
+                body,
+                verified,
+                transport,
+                deadline=document_deadline,
+                rerank_deadline=rerank_deadline,
             )
     except TimeoutError:
         raise UpstreamTimeoutError() from None

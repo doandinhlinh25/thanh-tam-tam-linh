@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from app.api.schemas.retrieval import (
     ApiFailureResponse,
     EvidenceCandidate,
+    RerankedSearchData,
     RetrievalSearchRequest,
     RetrievalSearchSuccessEnvelope,
 )
@@ -151,3 +152,37 @@ def test_failure_envelope_matches_common_api_error_case():
         }
     )
     assert result.error.error_code == "ACCESS_DENIED"
+
+
+def test_variant_b_is_accepted_only_when_the_reranker_is_enabled(monkeypatch):
+    monkeypatch.setenv("RETRIEVAL_RERANKER_ENABLED", "true")
+    get_settings.cache_clear()
+    request = RetrievalSearchRequest.model_validate(payload(pipeline_variant="B"))
+    assert request.pipeline_variant == "B"
+    with pytest.raises(ValidationError):
+        RetrievalSearchRequest.model_validate(payload(pipeline_variant="C"))
+
+
+@pytest.mark.parametrize(
+    "applied,degraded,reason",
+    [
+        (True, True, "RERANKER_TIMEOUT"),
+        (False, False, None),
+        (True, False, "X"),
+        (False, True, None),
+    ],
+)
+def test_reranked_data_rejects_contradictory_flags(applied, degraded, reason):
+    with pytest.raises(ValidationError):
+        RerankedSearchData(
+            request_id="req-1",
+            pipeline_variant="B",
+            retriever_version="dense-a-v1",
+            index_version="index-v1",
+            embedding_model_version="embedding-v1",
+            reranker_version="rerank-v1",
+            reranker_applied=applied,
+            reranker_degraded=degraded,
+            degraded_reason=reason,
+            candidates=[],
+        )

@@ -1,6 +1,9 @@
+import asyncio
+import time
 from datetime import UTC, datetime
 
 from app.api.schemas.retrieval import (
+    RerankedSearchData,
     RetrievalSearchData,
     RetrievalSearchRequest,
     RetrievalSearchSuccessEnvelope,
@@ -17,16 +20,27 @@ from app.observability.metrics import RetrievalMetrics
 from app.retrieval.candidate_validator import validate_provider_result
 from app.retrieval.evidence import build_evidence_candidates
 from app.retrieval.ranking import deduplicate_candidates
+from app.retrieval.reranker import Reranker, rerank_or_fallback
 
 RETRIEVER_VERSION = "dense-a-v1"
 
 
 class RetrievalService:
-    """Stateless Variant A orchestration over the DocumentProvider abstraction."""
+    """Stateless orchestration over the DocumentProvider abstraction.
 
-    def __init__(self, provider: DocumentProvider, metrics: RetrievalMetrics | None = None) -> None:
+    Variant A keeps the Document order. Variant B reorders the same validated
+    candidates and is available only when a reranker is supplied.
+    """
+
+    def __init__(
+        self,
+        provider: DocumentProvider,
+        metrics: RetrievalMetrics | None = None,
+        reranker: Reranker | None = None,
+    ) -> None:
         self._provider = provider
         self._metrics = metrics
+        self._reranker = reranker
 
     async def search(
         self,
@@ -35,8 +49,16 @@ class RetrievalService:
         transport: DelegationTransportContext,
         *,
         deadline: float,
+        rerank_deadline: float | None = None,
     ) -> RetrievalSearchSuccessEnvelope:
+        """Search within ``deadline`` (Document) and ``rerank_deadline`` (Variant B).
+
+        Both are absolute ``time.monotonic()`` values. Missing the Document deadline
+        fails the request; missing the rerank deadline keeps the Document order.
+        """
         self._validate_request(request)
+        if request.pipeline_variant == "B" and self._reranker is None:
+            raise self._invalid_request()
         self._validate_actor_binding(request, actor_context)
 
         try:
@@ -48,9 +70,11 @@ class RetrievalService:
         except (TypeError, ValueError):
             raise self._invalid_request() from None
 
-        provider_result = await self._provider.search(
-            provider_input, actor_context, transport, deadline=deadline
-        )
+        # The caller's own timeout also covers reranking, so bound this call separately.
+        async with asyncio.timeout(deadline - time.monotonic()):
+            provider_result = await self._provider.search(
+                provider_input, actor_context, transport, deadline=deadline
+            )
         validated_result = validate_provider_result(
             provider_result,
             request_id=request.request_id,
@@ -58,7 +82,18 @@ class RetrievalService:
             actor_context=actor_context,
         )
         unique_candidates = deduplicate_candidates(validated_result.candidates)
-        selected = unique_candidates[: request.final_k]
+        decision = None
+        ordered = unique_candidates
+        if request.pipeline_variant == "B":
+            decision = await rerank_or_fallback(
+                self._reranker,
+                request.query,
+                unique_candidates,
+                metrics=self._metrics,
+                deadline=rerank_deadline,
+            )
+            ordered = decision.candidates
+        selected = ordered[: request.final_k]
         if self._metrics is not None:
             self._metrics.observe_candidate_counts(len(validated_result.candidates), len(selected))
 
@@ -69,18 +104,25 @@ class RetrievalService:
             index_version=validated_result.index_version,
         )
 
-        return RetrievalSearchSuccessEnvelope(
-            successful=True,
-            data=RetrievalSearchData(
-                request_id=request.request_id,
-                pipeline_variant=request.pipeline_variant,
-                retriever_version=RETRIEVER_VERSION,
-                index_version=validated_result.index_version,
-                embedding_model_version=validated_result.embedding_model_version,
-                candidates=evidence,
-            ),
-            error=None,
-        )
+        common = {
+            "request_id": request.request_id,
+            "retriever_version": RETRIEVER_VERSION,
+            "index_version": validated_result.index_version,
+            "embedding_model_version": validated_result.embedding_model_version,
+            "candidates": evidence,
+        }
+        if decision is None:
+            data = RetrievalSearchData(pipeline_variant="A", **common)
+        else:
+            data = RerankedSearchData(
+                pipeline_variant="B",
+                reranker_version=decision.reranker_version,
+                reranker_applied=decision.reranker_applied,
+                reranker_degraded=decision.reranker_degraded,
+                degraded_reason=decision.degraded_reason,
+                **common,
+            )
+        return RetrievalSearchSuccessEnvelope(successful=True, data=data, error=None)
 
     @staticmethod
     def _invalid_request() -> ServiceError:
@@ -98,7 +140,7 @@ class RetrievalService:
         if (
             request.scope != "course_only"
             or request.action != "chat:ask"
-            or request.pipeline_variant != "A"
+            or request.pipeline_variant not in {"A", "B"}
             or not request.request_id.strip()
             or not request.query.strip()
             or len(request.query) > settings.retrieval_max_query_length

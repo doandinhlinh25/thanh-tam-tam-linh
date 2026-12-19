@@ -249,22 +249,44 @@ class RerankDecision:
     outcome: RerankOutcome | None
 
 
+async def _rerank_within(
+    reranker: Reranker,
+    query: str,
+    candidates: tuple[DocumentCandidateResult, ...],
+    deadline: float | None,
+) -> tuple[tuple[DocumentCandidateResult, ...], RerankOutcome]:
+    if deadline is None:
+        return await rerank_document_candidates(reranker, query, candidates)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise RerankerError(RERANKER_TIMEOUT)
+    try:
+        async with asyncio.timeout(remaining):
+            return await rerank_document_candidates(reranker, query, candidates)
+    except TimeoutError:
+        raise RerankerError(RERANKER_TIMEOUT) from None
+
+
 async def rerank_or_fallback(
     reranker: Reranker,
     query: str,
     candidates: tuple[DocumentCandidateResult, ...],
     *,
     metrics: RetrievalMetrics | None = None,
+    deadline: float | None = None,
 ) -> RerankDecision:
     """Rerank, or keep Variant A order with ``reranker_degraded=True`` on any reranker failure.
 
     Candidates are the same authorized set either way, so the fallback never widens
     access. Each failure is logged without query or passage text and counted in
     ``retrieval_reranker_requests{outcome="degraded"}``.
+
+    ``deadline`` is an absolute ``time.monotonic()`` value. Running past it is a
+    reranker failure like any other, so a slow model cannot turn into a failed request.
     """
     started = time.perf_counter()
     try:
-        reordered, outcome = await rerank_document_candidates(reranker, query, candidates)
+        reordered, outcome = await _rerank_within(reranker, query, candidates, deadline)
     except RerankerError as error:
         duration = time.perf_counter() - started
         if metrics is not None:

@@ -19,7 +19,7 @@ Not implemented, waiting on other owners:
 
 - Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The adapter's `POST /internal/v1/documents/vector-search` endpoint and wire format are proposals that Document has not approved.
 - Default startup keeps search and readiness unavailable until Document supplies an approved capability check for its ACL-filtered index. URL and token configuration alone leaves readiness at 503. Liveness is independent.
-- Hybrid retrieval for Variant C, and runtime wiring of the Variant B reranker (the module exists but is not wired; see below).
+- Hybrid retrieval for Variant C. The Variant B reranker is wired but disabled by default, and Chat does not request it yet (see below).
 - Index-version consistency checks that depend on Document's `indexVersion`.
 - Human-labelled evaluation data. The current evaluation set is synthetic.
 
@@ -170,9 +170,9 @@ The Uvicorn entrypoint fixes one worker and uses bounded concurrency, backlog, k
 
 Structured request logs contain an internal correlation ID, validated trace ID when available, route template, method, status, duration and event only. Low-cardinality metrics are available at internal-only /internal/metrics; the service does not publish that path through a public gateway. W3C trace propagation is enabled; OTLP export remains disabled unless an approved internal endpoint is explicitly configured. See docs/infrastructure.md for trust boundaries and deployment checks.
 
-## Baseline reranker (Variant B, not wired)
+## Baseline reranker (Variant B, disabled by default)
 
-`app/retrieval/reranker.py` holds a baseline cross-encoder reranker behind a `Reranker` interface ([ADR-0002](../../docs/architecture/adr/0002-reranker-variant-b.md)). It only reorders the validated, ACL-filtered candidates it receives and rejects any output that is not an exact permutation. It is disabled by default (`RETRIEVAL_RERANKER_ENABLED=false`), the search route still accepts only Variant A, and the ML dependency is optional:
+`app/retrieval/reranker.py` holds a baseline cross-encoder reranker behind a `Reranker` interface ([ADR-0002](../../docs/architecture/adr/0002-reranker-variant-b.md)). It only reorders the validated, ACL-filtered candidates it receives and rejects any output that is not an exact permutation. It is disabled by default (`RETRIEVAL_RERANKER_ENABLED=false`), and while it is off the search route rejects `pipeline_variant: B` with 422. When it is on, callers opt in per request and Variant A is unchanged. The ML dependency is optional:
 
     uv sync --locked --extra dev --extra reranker
 

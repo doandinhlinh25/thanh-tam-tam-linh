@@ -31,6 +31,7 @@ from app.observability.tracing import (
     CleanupStatus,
     create_tracing_runtime,
 )
+from app.retrieval.reranker import Reranker, build_reranker
 from app.retrieval.service import RetrievalService
 
 CleanupResource = tuple[str, Callable[[], Awaitable[object]]]
@@ -68,19 +69,34 @@ def create_app(
     document_provider: DocumentProvider | None = None,
     *,
     document_capability: DocumentCapability | None = None,
+    reranker: Reranker | None = None,
 ) -> FastAPI:
-    """Wire the configured HTTP adapter only with a trusted index capability probe."""
+    """Wire the configured HTTP adapter only with a trusted index capability probe.
+
+    Without an injected ``reranker``, one is built only when the settings enable it;
+    the application closes the one it built, never an injected one.
+    """
     resolved_settings = get_settings()
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
     initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
+    owned_reranker = build_reranker(resolved_settings) if reranker is None else None
+    active_reranker = reranker or owned_reranker
     initial_service = (
-        RetrievalService(document_provider, metrics) if document_provider is not None else None
+        RetrievalService(document_provider, metrics, active_reranker)
+        if document_provider is not None
+        else None
     )
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         owned: list[CleanupResource] = []
+        if owned_reranker is not None:
+
+            async def close_reranker() -> None:
+                owned_reranker.close()
+
+            owned.append(("reranker", close_reranker))
 
         def release_resources() -> list[CleanupResource]:
             _application.state.runtime_configured = False
@@ -140,7 +156,9 @@ def create_app(
             ):
                 document = DocumentHttpClient(resolved_settings, metrics=metrics)
                 owned.append(("Document client", document.aclose))
-                _application.state.retrieval_service = RetrievalService(document, metrics)
+                _application.state.retrieval_service = RetrievalService(
+                    document, metrics, active_reranker
+                )
             _application.state.runtime_configured = (
                 _application.state.retrieval_service is not None
                 and _application.state.actor_context_verifier.is_available
