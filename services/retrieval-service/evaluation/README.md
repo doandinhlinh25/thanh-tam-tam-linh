@@ -14,7 +14,28 @@ JSONL uses UTF-8, one strict JSON object per line; blank lines are invalid. The 
 
 All qrels are synthetic-author draft data. Human review is pending. Structural validation checks schema, hashes, and internal consistency; it does not establish semantic truth or benchmark acceptance. To revise data, review annotations, increment the dataset version under dataset-specification.md, explicitly recalculate hashes/fingerprint, and rerun validation. Validation never rewrites data.
 
-RET-EVAL-01 does not implement experiment runners, frozen replay, live retrieval, reranking, quality results, or production integration.
+## Vietnamese review set
+
+`review/vi-queries.jsonl` contains proposed paraphrases outside the frozen dataset.
+Each parent identifies the source group, split and canonical actor context.
+Keep paraphrases in that same split. Review answerability and each judgment
+independently with Thanh Tâm, including relevant but forbidden chunks.
+Do not inherit parent labels or treat the candidates as scored examples.
+After approval, create a new dataset version with its own qrels, authorization
+cases, hashes and fingerprint. Check the review set with
+`python -m pytest tests/evaluation/test_vi_review.py -q`.
+
+## Synthetic checks
+
+From the service directory, supply separate new absolute output paths outside
+the repository. The combined run uses test queries for quality and the full
+authorization suite. The diagnostic run deliberately injects invalid candidates.
+
+    python -m evaluation.cli run --dataset evaluation/datasets/synthetic-se-v0.1 --split test --output-dir <absolute-path>
+    python -m evaluation.cli run --dataset evaluation/datasets/synthetic-se-v0.1 --suite diagnostic --profile scripted_edge_cases --output-dir <another-absolute-path>
+
+The seeded order exercises ranking metrics and ACL diagnostics. Measure retrieval
+latency separately once a live index is available.
 
 ## Offline metrics engine
 
@@ -44,7 +65,9 @@ Run evaluation tests without mutating pytest's cache:
 .\.venv\Scripts\python.exe -m pytest -p no:cacheprovider tests/evaluation -q
 ```
 
-The metrics package is an offline mathematical library. Its eligibility input must be complete and supplied by the caller; it does not authorize actors or call production services. EVAL-01 data, qrels, and fingerprint are unchanged. No quality benchmark has been run. Experiment aggregation, cohort policies, runner/replay/live adapters, and RET-EVAL-03 remain unimplemented.
+The metrics library requires complete eligibility input from its caller. The
+offline runner aggregates the resulting metrics across synthetic cases. Neither
+component authorizes live users or calls production services.
 
 ## Offline reranker A/B (Variant B baseline)
 
