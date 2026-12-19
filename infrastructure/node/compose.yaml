@@ -54,6 +54,10 @@ services:
       dockerfile: infrastructure/node/Dockerfile
       args:
         SERVICE_PACKAGE: "@saas/notification-service"
+    env_file:
+      - ../../services/notification-service/.env
+    environment:
+      PORT: ${SERVICE_PORT}
 
 networks:
   saas-gateway:
