@@ -12,6 +12,7 @@ import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
 import { workspaceEnabled } from "../config/workspaceConfig";
+import { NotificationBell } from "../../notifications/components/NotificationBell";
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -29,7 +30,7 @@ function AuthenticatedWorkspace({ userId, name }: { userId: string; name: string
   const tenant = tenants.data?.tenants.find(item => item.id === tenantId);
   return <div className="live-workspace">
     <a className="skip-link" href="#live-main">Đến nội dung chính</a>
-    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
+    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><NotificationBell userId={userId} /><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
     <main id="live-main" className="live-main">
       {state.message && <p role="alert">{state.message}</p>}
       <section className="panel live-scope" aria-label="Chọn tổ chức">
