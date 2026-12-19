@@ -47,3 +47,70 @@ Document-owner dependency. This task does not claim that 25/50 MiB per-file caps
 or 1024/2048 model output-token limits are enforced: those require the respective
 Document/Chat runtime integrations. Monthly cost budgets, pricing,
 reserve/commit/release cost accounting and maxDocuments remain outside this MVP.
+
+## Daily chat contract and state
+
+[OpenAPI v1.0.0](../../contracts/openapi/tenant-chat-quota.v1.yaml) and
+[JSON examples](../../contracts/examples/tenant-chat-quota.v1.json) define the
+existing `/internal/quota/chat/consume` path. It requires the Chat service
+credential and live browser tokenAdmin session. Identity is derived by Auth;
+body userId/actorId and foreign service credentials remain rejected. Course
+authorization is still CourseService.canAccessCourse(), checked on every retry.
+Membership/tenant lifecycle statuses retain their existing behavior.
+
+An accepted request atomically updates tenant and user counters, the receipt,
+the tenant revision/audit, and the old UTC reporting projection. There is no
+refund in MVP. Tenant cap and user cap return 429 with different reasonCode,
+limit/used/resetAt and Retry-After. Zero denies new consumes. A requestId reused
+for another course/user returns 409 IDEMPOTENCY_CONFLICT. Case-normalized UUIDs
+are scoped by tenant, and retries do not increment counters. Replay snapshot
+fields describe original acceptance, not live remaining capacity; legacy replay
+may contain only code/consumed/requestId. No private receipt fields are returned.
+
+`chat_quota_daily` has unique `(tenantId,date,userId)` identities; null userId is
+the tenant total. Vietnam days run from 17:00Z to 17:00Z. `daily_usage` retains its
+UTC contract solely for existing reporting readers, not quota enforcement.
+First use reconstructs the Vietnam day from retained timestamped receipts and
+checks both intersecting UTC buckets for exact agreement. Missing/contradictory
+evidence, malformed counters or policy fail closed; they are never treated as
+free allowance. Per-user seeding is lazy and uses that user's accepted receipts.
+
+## Offline migration and rollout
+
+The migration tool reads only the explicitly configured Tenant database through
+`TENANT_QUOTA_MIGRATION_URI`. It does not read Auth or Document databases.
+No production migration or deployment is performed by this implementation task.
+
+1. Coordinate with Chat to disable consumption, and stop **all** Tenant quota
+   writers, including old-version replicas. Back up receipts and usage before
+   enabling retention. A rolling mix of UTC and Vietnam-policy writers is unsafe.
+2. Run `npm run quota:chat:migrate -- --dry-run`. Dry-run creates no collections,
+   indexes or data. Correct any history, identity, counter or index mismatch
+   explicitly; the tool never discards contradictory records or guesses counts.
+3. With writers still stopped, run
+   `npm run quota:chat:migrate -- --apply --writers-stopped`. This verifies history,
+   detects case-colliding UUIDs, validates existing current-day counters,
+   normalizes UUIDs and creates the required unique/history indexes. TTL on
+   createdAt is **604800 seconds**, added only after those checks. It then records
+   the version/timezone readiness marker. It does not reset tenant usage or
+   silently rebase stored quotas. Repeating an approved apply is idempotent.
+4. Deploy the v1 Tenant writer to every replica. The consume endpoint checks the
+   actual index keys/options plus readiness marker and returns 503
+   QUOTA_MIGRATION_REQUIRED when missing or wrong. It never creates TTL on startup.
+5. Chat owner updates reason mapping (including distinguishing 429 from 409),
+   keeps stable UUIDs across retries, forwards trusted session context, sets
+   CHAT_TENANT_DAILY_REQUEST_LIMIT=0 in staging/production and enables its Tenant
+   consumer only after contract/E2E verification. Unknown/dependency failures
+   stay fail closed and must not cause logout or an automatic retry with a new ID.
+
+TTL cleanup is asynchronous: the guarantee is idempotent replay within seven
+days, and a receipt may remain longer until Mongo expires it. No guarantee is
+made once a receipt has expired. Never shorten this TTL to test cleanup on real
+data. The CLI reports only safe counts/status, not connection strings or secrets.
+
+Rollback is a coordinated pause of consumption/writers, not a blind binary/data
+revert. Keep receipts and counters, and do not resume a legacy UTC writer beside
+v1. The UTC reporting projection remains available. Before re-enabling v1 after
+any legacy writes, inspect/reconcile current-day counters and run readiness
+again; mismatches are deliberately rejected. Expired receipts cannot be restored
+by removing the TTL index, so retention rollback requires reviewed backup policy.

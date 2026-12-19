@@ -27,7 +27,8 @@
     "sandbox:smoke": "node scripts/sandbox.mjs smoke",
     "sandbox:fixtures": "node scripts/sandbox-fixtures.mjs",
     "sandbox:upload-e2e": "node scripts/sandbox-upload-e2e.mjs",
-    "test:tenant-quota-policy": "node --import tsx --test --test-concurrency=1 services/tenant-service/test/quota-policy.integration.test.ts"
+    "test:tenant-quota-policy": "node --import tsx --test --test-concurrency=1 services/tenant-service/test/quota-policy.integration.test.ts services/tenant-service/test/internal.integration.test.ts",
+    "quota:chat:migrate": "node --import tsx scripts/tenant-chat-quota-migrate.mjs"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

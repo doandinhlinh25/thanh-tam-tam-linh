@@ -81,6 +81,7 @@ export const checkAuthorization = async (req: AccountRequest, res: Response) => 
 };
 
 export const consumeChatQuota = async (req: AccountRequest, res: Response) => {
+  res.set("Cache-Control", "no-store");
   try {
     const { tenantId, courseId, requestId } = req.body;
     const result = await QuotaService.consumeChat(tenantId, courseId, req.adminId!, requestId);
