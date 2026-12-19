@@ -30,6 +30,30 @@ services:
         methods: [GET, OPTIONS]
         protocols: [https]
         strip_path: false
+  - name: chat-conversation-library-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 20000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: conversation-library
+        paths: ['~/api/v1/conversation-library$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: conversation-library-detail
+        paths: ['~/api/v1/conversation-library/[A-Za-z0-9_-]{1,128}$']
+        methods: [GET, PATCH, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: conversation-library-export
+        paths: ['~/api/v1/conversation-library/[A-Za-z0-9_-]{1,128}/export$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: chat-evaluation-service
     host: chat-service
     port: 8000

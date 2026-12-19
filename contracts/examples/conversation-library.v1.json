@@ -1,0 +1,6 @@
+{
+  "search": {"method": "GET", "path": "/api/v1/conversation-library?q=ôn%20tập&archived=active&limit=20", "headers": {"X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa"}, "cookie": "tokenAdmin=<session>"},
+  "update": {"method": "PATCH", "path": "/api/v1/conversation-library/conv-example", "headers": {"X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa", "Origin": "https://your-approved-web-origin.example", "X-CSRF-Token": "<csrf-token>"}, "cookie": "tokenAdmin=<session>", "body": {"revision": 0, "title": "Ôn tập chương 1", "pinned": true, "archived": false}},
+  "export": {"method": "GET", "path": "/api/v1/conversation-library/conv-example/export?format=json", "headers": {"X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa"}, "cookie": "tokenAdmin=<session>"},
+  "conflict": {"successful": false, "data": null, "error": {"errorCode": "CONFLICT", "errorMessage": "Conversation organization revision changed", "fieldErrors": {}}}
+}
