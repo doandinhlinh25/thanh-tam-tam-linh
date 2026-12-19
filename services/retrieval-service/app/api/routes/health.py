@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 
+from app.clients.document_provider import require_document_capability
 from app.core.actor_context import ActorContextVerifier, UnavailableActorContextVerifier
 from app.core.config import Settings, get_settings
 from app.core.errors import (
@@ -32,4 +33,8 @@ async def readiness(
         raise ActorVerificationUnavailableError()
     if not request.app.state.runtime_configured or request.app.state.retrieval_service is None:
         raise RetrievalUnavailableError()
+    if request.app.state.document_capability is not None:
+        await require_document_capability(
+            request.app.state.document_capability, settings.retrieval_document_phase_timeout_seconds
+        )
     return {"status": "ready"}

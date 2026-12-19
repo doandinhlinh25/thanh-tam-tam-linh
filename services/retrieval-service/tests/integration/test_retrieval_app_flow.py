@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
@@ -14,7 +16,7 @@ from app.clients.tenant_authorization import (
 )
 from app.core.actor_context import ActorContextVerifier
 from app.core.actor_delegation import ServiceBearerCredential
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.delegated_actor_context import ActorVerificationPolicy
 from app.core.tenant_actor_verifier import TenantActorContextVerifier
 from app.main import create_app
@@ -183,6 +185,151 @@ def request_body() -> dict[str, object]:
         "final_k": 2,
         "pipeline_variant": "A",
     }
+
+
+@pytest.fixture
+def upstreams(monkeypatch):
+    """Serve synthetic Tenant and Document responses over real loopback HTTP."""
+    calls = []
+    state = {"available": True, "deny_release": False, "document_status": 200}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.path, self.headers, body))
+            if self.path == "/internal/authorization/actor-delegation":
+                denied = state["deny_release"] and len(calls) == 3
+                status, data = (403 if denied else 200), tenant_body(allowed=not denied)
+            elif self.path == "/internal/v1/documents/vector-search":
+                if state.get("stall"):
+                    # Wait for the client deadline to close this socket.
+                    self.connection.settimeout(2)
+                    self.connection.recv(1)
+                    return
+                status = state["document_status"]
+                data = {} if state.get("invalid") else document_body([candidate()])
+            else:
+                self.send_error(404)
+                return
+            payload = json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        origin = f"http://127.0.0.1:{server.server_port}"
+        monkeypatch.setenv("TENANT_BASE_URL", origin)
+        monkeypatch.setenv("DOCUMENT_BASE_URL", origin)
+        monkeypatch.setenv("RETRIEVAL_TO_TENANT_TOKEN", TENANT_TOKEN)
+        monkeypatch.setenv("RETRIEVAL_TO_DOCUMENT_TOKEN", DOCUMENT_TOKEN)
+        get_settings.cache_clear()
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        try:
+            yield state, calls
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+async def test_configured_http_lifespan_readiness_and_pre_post_checks(upstreams, monkeypatch):
+    state, calls = upstreams
+    closed = []
+    original = DocumentHttpClient.aclose
+
+    async def close(self):
+        await original(self)
+        closed.append(self._client.is_closed)
+
+    async def capability():
+        return state["available"]
+
+    monkeypatch.setattr(DocumentHttpClient, "aclose", close)
+    app = create_app(document_capability=capability)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
+            assert (await client.get("/health/ready")).status_code == 200
+            response = await call(app)
+            assert response.status_code == 200
+            evidence = response.json()["data"]["candidates"][0]
+            assert evidence["chunk_id"] == "chunk-e2e-1"
+            assert [headers["Authorization"] for _, headers, _ in calls] == [
+                f"Bearer {TENANT_TOKEN}",
+                f"Bearer {DOCUMENT_TOKEN}",
+                f"Bearer {TENANT_TOKEN}",
+            ]
+            assert all(headers["X-Actor-Delegation"] == PROOF for _, headers, _ in calls)
+            assert calls[1][2]["actorUserId"] == ACTOR_ID
+            calls.clear()
+            state["available"] = False
+            assert (await client.get("/health/ready")).status_code == 503
+            assert (await client.get("/health/live")).status_code == 200
+            assert (await call(app)).status_code == 503
+            assert len(calls) == 1 and calls[0][0] == "/internal/authorization/actor-delegation"
+    assert closed == [True]
+    assert app.state.retrieval_service is None
+    assert not app.state.runtime_configured
+
+
+@pytest.mark.parametrize(
+    "changes,expected",
+    [
+        ({"deny_release": True}, 403),
+        ({"invalid": True}, 502),
+        ({"document_status": 503}, 503),
+        ({"document_status": 504}, 504),
+    ],
+)
+async def test_configured_http_failure_never_releases_evidence(upstreams, changes, expected):
+    state, calls = upstreams
+    state.update(changes)
+
+    async def capability():
+        return True
+
+    app = create_app(document_capability=capability)
+    async with app.router.lifespan_context(app):
+        response = await call(app)
+    assert response.status_code == expected
+    assert response.json()["data"] is None
+    assert "chunk-e2e-1" not in response.text
+    assert len(calls) == (3 if state["deny_release"] else 2)
+
+
+async def test_slow_document_is_cancelled_within_the_document_phase(upstreams, monkeypatch):
+    state, calls = upstreams
+    state["stall"] = True
+    monkeypatch.setenv("DOCUMENT_READ_TIMEOUT_SECONDS", "0.1")
+    get_settings.cache_clear()
+
+    async def capability():
+        return True
+
+    app = create_app(document_capability=capability)
+    async with app.router.lifespan_context(app):
+        response = await call(app)
+    assert response.status_code == 504
+    assert response.json()["data"] is None
+    assert len(calls) == 2
+
+
+async def test_capability_error_does_not_disclose_details_or_call_document(upstreams):
+    _, calls = upstreams
+
+    async def capability():
+        raise ConnectionError("private index diagnostic")
+
+    app = create_app(document_capability=capability)
+    async with app.router.lifespan_context(app):
+        response = await call(app)
+    assert response.status_code == 503
+    assert "private index diagnostic" not in response.text
+    assert len(calls) == 1
 
 
 async def call(app, *, proof: str = PROOF, duplicate_proof: bool = False):

@@ -11,6 +11,7 @@ from app.api.schemas.retrieval import (
     RetrievalSearchRequest,
     RetrievalSearchSuccessEnvelope,
 )
+from app.clients.document_provider import require_document_capability
 from app.core.actor_context import ActorContextVerifier
 from app.core.actor_delegation_headers import extract_actor_delegation
 from app.core.delegated_actor_context import (
@@ -205,6 +206,10 @@ async def search(
         raise UpstreamTimeoutError()
     try:
         async with asyncio.timeout(document_deadline - time.monotonic()):
+            if request.app.state.document_capability is not None:
+                await require_document_capability(
+                    request.app.state.document_capability, document_deadline - time.monotonic()
+                )
             result = await retrieval_service.search(
                 body, verified, transport, deadline=document_deadline
             )

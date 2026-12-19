@@ -11,19 +11,34 @@ Implemented:
 - Actor verification through Tenant (`/internal/authorization/actor-delegation`) using the opaque `X-Actor-Delegation` reference. It runs before the Document call and again before the response is released; a changed or revoked authority is denied. Without Tenant configuration the verifier fails closed.
 - `POST /internal/v1/retrieval/search` wired end to end: service auth, Tenant pre-check, Document search, Tenant post-check, with a 9-second total budget split into Tenant and Document phases.
 - Dense Retrieval Variant A orchestration: full candidate validation, provider-order deduplication, final Top-K selection, and deterministic evidence IDs.
-- A provisional HTTPX adapter for the Document provider, tested with HTTPX MockTransport.
+- A provisional HTTPX adapter tested with MockTransport and loopback HTTP fixtures.
 - Sanitized error envelopes, liveness/readiness probes, request logs, low-cardinality metrics, and W3C tracing.
 - Offline evaluation runner for Variant A on a synthetic dataset (see `evaluation/`).
 
 Not implemented, waiting on other owners:
 
 - Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The adapter's `POST /internal/v1/documents/vector-search` endpoint and wire format are proposals that Document has not approved.
-- Because of that, the Document provider is never constructed at startup. With a valid caller and Tenant configured, search returns `503 DEPENDENCY_UNAVAILABLE` after actor verification; without Tenant configuration it returns `503 ACTOR_VERIFICATION_UNAVAILABLE`. It never turns either case into an empty successful result. Readiness stays 503 for the same reason, while liveness returns 200.
+- Default startup keeps search and readiness unavailable until Document supplies an approved capability check for its ACL-filtered index. URL and token configuration alone leaves readiness at 503. Liveness is independent.
 - Hybrid retrieval for Variant C, and runtime wiring of the Variant B reranker (the module exists but is not wired; see below).
 - Index-version consistency checks that depend on Document's `indexVersion`.
 - Human-labelled evaluation data. The current evaluation set is synthetic.
 
 The internal route must not be exposed by the public gateway. Swagger, ReDoc, and runtime OpenAPI routes are disabled in every environment; contracts/openapi/retrieval.v1.yaml is the single published contract source.
+
+### Variant A integration
+
+With a trusted async `document_capability` supplied to `create_app`, a configured
+Chat bearer, Tenant verifier and both `DOCUMENT_BASE_URL` and
+`RETRIEVAL_TO_DOCUMENT_TOKEN`, lifespan constructs and owns one Document HTTP
+client. Readiness and each authorized search require the probe to return true.
+Search charges the check to its existing Document phase. Startup failure and
+shutdown close owned clients. Explicitly injected providers remain caller-owned.
+The stock entry point has no probe. Document's upload health check cannot verify
+index readiness, model compatibility or ACL filtering.
+
+Run `uv run --locked --no-sync pytest tests/integration/test_retrieval_app_flow.py -q`
+to exercise the configured clients against synthetic loopback servers, including
+revocation, timeout and cleanup. This does not verify a deployed Document endpoint.
 
 ## Shutdown budget
 
