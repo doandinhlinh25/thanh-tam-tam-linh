@@ -36,3 +36,10 @@ No secrets are shared in this handoff. Service credentials remain the existing
 distinct CHAT_SERVICE_TOKEN, DOCUMENT_SERVICE_TOKEN and Auth introspection
 credentials. Membership/course policy is reused, not duplicated. Production
 migration, deployment and main merge are outside this task.
+
+Implementation commits before main integration:
+- `a92ec25f53cdc25e7b32413f7680e42a7379a303`: plan/admin/member/course policy.
+- `6453255`: atomic daily chat limits, receipt retention and migration/contract.
+
+See the committed test and independent review reports for validation and the
+remaining consumer rollout requirements. No deployment has been performed.

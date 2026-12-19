@@ -36,3 +36,21 @@ No production migration/deployment, main merge, frontend change or other-author 
 Chat consumer reason mapping and duplicate-counter disablement, Document zero-storage mapping,
 plan-specific file/output-token caps and a storage reservation fence are explicit owner handoffs.
 Monthly budget/cost reservation is phase 2, outside this implementation.
+
+## Fresh-main integration
+
+Integrated main `ea67fa8528431b824f0acad742da34dfa709dd7f` without changing frontend,
+Chat/Document runtime or other authors' branch refs. Only the Auth CI scope-hash
+pin needed conflict resolution; both source sets of protected pins remain intact.
+
+- `npm test`: PASS, exit 0 (`tenant-quota-main-integration-regression.log`).
+- `npm run typecheck`: PASS, exit 0 (`tenant-quota-main-integration-typecheck.log`).
+- `npm run test:operations`: PASS, 10/10, exit 0 (`tenant-quota-main-integration-operations.log`).
+- Integrated Python native suite: 609 passed, 2 existing skips.
+- Integrated Java: 181 total, 0 failures/errors, 38 Docker-dependent/local skips.
+- Bash dependency scope gate: PASS; combined script hash `63a9e876d4c20c34ab216c2d8639270e6b0fb94b`.
+- Independent main integration review: no blocker; adjacent main-review report.
+- Frontend/Chat/Document tree equality to main and unmerged-entry/diff checks: PASS.
+
+Remote PR CI remains to be verified on the pushed candidate. CI approval does not
+imply production rollout acceptance or approval to merge main.
