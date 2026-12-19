@@ -241,7 +241,8 @@ public class IngestionLifecycleService {
                 if (expired.getModifiedCount() == 1) {
                     if (notificationsEnabled) {
                         var parent = mongo.findOne(Query.query(Criteria.where("_id").is(attempt.getString("documentId"))
-                                .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attempt.getString("_id"))), Document.class, "documents");
+                                .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attempt.getString("_id"))
+                                .and("status").is("PROCESSING")), Document.class, "documents");
                         if (parent != null) NotificationOutbox.record(mongo, parent, attempt.getString("_id"), "FAILED");
                     }
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("documentId")).and("tenantId").is(attempt.getString("tenantId"))
