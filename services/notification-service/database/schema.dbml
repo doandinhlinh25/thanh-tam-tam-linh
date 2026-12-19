@@ -2,4 +2,27 @@ Project notification_service {
   Note: 'Database schema owned only by notification-service.'
 }
 
-// Define notification, delivery and preference-related tables here.
+// Logical MongoDB schema; databases and credentials remain service-owned.
+Table notifications {
+  _id varchar [pk, note: 'SHA256(source:event.id), stable inbox ID']
+  source varchar [not null]
+  id varchar [not null, note: 'Source event ID; replay never resets readAt']
+  kind varchar [not null]
+  recipientUserId varchar [not null]
+  tenantId varchar [not null]
+  resourceId varchar [not null]
+  courseId varchar
+  occurredAt varchar [not null]
+  createdAt timestamp [not null]
+  readAt timestamp
+  indexes { (recipientUserId, createdAt, _id) }
+}
+
+Table source_notification_outbox {
+  _id varchar [pk, note: 'Owned separately by Tenant or Document']
+  event json [not null]
+  sent boolean [not null]
+  createdAt timestamp [not null]
+  sentAt timestamp
+  indexes { (sent, createdAt, _id) }
+}
