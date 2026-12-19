@@ -61,3 +61,15 @@ See [PR review report](../reports/2026-12-15/pr48-notifications-review-fix.md).
 Initial-head Auth CI also failed an unchanged Tenant/Course timeout assertion
 owned by Thanh-xyz; it is reported rather than edited outside the feature scope.
 Latest-head CI is recorded separately on the PR body.
+
+
+## Main conflict repair (2026-12-19)
+
+User requested checking PR48 after PR47 repair. Fresh main ea67fa8 reproduced seven
+shared conflicts against own head 5170026. Both activity and notification routes,
+flags, test suites, CI triggers and membership imports are retained. Added a real
+invitation create/resend regression proving both audit and notification behavior.
+Full Node/typecheck, notification 12/12, operations 10/10, Python and Java checks
+passed. Independent review found no blocker. See the test/review reports under
+docs/reports/2026-12-19/pr48-main-conflict-*.md. Push updates existing PR48 only;
+remote candidate CI remains a separate check. No main merge or production action.

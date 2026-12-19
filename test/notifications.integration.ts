@@ -69,7 +69,7 @@ before(async () => {
 
 beforeEach(async () => {
   active = true; actor = USER; sourceItems = []; ackFails = false; acknowledged = [];
-  for (const name of ["tenants", "tenant_memberships", "courses", "course_enrollments", "tenant_invitations", "notification_outbox"]) await mongoose.connection.collection(name).deleteMany({});
+  for (const name of ["tenants", "tenant_memberships", "courses", "course_enrollments", "tenant_invitations", "notification_outbox", "tenant_audit_logs"]) await mongoose.connection.collection(name).deleteMany({});
   await notificationConnection.collection("notifications").deleteMany({});
   await mongoose.connection.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(TENANT), status: "active", deleted: false, revision: 0, quota: { maxUsers: 100 } });
   await mongoose.connection.collection("tenant_memberships").insertOne({ tenantId: new mongoose.Types.ObjectId(TENANT), userId: new mongoose.Types.ObjectId(USER), role: "student", status: "active", deleted: false });
@@ -190,7 +190,7 @@ test("additive migration checks real index options and rejects partial readiness
   await assert.rejects(() => ensureNotificationIndex(db, notificationIndexes.outbox));
 });
 
-test("actual create/resend invitation binds Auth recipient and publishes without an invite token", async () => {
+test("actual create/resend invitation preserves activity audit, Auth recipient and token-free notification", async () => {
   const provision = AuthClient.provisionAccount, transport = nodemailer.createTransport;
   process.env.SMTP_URL = "smtp://fixture.invalid"; process.env.MAIL_FROM = "fixture@example.test"; process.env.APP_URL = "https://web.test";
   AuthClient.provisionAccount = async () => ({ id: OTHER, email: "invitee@example.test" } as any);
@@ -200,6 +200,11 @@ test("actual create/resend invitation binds Auth recipient and publishes without
     const first = await MembershipService.createInvitation({ tenantId: TENANT, invitedBy: USER, email: "invitee@example.test", role: "student" });
     const bound = await mongoose.connection.collection("tenant_invitations").findOne({ _id: new mongoose.Types.ObjectId(first.id) });
     assert.equal(String(bound?.recipientUserId), OTHER);
+    const audit = mongoose.connection.collection("tenant_audit_logs");
+    const firstAudit = await audit.findOne({ action: "invitation:create", resourceId: new mongoose.Types.ObjectId(first.id) });
+    assert.ok(firstAudit, "Creating an invitation must retain main's structured activity event");
+    assert.equal(String(firstAudit.tenantId), TENANT); assert.equal(String(firstAudit.userId), USER);
+    assert.equal(firstAudit.version, 2); assert.equal(firstAudit.resourceType, "invitation");
     await service.drain("tenant");
     actor = OTHER;
     const firstInbox = (await (await api()).json()).data.items;
@@ -207,6 +212,9 @@ test("actual create/resend invitation binds Auth recipient and publishes without
     assert.equal(JSON.stringify(firstInbox).includes("token"), false);
     const second = await MembershipService.resendInvitation(TENANT, String(first.id), USER);
     assert.notEqual(String(second.id), String(first.id));
+    assert.equal(await audit.countDocuments({ action: "invitation:create" }), 2);
+    assert.equal(await audit.countDocuments({ action: "invitation:resend:requested", resourceId: new mongoose.Types.ObjectId(first.id) }), 1);
+    assert.ok(await audit.findOne({ action: "invitation:create", resourceId: new mongoose.Types.ObjectId(second.id) }));
     await service.drain("tenant");
     const current = (await (await api()).json()).data.items;
     assert.equal(current.length, 1); assert.equal(current[0].resourceId, String(second.id));
