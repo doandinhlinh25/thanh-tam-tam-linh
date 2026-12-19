@@ -73,7 +73,7 @@ export const tenantDetail = async (req: AccountRequest, res: Response) => {
 export const tenantEdit = async (req: AccountRequest, res: Response) => {
   try {
     const id = String(req.params.id);
-    const tenant = await TenantService.updateTenant(id, req.body);
+    const tenant = await TenantService.updateTenant(id, req.body, req.adminId!);
 
     res.json({
       code: "success",
@@ -91,7 +91,7 @@ export const tenantEdit = async (req: AccountRequest, res: Response) => {
 export const tenantDelete = async (req: AccountRequest, res: Response) => {
   try {
     const id = String(req.params.id);
-    await TenantService.deleteTenant(id);
+    await TenantService.deleteTenant(id, req.adminId!);
 
     res.json({
       code: "success",
@@ -118,7 +118,7 @@ export const tenantChangeStatus = async (req: AccountRequest, res: Response) => 
       return;
     }
 
-    const tenant = await TenantService.changeStatus(id, status);
+    const tenant = await TenantService.changeStatus(id, status, req.adminId!);
 
     res.json({
       code: "success",

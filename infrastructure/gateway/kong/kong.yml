@@ -16,6 +16,77 @@ services:
         methods: [GET, OPTIONS]
         protocols: [https]
         strip_path: false
+  - name: tenant-activity-service
+    host: tenant-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 20000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-activity-reads
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/activity(/(export|[a-f0-9]{24}))?$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: chat-conversation-library-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 20000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: conversation-library
+        paths: ['~/api/v1/conversation-library$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: conversation-library-detail
+        paths: ['~/api/v1/conversation-library/[A-Za-z0-9_-]{1,128}$']
+        methods: [GET, PATCH, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: conversation-library-export
+        paths: ['~/api/v1/conversation-library/[A-Za-z0-9_-]{1,128}/export$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: notification-inbox-service
+    host: notification-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 20000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: notification-inbox
+        paths: ['~/api/v1/notifications$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: notification-detail
+        paths: ['~/api/v1/notifications/[a-f0-9]{64}$']
+        methods: [GET, PATCH, OPTIONS]
+        protocols: [https]
+        strip_path: false
+  - name: chat-ai-usage-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 25000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: tenant-ai-usage
+        paths: ['~/api/v1/tenants/[a-f0-9]{24}/ai-usage$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: chat-evaluation-service
     host: chat-service
     port: 8000

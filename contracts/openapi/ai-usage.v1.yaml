@@ -1,0 +1,140 @@
+openapi: 3.0.3
+info:
+  title: Course AI usage management report
+  version: 1.0.0
+  description: |
+    Aggregates existing Chat model_usage, one row per persisted assistant response.
+    This is not a provider billing or evaluation-run report. Responses without an
+    LLM call count as requests, separately from llmCallCount. Only recorded token
+    fields are summed. Missing/invalid counters contribute zero with quality flags;
+    missing/invalid models group as null. No pricing, user identity, prompts,
+    answers, source snippets or credentials are returned.
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+paths:
+  /tenants/{tenantId}/ai-usage:
+    get:
+      operationId: reportCourseAIUsage
+      description: |
+        Default-off AI_USAGE_REPORTS_ENABLED. Requires current owner/admin/lecturer
+        membership and current course:read scope from Tenant; students and platform
+        role alone do not grant access. X-Tenant-Id must match the path. UTC from is
+        inclusive, to exclusive, maximum93 days. Defaults last7 UTC days including
+        today. No implicit zero rows for unused days. Exact case-sensitive model
+        filter, bounded course/model selectors and paginated groups. Totals apply
+        to the full filtered window, not just the page.
+        Scope is rechecked after Mongo reads; changed scope returns409 for retry.
+        Only course-bound records in the live scope are included (not private or
+        deleted/unreadable courses). Ledger records remain counted after history
+        deletion; reports never join to or disclose conversations.
+        Remaining quota is current UTC day and tenant-wide, independent of query
+        dates/course/model. It is returned only to owner/admin. Lecturers receive
+        quota:null, without a tenant-wide count. No per-course/model limit or
+        historical limit snapshot exists. Chat runtime quota and Tenant explicit
+        reservation quota are separate ledgers; do not add/subtract them together.
+      parameters:
+        - {in: path, name: tenantId, required: true, schema: {type: string, pattern: '^[a-f0-9]{24}$'}}
+        - {in: header, name: X-Tenant-Id, required: true, schema: {type: string, pattern: '^[a-f0-9]{24}$'}}
+        - {in: query, name: from, schema: {type: string, format: date}}
+        - {in: query, name: to, schema: {type: string, format: date}}
+        - {in: query, name: courseId, schema: {type: string, pattern: '^[a-f0-9]{24}$'}}
+        - {in: query, name: model, schema: {type: string, minLength: 1, maxLength: 128}, description: Literal model name, no surrounding whitespace or ASCII controls}
+        - {in: query, name: groupBy, schema: {type: string, enum: [day, course, model, day-course-model], default: day}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, maximum: 10000, default: 1}}
+        - {in: query, name: pageSize, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Complete filtered report; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [successful, data, error]
+                properties:
+                  successful: {type: boolean, enum: [true]}
+                  error: {nullable: true}
+                  data:
+                    type: object
+                    required: [tenantId, from, to, timezone, groupBy, totals, items, page, pageSize, totalGroups, totalPages, asOf, scopeFingerprint, quota, quotaVisibility, coverage]
+                    properties:
+                      tenantId: {type: string}
+                      from: {type: string, format: date}
+                      to: {type: string, format: date}
+                      timezone: {type: string, enum: [UTC]}
+                      groupBy: {type: string, enum: [day, course, model, day-course-model]}
+                      totals: {$ref: '#/components/schemas/Metrics'}
+                      items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/Group'}}
+                      page: {type: integer}
+                      pageSize: {type: integer}
+                      totalGroups: {type: integer}
+                      totalPages: {type: integer}
+                      asOf: {type: string, format: date-time}
+                      scopeFingerprint: {type: string}
+                      quota: {$ref: '#/components/schemas/Quota'}
+                      quotaVisibility: {type: string, enum: [tenant_managers_only]}
+                      coverage: {type: string, enum: [persisted_course_chat_responses]}
+        '400': {description: VALIDATION_FAILED; unknown/duplicate query, mismatched tenant, GET body or delegation header rejected}
+        '401': {description: SESSION_INVALID only for a verified user session denial}
+        '403': {description: FEATURE_DISABLED or ACCESS_DENIED}
+        '404': {description: RESOURCE_NOT_FOUND for denied course selector}
+        '409': {description: SCOPE_CHANGED; retry from a fresh report request}
+        '502': {description: DEPENDENCY_RESPONSE_INVALID; malformed authority is never trusted}
+        '503': {description: DEPENDENCY_UNAVAILABLE, USAGE_STORAGE_UNAVAILABLE or USAGE_DATA_INVALID; no partial success}
+        '504': {description: DEPENDENCY_TIMEOUT}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: tokenAdmin}
+  schemas:
+    Counter: {type: integer, minimum: 0, maximum: 9007199254740991}
+    Metrics:
+      type: object
+      required: [requestCount, llmCallCount, promptTokens, completionTokens, totalTokens, invalidTokenRecordCount, modelUnavailableRequests]
+      properties:
+        requestCount: {$ref: '#/components/schemas/Counter'}
+        llmCallCount: {$ref: '#/components/schemas/Counter'}
+        promptTokens: {$ref: '#/components/schemas/Counter'}
+        completionTokens: {$ref: '#/components/schemas/Counter'}
+        totalTokens: {$ref: '#/components/schemas/Counter'}
+        invalidTokenRecordCount: {$ref: '#/components/schemas/Counter'}
+        modelUnavailableRequests: {$ref: '#/components/schemas/Counter'}
+    Group:
+      allOf:
+        - $ref: '#/components/schemas/Metrics'
+        - type: object
+          required: [day, courseId, courseName, model]
+          properties:
+            day: {type: string, format: date, nullable: true}
+            courseId: {type: string, nullable: true}
+            courseName: {type: string, nullable: true}
+            model: {type: string, nullable: true, description: 'Null also represents unreported model in model groups; groupBy distinguishes unused dimensions'}
+    Quota:
+      type: object
+      nullable: true
+      properties:
+        scope: {type: string, enum: [tenant]}
+        day: {type: string, format: date}
+        resetAt: {type: string, format: date-time}
+        chatRuntime:
+          type: object
+          properties:
+            enabled: {type: boolean}
+            limit: {type: integer, nullable: true, description: Null when CHAT_TENANT_DAILY_REQUEST_LIMIT=0}
+            used: {$ref: '#/components/schemas/Counter'}
+            remaining: {type: integer, minimum: 0, nullable: true, description: Null means this runtime limiter is disabled, not zero remaining}
+            source: {type: string, enum: [chat.model_usage]}
+        tenantReservations: {$ref: '#/components/schemas/TenantQuota'}
+        perCourseOrModelLimits: {type: boolean, enum: [false]}
+        historicalLimitSnapshots: {type: boolean, enum: [false]}
+    TenantQuota:
+      type: object
+      nullable: true
+      required: [day, limit, consumed, remaining, source, asOf]
+      properties:
+        day: {type: string, format: date}
+        limit: {$ref: '#/components/schemas/Counter'}
+        consumed: {$ref: '#/components/schemas/Counter'}
+        remaining: {$ref: '#/components/schemas/Counter'}
+        source: {type: string, enum: [tenant.daily_usage]}
+        asOf: {type: string, format: date-time}

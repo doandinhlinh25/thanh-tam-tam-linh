@@ -51,7 +51,7 @@ def test_contract_documents_exact_registered_public_business_routes():
     documented = {
         (normalize_path(path), method)
         for path, path_item in contract["paths"].items()
-        for method in ("get", "post", "delete")
+        for method in ("get", "post", "delete", "patch")
         if method in path_item
     }
     runtime_openapi = app.openapi()["paths"]
@@ -59,7 +59,7 @@ def test_contract_documents_exact_registered_public_business_routes():
         (normalize_path(path), method)
         for path, path_item in runtime_openapi.items()
         if path.startswith("/api/v1/")
-        for method in ("get", "post", "delete")
+        for method in ("get", "post", "delete", "patch")
         if method in path_item
     }
 
@@ -76,7 +76,27 @@ def test_contract_documents_exact_registered_public_business_routes():
         for method in ("get", "post", "delete")
         if method in item
     }
-    assert runtime == PUBLIC_ROUTES | evaluation_routes
+    usage = yaml.safe_load(
+        (CONTRACT_PATH.parent / "ai-usage.v1.yaml").read_text(encoding="utf-8")
+    )
+    usage_routes = {
+        (normalize_path(path), method)
+        for path, item in usage["paths"].items()
+        for method in ("get",)
+        if method in item
+    }
+    library = yaml.safe_load(
+        (CONTRACT_PATH.parent / "conversation-library.v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    library_routes = {
+        (normalize_path(path), method)
+        for path, item in library["paths"].items()
+        for method in ("get", "patch")
+        if method in item
+    }
+    assert runtime == PUBLIC_ROUTES | evaluation_routes | usage_routes | library_routes
 
 
 def test_session_and_tenant_security_are_documented_without_alternatives():
