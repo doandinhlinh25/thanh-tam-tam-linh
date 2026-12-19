@@ -118,6 +118,8 @@ The adapter disables redirects and environment proxy inheritance, sends `Accept-
 
 Run isolated provider tests with `uv run --locked --no-sync pytest tests/unit/test_document_client.py tests/contract/test_document_provider_contract.py -q`. They use MockTransport and are consumer-side tests, not Document provider verification or runtime E2E.
 
+`uv run --locked --no-sync pytest tests/e2e -q` asks questions through Chat's real pipeline and this service over loopback HTTP. Auth, Tenant, Document and the LLM are simulated, and the Document stub is checked against its OpenAPI contract. It does not verify Document's own permission checks or search quality.
+
 ## Local development
 
 From this directory:
