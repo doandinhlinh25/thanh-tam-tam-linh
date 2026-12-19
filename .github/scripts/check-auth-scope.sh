@@ -61,14 +61,14 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/final_authority.py) p04_blob=f30c3264da1d9d56d4751813ef639508c6eefa89 ;;
         services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=c79f2a49a9e95ea5e61d30156077c27cdcf9c698 ;;
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
-        services/chat-service/app/main.py) p04_blob=d737eb0d11cf9e63f4b1c2e7dd9969e3177f0323 ;;
+        services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
         services/chat-service/app/observability/metrics.py) p04_blob=3f9385e14944a81fd311da44101135d489fc6a71 ;;
         services/chat-service/app/observability/tracing.py) p04_blob=491c8d8c695094ddce8d3a0f9aa95c1de55f451a ;;
         services/chat-service/app/providers/base.py) p04_blob=aa50b6a229089c8e01ab4fbb9e939f85c5a6ebfa ;;
         services/chat-service/app/providers/openai_compatible.py) p04_blob=7a8eee9045f4accaa0a29814649bfa28ad0f1834 ;;
         services/chat-service/app/repositories/mongodb/chat_operation_repository.py) p04_blob=d099cb560cf04489a6b4f4df1cbf3231055e4376 ;;
-        services/chat-service/app/repositories/mongodb/conversation_repository.py) p04_blob=835e0319f1933a8bea9e6ba9f2190f82db22705d ;;
+        services/chat-service/app/repositories/mongodb/conversation_repository.py) p04_blob=8c67d847e5eb29e59120d84d1b78501d8285eb72 ;;
         services/chat-service/app/repositories/mongodb/usage_repository.py) p04_blob=85ab9ff528b7e423a2af259d107c30a181e41476 ;;
         services/chat-service/app/schemas/chat/request.py) p04_blob=f0071de846f20dd05923186e9a0db9121a59d9d6 ;;
         services/chat-service/app/schemas/chat/response.py) p04_blob=7dbe77ee32ceea0dd5f884286b4f217e56fa9be1 ;;
@@ -90,7 +90,7 @@ while IFS= read -r file; do
         services/chat-service/tests/evaluation/test_runner.py) p04_blob=1005cfa3f1e2b23bbf42488b259cdd898237ab01 ;;
         services/chat-service/tests/integration/test_chat_authorization.py) p04_blob=6a44cc30c6bad22dde1901ac182e4688bf99efb1 ;;
         services/chat-service/tests/integration/test_chat_final_component.py) p04_blob=228c26fae05734f55a3b115ba0ba60f24cf46946 ;;
-        services/chat-service/tests/integration/test_chat_idempotency.py) p04_blob=29e58c6776b8865b0de64da5577e15d59719748c ;;
+        services/chat-service/tests/integration/test_chat_idempotency.py) p04_blob=f999b49cb0391e2cf72adb4c54f727e8a33425a8 ;;
         services/chat-service/tests/integration/test_chat_usage_quota_mongo.py) p04_blob=f107559bebe46e2e16de7bc4ccc2933dcb969eb2 ;;
         services/chat-service/tests/integration/test_mongodb_principal_isolation.py) p04_blob=062ed39935e4087c0115cff166aa47138984f4dc ;;
         services/chat-service/tests/integration/test_postgres_backfill_mongo.py) p04_blob=b0d1ed06b099f83416017d04122f27a92003dadc ;;
@@ -159,6 +159,16 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed D08 phase 1 content: $file"; exit 1
       fi ;;
+    # Chat inference pricing (pricing-2026-12-18) files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/services/pricing.py|services/chat-service/tests/unit/test_pricing.py)
+      case "$file" in
+        services/chat-service/app/services/pricing.py) prc_blob=21fb0008d260401ffb202e577bb3d581a75d5304 ;;
+        services/chat-service/tests/unit/test_pricing.py) prc_blob=9cab6ef4a6c9c7a4d3bd8537d3f6817e4fcb1b4f ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $prc_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat pricing content: $file"; exit 1
+      fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
       case "$file" in
@@ -202,6 +212,7 @@ while IFS= read -r file; do
     services/document-service/.env.example|services/document-service/README.md|services/document-service/src/main/resources/application.properties|services/document-service/src/*/java/com/linh/document/services/authorization/*DelegatedCourseAuthorizationGateway*|services/document-service/src/main/java/com/linh/document/services/authorization/AuthorizedActor.java) ;;
   .github/scripts/check-auth-scope.sh|.github/scripts/check-approved-d03-scope.mjs|test/ci-approved-d03-scope.test.js|scripts/gateway-auth-cleanup.mjs|test/gateway-auth-cleanup.test.js|.github/workflows/gateway-auth.yml) ;;
     # Exact feature and CI integration paths reviewed for this PR; protected blob cases remain above.
+    .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/conversation-library.v1.json|contracts/openapi/conversation-library.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|services/chat-service/app/api/controllers/conversation_library_controller.py|services/chat-service/app/schemas/conversation_library.py|services/chat-service/app/services/conversation_library.py|services/chat-service/scripts/conversation_library_migrate.py|services/chat-service/tests/contract/test_conversation_library.py|services/chat-service/tests/integration/test_conversation_library.py|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/activity-audit.v1.json|contracts/openapi/activity-audit.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/activity-audit-migrate.mjs|services/tenant-service/configs/activity.config.ts|services/tenant-service/controllers/admin/tenant.controller.ts|services/tenant-service/dto/request/activity.request.ts|services/tenant-service/helpers/tenant.helper.ts|services/tenant-service/models/tenant-audit.model.ts|services/tenant-service/routes/activity.route.ts|services/tenant-service/services/activity.service.ts|services/tenant-service/services/course.service.ts|services/tenant-service/services/membership.service.ts|services/tenant-service/test/activity.test.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/storage-quota.v1.json|contracts/openapi/storage-quota.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/storage-quota-migrate.mjs|services/document-service/src/main/java/com/linh/document/configuration/StorageQuotaCors.java|services/document-service/src/main/java/com/linh/document/controller/StorageQuotaController.java|services/document-service/src/main/java/com/linh/document/services/business/impl/UploadServiceImpl.java|services/document-service/src/test/java/com/linh/document/controller/StorageQuotaHttpTest.java|services/document-service/src/test/java/com/linh/document/services/business/impl/UploadServiceImplTest.java|services/document-service/src/test/java/com/linh/document/services/storage/StorageQuotaMongoTest.java|services/tenant-service/routes/storage.route.ts|test/sandbox-config.test.js|test/storage-quota-migration.test.js|test/ci-candidate.test.js) ;;
   *) if ! node .github/scripts/check-approved-d03-scope.mjs "$file"; then

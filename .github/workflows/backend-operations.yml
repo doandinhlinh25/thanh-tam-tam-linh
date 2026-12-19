@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/duy-tam-activity-audit-*', 'feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*', 'feat/duy-tam-storage-quota-*']
+    branches: ['feat/duy-tam-conversation-history-tools-*', 'feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*', 'feat/duy-tam-storage-quota-*', 'feat/duy-tam-activity-audit-*']
   workflow_dispatch:
 defaults:
   run:
