@@ -569,6 +569,15 @@ components:
                   errorCode: DEPENDENCY_UNAVAILABLE
                   errorMessage: A required dependency is unavailable.
                   fieldErrors: {}
+            indexVersionMismatch:
+              summary: Document switched index versions during the request
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: INDEX_VERSION_MISMATCH
+                  errorMessage: The requested search index version is no longer active.
+                  fieldErrors: {}
             serviceAuthenticationUnavailable:
               summary: Retrieval has no service authentication credential configured
               value:

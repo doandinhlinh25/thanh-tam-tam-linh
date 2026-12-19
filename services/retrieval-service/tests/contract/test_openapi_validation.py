@@ -71,7 +71,7 @@ def test_all_request_and_response_examples_match_openapi_30_schemas():
             for example in media.get("examples", {}).values():
                 OAS30Validator(schema).validate(example["value"])
                 count += 1
-    assert count == 17
+    assert count == 18
 
 
 def test_body_limit_contract_and_retriever_version_examples_match_runtime():

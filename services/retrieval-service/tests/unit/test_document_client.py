@@ -19,6 +19,7 @@ from app.core.delegated_actor_context import (
 )
 from app.core.errors import (
     AccessDeniedError,
+    IndexVersionMismatchError,
     RetrievalUnavailableError,
     UpstreamInvalidResponseError,
     UpstreamTimeoutError,
@@ -411,6 +412,7 @@ async def test_only_well_formed_explicit_403_access_denial_maps_to_403():
     [
         (400, UpstreamInvalidResponseError),
         (401, UpstreamInvalidResponseError),
+        (409, UpstreamInvalidResponseError),
         (422, UpstreamInvalidResponseError),
         (429, RetrievalUnavailableError),
         (500, UpstreamInvalidResponseError),
@@ -428,6 +430,16 @@ async def test_upstream_status_mapping(status, exception_type):
                 status, failure_body("UPSTREAM_ERROR"), {"location": "https://elsewhere.invalid"}
             )
         )
+
+
+async def test_stale_index_is_reported_as_itself_only_with_its_own_status():
+    with pytest.raises(IndexVersionMismatchError) as caught:
+        await run_search(as_response(409, failure_body("INDEX_VERSION_MISMATCH")))
+    assert (caught.value.status_code, caught.value.error_code) == (503, "INDEX_VERSION_MISMATCH")
+    with pytest.raises(UpstreamInvalidResponseError):
+        await run_search(as_response(403, failure_body("INDEX_VERSION_MISMATCH")))
+    with pytest.raises(UpstreamInvalidResponseError):
+        await run_search(as_response(409, {"error": "INDEX_VERSION_MISMATCH"}))
 
 
 @pytest.mark.parametrize(
