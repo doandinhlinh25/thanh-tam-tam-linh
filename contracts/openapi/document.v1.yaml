@@ -3,7 +3,9 @@ info:
   title: API Tài liệu và truy xuất
   version: 1.0.0
   description: >-
-    Hợp đồng v1 do Document Service sở hữu, đang chờ nhóm thống nhất.
+    Hợp đồng v1 do Document Service sở hữu. Phần tìm kiếm vector nội bộ đã
+    chốt ngày 19/12/2026; runtime của API đó chưa có. Các phần còn lại vẫn đang
+    chờ nhóm thống nhất.
     Các đường dẫn công khai đi qua Kong; đường dẫn truy xuất nội bộ không được
     mở qua Kong. Cơ chế xác thực cần thống nhất với nhóm Platform.
 servers:
@@ -101,16 +103,29 @@ paths:
           $ref: '#/components/responses/Failure'
         '404':
           $ref: '#/components/responses/Failure'
-  /internal/v1/retrieval/search:
+  /internal/v1/documents/vector-search:
     post:
-      operationId: searchEvidence
-      summary: Tìm bằng chứng được phép truy cập cho Chat Service
+      operationId: searchDocumentVectors
+      summary: Tìm chunk được phép truy cập cho Retrieval Service
       description: >-
         Cần thông tin xác thực giữa các service. Document Service xác minh quyền
         tenant/môn học hiện tại của người hỏi qua Tenant Service và áp dụng ACL
-        tài liệu trước khi xếp hạng hoặc trả về ứng viên. Các ID do Chat Service
-        gửi chỉ là ngữ cảnh, không phải bằng chứng cấp quyền. Chỉ tìm trong
+        tài liệu trước khi xếp hạng hoặc trả về ứng viên. Các ID do Retrieval
+        Service gửi chỉ là ngữ cảnh, không phải bằng chứng cấp quyền. Chỉ tìm trong
         tài liệu READY chưa bị xóa và thuộc một phiên bản chỉ mục đang hoạt động.
+        Chat không gọi API này mà gọi /internal/v1/retrieval/search của Retrieval
+        Service, xem retrieval.v1.yaml. Không tìm thấy gì là 200 với candidates
+        rỗng; không dùng danh sách rỗng để báo lỗi quyền hoặc lỗi kỹ thuật.
+      security:
+        - retrievalServiceBearer: []
+      parameters:
+        - name: X-Actor-Delegation
+          in: header
+          required: true
+          description: Tham chiếu ủy quyền của người hỏi; Document phải xác minh, không ghi log.
+          schema:
+            type: string
+            pattern: '^ad1_[A-Za-z0-9_-]{43}$'
       requestBody:
         required: true
         content:
@@ -119,7 +134,9 @@ paths:
               $ref: '#/components/schemas/SearchRequest'
       responses:
         '200':
-          description: Các ứng viên hợp quyền, sắp theo điểm truy xuất dense.
+          description: >-
+            Các ứng viên hợp quyền, điểm truy xuất dense giảm dần; điểm bằng nhau
+            thì chunkId tăng dần.
           content:
             application/json:
               schema:
@@ -129,12 +146,31 @@ paths:
         '401':
           $ref: '#/components/responses/Failure'
         '403':
-          $ref: '#/components/responses/Failure'
+          description: Người hỏi không có quyền; errorCode là ACCESS_DENIED.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ApiFailureResponse'
         '409':
+          description: >-
+            expectedIndexVersion khác phiên bản đang hoạt động; errorCode là
+            INDEX_VERSION_MISMATCH. Retrieval trả mã này cho Chat kèm HTTP 503.
+          content:
+            application/json:
+              schema:
+                $ref: './common.yaml#/components/schemas/ApiFailureResponse'
+        '429':
           $ref: '#/components/responses/Failure'
         '503':
           $ref: '#/components/responses/Failure'
+        '504':
+          $ref: '#/components/responses/Failure'
 components:
+  securitySchemes:
+    retrievalServiceBearer:
+      type: http
+      scheme: bearer
+      description: Thông tin xác thực riêng cho chiều Retrieval gọi Document.
   parameters:
     CourseId:
       name: courseId
@@ -214,8 +250,14 @@ components:
     SearchRequest:
       type: object
       additionalProperties: false
-      required: [tenantId, courseId, actorUserId, query, candidateK, requestId]
+      required: [requestId, scope, tenantId, courseId, actorUserId, action, query, candidateK]
       properties:
+        scope:
+          type: string
+          enum: [course_only]
+        action:
+          type: string
+          enum: [chat:ask]
         tenantId:
           type: string
           minLength: 1
@@ -231,22 +273,40 @@ components:
         candidateK:
           type: integer
           minimum: 1
-          description: Giới hạn trên do Document Service cấu hình.
+          maximum: 100
+          description: Document Service có thể cấu hình giới hạn thấp hơn.
         requestId:
           type: string
           minLength: 1
         expectedIndexVersion:
           type: string
-          description: Khóa phiên bản tùy chọn; không khớp sẽ trả INDEX_VERSION_MISMATCH.
+          minLength: 1
+          description: >-
+            Khóa phiên bản tùy chọn; không khớp sẽ trả INDEX_VERSION_MISMATCH.
+            Không cần khóa thì bỏ trường này, không gửi null.
     Candidate:
       type: object
-      required: [evidenceId, chunkId, documentId, documentVersion, documentName, pageFrom, pageTo, text, retrievalScore]
+      additionalProperties: false
+      description: >-
+        Document không trả evidenceId. Retrieval tạo ID này sau khi kiểm tra ứng
+        viên, rồi trả cho Chat.
+      required: [tenantId, courseId, chunkId, documentId, documentVersion, documentName, pageFrom, pageTo, text, retrievalScore, rank]
       properties:
-        evidenceId:
+        tenantId:
           type: string
-          description: ID không mang ý nghĩa nghiệp vụ, duy nhất trong phản hồi này; Chat phải lưu ảnh chụp bằng chứng.
+          minLength: 1
+          description: Phải trùng tenantId của yêu cầu; Retrieval từ chối cả phản hồi nếu lệch.
+        courseId:
+          type: string
+          minLength: 1
+          description: Phải trùng courseId của yêu cầu; Retrieval từ chối cả phản hồi nếu lệch.
+        rank:
+          type: integer
+          minimum: 1
+          description: Thứ hạng của Document, bắt đầu từ 1.
         chunkId:
           type: string
+          minLength: 1
           description: ID không đổi của chunk trong một phiên bản tài liệu.
         documentId:
           type: string
@@ -255,6 +315,7 @@ components:
           minimum: 1
         documentName:
           type: string
+          minLength: 1
         pageFrom:
           type: integer
           minimum: 1
@@ -263,25 +324,32 @@ components:
           minimum: 1
         text:
           type: string
+          minLength: 1
         retrievalScore:
           type: number
           description: Điểm truy xuất dense; chỉ so sánh trong cùng phiên bản mô hình và chỉ mục.
     SearchResult:
       type: object
+      additionalProperties: false
       required: [requestId, indexVersion, embeddingModelVersion, candidates]
       properties:
         requestId:
           type: string
+          minLength: 1
+          description: Nhắc lại requestId của yêu cầu.
         indexVersion:
           type: string
+          minLength: 1
         embeddingModelVersion:
           type: string
+          minLength: 1
         candidates:
           type: array
           items:
             $ref: '#/components/schemas/Candidate'
     SearchResponse:
       type: object
+      additionalProperties: false
       required: [successful, data, error]
       properties:
         successful:
@@ -290,6 +358,8 @@ components:
         data:
           $ref: '#/components/schemas/SearchResult'
         error:
+          type: object
           nullable: true
+          enum: [null]
 
 x-operations-extension: document-operations.v1.yaml

@@ -13,6 +13,7 @@ from app.core.delegated_actor_context import (
 )
 from app.core.errors import (
     AccessDeniedError,
+    IndexVersionMismatchError,
     RetrievalUnavailableError,
     ServiceError,
     UpstreamInvalidResponseError,
@@ -34,7 +35,7 @@ _DOCUMENT_SEARCH_PATH = "/internal/v1/documents/vector-search"
 
 
 class DocumentHttpClient:
-    """HTTPX adapter for the provisional Document vector-search provider API."""
+    """HTTPX adapter for the Document vector-search provider API."""
 
     def __init__(
         self,
@@ -145,7 +146,7 @@ class DocumentHttpClient:
                         raise UpstreamTimeoutError()
                     if response.status_code in {429, 503}:
                         raise RetrievalUnavailableError()
-                    if response.status_code not in {200, 403}:
+                    if response.status_code not in {200, 403, 409}:
                         raise UpstreamInvalidResponseError()
                     self._validate_identity_encoding(response)
                     response_body = await self._read_bounded_response(response)
@@ -250,7 +251,7 @@ class DocumentHttpClient:
         request: DocumentSearchInput,
         actor_context: DelegatedVerifiedActorContext,
     ) -> DocumentSearchResult:
-        if status_code in {200, 403} and not self._is_json_content_type(content_type):
+        if not self._is_json_content_type(content_type):
             raise UpstreamInvalidResponseError()
         if status_code != 200:
             self._raise_for_provider_status(status_code, response_body)
@@ -290,13 +291,15 @@ class DocumentHttpClient:
         )
 
     def _raise_for_provider_status(self, status_code: int, response_body: bytes) -> None:
-        if status_code == 403:
+        if status_code in {403, 409}:
             try:
                 failure = DocumentProviderFailureEnvelope.model_validate_json(response_body)
             except (ValidationError, ValueError):
                 raise UpstreamInvalidResponseError() from None
-            if failure.error.error_code == "ACCESS_DENIED":
+            if status_code == 403 and failure.error.error_code == "ACCESS_DENIED":
                 raise AccessDeniedError()
+            if status_code == 409 and failure.error.error_code == "INDEX_VERSION_MISMATCH":
+                raise IndexVersionMismatchError()
             raise UpstreamInvalidResponseError()
         if status_code in {408, 504}:
             raise UpstreamTimeoutError()

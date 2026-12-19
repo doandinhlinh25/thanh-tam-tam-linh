@@ -37,17 +37,22 @@ def test_retrieval_openapi_contract_and_runtime_route_agree():
         in contract_request["properties"]["action"]["enum"]
     )
     assert (
-        runtime_request["properties"]["pipeline_variant"]["const"]
-        in contract_request["properties"]["pipeline_variant"]["enum"]
+        runtime_request["properties"]["pipeline_variant"]["enum"]
+        == contract_request["properties"]["pipeline_variant"]["enum"]
+        == ["A", "B"]
     )
 
     runtime_success = runtime["components"]["schemas"]["RetrievalSearchSuccessEnvelope"]
     contract_success = contract["components"]["schemas"]["RetrievalSearchSuccess"]
-    runtime_data_ref = runtime_success["properties"]["data"]["$ref"]
-    runtime_data = runtime["components"]["schemas"][runtime_data_ref.rsplit("/", 1)[1]]
-    contract_data = contract["components"]["schemas"]["RetrievalSearchData"]
-    assert set(runtime_data["properties"]) == set(contract_data["properties"])
-    assert set(runtime_data["required"]) == set(contract_data["required"])
+    names = ["RetrievalSearchData", "RerankedSearchData"]
+    for success in (runtime_success, contract_success):
+        refs = [item["$ref"].rsplit("/", 1)[1] for item in success["properties"]["data"]["oneOf"]]
+        assert refs == names
+    for name in reversed(names):
+        runtime_data = runtime["components"]["schemas"][name]
+        contract_data = contract["components"]["schemas"][name]
+        assert set(runtime_data["properties"]) == set(contract_data["properties"])
+        assert set(runtime_data["required"]) == set(contract_data["required"])
     runtime_candidate_ref = runtime_data["properties"]["candidates"]["items"]["$ref"]
     runtime_candidate = runtime["components"]["schemas"][runtime_candidate_ref.rsplit("/", 1)[1]]
     contract_candidate = contract["components"]["schemas"]["EvidenceCandidate"]

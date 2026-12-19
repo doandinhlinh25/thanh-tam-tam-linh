@@ -1,6 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Linh integration candidate. Match only these exact regular files in the index and worktree.
+  linh_blob=
+  case "$file" in
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java) linh_blob=3080cf86fbcacc3a5b648d79acc125d74f5f434b ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java) linh_blob=a9688c7c9dbee7a3e89a4b5fb3ec785a48d1285c ;;
+    services/document-service/src/test/java/com/linh/document/services/queue/impl/DurableUploadExtractionIntegrationTest.java) linh_blob=afc6217047bcc1c951d857b4edffed38c019baf7 ;;
+    services/retrieval-service/app/api/routes/health.py) linh_blob=fbae948ae829f6e283dd16523a5b594f1c3f0a7d ;;
+    services/retrieval-service/app/api/routes/retrieval.py) linh_blob=2ad58c2e43de0f123e86991a9102265e8c7478c8 ;;
+    services/retrieval-service/app/clients/document_httpx_factory.py) linh_blob=0a4b6248fb8b01c443186e2dacf1eaa0e45a099b ;;
+    services/retrieval-service/app/clients/document_provider.py) linh_blob=81b8a972762c0e517555b217be320dbb21165407 ;;
+    services/retrieval-service/app/main.py) linh_blob=181c41ccc616dc5f09ec286b4df8655cad086b8a ;;
+    services/retrieval-service/evaluation/review/vi-queries.jsonl) linh_blob=81e75d83ec63b11f31bbdcf729a50d6ad61be9f7 ;;
+    services/retrieval-service/tests/evaluation/test_vi_review.py) linh_blob=0768c4fd6d11c1aee832a16b890a68660f61ffed ;;
+    services/retrieval-service/tests/integration/test_retrieval_app_flow.py) linh_blob=216c583cc208df3e4eca372125111d5646e9936f ;;
+    contracts/examples/document-vector-search.v1.json) linh_blob=e739cac4050301601292e30a3dc10fbb82f0467f ;;
+    contracts/openapi/retrieval.v1.yaml) linh_blob=27d7d41472bd39d63008943858ea02a49353bdb2 ;;
+    services/retrieval-service/app/api/schemas/retrieval.py) linh_blob=4ea549a874322d44e7ac9d045535f2cecbe7cb57 ;;
+    services/retrieval-service/app/clients/document_client.py) linh_blob=8d9a93d123f92a3d0afa8978cb195e826d726773 ;;
+    services/retrieval-service/app/core/errors.py) linh_blob=9ec8fad61b98d2ceeac8d9373bbc5432199e0d1c ;;
+    services/retrieval-service/app/retrieval/service.py) linh_blob=1f0d3d4f0a5a480f552baaa7f396ffe2e7b80cc5 ;;
+    services/retrieval-service/docs/document-provider-contract-provisional.md) linh_blob=de0fe05aa37294f9f4e5cbec0f34c0d4fad99154 ;;
+    services/retrieval-service/tests/contract/test_document_provider_contract.py) linh_blob=416485519299b30eaab7087242a72988a5905cf7 ;;
+    services/retrieval-service/tests/contract/test_openapi_validation.py) linh_blob=ae23db0790cf7b8f2375509a09246fb5183613e1 ;;
+    services/retrieval-service/tests/contract/test_retrieval_contract.py) linh_blob=c89c93cb7b4f342b3f05cf39ba1ba4f91d776163 ;;
+    services/retrieval-service/tests/e2e/chat_driver.py) linh_blob=e37d02ec4e1f70993f065f1fdbbe345b3b2ba0f9 ;;
+    services/retrieval-service/tests/e2e/test_chat_retrieval_document_flow.py) linh_blob=6b043bb6a96e17107e1e180cc288cb1738016429 ;;
+    services/retrieval-service/tests/integration/test_reranked_search_flow.py) linh_blob=60b0c3e76415ed88e1a5708c8672ed52ca657663 ;;
+    services/retrieval-service/tests/unit/test_document_client.py) linh_blob=5abfe52778b9253ebd0777e02d0466a383da9a0f ;;
+    services/retrieval-service/tests/unit/test_schemas.py) linh_blob=8f2f8ae43a8fcd5fa38541abd234fb8027a1b7d0 ;;
+  esac
+  if [[ -n "$linh_blob" ]]; then
+    if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $linh_blob 0"$'\t'"$file" ]] ||
+       ! git diff --quiet -- "$file"; then
+      echo "Unexpected Document/Retrieval content: $file"; exit 1
+    fi
+    continue
+  fi
   case "$file" in
     # Person 04 chat-service closure files require exact reviewed regular-file blobs in the index and working tree.
     .github/workflows/chat-service.yml|.github/workflows/retrieval-service.yml|contracts/openapi/tenant-chat-quota.v1.yaml|services/chat-service/app/ai/answer_validator.py|services/chat-service/app/ai/llm/base.py|services/chat-service/app/ai/llm/errors.py|services/chat-service/app/ai/llm/factory.py|services/chat-service/app/ai/llm/providers/another_provider.py|services/chat-service/app/ai/llm/providers/openai_provider.py|services/chat-service/app/ai/llm/schemas.py|services/chat-service/app/ai/pipeline.py|services/chat-service/app/ai/prompts/loader.py|services/chat-service/app/ai/refusal_policy.py|services/chat-service/app/api/controllers/chat_controller.py|services/chat-service/app/api/controllers/llm_controller.py|services/chat-service/app/api/error_handlers.py|services/chat-service/app/api/middleware/request_id.py|services/chat-service/app/api/middleware/request_logging.py|services/chat-service/app/api/routes/health.py|services/chat-service/app/api/routes/llm.py|services/chat-service/app/core/constants.py|services/chat-service/app/core/exceptions.py|services/chat-service/app/core/logging.py|services/chat-service/app/core/pagination.py|services/chat-service/app/domain/entities/chat_operation.py|services/chat-service/app/domain/entities/conversation.py|services/chat-service/app/domain/entities/inference_usage.py|services/chat-service/app/domain/enums/conversation_status.py|services/chat-service/app/domain/enums/message_role.py|services/chat-service/app/domain/exceptions.py|services/chat-service/app/domain/repositories/chat_operation_repository.py|services/chat-service/app/domain/repositories/conversation_repository.py|services/chat-service/app/domain/repositories/feedback_repository.py|services/chat-service/app/domain/repositories/message_repository.py|services/chat-service/app/domain/repositories/usage_repository.py|services/chat-service/app/domain/value_objects/tenant_context.py|services/chat-service/app/evaluation/README.md|services/chat-service/app/evaluation/cli.py|services/chat-service/app/evaluation/dataset.py|services/chat-service/app/evaluation/dataset_loader.py|services/chat-service/app/evaluation/docs/labeling_guideline.md|services/chat-service/app/evaluation/metrics/answer_relevance.py|services/chat-service/app/evaluation/metrics/faithfulness.py|services/chat-service/app/evaluation/metrics/refusal_accuracy.py|services/chat-service/app/evaluation/metrics/summary.py|services/chat-service/app/evaluation/ports.py|services/chat-service/app/evaluation/report.py|services/chat-service/app/evaluation/reporters/csv_reporter.py|services/chat-service/app/evaluation/reporters/json_reporter.py|services/chat-service/app/evaluation/docs/rubric.md|services/chat-service/app/evaluation/runner.py|services/chat-service/app/integrations/database/session.py|services/chat-service/app/integrations/database/unit_of_work.py|services/chat-service/app/integrations/final_authority.py|services/chat-service/app/integrations/tenant_authorization/client.py|services/chat-service/app/integrations/tenant_authorization/schemas.py|services/chat-service/app/main.py|services/chat-service/app/observability/audit.py|services/chat-service/app/observability/metrics.py|services/chat-service/app/observability/tracing.py|services/chat-service/app/providers/base.py|services/chat-service/app/providers/openai_compatible.py|services/chat-service/app/repositories/mongodb/chat_operation_repository.py|services/chat-service/app/repositories/mongodb/conversation_repository.py|services/chat-service/app/repositories/mongodb/usage_repository.py|services/chat-service/app/schemas/chat/request.py|services/chat-service/app/schemas/chat/response.py|services/chat-service/app/schemas/common.py|services/chat-service/app/schemas/conversation/response.py|services/chat-service/app/schemas/feedback/response.py|services/chat-service/app/schemas/llm.py|services/chat-service/app/services/conversation_service.py|services/chat-service/app/services/errors.py|services/chat-service/app/services/llm_service.py|services/chat-service/scripts/postgres_backfill.py|services/chat-service/scripts/reconcile_operations.py|services/chat-service/scripts/run_evaluation.py|services/chat-service/scripts/seed_evaluation_data.py|services/chat-service/tests/conftest.py|services/chat-service/tests/evaluation/test_dataset.py|services/chat-service/tests/evaluation/test_metrics.py|services/chat-service/tests/evaluation/test_report_cli.py|services/chat-service/tests/evaluation/test_runner.py|services/chat-service/tests/integration/test_chat_authorization.py|services/chat-service/tests/integration/test_chat_final_component.py|services/chat-service/tests/integration/test_chat_idempotency.py|services/chat-service/tests/integration/test_chat_usage_quota_mongo.py|services/chat-service/tests/integration/test_mongodb_principal_isolation.py|services/chat-service/tests/integration/test_postgres_backfill_mongo.py|services/chat-service/tests/unit/test_chat_authorization_policy.py|services/chat-service/tests/unit/test_chat_controller_idempotency.py|services/chat-service/tests/unit/test_chat_operation_repository.py|services/chat-service/tests/unit/test_chat_usage_quota.py|services/chat-service/tests/unit/test_final_authority_setting.py|services/chat-service/tests/unit/test_generate.py|services/chat-service/tests/unit/test_hardening_fixes.py|services/chat-service/tests/unit/test_health.py|services/chat-service/tests/unit/test_llm_adapter.py|services/chat-service/tests/unit/test_observability_metrics.py|services/chat-service/tests/unit/test_pagination.py|services/chat-service/tests/unit/test_postgres_backfill.py|services/chat-service/tests/unit/test_tenant_authorization_client.py|services/retrieval-service/README.md)
@@ -107,7 +144,7 @@ while IFS= read -r file; do
         services/chat-service/tests/unit/test_pagination.py) p04_blob=cec172fbcef98a59a67f8b4f6fef1bede9f0f09f ;;
         services/chat-service/tests/unit/test_postgres_backfill.py) p04_blob=fa369375062dd5b24f2bac07e439e20248245443 ;;
         services/chat-service/tests/unit/test_tenant_authorization_client.py) p04_blob=76fa5500cb27c0fcfec8a68ed5877af6037f2170 ;;
-        services/retrieval-service/README.md) p04_blob=89e69e20231b5da2e9aa464a2e0f2fe77196ff8f ;;
+        services/retrieval-service/README.md) p04_blob=d1d0c6c13ffa3a964524080aac9447beaf14fb16 ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $p04_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
@@ -131,9 +168,9 @@ while IFS= read -r file; do
       case "$file" in
         services/retrieval-service/.env.example) rrb_blob=ecba32d4735d8027c55139b69921589826762ea8 ;;
         services/retrieval-service/app/core/config.py) rrb_blob=a4554782a7db83d355daa331b7b17a7bdcea49d5 ;;
-        services/retrieval-service/app/observability/metrics.py) rrb_blob=f00c1bd3c6359cf86aa36a916d96001a057dc933 ;;
-        services/retrieval-service/app/retrieval/reranker.py) rrb_blob=c5b0d0b235285110e9486cd1e6556d2ebc005a12 ;;
-        services/retrieval-service/evaluation/README.md) rrb_blob=b0ba24763fafe5538b6a3367725314975bc1cd18 ;;
+        services/retrieval-service/app/observability/metrics.py) rrb_blob=cb9e043b9d3658a30058b8c89ffe5714500e4b4f ;;
+        services/retrieval-service/app/retrieval/reranker.py) rrb_blob=c0c8bb48d770cb4d11fc13bb698bc2b4fd7232cb ;;
+        services/retrieval-service/evaluation/README.md) rrb_blob=6b441344c6df1b2c1756c52b7a60969d05401bde ;;
         services/retrieval-service/evaluation/reranking/__init__.py) rrb_blob=f00074fb287c2505b985ed6781c98acf33640265 ;;
         services/retrieval-service/evaluation/reranking/ab.py) rrb_blob=42d7a7009b23a80242f3bcbfa7e0d4210e0a7e76 ;;
         services/retrieval-service/evaluation/reranking/cli.py) rrb_blob=548d35305b76f0b772faac2ac74fa1b7cce96298 ;;

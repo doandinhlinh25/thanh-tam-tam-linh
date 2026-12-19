@@ -78,6 +78,19 @@ paths:
                   candidate_k: 20
                   final_k: 8
                   pipeline_variant: A
+              rerankedCourseSearch:
+                summary: Same search reordered by the reranker; accepted only when the server enables it
+                value:
+                  request_id: req-124
+                  scope: course_only
+                  tenant_id: tenant-123
+                  course_id: course-456
+                  actor_user_id: user-789
+                  action: chat:ask
+                  query: Nội dung cần tìm kiếm
+                  candidate_k: 20
+                  final_k: 8
+                  pipeline_variant: B
       responses:
         '200':
           description: Search completed; candidates may be empty.
@@ -118,6 +131,22 @@ paths:
                       retriever_version: dense-a-v1
                       index_version: index-2026-11
                       embedding_model_version: embedding-model-v1
+                      candidates: []
+                    error: null
+                rerankerDegraded:
+                  summary: Variant B where the reranker failed, so the Document order was kept
+                  value:
+                    successful: true
+                    data:
+                      request_id: req-124
+                      pipeline_variant: B
+                      retriever_version: dense-a-v1
+                      index_version: index-2026-11
+                      embedding_model_version: embedding-model-v1
+                      reranker_version: rerank-b-baseline-v1
+                      reranker_applied: false
+                      reranker_degraded: true
+                      degraded_reason: RERANKER_TIMEOUT
                       candidates: []
                     error: null
         '400':
@@ -231,8 +260,11 @@ components:
             be enforced by server configuration.
         pipeline_variant:
           type: string
-          enum: [A]
-          description: Dense Retrieval Variant A only for MVP.
+          enum: [A, B]
+          description: |
+            A is dense retrieval in Document order. B reorders the same authorized
+            candidates with the baseline reranker (ADR-0002). B is rejected with 422
+            unless the server enables it, and it is disabled by default.
       description: |
         Runtime validation MUST enforce final_k <= candidate_k and both values
         <= the configured hard maximum. The hard maximum and query length are
@@ -247,7 +279,14 @@ components:
           type: boolean
           enum: [true]
         data:
-          $ref: '#/components/schemas/RetrievalSearchData'
+          oneOf:
+            - $ref: '#/components/schemas/RetrievalSearchData'
+            - $ref: '#/components/schemas/RerankedSearchData'
+          discriminator:
+            propertyName: pipeline_variant
+            mapping:
+              A: '#/components/schemas/RetrievalSearchData'
+              B: '#/components/schemas/RerankedSearchData'
         error:
           type: object
           nullable: true
@@ -282,6 +321,56 @@ components:
           type: string
           minLength: 1
           description: Version reported by Document for query and indexed embeddings.
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceCandidate'
+    RerankedSearchData:
+      type: object
+      additionalProperties: false
+      description: |
+        Variant B result. Exactly one of reranker_applied and reranker_degraded is
+        true. A degraded result holds the same candidates in Document order and
+        must not be presented as reranked. retrieval_score stays the Document score;
+        rank is the position after reranking.
+      required:
+        - request_id
+        - pipeline_variant
+        - retriever_version
+        - index_version
+        - embedding_model_version
+        - reranker_version
+        - reranker_applied
+        - reranker_degraded
+        - degraded_reason
+        - candidates
+      properties:
+        request_id:
+          type: string
+          minLength: 1
+        pipeline_variant:
+          type: string
+          enum: [B]
+        retriever_version:
+          type: string
+          minLength: 1
+        index_version:
+          type: string
+          minLength: 1
+        embedding_model_version:
+          type: string
+          minLength: 1
+        reranker_version:
+          type: string
+          minLength: 1
+        reranker_applied:
+          type: boolean
+        reranker_degraded:
+          type: boolean
+        degraded_reason:
+          type: string
+          nullable: true
+          enum: [RERANKER_TIMEOUT, RERANKER_UNAVAILABLE, RERANKER_INVALID_OUTPUT, RERANKER_INPUT_REJECTED, null]
         candidates:
           type: array
           items:
@@ -479,6 +568,15 @@ components:
                 error:
                   errorCode: DEPENDENCY_UNAVAILABLE
                   errorMessage: A required dependency is unavailable.
+                  fieldErrors: {}
+            indexVersionMismatch:
+              summary: Document switched index versions during the request
+              value:
+                successful: false
+                data: null
+                error:
+                  errorCode: INDEX_VERSION_MISMATCH
+                  errorMessage: The requested search index version is no longer active.
                   fieldErrors: {}
             serviceAuthenticationUnavailable:
               summary: Retrieval has no service authentication credential configured

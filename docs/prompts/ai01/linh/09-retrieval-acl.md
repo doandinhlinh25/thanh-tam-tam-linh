@@ -9,7 +9,7 @@
 
 Trước khi áp dụng yêu cầu bên dưới, ghi ngắn gọn phần **đã có / còn thiếu / lệch contract / bị chặn**, kèm đường dẫn hoặc lệnh kiểm chứng và ảnh hưởng đến prompt hiện tại. Chỉ áp dụng mục **Dừng khi phụ thuộc người khác** bên dưới nếu công việc thuộc trách nhiệm của Duy Tâm, Thanh Tâm hoặc Thanh là điều kiện cần cho prompt hiện tại và chưa hoàn thành. Không dùng mock hay số liệu giả để báo một phụ thuộc là đã đạt.
 
-Tôi là Linh. Hãy triển khai `POST /internal/v1/retrieval/search` theo `contracts/openapi/document.v1.yaml` cho Chat Service. Xác thực service credential, kiểm tra lại quyền `document:read`/course của `actorUserId` với Tenant, rồi lọc tenant, course, access scope, trạng thái `READY`, document version và active index version **trước khi trả candidates**. Trả evidence ID, chunk ID, document ID, trang, snippet, điểm và version đúng contract. Chặn request sai `expectedIndexVersion` bằng mã lỗi đã chốt.
+Tôi là Linh. Hãy triển khai `POST /internal/v1/documents/vector-search` theo `contracts/openapi/document.v1.yaml` cho Retrieval Service. Xác thực service credential, kiểm tra lại quyền `document:read`/course của `actorUserId` với Tenant, rồi lọc tenant, course, access scope, trạng thái `READY`, document version và active index version **trước khi trả candidates**. Trả tenant ID, course ID, rank, chunk ID, document ID, trang, snippet, điểm và version đúng contract. Chặn request sai `expectedIndexVersion` bằng mã lỗi đã chốt.
 
 Commit này chỉ làm dense retrieval API và truy vấn DB; reranker ở prompt sau. Không tin `tenantId`/`actorUserId` tự khai nếu service caller không được xác thực; không cho endpoint đi qua public gateway. Test cross-tenant, revoked membership, `DELETING/DELETED`, version cũ, service token sai và candidateK biên.
 

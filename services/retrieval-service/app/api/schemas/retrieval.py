@@ -5,6 +5,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StrictInt,
     StrictStr,
     field_validator,
@@ -34,7 +35,7 @@ class RetrievalSearchSuccessEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     successful: Literal[True]
-    data: "RetrievalSearchData"
+    data: "RetrievalSearchData | RerankedSearchData" = Field(discriminator="pipeline_variant")
     error: None
 
 
@@ -68,7 +69,14 @@ class RetrievalSearchRequest(BaseModel):
         le=100,
         json_schema_extra={"default": 8},
     )
-    pipeline_variant: Literal["A"]
+    pipeline_variant: Literal["A", "B"]
+
+    @field_validator("pipeline_variant")
+    @classmethod
+    def require_enabled_variant(cls, value: str) -> str:
+        if value == "B" and not get_settings().retrieval_reranker_enabled:
+            raise ValueError("pipeline variant is not enabled")
+        return value
 
     @field_validator(
         "request_id",
@@ -155,6 +163,31 @@ class RetrievalSearchData(BaseModel):
     index_version: StrictStr = Field(min_length=1)
     embedding_model_version: StrictStr = Field(min_length=1)
     candidates: list[EvidenceCandidate]
+
+
+class RerankedSearchData(BaseModel):
+    """Variant B data. Variant A keeps its own shape, without reranker fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: StrictStr = Field(min_length=1)
+    pipeline_variant: Literal["B"]
+    retriever_version: StrictStr = Field(min_length=1)
+    index_version: StrictStr = Field(min_length=1)
+    embedding_model_version: StrictStr = Field(min_length=1)
+    reranker_version: StrictStr = Field(min_length=1)
+    reranker_applied: StrictBool
+    reranker_degraded: StrictBool
+    degraded_reason: StrictStr | None
+    candidates: list[EvidenceCandidate]
+
+    @model_validator(mode="after")
+    def require_consistent_outcome(self) -> "RerankedSearchData":
+        if self.reranker_applied == self.reranker_degraded:
+            raise ValueError("a reranker attempt is either applied or degraded")
+        if self.reranker_degraded != (self.degraded_reason is not None):
+            raise ValueError("degraded_reason is required only for a degraded result")
+        return self
 
 
 RetrievalSearchSuccessEnvelope.model_rebuild()

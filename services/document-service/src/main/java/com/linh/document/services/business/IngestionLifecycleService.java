@@ -71,14 +71,24 @@ public class IngestionLifecycleService {
             String lease = UUID.randomUUID().toString();
             Date now = new Date();
             var attempt = mongo.findAndModify(Query.query(Criteria.where("_id").is(attemptId).and("tenantId").is(tenant)
-                    .and("jobId").is(jobId).and("status").in("QUEUED", "RETRY_PENDING")),
+                    .and("jobId").is(jobId).and("documentId").is(documentId)
+                    .and("documentVersion").is(job.get("documentVersion")).and("courseId").is(document.get("courseId"))
+                    .and("status").in("QUEUED", "RETRY_PENDING")),
                     new Update().set("status", "PROCESSING").set("stage", "processing").set("startedAt", now).set("heartbeatAt", now)
                             .set("leaseUntil", Date.from(Instant.now().plusSeconds(60))).set("leaseHash", hash(lease)),
                     FindAndModifyOptions.options().returnNew(true), Document.class, "ingestion_attempts");
             if (attempt == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job đã được claim hoặc kết thúc");
-            mongo.updateFirst(Query.query(Criteria.where("_id").is(documentId).and("currentAttemptId").is(attemptId)),
-                    new Update().set("status", "PROCESSING").set("updatedAt", now), "documents");
-            mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId)), new Update().set("status", "PROCESSING").set("currentAttemptId", attemptId), "ingestion_jobs");
+            var pending = Query.query(documentFor(attempt).and("status").in("QUEUED", "RETRY_PENDING"));
+            var pendingJob = Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenant)
+                    .and("documentId").is(documentId).and("documentVersion").is(job.get("documentVersion"))
+                    .and("currentAttemptId").is(job.get("currentAttemptId")).and("status").in("QUEUED", "RETRY_PENDING"));
+            if (!Objects.equals(job.get("currentAttemptId"), document.get("currentAttemptId"))
+                    || mongo.updateFirst(pending, new Update().set("status", "PROCESSING").set("updatedAt", now),
+                            "documents").getMatchedCount() != 1
+                    || mongo.updateFirst(pendingJob, new Update().set("status", "PROCESSING")
+                            .set("currentAttemptId", attemptId), "ingestion_jobs").getMatchedCount() != 1) {
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Tài liệu hoặc job không còn chờ xử lý");
+            }
             var result = new LinkedHashMap<>(DocumentOperationsService.attemptView(attempt));
             result.put("leaseToken", lease); result.put("leaseSeconds", 60);
             result.put("storageKey", document.getString("storageKey")); // worker-only private source; never browser DTO
@@ -155,8 +165,8 @@ public class IngestionLifecycleService {
         if (recorded == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt không tồn tại");
         String digest = hash(String.join("|", type, Objects.toString(pages), Objects.toString(chunks),
                 Objects.toString(failure), Boolean.toString(artifactsCommitted), Objects.toString(generation), Objects.toString(excerpt)));
-        var current = mongo.findOne(Query.query(Criteria.where("_id").is(recorded.getString("documentId"))
-                .and("tenantId").is(recorded.getString("tenantId")).and("currentAttemptId").is(attemptId)), Document.class, "documents");
+        var current = mongo.findOne(Query.query(documentFor(recorded).and("status").is(recorded.get("status"))),
+                Document.class, "documents");
         if (current == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt cũ không được ghi đè");
         if (type.equals(recorded.getString("status")) && hash(lease).equals(recorded.getString("terminalLeaseHash")) && digest.equals(recorded.getString("terminalEventHash")))
             return Map.of("accepted", true, "attemptId", attemptId, "status", type);
@@ -174,10 +184,10 @@ public class IngestionLifecycleService {
                             && "COMPLETED".equals(type))) {
                 throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job không thuộc quyền lifecycle đã xác minh");
             }
-            var document = mongo.findOne(Query.query(Criteria.where("_id").is(attempt.getString("documentId"))
-                    .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attemptId)
-                    .and("documentVersion").is(attempt.get("documentVersion"))), Document.class, "documents");
-            if (document == null) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt không còn hiện hành");
+            var processing = Query.query(documentFor(attempt).and("status").is("PROCESSING"));
+            var document = mongo.findOne(processing, Document.class, "documents");
+            if (document == null)
+                throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Attempt không còn hiện hành");
             var update = new Update().set("heartbeatAt", now);
             if ("HEARTBEAT".equals(type)) {
                 if (stage != null) {
@@ -201,9 +211,14 @@ public class IngestionLifecycleService {
                 if ("COMPLETED".equals(type)) record.set("pageCount", pages).set("chunkCount", chunks).set("activeGeneration", generation)
                         .set("artifactExcerpt", excerpt).unset("failureCode");
                 else record.set("failureCode", DocumentOperationsService.safeFailure(failure));
-                mongo.updateFirst(Query.query(Criteria.where("_id").is(document.getString("_id")).and("currentAttemptId").is(attemptId)), record, "documents");
-                mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId).and("currentAttemptId").is(attemptId)),
-                        new Update().set("status", type).set("updatedAt", now), "ingestion_jobs");
+                var processingJob = Query.query(Criteria.where("_id").is(jobId).and("currentAttemptId").is(attemptId)
+                        .and("tenantId").is(attempt.get("tenantId")).and("documentId").is(attempt.get("documentId"))
+                        .and("documentVersion").is(attempt.get("documentVersion")).and("status").is("PROCESSING"));
+                if (mongo.updateFirst(processing, record, "documents").getMatchedCount() != 1
+                        || mongo.updateFirst(processingJob, new Update().set("status", type).set("updatedAt", now),
+                                "ingestion_jobs").getMatchedCount() != 1) {
+                    throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Tài liệu hoặc job đã thay đổi");
+                }
             }
             return Map.of("accepted", true, "attemptId", attemptId, "event", type, "status", "HEARTBEAT".equals(type) ? "PROCESSING" : type);
         });
@@ -226,7 +241,8 @@ public class IngestionLifecycleService {
                 if (expired.getModifiedCount() == 1) {
                     if (notificationsEnabled) {
                         var parent = mongo.findOne(Query.query(Criteria.where("_id").is(attempt.getString("documentId"))
-                                .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attempt.getString("_id"))), Document.class, "documents");
+                                .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attempt.getString("_id"))
+                                .and("status").is("PROCESSING")), Document.class, "documents");
                         if (parent != null) NotificationOutbox.record(mongo, parent, attempt.getString("_id"), "FAILED");
                     }
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("documentId")).and("tenantId").is(attempt.getString("tenantId"))
@@ -238,6 +254,12 @@ public class IngestionLifecycleService {
                 }
             });
         }
+    }
+
+    private static Criteria documentFor(Document attempt) {
+        return Criteria.where("_id").is(attempt.get("documentId")).and("tenantId").is(attempt.get("tenantId"))
+                .and("courseId").is(attempt.get("courseId")).and("documentVersion").is(attempt.get("documentVersion"))
+                .and("currentAttemptId").is(attempt.get("_id"));
     }
 
     private static String hash(String value) {

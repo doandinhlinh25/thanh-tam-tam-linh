@@ -327,6 +327,85 @@ class DocumentOperationsMongoTest {
         assertEquals("RETRY_RATE_LIMITED", limited.code());
         assertEquals(first, operations.reprocess(row, "actor", "rate-0").get("attemptId"));
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DELETING", "DELETED"})
+    void deletionFencesPendingClaim(String status) {
+        var row = failed();
+        var pending = operations.reprocess(row, "actor", "pending-delete");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.get("_id"))),
+                new Update().set("status", status), "documents");
+        var conflict = assertThrows(DocumentException.class, () ->
+                lifecycle.claim((String) pending.get("jobId"), (String) pending.get("attemptId")));
+        assertEquals("PROCESSING_CONFLICT", conflict.code());
+        assertEquals(status, mongo.findById(row.get("_id"), Document.class, "documents").getString("status"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DELETING", "DELETED"})
+    void deletionFencesExistingLeaseAndGenerationActivation(String status) {
+        var row = failed();
+        var pending = operations.reprocess(row, "actor", "active-delete");
+        String job = (String) pending.get("jobId");
+        String attempt = (String) pending.get("attemptId");
+        String lease = (String) lifecycle.claim(job, attempt).get("leaseToken");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.get("_id"))),
+                new Update().set("status", status), "documents");
+        assertThrows(DocumentException.class, () ->
+                lifecycle.event(job, attempt, lease, "COMPLETED", 1, 2, null, true, attempt));
+        assertThrows(DocumentException.class, () ->
+                lifecycle.event(job, attempt, lease, "HEARTBEAT", null, null, null, false, null));
+        assertThrows(DocumentException.class, () ->
+                lifecycle.event(job, attempt, lease, "FAILED", null, null, "INGESTION_FAILED", false, null));
+        var document = mongo.findById(row.get("_id"), Document.class, "documents");
+        assertEquals(status, document.getString("status"));
+        assertFalse(document.containsKey("activeGeneration"));
+        assertEquals("PROCESSING", mongo.findById(attempt, Document.class, "ingestion_attempts").getString("status"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DELETING", "DELETED"})
+    void expiredLeaseDoesNotNotifyForDeletedDocument(String status) {
+        var row = failed();
+        row.put("uploaderUserId", "b".repeat(24));
+        mongo.save(row, "documents");
+        var retry = operations.reprocess(row, "actor", "expired-delete");
+        String attempt = (String) retry.get("attemptId");
+        var notifications = new IngestionLifecycleService(mongo, transactions, operations, new IDocumentObjectStore() {
+            public void put(String key, byte[] bytes) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException(); }
+        }, true);
+        notifications.claim((String) retry.get("jobId"), attempt);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.get("_id"))),
+                new Update().set("status", status), "documents");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt)),
+                new Update().set("leaseUntil", new Date(0)), "ingestion_attempts");
+        notifications.expireLeases();
+        assertEquals("FAILED", mongo.findById(attempt, Document.class, "ingestion_attempts").getString("status"));
+        assertEquals(status, mongo.findById(row.get("_id"), Document.class, "documents").getString("status"));
+        assertNull(mongo.findById("document:" + attempt, Document.class, "notification_outbox"));
+    }
+
+    @Test void deletionDuringManifestReadCannotActivateGeneration() {
+        var row = failed();
+        var pending = operations.reprocess(row, "actor", "manifest-race");
+        String job = (String) pending.get("jobId");
+        String attempt = (String) pending.get("attemptId");
+        String lease = (String) lifecycle.claim(job, attempt).get("leaseToken");
+        var storage = org.mockito.Mockito.mock(IDocumentObjectStore.class);
+        org.mockito.Mockito.when(storage.exists(org.mockito.ArgumentMatchers.anyString())).thenAnswer(call -> {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(row.get("_id"))),
+                    new Update().set("status", "DELETING"), "documents");
+            return true;
+        });
+        var worker = new IngestionLifecycleService(mongo, transactions, operations, storage);
+        assertThrows(DocumentException.class, () ->
+                worker.event(job, attempt, lease, "COMPLETED", 1, 2, null, true, attempt));
+        var document = mongo.findById(row.get("_id"), Document.class, "documents");
+        assertEquals("DELETING", document.getString("status"));
+        assertFalse(document.containsKey("activeGeneration"));
+        assertEquals("PROCESSING", mongo.findById(job, Document.class, "ingestion_jobs").getString("status"));
+    }
+
     @Test void staleWorkerCannotOverwriteANewerAttempt() {
         var row = failed();
         var first = operations.reprocess(row, "actor", "first");

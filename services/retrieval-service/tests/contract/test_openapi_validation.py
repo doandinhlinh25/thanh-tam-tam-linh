@@ -40,6 +40,8 @@ def inline(schema, spec, common, current_document=None):
             else value
         )
         for key, value in schema.items()
+        # A lookup hint whose references do not survive inlining; oneOf still checks the value.
+        if key != "discriminator"
     }
 
 
@@ -69,7 +71,7 @@ def test_all_request_and_response_examples_match_openapi_30_schemas():
             for example in media.get("examples", {}).values():
                 OAS30Validator(schema).validate(example["value"])
                 count += 1
-    assert count == 15
+    assert count == 18
 
 
 def test_body_limit_contract_and_retriever_version_examples_match_runtime():

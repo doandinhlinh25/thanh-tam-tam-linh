@@ -1,6 +1,6 @@
 # ADR-0001: Standalone Retrieval Service
 
-- Status: Architecture **APPROVED**; Document provider contract **PROVISIONAL**; actor delegation **UNRESOLVED**; runtime integration **BLOCKED**.
+- Status: Architecture **APPROVED**; Document search contract **SETTLED 2026-12-19** (amendment below); actor delegation **UNRESOLVED**; runtime integration **BLOCKED**.
 - Date: 2026-11-24
 - Decision owners: Retrieval owner, Chat owner, Document owner (member 03), Tenant/Auth owner
 - Baseline reviewed: branch Linh, commit fa481e1abad589512f52ad58c44977eac2a8496b
@@ -59,6 +59,8 @@ Each service persists only data it owns. Retrieval is stateless in this MVP; it 
 The new Retrieval-owned Chat-facing operation is POST /internal/v1/retrieval/search, described by contracts/openapi/retrieval.v1.yaml and using snake_case. That file is the intended source of truth for this interface, subject to review.
 
 Document's provider API is a separate interface owned and specified by the Document Service. POST /internal/v1/documents/vector-search is only a proposed route for coordination; it is not declared by this ADR or OpenAPI as implemented or approved. Retrieval will adapt Chat-facing snake_case to the provider's agreed contract. The existing Document contract's /internal/v1/retrieval/search route conflicts in ownership and must be reconciled by its owner before integration. No legacy contract is changed here.
+
+**Amendment, 2026-12-19:** Tam, with authority delegated by the Document owner, settled the interface. Document owns POST /internal/v1/documents/vector-search, described in contracts/openapi/document.v1.yaml, and the conflicting /internal/v1/retrieval/search entry is removed from that file. Retrieval generates evidence IDs. The decisions are listed in docs/architecture/document-contract-v1.md. Document has no runtime for this route yet.
 
 ## Candidate and evidence policy
 

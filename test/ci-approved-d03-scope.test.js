@@ -2,6 +2,78 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 
+test("Document and Retrieval scope rejects substituted blobs, modes and adjacent paths", () => {
+  const { readFileSync, writeFileSync, mkdtempSync, rmSync } = require("node:fs");
+  const { tmpdir } = require("node:os");
+  const { join } = require("node:path");
+  const gate = ".github/scripts/check-auth-scope.sh";
+  const script = readFileSync(gate, "utf8").replaceAll("\r\n", "\n");
+  const workflow = readFileSync(".github/workflows/auth-features.yml", "utf8");
+  const files = [
+    "services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java",
+    "services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java",
+    "services/document-service/src/test/java/com/linh/document/services/queue/impl/DurableUploadExtractionIntegrationTest.java",
+    "services/retrieval-service/README.md",
+    "services/retrieval-service/app/api/routes/health.py",
+    "services/retrieval-service/app/api/routes/retrieval.py",
+    "services/retrieval-service/app/clients/document_httpx_factory.py",
+    "services/retrieval-service/app/clients/document_provider.py",
+    "services/retrieval-service/app/main.py",
+    "services/retrieval-service/evaluation/README.md",
+    "services/retrieval-service/evaluation/review/vi-queries.jsonl",
+    "services/retrieval-service/tests/evaluation/test_vi_review.py",
+    "services/retrieval-service/tests/integration/test_retrieval_app_flow.py",
+    "contracts/examples/document-vector-search.v1.json",
+    "contracts/openapi/retrieval.v1.yaml",
+    "services/retrieval-service/app/api/schemas/retrieval.py",
+    "services/retrieval-service/app/clients/document_client.py",
+    "services/retrieval-service/app/core/errors.py",
+    "services/retrieval-service/app/retrieval/service.py",
+    "services/retrieval-service/docs/document-provider-contract-provisional.md",
+    "services/retrieval-service/tests/contract/test_document_provider_contract.py",
+    "services/retrieval-service/tests/contract/test_openapi_validation.py",
+    "services/retrieval-service/tests/contract/test_retrieval_contract.py",
+    "services/retrieval-service/tests/e2e/chat_driver.py",
+    "services/retrieval-service/tests/e2e/test_chat_retrieval_document_flow.py",
+    "services/retrieval-service/tests/integration/test_reranked_search_flow.py",
+    "services/retrieval-service/tests/unit/test_document_client.py",
+    "services/retrieval-service/tests/unit/test_schemas.py",
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "auth-scope-"));
+  const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
+  const git = (...args) => {
+    const result = spawnSync("git", args, { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const copy = join(dir, "gate.sh");
+  const bash = process.platform === "win32"
+    ? join(git("--exec-path"), "..", "..", "..", "bin", "bash.exe")
+    : "bash";
+  const check = (paths) => spawnSync(bash, [copy], {
+    input: paths.join("\n") + "\n", encoding: "utf8", env
+  });
+  try {
+    writeFileSync(copy, script);
+    const hash = git("hash-object", "--path=" + gate, gate);
+    assert.ok(workflow.includes('git hash-object --no-filters ' + gate + ')" = "' + hash + '"'));
+    git("read-tree", "HEAD");
+    git("add", "--", ...files);
+    const accepted = check(files);
+    assert.equal(accepted.status, 0, accepted.stderr || accepted.stdout);
+    const file = files[0];
+    const blob = git("rev-parse", "HEAD:" + file);
+    git("update-index", "--cacheinfo", "100644", git("rev-parse", "HEAD:" + files[1]), file);
+    assert.equal(check([file]).status, 1);
+    git("update-index", "--cacheinfo", "120000", blob, file);
+    assert.equal(check([file]).status, 1);
+    assert.equal(check([file + ".other"]).status, 1);
+    assert.equal(check(["services/retrieval-service/app/other.py"]).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("scope checker accepts auth and rejects unrelated files", { skip: process.platform === "win32" }, () => {
   const check = (input) => spawnSync("bash", [".github/scripts/check-auth-scope.sh"], { input, encoding: "utf8" });
   assert.equal(check("services/auth-service/index.ts\n").status, 0);
