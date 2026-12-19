@@ -1,8 +1,11 @@
 """Safe public error mapping for Tenant authorization dependency failures."""
 
+import math
+from datetime import UTC, datetime
+
 from pydantic import ValidationError
 
-from app.core.exceptions import AppBaseException
+from app.core.exceptions import AppBaseException, QuotaExceededException
 from app.integrations.tenant_authorization.schemas import (
     AuthorizationReason,
     FailureEnvelope,
@@ -120,3 +123,74 @@ def map_upstream_failure(status_code: int, body: object) -> ChatAuthorizationErr
     if status_code >= 500:
         return dependency_unavailable()
     return invalid_dependency_response()
+
+
+TENANT_QUOTA_EXCEEDED = "QUOTA_TENANT_DAILY_CHAT_EXCEEDED"
+USER_QUOTA_EXCEEDED = "QUOTA_USER_DAILY_CHAT_EXCEEDED"
+QUOTA_IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
+# Tenant quota v1 states that are an outage or rollout gap, never a user error.
+QUOTA_UNAVAILABLE_REASONS = frozenset(
+    {"QUOTA_MIGRATION_REQUIRED", "QUOTA_HISTORY_INCOMPLETE", "QUOTA_POLICY_INVALID"}
+)
+
+
+def _quota_reason(body: object) -> str | None:
+    """Return the Tenant reasonCode of an error envelope, or ``None``."""
+    if not isinstance(body, dict) or body.get("code") != "error":
+        return None
+    reason = body.get("reasonCode")
+    return reason if isinstance(reason, str) else None
+
+
+def _retry_after_seconds(header: str | None, body: dict) -> int | None:
+    """Seconds until the quota window resets, from Retry-After or ``resetAt``."""
+    if header is not None:
+        try:
+            seconds = int(header.strip())
+        except (ValueError, AttributeError):
+            seconds = -1
+        if seconds >= 1:
+            return seconds
+    reset_at = body.get("resetAt")
+    if isinstance(reset_at, str):
+        try:
+            reset = datetime.fromisoformat(reset_at)
+        except ValueError:
+            return None
+        if reset.tzinfo is not None:
+            remaining = (reset - datetime.now(UTC)).total_seconds()
+            return max(1, math.ceil(remaining))
+    return None
+
+
+def map_quota_failure(
+    status_code: int, body: object, retry_after: str | None
+) -> AppBaseException | None:
+    """Map a Tenant quota consume v1 failure, or return ``None`` if not quota-specific.
+
+    :param status_code: HTTP status returned by Tenant.
+    :param body: Parsed JSON response body, or ``None`` when parsing failed.
+    :param retry_after: Raw ``Retry-After`` response header, if any.
+    :returns: A safe Chat exception for 429/409/503 quota reasons; ``None`` lets
+        the shared authorization mapping handle every other failure.
+    """
+    reason = _quota_reason(body)
+    if status_code == 429 and reason in {TENANT_QUOTA_EXCEEDED, USER_QUOTA_EXCEEDED}:
+        if reason == USER_QUOTA_EXCEEDED:
+            exc = QuotaExceededException("Bạn đã dùng hết lượt chat hôm nay.")
+            exc.error_code = "CHAT_USER_QUOTA_EXCEEDED"
+        else:
+            exc = QuotaExceededException("Tenant chat quota exceeded.")
+        exc.retry_after_seconds = _retry_after_seconds(retry_after, body)
+        return exc
+    if status_code == 409 and reason == QUOTA_IDEMPOTENCY_CONFLICT:
+        # Chat generates operation UUIDs server-side and only reuses one for the
+        # same user and course, so a conflict is an inconsistency: fail closed.
+        return ChatAuthorizationError(
+            409,
+            "CHAT_QUOTA_REQUEST_CONFLICT",
+            "Yêu cầu chat trùng mã với một yêu cầu khác.",
+        )
+    if status_code == 503 and reason in QUOTA_UNAVAILABLE_REASONS:
+        return dependency_unavailable()
+    return None
