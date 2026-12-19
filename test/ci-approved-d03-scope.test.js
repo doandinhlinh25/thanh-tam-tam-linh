@@ -23,6 +23,21 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
     "services/retrieval-service/evaluation/review/vi-queries.jsonl",
     "services/retrieval-service/tests/evaluation/test_vi_review.py",
     "services/retrieval-service/tests/integration/test_retrieval_app_flow.py",
+    "contracts/examples/document-vector-search.v1.json",
+    "contracts/openapi/retrieval.v1.yaml",
+    "services/retrieval-service/app/api/schemas/retrieval.py",
+    "services/retrieval-service/app/clients/document_client.py",
+    "services/retrieval-service/app/core/errors.py",
+    "services/retrieval-service/app/retrieval/service.py",
+    "services/retrieval-service/docs/document-provider-contract-provisional.md",
+    "services/retrieval-service/tests/contract/test_document_provider_contract.py",
+    "services/retrieval-service/tests/contract/test_openapi_validation.py",
+    "services/retrieval-service/tests/contract/test_retrieval_contract.py",
+    "services/retrieval-service/tests/e2e/chat_driver.py",
+    "services/retrieval-service/tests/e2e/test_chat_retrieval_document_flow.py",
+    "services/retrieval-service/tests/integration/test_reranked_search_flow.py",
+    "services/retrieval-service/tests/unit/test_document_client.py",
+    "services/retrieval-service/tests/unit/test_schemas.py",
   ];
   const dir = mkdtempSync(join(tmpdir(), "auth-scope-"));
   const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };

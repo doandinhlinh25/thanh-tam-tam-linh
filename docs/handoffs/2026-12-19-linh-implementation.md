@@ -112,3 +112,18 @@ Các commit được chuyển sang nhánh này trên main 6e077cb. SHA ở các 
 | f446ccd, be61b33, af5938d, cd4ef79 | HTTP client và readiness của Retrieval, truy vấn nháp tiếng Việt, từ chối cookie từ Document |
 
 Kết quả trên nhánh này: Document 311 ca, 300 PASS, 11 SKIP (2 MongoReplicaFailoverTest, 9 RedisAclPersistenceTest cần binary riêng). Retrieval 963 PASS, Ruff check và format PASS. Node build, typecheck PASS, test/*.test.js 55 PASS, 6 SKIP trên Windows. Upstream Document trong test Retrieval vẫn là giả lập.
+
+### Chốt hợp đồng tìm kiếm L01, reranker và test ba dịch vụ
+
+Tam chốt L01 ngày 19/12/2026 theo quyền Linh giao. [Bảng quyết định](../architecture/document-contract-v1.md), [hợp đồng](../../contracts/openapi/document.v1.yaml) và [ví dụ](../../contracts/examples/document-vector-search.v1.json). Việc này giải quyết phần hợp đồng của mục 3 trong Phần còn thiếu. Document vẫn chưa có API vector search chạy thật, nên Retrieval mặc định vẫn trả 503.
+
+| Commit | Nội dung |
+| --- | --- |
+| 5fac76f | Nối reranker B vào luồng tìm kiếm, mặc định tắt. Tắt thì B bị từ chối 422, A giữ nguyên thứ tự và dạng phản hồi |
+| ace8d30 | Document báo 409 INDEX_VERSION_MISMATCH thì Retrieval trả 503 cùng mã, không còn là 502 |
+| 9561f0e | Thống nhất đường dẫn, trường và mã lỗi; Retrieval tạo evidenceId |
+| e110cf7 | Test Chat, Retrieval, Document qua HTTP nội bộ. Auth, Tenant, Document và LLM là giả lập |
+
+Kết quả: Retrieval 1006 PASS, Ruff check và format PASS. Bỏ phần xử lý 409 thì ca stale-index trong test ba dịch vụ FAIL đúng như mong đợi.
+
+Giới hạn: chưa chạy mô hình reranker thật trong luồng tìm kiếm. Chat vẫn chỉ gửi biến thể A, muốn dùng B phải sửa Chat. Chưa có API để Chat kiểm tra nguồn còn hiệu lực. Chưa có review độc lập.
