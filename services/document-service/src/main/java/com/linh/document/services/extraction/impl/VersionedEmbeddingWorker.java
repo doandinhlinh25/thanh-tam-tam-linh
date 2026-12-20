@@ -11,6 +11,10 @@ public record VersionedEmbeddingWorker(CommittedChunkReader reader, VersionedVec
 
     /** Returns the staged chunk count only. Publication belongs to the lifecycle coordinator. */
     public int stage(ChunkSource source, String operation) throws InterruptedException {
+        return stage(source, operation, () -> { });
+    }
+
+    int stage(ChunkSource source, String operation, Runnable renew) throws InterruptedException {
         var chunks = reader.read(source, operation);
         for (int start = 0; start < chunks.size(); start += profile.batchSize()) {
             var batch = chunks.subList(start, Math.min(chunks.size(), start + profile.batchSize()));
@@ -18,7 +22,9 @@ public record VersionedEmbeddingWorker(CommittedChunkReader reader, VersionedVec
             for (int attempt = 0; ; attempt++) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
                 try {
+                    renew.run();
                     var vectors = provider.embed(profile, texts);
+                    renew.run();
                     store.stage(source, operation, profile, batch, vectors);
                     break;
                 } catch (EmbeddingProvider.Unavailable failed) {

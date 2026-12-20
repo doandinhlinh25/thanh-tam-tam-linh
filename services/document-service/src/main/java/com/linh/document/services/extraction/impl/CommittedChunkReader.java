@@ -42,8 +42,11 @@ public final class CommittedChunkReader {
         if (source == null || operationId == null || operationId.isBlank()) {
             throw new IllegalArgumentException("Extraction identity required");
         }
-        List<ExtractedPage> pages = ConsistentSnapshot.read(mongo,
-                (db, session) -> load(db, session, source, operationId));
+        return ConsistentSnapshot.read(mongo, (db, session) -> read(db, session, source, operationId));
+    }
+
+    List<DocumentChunk> read(MongoDatabase db, ClientSession session, ChunkSource source, String operationId) {
+        var pages = load(db, session, source, operationId);
         List<DocumentChunk> chunks = chunker.chunk(source, pages);
         if (chunks.isEmpty()) throw new IllegalStateException("No indexable text");
         return List.copyOf(chunks);
