@@ -210,3 +210,16 @@ it.each(["read", "logout"])("does not invent a cooldown for %s429 without a vali
     }
   } finally { session.dispose(); }
 });
+
+it("scopes private CSRF writes to the currently authenticated account", async () => {
+  const { api, session } = setup();
+  try {
+    await flush();
+    await expect(session.withCsrf(account.id, async () => "denied")).rejects.toMatchObject({ kind: "api", status: 401, errorCode: "SESSION_INVALID" });
+    api.getMe.mockResolvedValue(account);
+    await session.refresh();
+    const seen = await session.withCsrf(account.id, async csrf => csrf);
+    expect(seen).toBe("csrf");
+    await expect(session.withCsrf("other-user", async () => "denied")).rejects.toMatchObject({ kind: "api", status: 401, errorCode: "SESSION_INVALID" });
+  } finally { session.dispose(); }
+});
