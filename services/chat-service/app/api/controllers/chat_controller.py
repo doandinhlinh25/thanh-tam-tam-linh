@@ -2,7 +2,7 @@
 
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -11,9 +11,11 @@ from app.ai.pipeline import AIPipeline
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenException
 from app.dependencies import (
+    _session_cookie,
     get_course_chat_context,
     get_delegation_issue_context,
     get_mutating_verified_tenant_context,
+    get_tenant_authorization_client,
     get_uow,
 )
 from app.domain.value_objects.tenant_context import TenantContext
@@ -77,6 +79,27 @@ def _extract_citation_schema(
     )
 
 
+def _tenant_quota_consumer(
+    request: Request,
+) -> Callable[[TenantContext, str], Awaitable[Any]]:
+    """Build a consumer that charges Tenant's quota v1 for one chat operation.
+
+    The client and session cookie are resolved when quota is consumed, after the
+    course context is verified, so a missing Tenant client fails closed (503).
+    """
+
+    async def consume(context: TenantContext, operation_id: str) -> Any:
+        client = get_tenant_authorization_client(request)
+        return await client.consume_chat_quota(
+            tenant_id=context.tenant_id,
+            course_id=context.course_id or "",
+            request_id=operation_id,
+            session_cookie=_session_cookie(request),
+        )
+
+    return consume
+
+
 async def get_chat_service(
     request: Request,
     delegation_context: DelegationIssueContext = Depends(get_delegation_issue_context),  # noqa: B008
@@ -107,6 +130,11 @@ async def get_chat_service(
         usage_repo=getattr(uow, "usage", None),
         tenant_daily_request_limit=getattr(
             settings, "CHAT_TENANT_DAILY_REQUEST_LIMIT", 0
+        ),
+        quota_consumer=(
+            _tenant_quota_consumer(request)
+            if getattr(app_settings, "CHAT_QUOTA_SOURCE", "local") == "tenant"
+            else None
         ),
     )
     try:

@@ -5,7 +5,7 @@ import hmac
 import json
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
@@ -118,8 +118,11 @@ class ChatService:
         usage_repo: Any | None = None,
         tenant_daily_request_limit: int = 0,
         billing_tier: str | None = None,
+        quota_consumer: Callable[[TenantContext, str], Awaitable[Any]] | None = None,
     ):
         self.usage_repo = usage_repo
+        # When set, Tenant owns the daily quota and the local counter is unused.
+        self.quota_consumer = quota_consumer
         if billing_tier is None:
             billing_tier = get_settings().LLM_BILLING_TIER
         self.billing_tier = "free" if billing_tier == "free" else "paid"
@@ -350,7 +353,7 @@ class ChatService:
                     )
 
             # 2. Persist incoming user question
-            await self._enforce_tenant_quota(context)
+            await self._enforce_tenant_quota(context, operation_id)
             user_msg_id = f"msg-{uuid.uuid4().hex[:12]}"
             # MongoDB stores BSON Date at millisecond precision. Capture the
             # persisted precision before the pipeline so fast responses and
@@ -633,8 +636,17 @@ class ChatService:
                     )
             raise
 
-    async def _enforce_tenant_quota(self, context: TenantContext) -> None:
-        """Reject before retrieval/LLM when the tenant's daily quota is spent."""
+    async def _enforce_tenant_quota(
+        self, context: TenantContext, operation_id: str
+    ) -> None:
+        """Reject before retrieval/LLM when the daily chat quota is spent.
+
+        With a Tenant quota consumer the durable operation UUID is consumed once;
+        a resumed operation reuses it, so Tenant replays instead of charging again.
+        """
+        if self.quota_consumer is not None:
+            await self.quota_consumer(context, operation_id)
+            return
         if self.usage_repo is None or self.tenant_daily_request_limit <= 0:
             return
         used = await self.usage_repo.count_since(context.tenant_id, utc_day_start())

@@ -674,9 +674,13 @@ components:
             $ref: './common.yaml#/components/schemas/ApiFailureResponse'
     TooManyRequests:
       description: |
-        Tenant or user quota was exceeded. A tenant whose daily chat quota is
-        spent receives errorCode CHAT_QUOTA_EXCEEDED before retrieval or the
-        LLM is called; Retry-After carries the seconds until the next UTC day.
+        Tenant or user quota was exceeded before retrieval or the LLM is called.
+        With CHAT_QUOTA_SOURCE=local a tenant whose daily chat quota is spent
+        receives errorCode CHAT_QUOTA_EXCEEDED and Retry-After carries the seconds
+        until the next UTC day. With CHAT_QUOTA_SOURCE=tenant Chat consumes
+        Tenant quota v1 (tenant-chat-quota.v1.yaml): the tenant cap returns
+        CHAT_QUOTA_EXCEEDED, the per-user cap returns CHAT_USER_QUOTA_EXCEEDED, and
+        Retry-After counts down to the next Asia/Ho_Chi_Minh midnight.
       headers:
         Retry-After:
           description: Optional number of seconds before retrying.
