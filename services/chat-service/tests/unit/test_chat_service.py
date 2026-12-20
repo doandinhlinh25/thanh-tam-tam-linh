@@ -22,7 +22,6 @@ from app.services.chat_service import ChatService
 from app.services.errors import (
     FinalAuthorityDeniedError,
     FinalAuthorityUnavailableError,
-    ProviderInvalidResponseError,
 )
 
 
@@ -150,6 +149,14 @@ def test_answer_validator_hallucination_disjoint_context():
 # --- AIPipeline Unit Tests ---
 
 
+def _assert_citation_invalid(result):
+    assert result.result_state == "insufficient_evidence"
+    assert result.citations == []
+    assert result.metadata["reason"] == "citation_invalid"
+    assert result.metadata["llm_called"] is True
+    assert result.metadata["llm_attempts"] == 2
+
+
 @pytest.mark.asyncio
 async def test_ai_pipeline_does_not_threshold_unscaled_retrieval_scores():
     mock_retrieval_client = AsyncMock()
@@ -174,11 +181,13 @@ async def test_ai_pipeline_does_not_threshold_unscaled_retrieval_scores():
     tenant_context = TenantContext(
         tenant_id="tenant-1", user_id="user-1", course_id="course-1"
     )
-    with pytest.raises(ProviderInvalidResponseError):
-        await pipeline.run(
-            user_query="How to submit homework?", tenant_context=tenant_context
-        )
-    mock_llm_provider.generate.assert_called_once()
+    result = await pipeline.run(
+        user_query="How to submit homework?", tenant_context=tenant_context
+    )
+    # No score threshold: the LLM is called, its uncited answer is retried once
+    # and then refused as citation_invalid (D08 phase 1).
+    _assert_citation_invalid(result)
+    assert mock_llm_provider.generate.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -510,18 +519,18 @@ async def test_ai_pipeline_grounding_uses_only_cited_evidence():
     )
     pipeline = AIPipeline(retrieval_client=retrieval, llm_provider=provider)
 
-    with pytest.raises(ProviderInvalidResponseError):
-        await pipeline.run(
-            user_query="When is the deadline?",
-            tenant_context=TenantContext(tenant_id="t1", user_id="u1", course_id="c1"),
-        )
+    result = await pipeline.run(
+        user_query="When is the deadline?",
+        tenant_context=TenantContext(tenant_id="t1", user_id="u1", course_id="c1"),
+    )
 
-    provider.generate.assert_called_once()
+    _assert_citation_invalid(result)
+    assert provider.generate.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_ai_pipeline_invalid_citation_is_typed_failure():
-    """An out-of-bounds model citation is a typed failure, never an empty success."""
+async def test_ai_pipeline_invalid_citation_is_refused_after_one_retry():
+    """An out-of-bounds citation is retried once, then refused; never shown."""
     mock_retrieval_client = AsyncMock()
     ev1 = Evidence(
         evidence_id="ev-1",
@@ -545,8 +554,11 @@ async def test_ai_pipeline_invalid_citation_is_typed_failure():
     )
 
     tenant_context = TenantContext(tenant_id="t1", user_id="u1", course_id="c1")
-    with pytest.raises(ProviderInvalidResponseError):
-        await pipeline.run(user_query="Câu hỏi", tenant_context=tenant_context)
+    result = await pipeline.run(user_query="Câu hỏi", tenant_context=tenant_context)
+
+    _assert_citation_invalid(result)
+    assert "[99]" not in result.answer
+    assert mock_llm_provider.generate.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -635,8 +647,10 @@ async def test_ai_pipeline_with_range_and_rejects_roman_citations():
         content="Quy chế thi được ban hành chính thức [i].",
         model="gpt-4o",
     )
-    with pytest.raises(ProviderInvalidResponseError):
-        await pipeline.run(user_query="Quy chế thi?", tenant_context=tenant_context)
+    result = await pipeline.run(
+        user_query="Quy chế thi?", tenant_context=tenant_context
+    )
+    _assert_citation_invalid(result)
 
 
 def test_answer_validator_expanded_refusal_indicators():

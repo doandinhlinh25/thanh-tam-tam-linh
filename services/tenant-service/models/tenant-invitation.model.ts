@@ -4,6 +4,7 @@ import { TenantRole } from "./tenant-membership.model";
 export type InvitationStatus = "pending" | "accepted" | "rejected" | "expired" | "revoked";
 
 export interface ITenantInvitation extends Document {
+  recipientUserId?: mongoose.Types.ObjectId;
   tenantId: mongoose.Types.ObjectId;
   email: string;
   role: TenantRole;
@@ -19,6 +20,7 @@ export interface ITenantInvitation extends Document {
 
 const tenantInvitationSchema = new Schema<ITenantInvitation>(
   {
+    recipientUserId: { type: Schema.Types.ObjectId, default: null },
     tenantId: {
       type: Schema.Types.ObjectId,
       ref: "Tenant",

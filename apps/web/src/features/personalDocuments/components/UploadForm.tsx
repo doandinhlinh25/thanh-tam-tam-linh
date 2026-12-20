@@ -1,0 +1,104 @@
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { ApiError } from "../../../shared/api/apiError";
+import { Button } from "../../../shared/ui/Primitives";
+import { useAuthSession } from "../../auth/model/AuthSessionProvider";
+import { RetryAction } from "../../auth/components/RetryAction";
+import { WorkspaceError } from "../../workspace/api/workspaceRequest";
+import { formatBytes } from "../../workspace/model/readQueries";
+import type { PersonalApi } from "../api/personalApi";
+import type { PersonalDocument } from "../api/personalDocument";
+import { fileProblem } from "../model/files";
+import { problem, type Draft, type LibraryMemory } from "../model/library";
+import { CourseLabel } from "./CourseLabel";
+
+interface Props {
+  api: PersonalApi;
+  memory: LibraryMemory;
+  update: (draft: Draft) => void;
+  onAccepted: (doc: PersonalDocument) => void;
+}
+const unknownOutcome = "Chưa xác nhận được kết quả. Kiểm tra danh sách hoặc thử lại cùng lượt tải.";
+
+function failedDraft(attempt: Draft, error: unknown): Draft {
+  const { file, label } = attempt;
+  const retryAt = error instanceof WorkspaceError ? error.retryAt : undefined;
+  if (error instanceof ApiError) {
+    if (["IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_KEY_RETIRED", "UPLOAD_CONFLICT"].includes(error.errorCode ?? "")) {
+      return { message: "Lượt tải cũ đã đóng hoặc bị xung đột. Hãy kiểm tra danh sách trước khi chọn lại tệp." };
+    }
+    if (label && (error.status === 404 || error.errorCode === "ACCESS_DENIED")) {
+      return { file, label, message: "Nhãn môn không còn khả dụng. Hãy đổi hoặc bỏ nhãn rồi gửi lại." };
+    }
+    if ([400, 413, 415].includes(error.status ?? 0)) return { label, message: problem(error) };
+    if (error.errorCode === "CSRF_INVALID") return { ...attempt, message: "Phiên đã được kiểm tra lại. Hãy xác nhận trước khi gửi tiếp." };
+    if (error.status === 429 || error.errorCode === "UPLOAD_IN_PROGRESS" || error.errorCode === "DOCUMENT_STORAGE_UNAVAILABLE") {
+      return { ...attempt, message: problem(error), retryAt };
+    }
+  }
+  return { ...attempt, message: unknownOutcome };
+}
+
+export function UploadForm({ api, memory, update, onAccepted }: Props) {
+  const { session } = useAuthSession();
+  const { draft, userId } = memory;
+  const { file, label, message, key } = draft;
+  const [pending, setPending] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const chosen = useRef<HTMLDivElement>(null);
+  const request = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => { if (file) chosen.current?.focus(); }, [file]);
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (request.current || (draft.retryAt ?? 0) > Date.now()) return;
+    if (!file) {
+      update({ label, message: fileProblem([]) }); input.current?.focus(); return;
+    }
+    const attempt = { file, label, key: key ?? crypto.randomUUID() };
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    // If Auth revalidates while a write is in flight, its outcome stays unknown until explicit retry.
+    update({ ...attempt, message: unknownOutcome });
+    try {
+      const doc = await session.withCsrf(userId, csrf => api.upload({ file, courseId: label?.id, key: attempt.key }, csrf, controller.signal));
+      if (!controller.signal.aborted) onAccepted(doc);
+    } catch (error) {
+      if (!controller.signal.aborted) update(failedDraft(attempt, error));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+  return <form className="panel personal-upload" aria-label="Tải tài liệu cá nhân" onSubmit={submit}>
+    <fieldset disabled={pending}>
+      <legend>Tải tệp lên</legend>
+      <p id="personal-limit">Một tệp PDF hoặc DOCX, tối đa 20 MiB. Dịch vụ có thể giới hạn thấp hơn.</p>
+      <div className="personal-actions">
+        {file ? <div className="personal-chosen" tabIndex={-1} ref={chosen}><strong>{file.name}</strong> · {formatBytes(file.size)}</div> :
+          <label className="personal-picker">
+            Chọn tệp PDF hoặc DOCX
+            <input type="file" id="personal-file" ref={input} accept=".pdf,.docx"
+              aria-required="true" aria-invalid={!!message} aria-describedby="personal-limit" aria-errormessage={message ? "personal-problem" : undefined}
+              onChange={event => {
+                const files = event.target.files ?? [];
+                const issue = fileProblem(files);
+                update({ label, file: issue ? undefined : files[0], message: issue });
+                event.target.value = "";
+              }} />
+          </label>}
+        {key ? <span>{label?.name ?? "Không gắn nhãn"}</span> :
+          <CourseLabel scope={memory} value={label} onChange={next => update({ file, label: next })} />}
+        {file && <Button type="button" variant="ghost" onClick={() => {
+          update({ label }); requestAnimationFrame(() => input.current?.focus());
+        }}>{key ? "Bỏ lượt tải này" : "Bỏ chọn tệp"}</Button>}
+        {key && !pending ? <RetryAction retryAt={draft.retryAt} onRetry={() => submit()}>Thử lại cùng lượt tải</RetryAction>
+          : <Button type="submit" variant="primary" icon="upload">{pending ? "Đang gửi…" : "Tải lên"}</Button>}
+      </div>
+    </fieldset>
+    <small>Nếu rời trang khi chưa rõ kết quả, hãy kiểm tra danh sách trước khi gửi lại để tránh tạo bản trùng.</small>
+    {pending ? <p role="status">Đang gửi tệp. Rời trang sẽ không hủy thao tác trên máy chủ.</p>
+      : message && <p role="alert" id="personal-problem">{message}</p>}
+  </form>;
+}

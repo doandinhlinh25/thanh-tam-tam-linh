@@ -18,7 +18,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Real replica-set state/race tests; fake storage boundary is explicit, not an ingestion E2E. */
 class DocumentOperationsMongoTest {
     static SimpleMongoClientDatabaseFactory factory;
+    static SimpleMongoClientDatabaseFactory schemaFactory;
     static MongoTemplate mongo;
+    static MongoTemplate schemaMongo;
     static TransactionTemplate transactions;
     String tenant;
     DocumentOperationsService operations;
@@ -30,6 +32,15 @@ class DocumentOperationsMongoTest {
         assertTrue(Set.of("127.0.0.1", "localhost").contains(parsed.getHost()));
         assertEquals("/document_sandbox", parsed.getPath());
         factory = new SimpleMongoClientDatabaseFactory(uri); mongo = new MongoTemplate(factory);
+        String schemaUri = System.getenv("DOCUMENT_TEST_MONGODB_FIXTURE_URI");
+        if (schemaUri != null) {
+            var schemaAddress = URI.create(schemaUri);
+            assertEquals(parsed.getHost(), schemaAddress.getHost());
+            assertEquals(parsed.getPort(), schemaAddress.getPort());
+            assertEquals(parsed.getPath(), schemaAddress.getPath());
+            schemaFactory = new SimpleMongoClientDatabaseFactory(schemaUri);
+            schemaMongo = new MongoTemplate(schemaFactory);
+        } else schemaMongo = mongo;
         transactions = new TransactionTemplate(new MongoTransactionManager(factory));
         mongo.indexOps("ingestion_attempts").ensureIndex(new Index().on("tenantId", Sort.Direction.ASC)
                 .on("documentId", Sort.Direction.ASC).on("requestedBy", Sort.Direction.ASC).on("idempotencyKey", Sort.Direction.ASC)
@@ -45,10 +56,13 @@ class DocumentOperationsMongoTest {
         operations = new DocumentOperationsService(mongo, transactions, store, true, true, true);
         lifecycle = new IngestionLifecycleService(mongo, transactions, operations, store);
     }
-    @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
+    @AfterAll static void close() throws Exception {
+        if (schemaFactory != null) schemaFactory.destroy();
+        if (factory != null) factory.destroy();
+    }
     @AfterEach void cleanup() {
-        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit"))
-            mongo.remove(Query.query(Criteria.where("tenantId").is(tenant)), collection);
+        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit", "notification_outbox"))
+            mongo.remove(Query.query(Criteria.where("notification_outbox".equals(collection) ? "event.tenantId" : "tenantId").is(tenant)), collection);
     }
     Document failed() {
         var row = new Document("_id", UUID.randomUUID().toString()).append("tenantId", tenant).append("courseId", "course")
@@ -64,6 +78,52 @@ class DocumentOperationsMongoTest {
                         .append("recordId", "synthetic-test-" + jobId).append("verifiedBy", "test-fixture")
                         .append("verifiedAt", verifiedAt)), "ingestion_jobs");
         return row;
+    }
+    @Test void notificationTerminalIsAtomicAndReplayDoesNotDuplicate() {
+        var row = failed();
+        row.put("uploaderUserId", "a".repeat(24));
+        mongo.save(row, "documents");
+        var retry = operations.reprocess(row, "actor", "notification");
+        String job = (String) retry.get("jobId"), attempt = (String) retry.get("attemptId");
+        var notifications = new IngestionLifecycleService(mongo, transactions, operations, new IDocumentObjectStore() {
+            public void put(String key, byte[] bytes) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException("notification lifecycle must not read object bytes"); }
+        }, true);
+        String lease = (String) notifications.claim(job, attempt).get("leaseToken");
+        notifications.event(job, attempt, lease, "COMPLETED", 1, 2, null, true, attempt);
+        notifications.event(job, attempt, lease, "COMPLETED", 1, 2, null, true, attempt);
+        var queued = mongo.findById("document:" + attempt, Document.class, "notification_outbox");
+        assertNotNull(queued);
+        assertEquals("document.completed", queued.get("event", Document.class).getString("kind"));
+        assertEquals("a".repeat(24), queued.get("event", Document.class).getString("recipientUserId"));
+        assertFalse(queued.toJson().contains("leaseHash")); assertFalse(queued.toJson().contains("storageKey"));
+        assertEquals(1, mongo.count(Query.query(Criteria.where("event.tenantId").is(tenant)), "notification_outbox"));
+        var feed = new com.linh.document.controller.NotificationOutboxController(mongo, "fixture-notification-source-credential-32", true);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertThrows(com.linh.document.exception.DocumentException.class, () -> feed.pending("Bearer wrong", mapper.createObjectNode()));
+        var response = (Map<?, ?>) feed.pending("Bearer fixture-notification-source-credential-32", mapper.createObjectNode()).getBody();
+        assertTrue(((List<?>) ((Map<?, ?>) response.get("data")).get("items")).stream().anyMatch(item -> ((Document) item).getString("id").equals("document:" + attempt)));
+        var ack = mapper.createObjectNode().put("id", "document:" + attempt);
+        feed.ack("Bearer fixture-notification-source-credential-32", ack);
+        feed.ack("Bearer fixture-notification-source-credential-32", ack);
+        assertTrue(mongo.findById("document:" + attempt, Document.class, "notification_outbox").getBoolean("sent"));
+    }
+    @Test void notificationInsertFailureRollsBackTerminalAndLeaseExpiryEmitsFailure() {
+        var row = failed(); row.put("uploaderUserId", "a".repeat(24)); mongo.save(row, "documents");
+        var retry = operations.reprocess(row, "actor", "notification-rollback");
+        String job = (String) retry.get("jobId"), attempt = (String) retry.get("attemptId");
+        var notifications = new IngestionLifecycleService(mongo, transactions, operations, new IDocumentObjectStore() {
+            public void put(String key, byte[] bytes) {} public void remove(String key) {} public boolean exists(String key) { return true; }
+            public byte[] get(String key, long expectedBytes, long maxBytes) { throw new UnsupportedOperationException("notification lifecycle must not read object bytes"); }
+        }, true);
+        String lease = (String) notifications.claim(job, attempt).get("leaseToken");
+        mongo.insert(new Document("_id", "document:" + attempt), "notification_outbox");
+        assertThrows(RuntimeException.class, () -> notifications.event(job, attempt, lease, "FAILED", null, null, "INGESTION_FAILED", false, null));
+        assertEquals("PROCESSING", mongo.findById(attempt, Document.class, "ingestion_attempts").getString("status"));
+        mongo.remove(Query.query(Criteria.where("_id").is("document:" + attempt)), "notification_outbox");
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt)), new Update().set("leaseUntil", new Date(0)), "ingestion_attempts");
+        notifications.expireLeases();
+        assertEquals("document.failed", mongo.findById("document:" + attempt, Document.class, "notification_outbox").get("event", Document.class).getString("kind"));
     }
     @Test void retryReusesCanonicalJobCreatedByUpload() {
         var repository = new com.linh.document.repository.DocumentsRepository(mongo, transactions);
@@ -305,7 +365,7 @@ class DocumentOperationsMongoTest {
     @Test void auditFailureRollsBackDocumentAttemptAndOutbox() {
         var row = failed();
         if (!mongo.collectionExists("document_operation_audit")) mongo.createCollection("document_operation_audit");
-        mongo.executeCommand(new Document("collMod", "document_operation_audit")
+        schemaMongo.executeCommand(new Document("collMod", "document_operation_audit")
                 .append("validator", new Document("$jsonSchema", new Document("required", List.of("never_present_in_ops_audit")))).append("validationLevel", "strict"));
         try {
             assertThrows(DocumentException.class, () -> operations.reprocess(row, "actor", "rollback"));
@@ -313,7 +373,7 @@ class DocumentOperationsMongoTest {
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_attempts"));
             assertEquals(0, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_outbox"));
         } finally {
-            mongo.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
+            schemaMongo.executeCommand(new Document("collMod", "document_operation_audit").append("validator", new Document()));
         }
     }
     @Test void committedFlagAloneCannotReplaceARealManifest() {

@@ -11,6 +11,19 @@ function setup() {
   session.start(); return { api, clear, session };
 }
 describe("server session lifecycle", () => {
+  it("restricts writes to the verified account and keeps CSRF out of snapshots", async () => {
+    const { session, api } = setup(); await flush();
+    const write = vi.fn(async (_csrf: string) => "saved");
+    await expect(session.withCsrf(account.id, write)).rejects.toMatchObject({ status: 401 });
+    api.getMe.mockResolvedValue(account); await session.refresh();
+    await expect(session.withCsrf("other", write)).rejects.toMatchObject({ status: 401 });
+    expect(session.getSnapshot()).not.toHaveProperty("csrf");
+    await expect(session.withCsrf(account.id, write)).resolves.toBe("saved");
+    expect(write).toHaveBeenCalledWith("csrf");
+    session.dispose();
+    await expect(session.withCsrf(account.id, write)).rejects.toMatchObject({ status: 401 });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
   it("does not bootstrap disabled auth", () => {
     const api = setup().api; api.getMe.mockClear();
     const disabled = new AuthSession(api,false); disabled.start();
@@ -195,5 +208,18 @@ it.each(["read", "logout"])("does not invent a cooldown for %s429 without a vali
       expect(session.getSnapshot().retryAt).toBeUndefined();
       await session.logout(); expect(api.logout).toHaveBeenCalledTimes(2);
     }
+  } finally { session.dispose(); }
+});
+
+it("scopes private CSRF writes to the currently authenticated account", async () => {
+  const { api, session } = setup();
+  try {
+    await flush();
+    await expect(session.withCsrf(account.id, async () => "denied")).rejects.toMatchObject({ kind: "api", status: 401, errorCode: "SESSION_INVALID" });
+    api.getMe.mockResolvedValue(account);
+    await session.refresh();
+    const seen = await session.withCsrf(account.id, async csrf => csrf);
+    expect(seen).toBe("csrf");
+    await expect(session.withCsrf("other-user", async () => "denied")).rejects.toMatchObject({ kind: "api", status: 401, errorCode: "SESSION_INVALID" });
   } finally { session.dispose(); }
 });

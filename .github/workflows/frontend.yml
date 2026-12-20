@@ -1,0 +1,52 @@
+name: Frontend CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: frontend-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested candidate identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_MERGE_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/verify-ci-candidate.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --prefix apps/web
+      - run: npm run typecheck --prefix apps/web
+      - run: npm run build --prefix apps/web
+      - run: npm run test --prefix apps/web -- --run
+      - run: npx --prefix apps/web playwright install --with-deps chromium
+      - run: npm run test:e2e --prefix apps/web
+        env:
+          CI: true
+      - name: Record merge candidate identity
+        if: always()
+        run: |
+          echo "PR HEAD: ${{ github.event.pull_request.head.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Base SHA: ${{ github.event.pull_request.base.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tested SHA: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Test merge SHA: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run: ${{ github.run_id }} attempt ${{ github.run_attempt }}" >> "$GITHUB_STEP_SUMMARY"
