@@ -15,7 +15,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
         services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=f2abec74fcdba4bb68e34563e349fede9d5b7e11 ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
-        services/chat-service/app/ai/pipeline.py) p04_blob=8838d7f86d5e46ff6fe40b534ad3512c651fe6ac ;;
+        services/chat-service/app/ai/pipeline.py) p04_blob=237ccfd9cd062183144e163116123c1144ca9469 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=3414554c31aebcbedd048845788faa17031c505d ;;
         services/chat-service/app/api/controllers/chat_controller.py) p04_blob=eddb9395dde7531ad6510a0546baf883cf63c488 ;;
@@ -63,7 +63,7 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
         services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
-        services/chat-service/app/observability/metrics.py) p04_blob=1e8a0aff8230417677788b8f3c775efbc00c371f ;;
+        services/chat-service/app/observability/metrics.py) p04_blob=3f9385e14944a81fd311da44101135d489fc6a71 ;;
         services/chat-service/app/observability/tracing.py) p04_blob=491c8d8c695094ddce8d3a0f9aa95c1de55f451a ;;
         services/chat-service/app/providers/base.py) p04_blob=aa50b6a229089c8e01ab4fbb9e939f85c5a6ebfa ;;
         services/chat-service/app/providers/openai_compatible.py) p04_blob=7a8eee9045f4accaa0a29814649bfa28ad0f1834 ;;
@@ -87,7 +87,7 @@ while IFS= read -r file; do
         services/chat-service/tests/evaluation/test_dataset.py) p04_blob=d5338b4131eab979160ce7e050097f6be7718e47 ;;
         services/chat-service/tests/evaluation/test_metrics.py) p04_blob=333e1f2ff9332c9fbf628d78590725c286d540d4 ;;
         services/chat-service/tests/evaluation/test_report_cli.py) p04_blob=5f718a0659f3d532395b1241caf2c5bc388ce7fb ;;
-        services/chat-service/tests/evaluation/test_runner.py) p04_blob=35a0716b39303aca26ed201050b0d9ed43a5c931 ;;
+        services/chat-service/tests/evaluation/test_runner.py) p04_blob=1005cfa3f1e2b23bbf42488b259cdd898237ab01 ;;
         services/chat-service/tests/integration/test_chat_authorization.py) p04_blob=6a44cc30c6bad22dde1901ac182e4688bf99efb1 ;;
         services/chat-service/tests/integration/test_chat_final_component.py) p04_blob=228c26fae05734f55a3b115ba0ba60f24cf46946 ;;
         services/chat-service/tests/integration/test_chat_idempotency.py) p04_blob=f999b49cb0391e2cf72adb4c54f727e8a33425a8 ;;
@@ -103,7 +103,7 @@ while IFS= read -r file; do
         services/chat-service/tests/unit/test_hardening_fixes.py) p04_blob=41a090ea3c84a7324da8a5d4af7f20a696f336ef ;;
         services/chat-service/tests/unit/test_health.py) p04_blob=8c85a9d9d646c75b94acd1babb5ac26882ae1ec8 ;;
         services/chat-service/tests/unit/test_llm_adapter.py) p04_blob=89b40d176341b04ab18d47678e2764d9068cff9c ;;
-        services/chat-service/tests/unit/test_observability_metrics.py) p04_blob=d217835b737b04421ca70fcb37f4a0d620af7b34 ;;
+        services/chat-service/tests/unit/test_observability_metrics.py) p04_blob=bd68d5c141ed93a8919fdf115c8c3f54be5d814f ;;
         services/chat-service/tests/unit/test_pagination.py) p04_blob=cec172fbcef98a59a67f8b4f6fef1bede9f0f09f ;;
         services/chat-service/tests/unit/test_postgres_backfill.py) p04_blob=fa369375062dd5b24f2bac07e439e20248245443 ;;
         services/chat-service/tests/unit/test_tenant_authorization_client.py) p04_blob=76fa5500cb27c0fcfec8a68ed5877af6037f2170 ;;
@@ -199,6 +199,19 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $rrb_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed reranker variant B content: $file"; exit 1
+      fi ;;
+    # D08 phase 1 citation retry files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/hard_cases.jsonl|services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/manifest.json|services/chat-service/app/evaluation/docs/dataset_card.md|services/chat-service/tests/unit/test_citation_retry.py|services/chat-service/tests/unit/test_refusal_without_citation.py)
+      case "$file" in
+        services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/hard_cases.jsonl) d08_blob=962f66ca0c5f335d7985e75e69ef175ff299953a ;;
+        services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/manifest.json) d08_blob=37dd91c83eeb2e4233e341f9813a5cbf586b24b4 ;;
+        services/chat-service/app/evaluation/docs/dataset_card.md) d08_blob=8e595c4c91b8eaba1b6a731aa6444a2e38b12499 ;;
+        services/chat-service/tests/unit/test_citation_retry.py) d08_blob=ce326e3077b46f455866e0e85d0055f83ecda977 ;;
+        services/chat-service/tests/unit/test_refusal_without_citation.py) d08_blob=09e42dba353685301f3304c25040a3b0357d237a ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $d08_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed D08 phase 1 content: $file"; exit 1
       fi ;;
     # Chat inference pricing (pricing-2026-12-18) files require exact reviewed regular-file blobs in the index and working tree.
     services/chat-service/app/services/pricing.py|services/chat-service/tests/unit/test_pricing.py)

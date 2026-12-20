@@ -22,7 +22,6 @@ from app.integrations.auth_actor_delegation.context import (
     DelegationIssueContext,
     OpaqueActorDelegation,
 )
-from app.services.errors import ProviderInvalidResponseError
 
 PLAIN_REFUSAL = "Xin lỗi, tài liệu được cung cấp không chứa thông tin về nội dung này."
 
@@ -147,7 +146,12 @@ async def test_pipeline_turns_a_plain_refusal_into_insufficient_evidence():
 
 
 @pytest.mark.asyncio
-async def test_pipeline_still_fails_closed_on_an_uncited_claim():
-    pipeline, _ = _pipeline("Hạn nộp bài là ngày 20 tháng 12.")
-    with pytest.raises(ProviderInvalidResponseError):
-        await _run(pipeline)
+async def test_pipeline_never_releases_an_uncited_claim():
+    pipeline, llm = _pipeline("Hạn nộp bài là ngày 20 tháng 12.")
+    result = await _run(pipeline)
+    # D08 phase 1: one retry, then a refusal; the uncited claim is never shown.
+    assert result.result_state == "insufficient_evidence"
+    assert result.metadata["reason"] == "citation_invalid"
+    assert result.citations == []
+    assert "20 tháng 12" not in result.answer
+    assert llm.calls == 2
