@@ -7,6 +7,7 @@ import {
   validatePdfMetadata,
   validateVersionPdf,
 } from "./validation";
+import { ApiError } from "../../../shared/api/apiError";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
 import { makePdfFile } from "../../../test/documentVersionsFixtures";
 
@@ -63,5 +64,11 @@ describe("documentVersions validation", () => {
     const unavailable = describeVersionError(new WorkspaceError("api", 503, "DOCUMENT_STORAGE_UNAVAILABLE"));
     expect(unavailable.revalidateSession).toBe(false);
     expect(unavailable.message).toMatch(/gián đoạn/i);
+
+    // Base ApiError thrown directly by AuthSession.withCsrf and sendHttp must also be classified accurately.
+    const csrfSessionErr = describeVersionError(new ApiError("Cần xác minh lại phiên.", "api", 401, "SESSION_INVALID"));
+    expect(csrfSessionErr.revalidateSession).toBe(true);
+    expect(describeVersionError(new ApiError("Mạng lỗi", "network")).message).toMatch(/Không thể kết nối/i);
+    expect(describeVersionError(new ApiError("Đã hủy", "aborted")).message).toMatch(/đã bị hủy/i);
   });
 });

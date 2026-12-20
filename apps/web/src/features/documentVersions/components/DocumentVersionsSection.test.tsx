@@ -220,4 +220,23 @@ describe("DocumentVersionsSection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/chưa được bật trên máy chủ/i);
     expect(second.getMe).toHaveBeenCalledTimes(1);
   });
+
+  it("allows dismissing a failed UPLOADING operation poll so mutations unlock", async () => {
+    const api = createMockApi({
+      restore: vi.fn().mockResolvedValue(uploadingReceiptFixture),
+      operation: vi.fn().mockRejectedValue(new WorkspaceError("api", 404, "RESOURCE_NOT_FOUND")),
+    });
+    renderSection(api, { canManage: true });
+    expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Khôi phục" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận khôi phục v2" }));
+
+    expect(await screen.findByRole("button", { name: "Đóng thông báo tiến trình" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Thay thế PDF" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Đóng thông báo tiến trình" }));
+    expect(screen.getByRole("button", { name: "Thay thế PDF" })).toBeEnabled();
+  });
 });

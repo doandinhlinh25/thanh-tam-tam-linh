@@ -1,3 +1,4 @@
+import { ApiError } from "../../../shared/api/apiError";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
 
 /** Default contract ceiling (contracts/openapi/document-versions.v1.yaml). */
@@ -86,9 +87,11 @@ export function describeVersionError(error: unknown): VersionErrorPresentation {
     featureDisabled: false,
   };
 
-  if (!(error instanceof WorkspaceError)) {
+  if (!(error instanceof ApiError)) {
     return base;
   }
+
+  const retryAt = error instanceof WorkspaceError ? error.retryAt : undefined;
 
   if (error.kind === "aborted") {
     return { ...base, message: "Yêu cầu đã bị hủy." };
@@ -112,7 +115,7 @@ export function describeVersionError(error: unknown): VersionErrorPresentation {
     return {
       ...base,
       message: "Quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi hết thời gian chờ rồi thử lại.",
-      retryAt: error.retryAt,
+      retryAt,
     };
   }
 

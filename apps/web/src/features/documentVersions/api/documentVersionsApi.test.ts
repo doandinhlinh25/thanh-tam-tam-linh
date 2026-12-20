@@ -183,4 +183,28 @@ describe("documentVersionsApi", () => {
     await expect(api.list(versionScopeFixture)).rejects.toMatchObject({ status: 429 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("enforces expectedVersion upper bounds (2147483646 for replace, 2147483647 for restore/purge)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(sharedSuccess(acceptedReceiptFixture, 202))
+      .mockResolvedValueOnce(sharedSuccess(purgingVersionFixture, 202));
+    const api = createDocumentVersionsApi({ fetcher: fetchMock, baseUrl: "" });
+
+    await expect(
+      api.replace(
+        versionScopeFixture,
+        { file: makePdfFile(), expectedVersion: 2147483647, idempotencyKey: "k-max" },
+        "csrf",
+      ),
+    ).rejects.toMatchObject({ kind: "invalid-response" });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(
+      api.restore(versionScopeFixture, { version: 2, expectedVersion: 2147483647, idempotencyKey: "k-res" }, "csrf"),
+    ).resolves.toMatchObject({ state: "ACCEPTED" });
+    await expect(
+      api.purge(versionScopeFixture, { version: 2, expectedVersion: 2147483647 }, "csrf"),
+    ).resolves.toMatchObject({ state: "PURGING" });
+  });
 });

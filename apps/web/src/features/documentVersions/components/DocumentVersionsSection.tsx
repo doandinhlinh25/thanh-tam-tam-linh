@@ -343,7 +343,14 @@ export default function DocumentVersionsSection({
             </p>
           )}
           {operationError && (
-            <VersionErrorBanner error={operationError} onRetry={() => void operationQuery.refetch()} />
+            <>
+              <VersionErrorBanner error={operationError} onRetry={() => void operationQuery.refetch()} />
+              <div className="doc-versions-actions">
+                <Button type="button" variant="ghost" onClick={() => setActiveOperation(null)}>
+                  Đóng thông báo tiến trình
+                </Button>
+              </div>
+            </>
           )}
         </div>
       )}

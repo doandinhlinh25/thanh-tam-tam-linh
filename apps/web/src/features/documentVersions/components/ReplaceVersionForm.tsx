@@ -44,23 +44,23 @@ export function ReplaceVersionForm({
 
   async function submitInternal() {
     if (busyRef.current || submitting) return;
-    setClientError(null);
-    const problem = await validateVersionPdf(file);
-    if (problem || !file) {
-      setClientError(problem ?? "Vui lòng chọn một tệp PDF hợp lệ.");
-      return;
-    }
-
-    const fingerprint = `${expectedVersion}:${fileFingerprint(file)}`;
-    if (!intentRef.current || intentRef.current.fingerprint !== fingerprint || error?.rotateIdempotencyKey) {
-      intentRef.current = {
-        fingerprint,
-        key: createVersionIdempotencyKey("replace"),
-      };
-    }
-
     busyRef.current = true;
     try {
+      setClientError(null);
+      const problem = await validateVersionPdf(file);
+      if (problem || !file) {
+        setClientError(problem ?? "Vui lòng chọn một tệp PDF hợp lệ.");
+        return;
+      }
+
+      const fingerprint = `${expectedVersion}:${fileFingerprint(file)}`;
+      if (!intentRef.current || intentRef.current.fingerprint !== fingerprint || error?.rotateIdempotencyKey) {
+        intentRef.current = {
+          fingerprint,
+          key: createVersionIdempotencyKey("replace"),
+        };
+      }
+
       await onSubmit(file, expectedVersion, intentRef.current.key);
       // Clear selection and rotate key after successful acceptance/submission.
       intentRef.current = null;
