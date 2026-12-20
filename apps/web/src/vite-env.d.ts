@@ -4,5 +4,7 @@ interface ImportMetaEnv {
   readonly VITE_PERSONAL_DOCUMENTS_ENABLED?: string;
   readonly VITE_DOCUMENT_READS_ENABLED?: string;
   readonly VITE_COURSE_DOCUMENT_WRITES_ENABLED?: string;
+  readonly VITE_STORAGE_QUOTA_ENABLED?: string;
+  readonly VITE_NOTIFICATIONS_ENABLED?: string;
   readonly VITE_PUBLIC_API_BASE_URL?: string;
 }

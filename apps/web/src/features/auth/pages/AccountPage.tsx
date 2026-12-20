@@ -4,6 +4,7 @@ import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
 import { personalEnabled, personalPath, workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
+import { NotificationBell } from "../../notifications/components/NotificationBell";
 import { routes } from "../../../app/routes";
 
 export function AccountPage() {
@@ -12,7 +13,10 @@ export function AccountPage() {
   useEffect(() => { if (state.phase === "authenticated") heading.current?.focus(); }, [state.phase]);
   if (["anonymous", "unavailable", "mfa", "factor-pending", "login-pending"].includes(state.phase)) return <Navigate to="/login" replace />;
   return <main className="real-auth-page"><section className="real-auth-card">
-    <Link className="real-auth-brand" to="/login">Minh Tâm</Link>
+    <div className="real-account-topbar">
+      <Link className="real-auth-brand" to="/login">Minh Tâm</Link>
+      {state.phase === "authenticated" && state.account && <NotificationBell userId={state.account.id} />}
+    </div>
     <h1 ref={heading} tabIndex={-1}>Tài khoản của bạn</h1>
     {state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">{state.phase === "logout-pending" ? "Đang đăng xuất…" : "Đang kiểm tra phiên…"}</p>
       : state.phase === "error" ? <><p role="alert">{state.message}</p><RetryAction retryAt={state.retryAt} onRetry={session.refresh}>Thử lại</RetryAction></>

@@ -138,6 +138,46 @@ without executing a model; the browser drives sequential `POST .../advance` call
 Container Nginx routes `.../evaluation-runs/.../advance` with `proxy_read_timeout 65s`
 to match Kong's 60-second read timeout.
 
+## Tenant storage quota & usage (PR-FE-4)
+
+Set `VITE_REAL_AUTH_ENABLED=true`, `VITE_DOCUMENT_READS_ENABLED=true`, and
+`VITE_STORAGE_QUOTA_ENABLED=true` (all default `false`; Docker accepts the same
+build argument) to enable the tenant-wide storage usage card in
+`WorkspacePage` (`TenantWorkspace`) on `/workspace/dashboard` (full view) and
+`/workspace/documents` (compact view) for `tenant_owner` and `tenant_admin`
+accounts only. Mounting above the course-keyed content keeps the tenant-wide
+snapshot intact across course filter changes and independent of `/courses`
+availability. `lecturer` and `student` roles do not render the card and trigger
+zero requests to `GET /api/v1/tenants/{tenantId}/storage`.
+
+Activation requires backend PR #44 (`contracts/openapi/storage-quota.v1.yaml`),
+initialized `storage_accounts`, and `DOCUMENT_STORAGE_QUOTA_ENABLED=true` on
+`document-service`. Units follow backend binary `1 MB = 1,048,576 bytes` and
+count `original_source_files` across course and personal libraries only.
+`403 FEATURE_DISABLED` renders a calm non-blocking notice; `503 STORAGE_*`
+errors remain retryable without logging the user out.
+
+Shared upload quota error mapping (`describeStorageUploadError` in
+`src/features/storage/model/storageQuotaErrors.ts`) covers
+`409 STORAGE_QUOTA_EXCEEDED`, `409 STORAGE_RESERVATION_CONFLICT`, and
+`503 STORAGE_POLICY_UNAVAILABLE` / `STORAGE_ACCOUNT_NOT_READY` /
+`STORAGE_ACCOUNT_UNAVAILABLE` (preserving `Idempotency-Key` on 503 retries) so
+course and personal upload forms (PR-FE-1 / PR-FE-2) can wire it directly once
+merged.
+
+## Notifications inbox (PR-FE-5)
+
+Set both `VITE_REAL_AUTH_ENABLED=true` and `VITE_NOTIFICATIONS_ENABLED=true`
+(independent of `VITE_DOCUMENT_READS_ENABLED`), restart Vite/rebuild, and sign in.
+The flag defaults to `false`; Docker accepts the same build argument.
+Authenticated users across all roles (including invited users with 0 tenants on
+`/account`) see `<NotificationBell />` with a bounded unread badge (`1..20` /
+`20+` / `•`), an accessible slide-over drawer, and the full `/notifications` page
+for `document.completed`, `document.failed`, and `tenant.invitation` alerts.
+Read/unread toggles send `PATCH /api/v1/notifications/{id}` with an in-memory
+session CSRF token fetched via `GET /api/v1/auth/csrf` (retrying once on
+`403 CSRF_INVALID`). Demo routes never call `/api/v1/notifications`.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
@@ -162,6 +202,8 @@ npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --worke
 npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --workers=1
 # Course AI Evaluation Management fixtures at 1280px/375px (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.evaluation.config.ts --workers=1
+# Notifications inbox contract fixtures at 1280px/375px (not a live integration):
+npm run test:e2e --prefix apps/web -- --config=playwright.notifications.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:
