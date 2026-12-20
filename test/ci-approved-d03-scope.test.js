@@ -177,3 +177,16 @@ test("Chat inference pricing exceptions require exact reviewed blobs", { skip: p
     assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
   }
 });
+
+test("Chat v1 system prompt exceptions require exact reviewed blobs", { skip: process.platform === "win32" }, () => {
+  const files = ["services/chat-service/app/ai/prompts/versions/v1/system.md", "services/chat-service/tests/unit/test_rag_answer_provenance.py"];
+  const check = (file, blob) => spawnSync("bash", ["-c",
+    'git() { if [[ "$1" == ls-files ]]; then printf "100644 %s 0\\t%s\\n" "$SP_TEST_BLOB" "$4"; elif [[ "$1" == diff ]]; then return 0; else return 1; fi; }; export -f git; exec bash .github/scripts/check-auth-scope.sh'],
+    { input: file + "\n", encoding: "utf8", env: { ...process.env, SP_TEST_BLOB: blob } });
+  for (const file of files) {
+    const hash = spawnSync("git", ["hash-object", "--path=" + file, file], { encoding: "utf8" });
+    assert.equal(hash.status, 0);
+    assert.equal(check(file, hash.stdout.trim()).status, 0, file);
+    assert.notEqual(check(file, "0000000000000000000000000000000000000000").status, 0, file);
+  }
+});
