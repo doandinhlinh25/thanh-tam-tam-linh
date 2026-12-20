@@ -9,7 +9,7 @@ import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { DocumentDetails } from "../components/DocumentDetails";
 
-export function LiveDocumentsPage({ scope, courses, selected, onSelect }: { scope: Scope; courses: CourseSummary[]; selected: DocumentReference | null; onSelect: (document: DocumentReference | null) => void }) {
+export function LiveDocumentsPage({ scope, courses, selected, canManage = false, onSelect }: { scope: Scope; courses: CourseSummary[]; selected: DocumentReference | null; canManage?: boolean; onSelect: (document: DocumentReference | null) => void }) {
   const [draft, setDraft] = useState("");
   const [filters, setFilters] = useState<DocumentFilters>({ q: "", status: "", page: 1, pageSize: 20 });
   const visible = usePageVisible();
@@ -38,6 +38,6 @@ export function LiveDocumentsPage({ scope, courses, selected, onSelect }: { scop
         <div className="pagination"><span>{data.total} kết quả · Trang {data.page} / {Math.max(1, data.totalPages)}</span><div className="pagination-controls"><Button aria-label="Trang trước" disabled={!data.hasPreviousPage} onClick={() => setFilters(current => ({ ...current, page: current.page - 1 }))}>Trước</Button><Button aria-label="Trang sau" disabled={!data.hasNextPage || filters.page >= 10000} onClick={() => setFilters(current => ({ ...current, page: current.page + 1 }))}>Sau</Button>{!data.items.length && filters.page > 1 && <Button onClick={() => setFilters(current => ({ ...current, page: 1 }))}>Về trang đầu</Button>}</div></div>
       </>}
     </section>
-    {selected && <DocumentDetails key={`${selected.courseId}/${selected.id}`} scope={scope} reference={selected} onClose={() => onSelect(null)} />}
+    {selected && <DocumentDetails key={`${selected.courseId}/${selected.id}`} scope={scope} reference={selected} canManage={canManage} onClose={() => onSelect(null)} />}
   </div>;
 }

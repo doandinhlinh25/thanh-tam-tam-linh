@@ -1,13 +1,16 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal, StatusBadge } from "../../../shared/ui/Primitives";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { DocumentReference, ProcessingState, Scope } from "../../workspace/api/workspaceApi.types";
+import { documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 
-export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; reference: DocumentReference; onClose: () => void }) {
+const DocumentVersionsSection = lazy(() => import("../../documentVersions/components/DocumentVersionsSection"));
+
+export function DocumentDetails({ scope, reference, canManage = false, onClose }: { scope: Scope; reference: DocumentReference; canManage?: boolean; onClose: () => void }) {
   const client = useQueryClient(), visible = usePageVisible();
   const detail = useQuery({ ...readOptions, queryKey: workspaceKey(scope, "document", reference), queryFn: ({ signal }) => workspaceApi.detail(scope, reference, signal) });
   const processing = useQuery<ProcessingState>({ ...readOptions, queryKey: workspaceKey(scope, "processing", reference), enabled: query => detail.isSuccess && visible && query.state.status !== "error",
@@ -37,6 +40,22 @@ export function DocumentDetails({ scope, reference, onClose }: { scope: Scope; r
         <Button icon="refresh" disabled={detail.isFetching || processing.isFetching} onClick={() => void processing.refetch()}>Làm mới trạng thái</Button>
       </section>
       <section className="detail-section"><h4>Nội dung trích xuất</h4>{data.extractedText !== null ? <p className="extracted-preview">{data.extractedText}</p> : <p className="muted-copy">Chưa có nội dung trích xuất.</p>}</section>
+      {documentVersionsEnabled() && (
+        <Suspense fallback={<p role="status">Đang tải lịch sử phiên bản…</p>}>
+          <DocumentVersionsSection
+            key={`${scope.tenantId}/${reference.courseId}/${reference.id}`}
+            scope={{ userId: scope.userId, tenantId: scope.tenantId, courseId: reference.courseId, documentId: reference.id }}
+            canManage={canManage}
+            onAcceptedMutation={() => {
+              void detail.refetch();
+              void processing.refetch();
+              void client.invalidateQueries({
+                predicate: q => q.queryKey[0] === "workspace" && q.queryKey[1] === scope.userId && q.queryKey[2] === scope.tenantId && ["documents", "dashboard"].includes(String(q.queryKey[4])),
+              });
+            }}
+          />
+        </Suspense>
+      )}
     </div>}
   </Modal>, document.body);
 }
