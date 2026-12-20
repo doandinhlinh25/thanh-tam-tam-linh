@@ -1,0 +1,7 @@
+{
+  "daily": {"method": "GET", "path": "/api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/ai-usage?from=2026-12-01&to=2026-12-08&groupBy=day", "headers": {"X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa"}, "cookie": "tokenAdmin=<session>"},
+  "courseModel": {"method": "GET", "path": "/api/v1/tenants/aaaaaaaaaaaaaaaaaaaaaaaa/ai-usage?groupBy=day-course-model&courseId=dddddddddddddddddddddddd&model=model-a&page=1&pageSize=20", "headers": {"X-Tenant-Id": "aaaaaaaaaaaaaaaaaaaaaaaa"}, "cookie": "tokenAdmin=<session>"},
+  "internalScope": {"method": "POST", "path": "/internal/reporting/authorize", "authorization": "Bearer <CHAT_SERVICE_TOKEN>", "cookie": "tokenAdmin=<session>", "body": {"tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa", "action": "usage:read"}},
+  "disabledRuntimeQuota": {"enabled": false, "limit": null, "used": 15, "remaining": null, "source": "chat.model_usage"},
+  "lecturerQuota": null
+}
