@@ -1,18 +1,37 @@
 import { useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DocumentStatus } from "../../../shared/domain/types";
 import { statusLabels } from "../../../shared/domain/documentStatus";
 import { Button, EmptyState, PageHeading, SearchInput, SelectField, StatusBadge } from "../../../shared/ui/Primitives";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { CourseSummary, DocumentFilters, DocumentReference, Scope } from "../../workspace/api/workspaceApi.types";
+import { courseDocumentWritesEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
+import { CourseUploadPanel } from "../components/CourseUploadPanel";
 import { DocumentDetails } from "../components/DocumentDetails";
 
-export function LiveDocumentsPage({ scope, courses, selected, canManage = false, onSelect }: { scope: Scope; courses: CourseSummary[]; selected: DocumentReference | null; canManage?: boolean; onSelect: (document: DocumentReference | null) => void }) {
+export function LiveDocumentsPage({
+  scope,
+  courses,
+  canUpload = false,
+  canManage = canUpload,
+  selected,
+  onSelect,
+}: {
+  scope: Scope;
+  courses: CourseSummary[];
+  canUpload?: boolean;
+  canManage?: boolean;
+  selected: DocumentReference | null;
+  onSelect: (document: DocumentReference | null) => void;
+}) {
+  const client = useQueryClient();
   const [draft, setDraft] = useState("");
   const [filters, setFilters] = useState<DocumentFilters>({ q: "", status: "", page: 1, pageSize: 20 });
+  const [uploadOpen, setUploadOpen] = useState(false);
   const visible = usePageVisible();
+  const showUpload = courseDocumentWritesEnabled() && canUpload;
   const query = useQuery({ ...readOptions, queryKey: workspaceKey(scope, "documents", filters),
     queryFn: ({ signal }) => workspaceApi.documents(scope, filters, signal),
     refetchInterval: q => visible && !selected && q.state.status === "success" && q.state.data?.items.some(item => isProcessing(item.uiStatus)) ? 5000 : false,
@@ -20,9 +39,33 @@ export function LiveDocumentsPage({ scope, courses, selected, canManage = false,
   });
   const update = (values: Partial<DocumentFilters>) => { onSelect(null); setFilters(current => ({ ...current, ...values, page: 1 })); };
   const search = (event: FormEvent) => { event.preventDefault(); update({ q: draft.trim() }); };
+  const invalidateWorkspace = () => {
+    void client.invalidateQueries({
+      predicate: q => q.queryKey[0] === "workspace" && q.queryKey[1] === scope.userId && q.queryKey[2] === scope.tenantId && ["documents", "dashboard"].includes(String(q.queryKey[4])),
+    });
+  };
   const data = query.data;
   return <div className="page-stack">
-    <PageHeading title="Tài liệu" description="Tra cứu và theo dõi tài liệu học tập được phép truy cập." action={<Button icon="refresh" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới danh sách</Button>} />
+    <PageHeading
+      title="Tài liệu"
+      description="Tra cứu và theo dõi tài liệu học tập được phép truy cập."
+      action={<div className="live-heading-actions">
+        {showUpload && (
+          <Button variant={uploadOpen ? "secondary" : "primary"} icon="upload" aria-expanded={uploadOpen} onClick={() => setUploadOpen(open => !open)}>
+            {uploadOpen ? "Đóng tải lên" : "Tải tài liệu lên"}
+          </Button>
+        )}
+        <Button icon="refresh" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới danh sách</Button>
+      </div>}
+    />
+    {showUpload && uploadOpen && (
+      <CourseUploadPanel
+        scope={scope}
+        courses={courses}
+        onUploaded={() => { invalidateWorkspace(); void query.refetch(); }}
+        onInspect={ref => onSelect(ref)}
+      />
+    )}
     <section className="panel">
       <div className="documents-toolbar live-filters">
         <form className="live-search" onSubmit={search} role="search" aria-label="Tìm tài liệu"><SearchInput aria-label="Tìm theo tên tài liệu" placeholder="Tìm theo tên tài liệu…" maxLength={100} value={draft} onChange={event => setDraft(event.target.value)} /><Button type="submit">Tìm kiếm</Button></form>

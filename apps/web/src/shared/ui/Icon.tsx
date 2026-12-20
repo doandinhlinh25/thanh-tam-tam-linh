@@ -2,7 +2,7 @@ export type IconName =
   | "overview" | "file" | "sparkles" | "feedback" | "course" | "settings"
   | "menu" | "search" | "plus" | "chevron" | "close" | "download"
   | "upload" | "refresh" | "trash" | "eye" | "calendar" | "clock"
-  | "users" | "logout" | "trend" | "check" | "filter" | "arrow" | "info";
+  | "users" | "logout" | "trend" | "check" | "filter" | "arrow" | "info" | "bell";
 
 const paths: Record<IconName, string> = {
   overview: "M3 3h8v8H3z M13 3h8v5h-8z M13 10h8v11h-8z M3 13h8v8H3z",
@@ -30,6 +30,7 @@ const paths: Record<IconName, string> = {
   filter: "M4 6h16 M7 12h10 M10 18h4",
   arrow: "M5 12h14 M13 6l6 6-6 6",
   info: "M12 16v-4 M12 8h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0",
 };
 
 interface IconProps {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWorkspaceApi, WorkspaceError } from "./workspaceApi";
-import { completed, courseId, coursePage, dashboard, document, failure, pageOf, processing, secondTenantId, shared, tenantId, tenantPage } from "../../../test/workspaceFixtures";
+import { completed, courseId, coursePage, dashboard, document, failedRetryableProcessing, failure, pageOf, processing, reprocessAttempt, secondTenantId, shared, storageUsage, storageUsageEmpty, storageUsageLarge3Gb, storageUsageOverQuota, tenantId, tenantPage, uploadedCourseDocument } from "../../../test/workspaceFixtures";
 
 const scope = { userId: "test-user", tenantId };
 const filters = { q: "", status: "" as const, page: 1, pageSize: 20 };
@@ -88,5 +88,108 @@ describe("workspace contract adapters", () => {
       await expect(api.documents(scope, { ...filters, ...values })).rejects.toMatchObject({ kind: "invalid-response" });
     }
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("reads tenant storage quota with exact X-Tenant-Id, no query params, and no-store", async () => {
+    const { api, fetcher } = client(shared(storageUsage));
+    const result = await api.storageUsage(tenantId);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url.origin).toBe("https://gateway.example.test");
+    expect(url.pathname).toBe(`/api/v1/tenants/${tenantId}/storage`);
+    expect(url.search).toBe("");
+    expect(init).toMatchObject({ credentials: "include", redirect: "error", cache: "no-store", headers: { "X-Tenant-Id": tenantId } });
+    expect(result).toEqual(storageUsage);
+  });
+  it("accepts empty, over-quota, and >2GiB tenant storage usage snapshots", async () => {
+    expect(await client(shared(storageUsageEmpty)).api.storageUsage(tenantId)).toEqual(storageUsageEmpty);
+    expect(await client(shared(storageUsageOverQuota)).api.storageUsage(tenantId)).toEqual(storageUsageOverQuota);
+    expect(await client(shared(storageUsageLarge3Gb)).api.storageUsage(tenantId)).toEqual(storageUsageLarge3Gb);
+  });
+  it.each([
+    ["wrong tenant", { ...storageUsage, tenantId: secondTenantId }],
+    ["zero limit", { ...storageUsage, limitBytes: 0, remainingBytes: 0, overQuota: true }],
+    ["negative used", { ...storageUsage, usedBytes: -1 }],
+    ["bad scope", { ...storageUsage, accountingScope: "bucket_total" }],
+    ["allocated mismatch", { ...storageUsage, allocatedBytes: storageUsage.usedBytes }],
+    ["remaining mismatch", { ...storageUsage, remainingBytes: 0 }],
+    ["overQuota mismatch", { ...storageUsage, overQuota: true }],
+    ["bad asOf", { ...storageUsage, asOf: "not-a-date" }],
+  ])("rejects invalid storageUsage payload: %s", async (_label, payload) => {
+    await expect(client(shared(payload)).api.storageUsage(tenantId)).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+  it("rejects invalid tenantId before transport on storageUsage", async () => {
+    const { api, fetcher } = client(shared(storageUsage));
+    await expect(api.storageUsage("not-a-hex-id")).rejects.toMatchObject({ kind: "invalid-response" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([
+    [401, "SESSION_INVALID"],
+    [403, "ACCESS_DENIED"],
+    [403, "FEATURE_DISABLED"],
+    [503, "STORAGE_ACCOUNT_NOT_READY"],
+    [503, "STORAGE_ACCOUNT_UNAVAILABLE"],
+    [503, "STORAGE_POLICY_UNAVAILABLE"],
+  ])("preserves structured storageUsage error %d %s", async (status, errorCode) => {
+    await expect(client(failure(errorCode), status).api.storageUsage(tenantId)).rejects.toMatchObject({ kind: "api", status, errorCode });
+  });
+  it("decodes processing.reprocess eligibility and rejects invalid reprocess reason codes", async () => {
+    const enabled = await client(shared(failedRetryableProcessing)).api.processing(scope, document);
+    expect(enabled.reprocess).toEqual({ enabled: true, stateEligible: true, reasonCode: null });
+    const disabled = await client(shared(processing)).api.processing(scope, document);
+    expect(disabled.reprocess).toEqual({ enabled: false, stateEligible: false, reasonCode: "FEATURE_DISABLED" });
+    await expect(client(shared({ ...processing, reprocess: { enabled: true, stateEligible: false, reasonCode: "UNKNOWN" } })).api.processing(scope, document))
+      .rejects.toMatchObject({ kind: "invalid-response" });
+  });
+  it("uploads course PDF with CSRF and Idempotency-Key, omits X-Tenant-Id, and requires 202", async () => {
+    const { api, fetcher } = client(shared(uploadedCourseDocument), 202);
+    const file = new File(["%PDF-1.4\nhello"], "Bài giảng 02.pdf", { type: "application/pdf" });
+    const result = await api.uploadCourseDocument(scope, courseId, file, "csrf-token", "idem-key-1");
+    expect(result).toEqual(uploadedCourseDocument);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url.pathname).toBe(`/api/v1/courses/${courseId}/documents`);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(init.headers).toEqual({ "X-CSRF-Token": "csrf-token", "Idempotency-Key": "idem-key-1" });
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get("file")).toBe(file);
+    await expect(client(shared(uploadedCourseDocument), 200).api.uploadCourseDocument(scope, courseId, file, "csrf-token", "idem-key-1"))
+      .rejects.toMatchObject({ kind: "invalid-response" });
+    await expect(client(shared({ ...uploadedCourseDocument, tenantId: secondTenantId }), 202).api.uploadCourseDocument(scope, courseId, file, "csrf-token", "idem-key-1"))
+      .rejects.toMatchObject({ kind: "invalid-response" });
+  });
+  it("maps Kong non-envelope upload errors and Document Service errors cleanly", async () => {
+    const file = new File(["%PDF-1.4"], "doc.pdf", { type: "application/pdf" });
+    await expect(client({ message: "Invalid session." }, 401).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 401, errorCode: "SESSION_INVALID" });
+    await expect(client({ message: "Origin is not allowed." }, 403).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 403, errorCode: "ORIGIN_NOT_ALLOWED" });
+    await expect(client({ message: "CSRF proof required." }, 403).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 403, errorCode: "CSRF_REQUIRED" });
+    await expect(client({ message: "Access denied." }, 403).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 403, errorCode: "ACCESS_DENIED" });
+    await expect(client({ message: "Authorization service unavailable." }, 503).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 503, errorCode: "DEPENDENCY_UNAVAILABLE" });
+    await expect(client(failure("DOCUMENT_FILE_TOO_LARGE"), 413).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 413, errorCode: "DOCUMENT_FILE_TOO_LARGE" });
+    await expect(client(failure("DOCUMENT_IDEMPOTENCY_CONFLICT"), 409).api.uploadCourseDocument(scope, courseId, file, "csrf", "key-1"))
+      .rejects.toMatchObject({ kind: "api", status: 409, errorCode: "DOCUMENT_IDEMPOTENCY_CONFLICT" });
+  });
+  it("reprocesses failed documents with X-Tenant-Id, CSRF, Idempotency-Key, empty JSON body and 202", async () => {
+    const { api, fetcher } = client(shared(reprocessAttempt), 202);
+    const result = await api.reprocessDocument(scope, document, "csrf-2", "reprocess:key_1");
+    expect(result).toEqual(reprocessAttempt);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url.pathname).toBe(`/api/v1/courses/${courseId}/documents/${document.id}/reprocess`);
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe("{}");
+    expect(init.headers).toEqual({
+      "X-Tenant-Id": tenantId,
+      "X-CSRF-Token": "csrf-2",
+      "Idempotency-Key": "reprocess:key_1",
+      "Content-Type": "application/json",
+    });
+    await expect(api.reprocessDocument(scope, document, "csrf-2", "invalid key with spaces"))
+      .rejects.toMatchObject({ kind: "invalid-response" });
+    await expect(client(failure("RETRY_RATE_LIMITED"), 429, { "Retry-After": "120" }).api.reprocessDocument(scope, document, "csrf-2", "key-2"))
+      .rejects.toSatisfy((error: WorkspaceError) => error.status === 429 && error.errorCode === "RETRY_RATE_LIMITED" && error.retryAt! > Date.now() + 110_000);
   });
 });

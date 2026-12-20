@@ -8,15 +8,15 @@
     "qrels": 78,
     "queries": 20
   },
-  "dataset_fingerprint": "cc3ba7849587dc7425ba81fe387cc5280734b1ef96abad2e47bc9aa0e0dd7ebe",
+  "dataset_fingerprint": "47ebbbdf7f3375ee748410926bf4b35d26fd2c9e8122af3457d74ab1635ee14b",
   "dataset_id": "synthetic-chat",
-  "dataset_version": "0.1.0",
+  "dataset_version": "0.1.1",
   "execution_mode": "synthetic",
   "files": {
     "authorization_cases.jsonl": "be0ba8a31eee1cde28a5276109759221eadb76856c25d63ae12cb9adf1e1ecc4",
     "corpus.jsonl": "ce09af8ec0b51586585d5e9d0f503b9346165ac55725d40de66b0bd42ed0e609",
     "documents.jsonl": "d30010c921883cf9c8f3db24e804d91c661e1fd41550b04063954aca3ef69d17",
-    "hard_cases.jsonl": "78894431a93183926254f440a3cabcbb72d4ba0018c230fba728a33eeda94be0",
+    "hard_cases.jsonl": "8cb6efc2aca24c39a5c4d4d57b72bc5906174362e569bf22ecacd9fcaab97cb2",
     "qrels.jsonl": "5fe4cbb303169964bf96e5359948adb713e34025f4427bb8b3d801749674ba9b",
     "queries.jsonl": "3f189b37e8f7ff31aa75212967e8cf09b21f3088690ec2d7bc92d8b7b7be7ae6",
     "splits.json": "2ed864887d5369c8f5c0c612f9b5bf6e66cb71f98f2acc04db167dcb48e7f644"

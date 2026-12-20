@@ -247,15 +247,32 @@ describe("DocumentVersionsSection", () => {
       pollAfterSeconds: 0,
     });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const authApi: AuthApi = {
+      register: vi.fn(),
+      login: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      getMe: vi.fn().mockResolvedValue({
+        id: versionScopeFixture.userId,
+        email: "owner@minhtam.test",
+        fullName: "Chủ tổ chức",
+        platformRole: "user" as const,
+        isSuperAdmin: false,
+        mfaEnabled: false,
+      }),
+      getCsrf: vi.fn().mockResolvedValue("csrf-live-token"),
+      logout: vi.fn(),
+    };
     try {
       render(
         <QueryClientProvider client={queryClient}>
-          <DocumentDetails
-            scope={{ userId: versionScopeFixture.userId, tenantId: versionScopeFixture.tenantId }}
-            reference={{ id: workspaceCompleted.id, courseId: workspaceCompleted.courseId }}
-            canManage
-            onClose={vi.fn()}
-          />
+          <AuthSessionProvider api={authApi} enabled>
+            <DocumentDetails
+              scope={{ userId: versionScopeFixture.userId, tenantId: versionScopeFixture.tenantId }}
+              reference={{ id: workspaceCompleted.id, courseId: workspaceCompleted.courseId }}
+              canManage
+              onClose={vi.fn()}
+            />
+          </AuthSessionProvider>
         </QueryClientProvider>,
       );
       expect(await screen.findByText(workspaceCompleted.fileName)).toBeInTheDocument();
