@@ -291,6 +291,7 @@ KNOWN_METADATA_KEYS = {
     "prompt_tokens",
     "completion_tokens",
     "total_tokens",
+    "llm_attempts",
 }
 
 
