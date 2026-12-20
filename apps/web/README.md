@@ -316,3 +316,14 @@ npm run test:e2e --prefix apps/web -- --config=playwright.live.config.ts
 Missing required inputs fail preflight as BLOCKED. Without registration opt-in that case is explicitly skipped/BLOCKED; an issued-account pass alone does not verify signup. The live suite disables retries, traces, video and screenshots, sets `PLAYWRIGHT_NO_COPY_PROMPT=1` before workers start to suppress Playwright's automatic failure page snapshots, and reports only safe failure phases. The artifact regression executes the locked runner with synthetic pending MFA/timeout cases and scans all produced files and stdout/stderr; rerun it when upgrading Playwright. It keeps the old HttpOnly cookie only in memory for a post-logout revocation probe. Optional registration does not automatically retry or delete the account; arrange data cleanup with its owner. Do not enable credential-bearing debug logs or commit real environment files. Screen-reader and native browser zoom checks remain separate manual evidence; fixture keyboard/viewport checks do not substitute for them.
 
 See [`frontend-api-map.md`](../../docs/engineering/frontend-api-map.md) for the operation map. Tenant/course data and workspace routing from real membership remain a separate slice; `/me` platformRole does not authorize a demo role route.
+
+## Conversation history tools (PR-FE-9)
+
+Build with both `VITE_REAL_AUTH_ENABLED=true` and `VITE_CONVERSATION_LIBRARY_ENABLED=true`.
+The feature defaults to off. Any active tenant member (`student`, `lecturer`,
+`tenant_admin`, `tenant_owner`) can open **Lịch sử hội thoại** from `/account`
+or `/workspace` to manage their own conversations at `/workspace/conversations`.
+Use the [conversation library API](../../contracts/openapi/conversation-library.v1.yaml)
+through Kong (`chat-conversation-library-service`, `CONVERSATION_LIBRARY_ENABLED=true`
+in Chat). The Nginx template adds a dedicated `/api/v1/conversation-library`
+location block with `proxy_read_timeout 25s` and `access_log off`.

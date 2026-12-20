@@ -14,31 +14,43 @@ import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
 import { StorageQuotaCard } from "../../storage/components/StorageQuotaCard";
 import { NotificationBell } from "../../notifications/components/NotificationBell";
 import type { LibraryMemory } from "../../personalDocuments/model/library";
-import { activityAuditEnabled, activityAuditPath, aiUsageEnabled, aiUsagePath, personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
+import {
+  activityAuditEnabled,
+  activityAuditPath,
+  aiUsageEnabled,
+  aiUsagePath,
+  conversationLibraryEnabled,
+  conversationLibraryPath,
+  personalEnabled,
+  personalPath,
+  workspaceEnabled,
+} from "../config/workspaceConfig";
 import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
 import { routes } from "../../../app/routes";
 
 const PersonalDocumentsPage = lazy(() => import("../../personalDocuments/pages/PersonalDocumentsPage"));
 const AiUsagePage = lazy(() => import("../../aiUsage/pages/AiUsagePage"));
 const ActivityAuditPage = lazy(() => import("../../activityAudit/pages/ActivityAuditPage"));
+const ConversationLibraryPage = lazy(() => import("../../conversationLibrary/pages/ConversationLibraryPage"));
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
-  const pathname = useLocation().pathname;
+  const { pathname } = useLocation();
   const personal = pathname === personalPath;
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
+  const conversations = pathname === conversationLibraryPath;
   const [memory, remember] = useState<LibraryMemory>();
   useLayoutEffect(() => {
     // Revalidation temporarily unmounts protected pages. Never carry a draft across owners or routes.
     if (!personal || (state.phase !== "checking" && state.account?.id !== memory?.userId)) remember(undefined);
   }, [personal, state.phase, state.account?.id, memory]);
-  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : !workspaceEnabled()) {
+  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : conversations ? !conversationLibraryEnabled() : !workspaceEnabled()) {
     return (
       <main className="real-auth-page">
         <section className="real-auth-card">
           <h1>{aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : "Không gian tài liệu"}</h1>
-          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
+          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : conversations ? "Thư viện hội thoại chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
           <Link to="/account">Về tài khoản</Link>
         </section>
       </main>
@@ -58,10 +70,11 @@ interface LibraryProps {
 
 function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps & { userId: string; name: string }) {
   const { state, session } = useAuthSession();
-  const pathname = useLocation().pathname;
+  const { pathname } = useLocation();
   const personal = pathname === personalPath;
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
+  const conversations = pathname === conversationLibraryPath;
   const [page, setPage] = useState(memory?.tenantPage ?? 1), [tenantId, setTenantId] = useState(memory?.tenantId ?? "");
   const [notice, setNotice] = useState("");
   function select(id: string) {
@@ -89,7 +102,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
       {notice && <p role="alert">{notice}</p>}
       {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} page={page}
         memory={memory} remember={remember} onDenied={message => { select(""); setNotice(message); void tenants.refetch(); }} />
-        : tenants.data?.tenants.length ? <p className="muted-copy">{personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : "Chọn tổ chức để xem tài liệu và báo cáo."}</p> : null}
+        : tenants.data?.tenants.length ? <p className="muted-copy">{personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : conversations ? "Chọn tổ chức để mở lịch sử hội thoại." : "Chọn tổ chức để xem tài liệu và báo cáo."}</p> : null}
     </main>
   </div>;
 }
@@ -102,6 +115,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
   const personal = pathname === personalPath;
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
+  const conversations = pathname === conversationLibraryPath;
   const canAudit = tenant.role === "tenant_owner" || tenant.role === "tenant_admin";
   return <>
     <nav className="live-tabs" aria-label="Điều hướng không gian tài liệu">
@@ -111,6 +125,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       {tenant.role !== "student" && evaluationManagementEnabled() && <Link to={routes.admin.evaluation}>Đánh giá AI</Link>}
       {aiUsageEnabled() && tenant.role !== "student" && <Link to={aiUsagePath} aria-current={aiUsage ? "page" : undefined}>Báo cáo AI</Link>}
       {activityAuditEnabled() && canAudit && <Link to={activityAuditPath} aria-current={activity ? "page" : undefined}>Nhật ký hoạt động</Link>}
+      {conversationLibraryEnabled() && <Link to={conversationLibraryPath} aria-current={conversations ? "page" : undefined}>Lịch sử hội thoại</Link>}
     </nav>
     {personal ? <Suspense fallback={<p role="status">Đang mở thư viện…</p>}>
       <PersonalDocumentsPage userId={userId} tenant={tenant} tenantPage={page} memory={memory} remember={remember} onDenied={onDenied} />
@@ -118,6 +133,8 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       <AiUsagePage userId={userId} tenant={tenant} />
     </Suspense> : activity ? <Suspense fallback={<p role="status">Đang mở nhật ký hoạt động…</p>}>
       <ActivityAuditPage userId={userId} tenant={tenant} />
+    </Suspense> : conversations ? <Suspense fallback={<p role="status">Đang mở lịch sử hội thoại…</p>}>
+      <ConversationLibraryPage userId={userId} tenant={tenant} />
     </Suspense> : <CourseWorkspace tenant={tenant} userId={userId} />}
   </>;
 }
