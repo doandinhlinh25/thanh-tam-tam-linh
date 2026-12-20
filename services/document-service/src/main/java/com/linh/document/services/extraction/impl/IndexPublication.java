@@ -26,6 +26,9 @@ import org.springframework.stereotype.Component;
 @EnableScheduling
 @ConditionalOnProperty(name = "document.embedding.enabled", havingValue = "true")
 public final class IndexPublication {
+    /** Backoff of 30s doubling to 15 minutes rides out roughly 45 minutes of provider downtime. */
+    static final int MAX_ATTEMPTS = 8;
+    private static final long MAX_BACKOFF_MS = 900_000;
     private final MongoTemplate mongo;
     private final VersionedEmbeddingWorker worker;
 
@@ -78,9 +81,10 @@ public final class IndexPublication {
         } catch (RuntimeException unavailable) {
             // Leave the committed source intact. No provider payload is logged.
         }
-        String state = permanent || attempt.getInteger("publishCount") >= 3 ? "DEAD_LETTER" : "PENDING";
+        int count = attempt.getInteger("publishCount");
+        String state = permanent || count >= MAX_ATTEMPTS ? "DEAD_LETTER" : "PENDING";
         var update = new Document("$set", new Document("publishState", state)
-                .append("publishAfter", new Date(System.currentTimeMillis() + 30_000))
+                .append("publishAfter", new Date(System.currentTimeMillis() + backoffMillis(count)))
                 .append("publishFailure", permanent ? "INVALID_INPUT" : "INDEX_UNAVAILABLE"))
                 .append("$unset", new Document("publishClaim", ""));
         if ("PENDING".equals(state)) {
@@ -158,6 +162,10 @@ public final class IndexPublication {
             }, TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
                     .writeConcern(WriteConcern.MAJORITY).build());
         }
+    }
+
+    static long backoffMillis(int count) {
+        return Math.min(MAX_BACKOFF_MS, 30_000L << Math.min(Math.max(count, 1) - 1, 10));
     }
 
     static Document generation(ChunkSource source, String operation, EmbeddingProfile profile) {

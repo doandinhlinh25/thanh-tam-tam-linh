@@ -54,6 +54,13 @@ class IndexPublicationIntegrationTest extends CommittedExtractionFixture {
         assertNull(current().get("indexStatus"));
     }
 
+    @Test void backoffIsBounded() {
+        assertEquals(30_000, IndexPublication.backoffMillis(1));
+        assertEquals(60_000, IndexPublication.backoffMillis(2));
+        assertEquals(900_000, IndexPublication.backoffMillis(6));
+        assertEquals(900_000, IndexPublication.backoffMillis(Integer.MAX_VALUE));
+    }
+
     @Test void wrongDimensionGoesToDeadLetterWithoutPublishing() {
         new IndexPublication(mongo, worker(1)).processNext(job);
         var attempt = mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();

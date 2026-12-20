@@ -48,7 +48,7 @@ public final class CommittedChunkReader {
     List<DocumentChunk> read(MongoDatabase db, ClientSession session, ChunkSource source, String operationId) {
         var pages = load(db, session, source, operationId);
         List<DocumentChunk> chunks = chunker.chunk(source, pages);
-        if (chunks.isEmpty()) throw new IllegalStateException("No indexable text");
+        if (chunks.isEmpty()) throw new IllegalArgumentException("No indexable text");
         return List.copyOf(chunks);
     }
 
