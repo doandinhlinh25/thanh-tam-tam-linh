@@ -19,3 +19,7 @@ export const aiUsageEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "
 export const activityAuditPath = "/workspace/activity";
 export const activityAuditEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   import.meta.env.VITE_ACTIVITY_AUDIT_ENABLED === "true";
+
+export const conversationLibraryPath = "/workspace/conversations";
+export const conversationLibraryEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
+  import.meta.env.VITE_CONVERSATION_LIBRARY_ENABLED === "true";
