@@ -64,6 +64,11 @@ The source preflight on POST returns DOCUMENT_SOURCE_MISSING if S3 HEAD says the
 original is absent, without creating an attempt/outbox/audit or changing status.
 Transient storage errors retain dependency semantics.
 
+Indexing failures of an already extracted document are retryable. They are stored
+as `INDEXING_FAILED` and reported publicly as `INGESTION_FAILED`. A manual retry
+keeps the extracted pages, drops the unpublished vectors of that generation and
+returns a PROCESSING attempt at stage `indexing`. No Redis message is sent.
+
 Processing response `reprocess` contains:
 
 - `enabled`: both retry and compatible-worker gates are enabled.

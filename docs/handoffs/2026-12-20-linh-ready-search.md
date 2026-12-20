@@ -12,7 +12,7 @@ Nhánh codex/linh-ready-search chứa D05 và thay đổi PR #70 đến 34f6b0a.
 
 Dùng cấu hình [D05](2026-12-20-linh-d05.md) cho Mongo replica set riêng và model local tương thích. DOCUMENT_CHUNKING_ENABLED=true và DOCUMENT_EMBEDDING_ENABLED=true nay bật cả scheduler. Mặc định tắt. Mỗi lượt scheduler lấy một extraction D03 đã commit, kể cả các bản tồn đọng. Chỉ bật trên dữ liệu được phép xử lý. Dùng document.embedding.poll-ms để đổi chu kỳ 5000 ms.
 
-Sau khi stage, transaction kiểm lại nguồn, audit, từng chunk và vector chuẩn hóa trước khi cập nhật status=COMPLETED, indexStatus=READY và activeVectorIndex. Lỗi vĩnh viễn hoặc ba lượt xử lý thất bại ghi publishState=DEAD_LETTER trên extraction và đánh dấu FAILED cho job/tài liệu còn hiện hành. Kiểm tra publishFailure trước khi reprocess qua luồng được phép. Không tự sửa audit hoặc tự ACK. Hết lease có thể nhận lại tác vụ. Poller PendingExtractionRecovery hiện không tự ACK các bản EXTRACTED bị gián đoạn trước ACK.
+Sau khi stage, transaction kiểm lại nguồn, audit, từng chunk và vector chuẩn hóa trước khi cập nhật status=COMPLETED, indexStatus=READY và activeVectorIndex. Lỗi vĩnh viễn hoặc tám lượt xử lý thất bại (giãn cách từ 30 giây đến 15 phút, tổng khoảng 45 phút) ghi publishState=DEAD_LETTER trên extraction và đánh dấu FAILED cho job/tài liệu còn hiện hành. Kiểm tra publishFailure trước khi reprocess. Người dùng có quyền thử lại bằng API reprocess sẵn có, không trích xuất lại PDF. Không tự sửa audit hoặc tự ACK. Hết lease có thể nhận lại tác vụ. Poller PendingExtractionRecovery hiện không tự ACK các bản EXTRACTED bị gián đoạn trước ACK.
 
 Để mở API nội bộ, bật ACTOR_DELEGATION_ENABLED với cấu hình gateway Tenant của Document và đặt RETRIEVAL_TO_DOCUMENT_TOKEN giống bên Retrieval, tối thiểu 32 ký tự. Không dùng token này cho service khác. Không mở route trên Kong. Chỉ chấp nhận bearer và X-Actor-Delegation đúng định dạng, JSON tối đa 64 KiB, candidateK từ 1 đến 100.
 
@@ -27,6 +27,14 @@ JDK 21, Maven Wrapper tại services/document-service. MongoDB 8 replica set d05
 ```
 
 Lượt đầu 73 PASS và 2 SKIP thiếu S3. Chạy lại RedisExtractionWorkerTest với MinIO đạt 22/22, tổng cộng 75 ca khác nhau đã qua. Các ca MockMvc dùng MongoDB thật, provider và Tenant mô phỏng. D05 có test HTTP loopback riêng. Không suy ra E2E với model thật hay Chat. Review độc lập đồng ý push nhánh riêng sau sửa gia hạn claim, trạng thái lỗi, giới hạn request và thứ tự đồng điểm.
+
+## Bổ sung sau khi rà soát tối 20/12
+
+- Embedding ngừng ngắn không còn làm tài liệu FAILED sau khoảng một phút. Khi hết lượt thử, `INDEXING_FAILED` được phép xử lý lại. Lượt thử lại dùng trang đã trích xuất, xóa vector chưa xuất bản của generation đó rồi đưa về hàng chờ lập chỉ mục.
+- Một tài liệu có index thiếu hoặc sai không còn làm cả khóa học trả 503. Tài liệu đó bị bỏ qua và ghi cảnh báo. Khi không còn tài liệu nào dùng được, API vẫn trả 503.
+- Khi `NOTIFICATION_EVENTS_ENABLED=true`, chủ tài liệu nhận `document.completed` hoặc `document.failed`. Sự kiện ghi cùng transaction với trạng thái, mỗi lượt xử lý một sự kiện.
+
+Toàn bộ test Document với MongoDB 8, Redis 7.4 và MinIO: 360 ca, 345 PASS, 14 SKIP, 1 ERROR. Ca lỗi là AutomaticStorageRetryIntegrationTest, dừng ở bước tìm container sandbox D03 có sẵn nên chưa kiểm tra được. Ca này bị bỏ qua khi không cấu hình S3.
 
 ## Phụ thuộc
 
