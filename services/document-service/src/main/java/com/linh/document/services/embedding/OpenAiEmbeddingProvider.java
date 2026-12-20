@@ -8,8 +8,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** OpenAI-compatible protocol for a locally deployed, revision-pinned model only. */
 public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoCloseable {
@@ -38,10 +44,20 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
                     "dimensions", profile.dimension(), "encoding_format", "float"));
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            var future = client.sendAsync(request, ignored -> new LimitedBody());
+            HttpResponse<byte[]> response;
+            try {
+                response = future.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException | InterruptedException failure) {
+                future.cancel(true);
+                throw failure;
+            } catch (ExecutionException failure) {
+                if (failure.getCause() instanceof IllegalArgumentException) throw invalid();
+                throw new Unavailable();
+            }
             int status = response.statusCode();
             if (status == 429 || status >= 500) throw new Unavailable();
-            if (status != 200 || response.body().length > 8_388_608) throw invalid();
+            if (status != 200) throw invalid();
             var root = JSON.readTree(response.body());
             var data = root.path("data");
             if (!deployment.equals(root.path("model").textValue()) || !data.isArray()
@@ -62,12 +78,37 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
             return List.of(result);
         } catch (com.fasterxml.jackson.core.JsonProcessingException malformed) {
             throw invalid();
-        } catch (IOException failure) {
+        } catch (IOException | TimeoutException failure) {
             throw new Unavailable();
         } catch (InterruptedException cancelled) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Embedding cancelled");
         }
+    }
+
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final HttpResponse.BodySubscriber<byte[]> delegate = HttpResponse.BodySubscribers.ofByteArray();
+        private Flow.Subscription subscription;
+        private int remaining = 8_388_608;
+
+        @Override public CompletionStage<byte[]> getBody() { return delegate.getBody(); }
+        @Override public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            delegate.onSubscribe(subscription);
+        }
+        @Override public void onNext(List<ByteBuffer> buffers) {
+            for (var buffer : buffers) {
+                if (buffer.remaining() > remaining) {
+                    delegate.onError(invalid());
+                    subscription.cancel();
+                    return;
+                }
+                remaining -= buffer.remaining();
+            }
+            delegate.onNext(buffers);
+        }
+        @Override public void onError(Throwable error) { delegate.onError(error); }
+        @Override public void onComplete() { delegate.onComplete(); }
     }
 
     private static IllegalArgumentException invalid() {

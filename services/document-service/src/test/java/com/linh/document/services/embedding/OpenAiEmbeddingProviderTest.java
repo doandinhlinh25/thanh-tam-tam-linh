@@ -14,6 +14,7 @@ class OpenAiEmbeddingProviderTest {
     private HttpServer server;
     private OpenAiEmbeddingProvider provider;
     private volatile int status = 200;
+    private final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     private volatile String body = """
             {"model":"demo@v1","data":[{"index":1,"embedding":[1,0]},{"index":0,"embedding":[3,4]}]}
             """;
@@ -23,7 +24,13 @@ class OpenAiEmbeddingProviderTest {
         server.createContext("/v1/embeddings", exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getRequestBody().readAllBytes();
-            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.sendResponseHeaders(status, 0);
+            if (body.equals("stall")) {
+                exchange.getResponseBody().write(32);
+                exchange.getResponseBody().flush();
+                try { release.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            }
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
@@ -31,7 +38,20 @@ class OpenAiEmbeddingProviderTest {
         provider = new OpenAiEmbeddingProvider(server.getAddress().getPort(), Duration.ofSeconds(3));
     }
 
-    @AfterEach void close() { server.stop(0); provider.close(); }
+    @AfterEach void close() { release.countDown(); server.stop(0); provider.close(); }
+
+    @Test void abortsOversizedChunkedBody() {
+        body = " ".repeat(8_388_609);
+        assertThrows(IllegalArgumentException.class, () -> provider.embed(profile, List.of("one")));
+    }
+
+    @Test void deadlineIncludesBodyAfterHeaders() {
+        body = "stall";
+        try (var bounded = new OpenAiEmbeddingProvider(server.getAddress().getPort(), Duration.ofMillis(500))) {
+            assertTimeout(Duration.ofSeconds(3), () ->
+                    assertThrows(EmbeddingProvider.Unavailable.class, () -> bounded.embed(profile, List.of("one"))));
+        }
+    }
 
     @Test void reordersAndNormalizes() {
         var vectors = provider.embed(profile, List.of("one", "two"));
