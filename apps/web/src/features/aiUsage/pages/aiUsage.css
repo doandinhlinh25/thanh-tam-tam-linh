@@ -1,0 +1,32 @@
+.ai-usage-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
+.ai-usage-filters { display: grid; gap: 14px; }
+.ai-usage-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ai-usage-preset-label { font-size: 14px; font-weight: 600; color: #393274; }
+.ai-usage-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: start; }
+.ai-usage-field { display: grid; gap: 6px; min-width: 0; }
+.ai-usage-field label { font-size: 14px; font-weight: 600; }
+.ai-usage-field input { font-size: 14px; min-height: 38px; padding: 6px 10px; border: 1px solid #80889b; border-radius: 8px; background: #fff; color: #1b2234; width: 100%; box-sizing: border-box; }
+.ai-usage-field input:focus { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.ai-usage-field small { color: #535f77; font-size: 13px; }
+.ai-usage-field-error { color: #972833; font-size: 14px; font-weight: 600; margin: 0; }
+.ai-usage-filter-actions, .ai-usage-error-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ai-usage-quota-section { display: grid; gap: 12px; }
+.ai-usage-quota-disclaimer { margin: 0; font-size: 14px; }
+.ai-usage-quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.ai-usage-ledger-tag { margin: 0 0 10px; font-size: 13px; color: #4138ab; }
+.ai-usage-lecturer-note { background: #eff1ff; color: #393274; border-radius: 10px; }
+.ai-usage-lecturer-note p { margin: 0; font-size: 14px; }
+.ai-usage-totals { display: grid; gap: 12px; }
+.ai-usage-quality-notice { background: #fff4e5; color: #663c00; border: 1px solid #f0c36d; border-radius: 10px; padding: 12px 16px; font-size: 14px; }
+.ai-usage-out-of-range { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 10px; background: #eff1ff; color: #393274; font-size: 14px; }
+.ai-usage-out-of-range p { margin: 0; }
+.ai-usage-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ai-usage-table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
+.ai-usage-table th, .ai-usage-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+.ai-usage-table th { font-weight: 700; color: #30384c; background: var(--canvas); white-space: nowrap; }
+.ai-usage-table th.num, .ai-usage-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 600px) {
+  .ai-usage-page .page-heading { flex-direction: column; align-items: stretch; gap: 12px; }
+  .ai-usage-filter-actions > *, .ai-usage-error-actions > * { flex: 1 1 100%; }
+}

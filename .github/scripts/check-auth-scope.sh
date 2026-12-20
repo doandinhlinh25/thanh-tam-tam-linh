@@ -18,7 +18,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/pipeline.py) p04_blob=237ccfd9cd062183144e163116123c1144ca9469 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=3414554c31aebcbedd048845788faa17031c505d ;;
-        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=9b895cb15119edfcb28c4b31d7b3aa8d07e0657d ;;
+        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=eddb9395dde7531ad6510a0546baf883cf63c488 ;;
         services/chat-service/app/api/controllers/llm_controller.py) p04_blob=05d77c27c87ce778c6091de33a3860920aecd3fe ;;
         services/chat-service/app/api/error_handlers.py) p04_blob=e70ddbe33ba09714495e3e24863d3c58a55df66e ;;
         services/chat-service/app/api/middleware/request_id.py) p04_blob=aa07e2d9df252670adba94c28d662edc3b660008 ;;
@@ -59,7 +59,7 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/database/session.py) p04_blob=57e0fa864454e068a5aa424722d9e63f29f9329e ;;
         services/chat-service/app/integrations/database/unit_of_work.py) p04_blob=ff4816f368e5541e6f13bafe7018cadff09b9e88 ;;
         services/chat-service/app/integrations/final_authority.py) p04_blob=f30c3264da1d9d56d4751813ef639508c6eefa89 ;;
-        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=c79f2a49a9e95ea5e61d30156077c27cdcf9c698 ;;
+        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ;;
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
         services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
@@ -113,24 +113,63 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed Person 04 chat content: $file"; exit 1
       fi ;;
-    # Frontend PR #52/#53/PR-FE-9 files require exact reviewed regular-file blobs in the index and working tree.
-    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/conversation-library.fixture.spec.ts|apps/web/e2e/course-document-writes.fixture.spec.ts|apps/web/e2e/demo.smoke.spec.ts|apps/web/e2e/personal-documents.fixture.spec.ts|apps/web/nginx/default.conf.template|apps/web/playwright.config.ts|apps/web/playwright.conversation-library.config.ts|apps/web/playwright.course-writes.config.ts|apps/web/playwright.workspace.config.ts|apps/web/src/features/auth/model/authSession.test.ts|apps/web/src/features/auth/model/authSession.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.test.ts|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.ts|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.types.ts|apps/web/src/features/conversationLibrary/components/ConversationDetailPanel.tsx|apps/web/src/features/conversationLibrary/components/ConversationErrorBanner.tsx|apps/web/src/features/conversationLibrary/components/ConversationFilterBar.tsx|apps/web/src/features/conversationLibrary/components/ConversationList.tsx|apps/web/src/features/conversationLibrary/components/conversationLibrary.css|apps/web/src/features/conversationLibrary/model/validation.test.ts|apps/web/src/features/conversationLibrary/model/validation.ts|apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.test.tsx|apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.tsx|apps/web/src/features/documents/components/CourseUploadPanel.tsx|apps/web/src/features/documents/components/DocumentDetails.tsx|apps/web/src/features/documents/model/coursePdfValidation.test.ts|apps/web/src/features/documents/model/coursePdfValidation.ts|apps/web/src/features/documents/pages/CourseDocumentWrites.test.tsx|apps/web/src/features/documents/pages/LiveDocumentsPage.tsx|apps/web/src/features/personalDocuments/api/personalApi.test.ts|apps/web/src/features/personalDocuments/api/personalApi.ts|apps/web/src/features/personalDocuments/api/personalDocument.test.ts|apps/web/src/features/personalDocuments/api/personalDocument.ts|apps/web/src/features/personalDocuments/components/CourseLabel.tsx|apps/web/src/features/personalDocuments/components/PersonalDetails.tsx|apps/web/src/features/personalDocuments/components/RemovalNotice.tsx|apps/web/src/features/personalDocuments/components/UploadForm.tsx|apps/web/src/features/personalDocuments/model/files.ts|apps/web/src/features/personalDocuments/model/library.ts|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx|apps/web/src/features/personalDocuments/pages/personalDocuments.css|apps/web/src/features/workspace/api/workspaceApi.test.ts|apps/web/src/features/workspace/api/workspaceApi.ts|apps/web/src/features/workspace/api/workspaceApi.types.ts|apps/web/src/features/workspace/api/workspaceRequest.ts|apps/web/src/features/workspace/config/workspaceConfig.ts|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/test/conversationLibraryFixtures.ts|apps/web/src/test/personalFixtures.ts|apps/web/src/test/workspaceFixtures.ts|apps/web/src/vite-env.d.ts|apps/web/test/gateway-deployment.test.mjs)
+    # Frontend PR #52/#53/#62 files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/activity-audit.fixture.spec.ts|apps/web/e2e/ai-usage.fixture.spec.ts|apps/web/e2e/conversation-library.fixture.spec.ts|apps/web/e2e/course-document-writes.fixture.spec.ts|apps/web/e2e/demo.smoke.spec.ts|apps/web/e2e/document-versions.fixture.spec.ts|apps/web/e2e/evaluation.fixture.spec.ts|apps/web/e2e/notifications.fixture.spec.ts|apps/web/e2e/personal-documents.fixture.spec.ts|apps/web/e2e/storage-quota.fixture.spec.ts|apps/web/nginx/default.conf.template|apps/web/playwright.activity-audit.config.ts|apps/web/playwright.ai-usage.config.ts|apps/web/playwright.config.ts|apps/web/playwright.conversation-library.config.ts|apps/web/playwright.course-writes.config.ts|apps/web/playwright.document-versions.config.ts|apps/web/playwright.evaluation.config.ts|apps/web/playwright.notifications.config.ts|apps/web/playwright.storage-quota.config.ts|apps/web/playwright.workspace.config.ts|apps/web/src/app/App.tsx|apps/web/src/app/routes.ts|apps/web/src/features/activityAudit/api/activityAuditApi.test.ts|apps/web/src/features/activityAudit/api/activityAuditApi.ts|apps/web/src/features/activityAudit/api/activityAuditApi.types.ts|apps/web/src/features/activityAudit/components/ActivityDetailDialog.tsx|apps/web/src/features/activityAudit/components/ActivityError.tsx|apps/web/src/features/activityAudit/components/ActivityFilters.tsx|apps/web/src/features/activityAudit/components/ActivityTable.tsx|apps/web/src/features/activityAudit/model/filters.test.ts|apps/web/src/features/activityAudit/model/filters.ts|apps/web/src/features/activityAudit/pages/ActivityAuditPage.test.tsx|apps/web/src/features/activityAudit/pages/ActivityAuditPage.tsx|apps/web/src/features/activityAudit/pages/activityAudit.css|apps/web/src/features/aiUsage/api/aiUsageApi.test.ts|apps/web/src/features/aiUsage/api/aiUsageApi.ts|apps/web/src/features/aiUsage/api/aiUsageApi.types.ts|apps/web/src/features/aiUsage/components/AiUsageError.tsx|apps/web/src/features/aiUsage/components/AiUsageFilters.tsx|apps/web/src/features/aiUsage/components/QuotaCards.tsx|apps/web/src/features/aiUsage/components/UsageTable.tsx|apps/web/src/features/aiUsage/components/UsageTotals.tsx|apps/web/src/features/aiUsage/model/filters.test.ts|apps/web/src/features/aiUsage/model/filters.ts|apps/web/src/features/aiUsage/pages/AiUsagePage.test.tsx|apps/web/src/features/aiUsage/pages/AiUsagePage.tsx|apps/web/src/features/aiUsage/pages/aiUsage.css|apps/web/src/features/auth/model/authSession.test.ts|apps/web/src/features/auth/model/authSession.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.test.ts|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.ts|apps/web/src/features/conversationLibrary/api/conversationLibraryApi.types.ts|apps/web/src/features/conversationLibrary/components/ConversationDetailPanel.tsx|apps/web/src/features/conversationLibrary/components/ConversationErrorBanner.tsx|apps/web/src/features/conversationLibrary/components/ConversationFilterBar.tsx|apps/web/src/features/conversationLibrary/components/ConversationList.tsx|apps/web/src/features/conversationLibrary/components/conversationLibrary.css|apps/web/src/features/conversationLibrary/model/validation.test.ts|apps/web/src/features/conversationLibrary/model/validation.ts|apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.test.tsx|apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.tsx|apps/web/src/features/documentVersions/api/documentVersionsApi.test.ts|apps/web/src/features/documentVersions/api/documentVersionsApi.ts|apps/web/src/features/documentVersions/api/documentVersionsApi.types.ts|apps/web/src/features/documentVersions/components/DocumentVersionsSection.test.tsx|apps/web/src/features/documentVersions/components/DocumentVersionsSection.tsx|apps/web/src/features/documentVersions/components/ReplaceVersionForm.tsx|apps/web/src/features/documentVersions/components/VersionDetailPanel.tsx|apps/web/src/features/documentVersions/components/VersionErrorBanner.tsx|apps/web/src/features/documentVersions/components/VersionHistoryTable.tsx|apps/web/src/features/documentVersions/components/documentVersions.css|apps/web/src/features/documentVersions/model/validation.test.ts|apps/web/src/features/documentVersions/model/validation.ts|apps/web/src/features/documents/components/CourseUploadPanel.tsx|apps/web/src/features/documents/components/DocumentDetails.tsx|apps/web/src/features/documents/model/coursePdfValidation.test.ts|apps/web/src/features/documents/model/coursePdfValidation.ts|apps/web/src/features/documents/pages/CourseDocumentWrites.test.tsx|apps/web/src/features/documents/pages/LiveDocumentsPage.tsx|apps/web/src/features/evaluation/api/evaluationApi.test.ts|apps/web/src/features/evaluation/api/evaluationApi.ts|apps/web/src/features/evaluation/api/evaluationApi.types.ts|apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx|apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx|apps/web/src/features/evaluation/components/EvaluationSetModal.tsx|apps/web/src/features/evaluation/config/evaluationConfig.ts|apps/web/src/features/evaluation/model/evaluationHelpers.test.ts|apps/web/src/features/evaluation/model/evaluationHelpers.ts|apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx|apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx|apps/web/src/features/notifications/api/notificationsApi.test.ts|apps/web/src/features/notifications/api/notificationsApi.ts|apps/web/src/features/notifications/api/notificationsApi.types.ts|apps/web/src/features/notifications/components/NotificationBell.test.tsx|apps/web/src/features/notifications/components/NotificationBell.tsx|apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx|apps/web/src/features/notifications/config/notificationsConfig.ts|apps/web/src/features/notifications/model/useNotificationsInbox.ts|apps/web/src/features/notifications/pages/NotificationsPage.tsx|apps/web/src/features/personalDocuments/api/personalApi.test.ts|apps/web/src/features/personalDocuments/api/personalApi.ts|apps/web/src/features/personalDocuments/api/personalDocument.test.ts|apps/web/src/features/personalDocuments/api/personalDocument.ts|apps/web/src/features/personalDocuments/components/CourseLabel.tsx|apps/web/src/features/personalDocuments/components/PersonalDetails.tsx|apps/web/src/features/personalDocuments/components/RemovalNotice.tsx|apps/web/src/features/personalDocuments/components/UploadForm.tsx|apps/web/src/features/personalDocuments/model/files.ts|apps/web/src/features/personalDocuments/model/library.ts|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx|apps/web/src/features/personalDocuments/pages/personalDocuments.css|apps/web/src/features/storage/components/StorageQuotaCard.test.tsx|apps/web/src/features/storage/components/StorageQuotaCard.tsx|apps/web/src/features/storage/model/storageFormatting.ts|apps/web/src/features/storage/model/storageQuotaErrors.test.ts|apps/web/src/features/storage/model/storageQuotaErrors.ts|apps/web/src/features/workspace/api/workspaceApi.test.ts|apps/web/src/features/workspace/api/workspaceApi.ts|apps/web/src/features/workspace/api/workspaceApi.types.ts|apps/web/src/features/workspace/api/workspaceRequest.ts|apps/web/src/features/workspace/config/workspaceConfig.ts|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/shared/ui/Icon.tsx|apps/web/src/test/activityAuditFixtures.ts|apps/web/src/test/aiUsageFixtures.ts|apps/web/src/test/conversationLibraryFixtures.ts|apps/web/src/test/documentVersionsFixtures.ts|apps/web/src/test/evaluationFixtures.ts|apps/web/src/test/personalFixtures.ts|apps/web/src/test/workspaceFixtures.ts|apps/web/src/vite-env.d.ts|apps/web/test/gateway-deployment.test.mjs)
       case "$file" in
-        apps/web/.env.example) fe01_blobs="89bc8ddadd19c434ecf2509bca955329167eb90d 3222e8593f1187fe6f50ee5653f3c9ad71e0ee0f 41f83cec5b30f5b3aa10c1db4818fdde9ed06c14 43efea103f6381873c7b8195ebb177f6e0961b18" ;;
-        apps/web/Dockerfile) fe01_blobs="a2f15abb81ab51724b5fe3e879a3ad26c3b5a35e 84ae70300e95588ce107175abb2840b18cd1fe97 e108a43bfef7bc91c051b2f41e4d5d903c5e9f0a 7078599bbd8a38ffbcd06d69963729c413e574b9" ;;
-        apps/web/README.md) fe01_blobs="b6279855ca09ed2c230646b2b13ef4a8b6024a80 d8a2c594f1f4d1b5ffcbee1d8a9b0cafa33e0f6e aae41a759d1fbecbc7e5e571d0a19abfe32e4190 b814522cd6c0a7d807a69644082edcfc28730ab9" ;;
+        apps/web/.env.example) fe01_blobs="89bc8ddadd19c434ecf2509bca955329167eb90d 3222e8593f1187fe6f50ee5653f3c9ad71e0ee0f 41f83cec5b30f5b3aa10c1db4818fdde9ed06c14 a74c9aeb9d46d2d4f653a5715093498bbb140119 168a4487264bca8a7b5449280c761e4372398396 eb0733d7e56d03455adcc98a343ed4cf28f915b4 14da21acf7bd6b88ff3e53eb0afad47ed99f282e 0e80493340c084ce8b09e3ebd43eb97c4c416059 ea2eaf5f0ff900d435435ec7105153e747ba1cb6 4f924a1ca3a6e8eebdda18b6879691b28a6acd80" ;;
+        apps/web/Dockerfile) fe01_blobs="a2f15abb81ab51724b5fe3e879a3ad26c3b5a35e 84ae70300e95588ce107175abb2840b18cd1fe97 e108a43bfef7bc91c051b2f41e4d5d903c5e9f0a f3459025486211600b0957da819792a6bd1bf645 50e91e90ec4cefdc393af5cf8e890cc248db9041 611d1e91f18b0d1ecd7d4669724e1111109c6416 357b1e54c3c0a4e1e9ea66c762f949daa8c65e04 a86237936ef9b240f42fb6c221f2c7a6c32e4382 62f0a92e5df3c905ab75234046e948149a84ec23 262f402172eb87af9e11247a4eadd9b6e7545fea" ;;
+        apps/web/README.md) fe01_blobs="b6279855ca09ed2c230646b2b13ef4a8b6024a80 d8a2c594f1f4d1b5ffcbee1d8a9b0cafa33e0f6e aae41a759d1fbecbc7e5e571d0a19abfe32e4190 f8448a11a5e71b2fe7b019f871157b4c33c2c3a0 8582fb3e5aec8af09c0a65e517706af674736742 c29e10e71f52d93b09efcf91b59c6ca370a25568 e694ddc831251a8d076c8f36890bde2e58281e36 c0bf4e48173381bc240c053b944013cf453a0077 b09b467a4d779ae400140010e56c21946d1ea203 de9156d9a0387ab792191b0ffe616d6325c97e36" ;;
+        apps/web/e2e/activity-audit.fixture.spec.ts) fe01_blobs="0de1e14c45f39afc986cbb583385d6993562bc44" ;;
+        apps/web/e2e/ai-usage.fixture.spec.ts) fe01_blobs="dad37e7d0e882f6163c9e5c5b8b205ab08edc0d4" ;;
         apps/web/e2e/conversation-library.fixture.spec.ts) fe01_blobs="5a9737956f5291d4772105e223f63e2ec75462cc" ;;
         apps/web/e2e/course-document-writes.fixture.spec.ts) fe01_blobs="d892c0681ee9f7cd9313decb7a0eb6c033b1d2a1" ;;
         apps/web/e2e/demo.smoke.spec.ts) fe01_blobs="3de7e14717c48cf028f6def1169812118a733e6c" ;;
+        apps/web/e2e/document-versions.fixture.spec.ts) fe01_blobs="f97057d9583bc3c75b508a4183644813d22a6b9c" ;;
+        apps/web/e2e/evaluation.fixture.spec.ts) fe01_blobs="3ab2632e6498764c0cdcbfeb61c3cd1783cff4d7" ;;
+        apps/web/e2e/notifications.fixture.spec.ts) fe01_blobs="6c4aaa3969c253b26115e117d6b792492ec77d6b" ;;
         apps/web/e2e/personal-documents.fixture.spec.ts) fe01_blobs="ab93696b9e227ce687648ef9e0d346e1a102d7c7" ;;
-        apps/web/nginx/default.conf.template) fe01_blobs="5b6c8588ec64d7304419bf9dad940947bd5ce289 70432d718cf55ba371296216f290c3dcf8281f0d 3c7f80b2d973e4c618d7f0cb1278dbc92dea0be8 3e1c8f42ea3cbbb28196b0a013fa827d496aa763" ;;
-        apps/web/playwright.config.ts) fe01_blobs="601116e249baa3ebfdb157e7076b733f29b8c0dc 4bc0c732fb70c42cb89021d0b0162c1dceac15b9 69b0a29f065aa1685de1890da07b4594dfe84f53 818176eeaac783f51631314ed45931814413375f" ;;
+        apps/web/e2e/storage-quota.fixture.spec.ts) fe01_blobs="b109f21ca1baea664978204c1fcce8fb503144ca" ;;
+        apps/web/nginx/default.conf.template) fe01_blobs="5b6c8588ec64d7304419bf9dad940947bd5ce289 70432d718cf55ba371296216f290c3dcf8281f0d 3c7f80b2d973e4c618d7f0cb1278dbc92dea0be8 31150ac1ae6a7c1d813ea07f16e316ddb8d9e875 7419bf4b42a1abb3067173610ce2976e4c9cff53 5e1b65060e4b509d4bf350da924317b5c0858e17 ebef9ff7c5a5db37236ed26257201040980748d9 bea61e4f827c549c1c198bf0373832bc829be896" ;;
+        apps/web/playwright.activity-audit.config.ts) fe01_blobs="e69eacab48451110e5d1c92ea86d36884003b6ac" ;;
+        apps/web/playwright.ai-usage.config.ts) fe01_blobs="df14299acaa36d0ee92ac58c8c475fb9eb345bbc" ;;
+        apps/web/playwright.config.ts) fe01_blobs="601116e249baa3ebfdb157e7076b733f29b8c0dc 4bc0c732fb70c42cb89021d0b0162c1dceac15b9 69b0a29f065aa1685de1890da07b4594dfe84f53 8f749466ef4a2cc96fe674277c2be32379c4f320 52cd1d39e7e6938612db8f2818b49773793cdfee 1535a4aa40b672a5c4b2890eba7065cac9310489 251fe30074fdecf09e2f496acd4f75105649faf7 0efde1564a3bebb5fb64533422caeffce836246e 63f9700d0319de533b275955907cd506f7100a72 3885fc214f9adb988b102d07784f84556cb0ac6d" ;;
         apps/web/playwright.conversation-library.config.ts) fe01_blobs="c412b5580410856256ee035cb71d0dfb89723771" ;;
         apps/web/playwright.course-writes.config.ts) fe01_blobs="33cb1bbe20a20373254713832a6fcd9871679435" ;;
+        apps/web/playwright.document-versions.config.ts) fe01_blobs="276c17b6208275abb61f97c81519a5b5e5d1c41b" ;;
+        apps/web/playwright.evaluation.config.ts) fe01_blobs="597557ab139b5b6d1b900652c152218611be3a91" ;;
+        apps/web/playwright.notifications.config.ts) fe01_blobs="a4ead83ab60846ba91042e30844e186fe8c98712" ;;
+        apps/web/playwright.storage-quota.config.ts) fe01_blobs="4dd124b5c6dcd89db5408a80e4091f2d01da22a5" ;;
         apps/web/playwright.workspace.config.ts) fe01_blobs="f5abccf5c5b7ccacdf7facb868a58069b1924087" ;;
+        apps/web/src/app/App.tsx) fe01_blobs="f8702629a1a1a2164b7dd579788b8e4f8076250a 1582cb20e16477515c64bd628dfd9e03c1c65445" ;;
+        apps/web/src/app/routes.ts) fe01_blobs="e72588167810a4692e9dc317f8052fe07eebadb9" ;;
+        apps/web/src/features/activityAudit/api/activityAuditApi.test.ts) fe01_blobs="c41410339b9cdc367152b584d4b8a632d217a5de" ;;
+        apps/web/src/features/activityAudit/api/activityAuditApi.ts) fe01_blobs="1f6e53d65d50dd6b39c897d8ecd53e4b5f72f305" ;;
+        apps/web/src/features/activityAudit/api/activityAuditApi.types.ts) fe01_blobs="4c94f7efdc97cd51aab57b96539dbd1857b26166" ;;
+        apps/web/src/features/activityAudit/components/ActivityDetailDialog.tsx) fe01_blobs="4e275643f4be90197204c38948599e8cb2f0c866" ;;
+        apps/web/src/features/activityAudit/components/ActivityError.tsx) fe01_blobs="85ac26e38f1f35507491d6cdce2b77dd796788e7" ;;
+        apps/web/src/features/activityAudit/components/ActivityFilters.tsx) fe01_blobs="1472271fa47d4a29f5c6afc0db4e8c9bc0f323f8" ;;
+        apps/web/src/features/activityAudit/components/ActivityTable.tsx) fe01_blobs="405a1fd47ccce85fbcbb1a0fcfe9370dcf6d0ef1" ;;
+        apps/web/src/features/activityAudit/model/filters.test.ts) fe01_blobs="e44236bc724bdca757226ce87b1ba7d3f86ec641" ;;
+        apps/web/src/features/activityAudit/model/filters.ts) fe01_blobs="4ecb80d81555ce9db86efb25084987d3cbeddc1b" ;;
+        apps/web/src/features/activityAudit/pages/ActivityAuditPage.test.tsx) fe01_blobs="e5267803e2ebc7c0522b54640e5e9a3fb141b2bc" ;;
+        apps/web/src/features/activityAudit/pages/ActivityAuditPage.tsx) fe01_blobs="8a9791f06d7d062ad94353c5feadf4386ac56923" ;;
+        apps/web/src/features/activityAudit/pages/activityAudit.css) fe01_blobs="12e21727bd112cdf5662c0c62bb2cc71150d6e69" ;;
+        apps/web/src/features/aiUsage/api/aiUsageApi.test.ts) fe01_blobs="d9b642d08f39dd907329c842d23500d9c6452db9" ;;
+        apps/web/src/features/aiUsage/api/aiUsageApi.ts) fe01_blobs="82472d9e5912be3e8f92a464bf47fa5da316e4ef" ;;
+        apps/web/src/features/aiUsage/api/aiUsageApi.types.ts) fe01_blobs="ea95ea6bd048cbf61257e9b321af405d25d2d0ac" ;;
+        apps/web/src/features/aiUsage/components/AiUsageError.tsx) fe01_blobs="a150526e07c1bc65b4af00748d0ceada8106085b" ;;
+        apps/web/src/features/aiUsage/components/AiUsageFilters.tsx) fe01_blobs="418dffc42ebaa41120b8ad35c0a53969d5559be6" ;;
+        apps/web/src/features/aiUsage/components/QuotaCards.tsx) fe01_blobs="a27213873fec1c0274b17bf48543e3de68ea33a6" ;;
+        apps/web/src/features/aiUsage/components/UsageTable.tsx) fe01_blobs="aff466353f64c00b744aedcc67be34ce6e3a6383" ;;
+        apps/web/src/features/aiUsage/components/UsageTotals.tsx) fe01_blobs="c54c1752d90d89e25737ed6c3566369bd59b0582" ;;
+        apps/web/src/features/aiUsage/model/filters.test.ts) fe01_blobs="0e78692efbb027730d468461c1215f8b7d71d438" ;;
+        apps/web/src/features/aiUsage/model/filters.ts) fe01_blobs="b688d26e6c8cb85d9eae1e4b9a4a1953c7f9d79b" ;;
+        apps/web/src/features/aiUsage/pages/AiUsagePage.test.tsx) fe01_blobs="22ad6526731d2c4705dd7971327856256a4d061b" ;;
+        apps/web/src/features/aiUsage/pages/AiUsagePage.tsx) fe01_blobs="c5d01b86cf10f73c24cfe33fde989134cd0b7968" ;;
+        apps/web/src/features/aiUsage/pages/aiUsage.css) fe01_blobs="188fb34c4ffb579fc81551aee2e29722b2823660" ;;
         apps/web/src/features/auth/model/authSession.test.ts) fe01_blobs="48c09f5f7cbf1c54810f51fff2807dd0783ed835 5803e6c2ebe2df9ba159685eee0d4d8784641ae0 8d5491e816611596a4c7e02e4065c32cd21c7188" ;;
         apps/web/src/features/auth/model/authSession.ts) fe01_blobs="76f1114e1594d0bae1c6d65fba1fb6536b2b3116 42313a11d1601f4bfc2ddbc90b537816c9d98203" ;;
-        apps/web/src/features/auth/pages/AccountPage.tsx) fe01_blobs="cf13d923e0d49371f7bfaac066d1c085b04c9764 247fa70f13831c15ca840847805e78c97f7ec18a" ;;
+        apps/web/src/features/auth/pages/AccountPage.tsx) fe01_blobs="cf13d923e0d49371f7bfaac066d1c085b04c9764 050528ee75392be491ee7b292ed124ae6849a925 b77938be60d6bec2945c000f24e8e174653798ac 908510d862a38cfd195934332f410b8fe0702993 141f6a5ff1a3655fd1eaa1f91550a707fa1d2284 c01bdc7346f3af009da3232e70d43f4fee4c6548" ;;
         apps/web/src/features/conversationLibrary/api/conversationLibraryApi.test.ts) fe01_blobs="0a17ce70c744df1d06f689204dffad065980e28f" ;;
         apps/web/src/features/conversationLibrary/api/conversationLibraryApi.ts) fe01_blobs="c6bbb8470f854de668d5ccf0c520be9425cfe430" ;;
         apps/web/src/features/conversationLibrary/api/conversationLibraryApi.types.ts) fe01_blobs="2357a15a1ad8710080d6c986aec48be7f6fc0311" ;;
@@ -143,12 +182,44 @@ while IFS= read -r file; do
         apps/web/src/features/conversationLibrary/model/validation.ts) fe01_blobs="ec5d3f6239d7504b9b48212ccc63634a41f706b7" ;;
         apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.test.tsx) fe01_blobs="8e73bc9c61e19dc56f1f205ba855f7c6d7cc5181" ;;
         apps/web/src/features/conversationLibrary/pages/ConversationLibraryPage.tsx) fe01_blobs="5e754bbe0d769358d58127d58424501cc6460d89" ;;
+        apps/web/src/features/documentVersions/api/documentVersionsApi.test.ts) fe01_blobs="06736ae91ca32b297f7a3f009e5dcd2208a500b9" ;;
+        apps/web/src/features/documentVersions/api/documentVersionsApi.ts) fe01_blobs="316a34578650a517b295c8638a2f04271dad1f5b" ;;
+        apps/web/src/features/documentVersions/api/documentVersionsApi.types.ts) fe01_blobs="e3898e7c879127ba27d6363d158093b6c7a8a1c6" ;;
+        apps/web/src/features/documentVersions/components/DocumentVersionsSection.test.tsx) fe01_blobs="1952fba3e1b9f7bdaed30dadc000fe5da57473ef" ;;
+        apps/web/src/features/documentVersions/components/DocumentVersionsSection.tsx) fe01_blobs="2b567734cdceb30f331d79b4703e57913c1bb108" ;;
+        apps/web/src/features/documentVersions/components/ReplaceVersionForm.tsx) fe01_blobs="49838b4ea58aaa5d1caaaf9bc303fbfeb71fd585" ;;
+        apps/web/src/features/documentVersions/components/VersionDetailPanel.tsx) fe01_blobs="9c10abce8eb922284720f852d5702955518f76d3" ;;
+        apps/web/src/features/documentVersions/components/VersionErrorBanner.tsx) fe01_blobs="a9a0b4b2a7aaabfd6a9ea5c3bdf8386789be6e0a" ;;
+        apps/web/src/features/documentVersions/components/VersionHistoryTable.tsx) fe01_blobs="b0f41ab611dcafa7d764a8c53c51cc9e70970c0e" ;;
+        apps/web/src/features/documentVersions/components/documentVersions.css) fe01_blobs="4a55a48b08712f16b2bd546e7cd37ecb7737eba4" ;;
+        apps/web/src/features/documentVersions/model/validation.test.ts) fe01_blobs="391b864848d305b6276f640b5da17dd0c4dcddca" ;;
+        apps/web/src/features/documentVersions/model/validation.ts) fe01_blobs="a5bd330cd97282995a37962a085e6e8ac83c5824" ;;
         apps/web/src/features/documents/components/CourseUploadPanel.tsx) fe01_blobs="aa2b080703a9dc426b76fba479b31bd463e465e0" ;;
-        apps/web/src/features/documents/components/DocumentDetails.tsx) fe01_blobs="2f5ad27174f0830a153a560ecffe88876a088021" ;;
+        apps/web/src/features/documents/components/DocumentDetails.tsx) fe01_blobs="2f5ad27174f0830a153a560ecffe88876a088021 e7fe7d40cec91801941bae572fa5c46bd98836e0" ;;
         apps/web/src/features/documents/model/coursePdfValidation.test.ts) fe01_blobs="73e7fd505fc19f5928954a7b011f92cc3f8b6c57" ;;
         apps/web/src/features/documents/model/coursePdfValidation.ts) fe01_blobs="8729650373b5f5da054314b6d2210c6ebb85d81c" ;;
         apps/web/src/features/documents/pages/CourseDocumentWrites.test.tsx) fe01_blobs="15bf9d34841ca809fae045727dceb79213d78b77" ;;
-        apps/web/src/features/documents/pages/LiveDocumentsPage.tsx) fe01_blobs="02f25cf3f67fac466ed7c2d3e3b653027d09b7ed" ;;
+        apps/web/src/features/documents/pages/LiveDocumentsPage.tsx) fe01_blobs="02f25cf3f67fac466ed7c2d3e3b653027d09b7ed 8659dea63a42c788f2c2b7f6f10030c9da0d9639" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.test.ts) fe01_blobs="edbb8f9605e18848aef86a24115de89a8fb7c922" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.ts) fe01_blobs="a7da9e2427e7b43f57364fe92008887818210d92" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.types.ts) fe01_blobs="30e4554a1a51811638c09d3cbbbb3a730e5415b4" ;;
+        apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx) fe01_blobs="eb54c9104b5a61502a90907e28be2e2efba8dca8" ;;
+        apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx) fe01_blobs="9d0fcf0c0d0963a3042f96bd5d4f1738c6a3355c" ;;
+        apps/web/src/features/evaluation/components/EvaluationSetModal.tsx) fe01_blobs="a4d2742b58291cb86450edfc23b1ece82bf30176" ;;
+        apps/web/src/features/evaluation/config/evaluationConfig.ts) fe01_blobs="6a4246494a73e56c0a2ef5a2bde79b62b5d844ec" ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.test.ts) fe01_blobs="6747485eb39e2206d9cab598e8823bb097091118" ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.ts) fe01_blobs="7773bf1685f7e5e06fba6f5db21cc771bbbb5c55" ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx) fe01_blobs="4e45b597f15480de3da24cb3fa0837f339bdf82f" ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) fe01_blobs="ac008673206bf13d86fbd75c0304f5741a6ced6d" ;;
+        apps/web/src/features/notifications/api/notificationsApi.test.ts) fe01_blobs="d04d3364bc4b1f9775e4faa48075553720b7c9cc" ;;
+        apps/web/src/features/notifications/api/notificationsApi.ts) fe01_blobs="fa42e267aca2da6debd1611537527192c2beed69" ;;
+        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe01_blobs="0bed99e4db4ff0894ed709ec2b6bb0421ea022f1" ;;
+        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe01_blobs="e77f579816c5ac5b88dd184be666823b3d7d7bcb" ;;
+        apps/web/src/features/notifications/components/NotificationBell.tsx) fe01_blobs="b3220b3a9cd201e228ed563354763b07a2ead302" ;;
+        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe01_blobs="2dbee69f929a7fbc5afae3a6fc014f0581f75c91" ;;
+        apps/web/src/features/notifications/config/notificationsConfig.ts) fe01_blobs="0417968715761e7759abe67e9cf0dca873f7c700" ;;
+        apps/web/src/features/notifications/model/useNotificationsInbox.ts) fe01_blobs="3a2c0391c364a832514b4067d055392e9a0a43e2" ;;
+        apps/web/src/features/notifications/pages/NotificationsPage.tsx) fe01_blobs="59b9fbecc1e2e9ac4abb21f7779e474c5eb293c7" ;;
         apps/web/src/features/personalDocuments/api/personalApi.test.ts) fe01_blobs="2c2a07c46cea6fadac6bb2eba5bc1c5d4628dd7a" ;;
         apps/web/src/features/personalDocuments/api/personalApi.ts) fe01_blobs="7771faa2aecd2a572c7890725b08eed4ba6486af" ;;
         apps/web/src/features/personalDocuments/api/personalDocument.test.ts) fe01_blobs="4fa5e6eacccf626ad2b9015010d12a2266a74c0c" ;;
@@ -162,18 +233,28 @@ while IFS= read -r file; do
         apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx) fe01_blobs="bc8d4785d5d98cd64bab8a0158f74348255c6d8a" ;;
         apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx) fe01_blobs="d1295fa4ab132b5fccb2c8f115a0c598b73e841b" ;;
         apps/web/src/features/personalDocuments/pages/personalDocuments.css) fe01_blobs="014497ea1969d205f3a745ad5f9c7079652076e6" ;;
-        apps/web/src/features/workspace/api/workspaceApi.test.ts) fe01_blobs="c1c5d1c8479ad72684c615c68860f3f92b54382c" ;;
-        apps/web/src/features/workspace/api/workspaceApi.ts) fe01_blobs="20d71881a9ee5a12b932bf76aa5e8f16ffb0a5ea e5a1b80a02e35dae30d92141c525b9c61020923f de37faa6500e362a10ccfac6513760350493f17d" ;;
-        apps/web/src/features/workspace/api/workspaceApi.types.ts) fe01_blobs="37f6c83353635f87d3f8eb531b9d7d522323074c" ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.test.tsx) fe01_blobs="9cdbe002e0bc80d06b6c2244e7efe462f329115f" ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.tsx) fe01_blobs="45c9a0b659caf64d27e876b254821549445845bd" ;;
+        apps/web/src/features/storage/model/storageFormatting.ts) fe01_blobs="3283769a35be7e1e12b7bed0413f4631fbb2142e" ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.test.ts) fe01_blobs="acde3dd5e1e619f3e17b36f4a6a9dba7ad441dcd" ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.ts) fe01_blobs="f97a9aa7349df5f616ea7cf4ba9340f5be63cd4d" ;;
+        apps/web/src/features/workspace/api/workspaceApi.test.ts) fe01_blobs="c1c5d1c8479ad72684c615c68860f3f92b54382c d45889692e829769eedfd02970f9b79b4034ee1e" ;;
+        apps/web/src/features/workspace/api/workspaceApi.ts) fe01_blobs="20d71881a9ee5a12b932bf76aa5e8f16ffb0a5ea e5a1b80a02e35dae30d92141c525b9c61020923f de37faa6500e362a10ccfac6513760350493f17d 34e886c0ddccc8ab45aa3c3359b378ef5ba0f260" ;;
+        apps/web/src/features/workspace/api/workspaceApi.types.ts) fe01_blobs="37f6c83353635f87d3f8eb531b9d7d522323074c 2e547f5554f5472a93440d38885895187b557323" ;;
         apps/web/src/features/workspace/api/workspaceRequest.ts) fe01_blobs="50874f1a06e5c1c6679468d3f887643ee4df8e3c" ;;
-        apps/web/src/features/workspace/config/workspaceConfig.ts) fe01_blobs="42906e9121d8e520b89e7585ecc031b65f5cb7b1 d7d9823605cab914865a678af52e18b1e11ce22a e354a44bb829debcbd88114893b92fc5264a716b 986f27f72fb280e068c7ea6a8274b58ece59aed8" ;;
-        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe01_blobs="fdb7bd8de9f9651271e74427ea9b8c139142097f d7b3fd427021e9cc42a12914b80bbfc3368d2791 70cfa2cf1d63f892f3612f5b9a2ef72c2df66d97 78945a6b08383094f04e8d9ab6f72707ccd394da" ;;
-        apps/web/src/shared/theme/styles.css) fe01_blobs="9fa6b8dac11b514b845ae7e4dc9f0b7efa460573" ;;
+        apps/web/src/features/workspace/config/workspaceConfig.ts) fe01_blobs="42906e9121d8e520b89e7585ecc031b65f5cb7b1 d7d9823605cab914865a678af52e18b1e11ce22a e354a44bb829debcbd88114893b92fc5264a716b 52eaa74cbc43556a4bbc5493dd5b848ce5037338 4a386c48521cf17fcc9a636dc398da2b87d124ad cb5c6045beb98271314d543d3b2e24a902c201a9 ab0e7ca57187eafa1d486377b6f5bc403a50679f e2fe94e57dc81756a8518abe815e13aa2e02bb54" ;;
+        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe01_blobs="fdb7bd8de9f9651271e74427ea9b8c139142097f d7b3fd427021e9cc42a12914b80bbfc3368d2791 70cfa2cf1d63f892f3612f5b9a2ef72c2df66d97 5ea0cb953629b2ece06d365692e5b1fdb5480ba7 9da80cbacb9bfafc34493db2780d07ca923f88de 72819705c547d1439fb2997e0e44b94ccb505cd3 b19f84b9bb3a1e91965f96f7d3ec6d20ce95ef82 d935c969e0fa21f94fe6df63f20f9cac5207e474 58d8bbd4980a7afe33e8431c532dd0e63b544b9d 2404359ca14e8c6d1e8b8cb65af3d16187501393" ;;
+        apps/web/src/shared/theme/styles.css) fe01_blobs="9fa6b8dac11b514b845ae7e4dc9f0b7efa460573 7f4fde3197e3dd55471c189a3d5aaa43acf748eb 0f3735ab816652b6aa7cfeb9c12b9d4032581b2d 927ed2807c6a1d7b3a1f1c5a1f18b07b4d84ca1d" ;;
+        apps/web/src/shared/ui/Icon.tsx) fe01_blobs="93edaf4a4854f5e9aba7fe1fac1a103cc688eab9" ;;
+        apps/web/src/test/activityAuditFixtures.ts) fe01_blobs="6c582bb49de78a5aa5e6aa5352e44e707237f83c" ;;
+        apps/web/src/test/aiUsageFixtures.ts) fe01_blobs="23524326cd090ba6ee314d63f0df87838ab5a7ab" ;;
         apps/web/src/test/conversationLibraryFixtures.ts) fe01_blobs="1445bf39955277c4586bb0a8767726a4569474aa" ;;
+        apps/web/src/test/documentVersionsFixtures.ts) fe01_blobs="4d7592ceae5cc1f48a02b2fecec36e90fc04b17b" ;;
+        apps/web/src/test/evaluationFixtures.ts) fe01_blobs="102a98601285375e7100e79092635c994afa9370" ;;
         apps/web/src/test/personalFixtures.ts) fe01_blobs="217fa0ffefeefea01162aa6b02e5ea3b51e1ea7a" ;;
-        apps/web/src/test/workspaceFixtures.ts) fe01_blobs="587c13bf5908f503c20d2f28c2ee9363c1b17005" ;;
-        apps/web/src/vite-env.d.ts) fe01_blobs="be4fdfebf5be838e71d5448974c2b9d4ad58a52d 68a6ec9c60501777f7cd1e647f1799f47b25f095 3884ccb8b910b421b265e0178c8e9b550c639554 dd9e70b277371505ccd23bc097eef81cef1f3715" ;;
-        apps/web/test/gateway-deployment.test.mjs) fe01_blobs="05c6a9c6b3263083fc8b789aa0631a0bd5f2b959 b5856b2ad5c705b94f7218a5b3d351c722864c18 59e10a7d6daf9f11465dea187b59cf376b0ea021 48883ec1ede38f80afcef3ef8d6a9c80059bbd6d" ;;
+        apps/web/src/test/workspaceFixtures.ts) fe01_blobs="587c13bf5908f503c20d2f28c2ee9363c1b17005 bf2ca3196eea91af836aeabc7f1b780e0676b757" ;;
+        apps/web/src/vite-env.d.ts) fe01_blobs="be4fdfebf5be838e71d5448974c2b9d4ad58a52d 68a6ec9c60501777f7cd1e647f1799f47b25f095 3884ccb8b910b421b265e0178c8e9b550c639554 0a549bd6d9204bc3cf38aeed796b8627b4417b33 759d3b228f7e6fd496c5229ef7fc0763890e0879 f6ee317d1dfa1e3597047ac042e51760dac8e28b 5aa8b410916fe6ac099a1f3f3d34b03300e9de22 361d4c0c62b482742c2d6834c175a6044a4064e1 44dff5124074b2b129f1c2f9b64731dc40c13e90" ;;
+        apps/web/test/gateway-deployment.test.mjs) fe01_blobs="05c6a9c6b3263083fc8b789aa0631a0bd5f2b959 b5856b2ad5c705b94f7218a5b3d351c722864c18 59e10a7d6daf9f11465dea187b59cf376b0ea021 5d4fd4fa15f216eaa27aabd220098a52e6e79cff 1a2ad7f90208d4dca28dc3e3e9b36b84194813d2 1174158f590232249a3a0d24bd1001596bfba42c b6b749ed71cf19ef22f05479ae6da67e9ffba1cd d70ff565bc7451dc24c9df666037d35fe90cf98c" ;;
       esac
       fe01_staged="$(git ls-files --stage -- "$file" 2>/dev/null)"; fe01_ok=0
       for fe01_blob in $fe01_blobs; do
@@ -237,6 +318,16 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $prc_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat pricing content: $file"; exit 1
+      fi ;;
+    # Chat consumer of Tenant quota v1 files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/integrations/tenant_authorization/errors.py|services/chat-service/tests/unit/test_tenant_quota_consume.py)
+      case "$file" in
+        services/chat-service/app/integrations/tenant_authorization/errors.py) tq_blob=80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 ;;
+        services/chat-service/tests/unit/test_tenant_quota_consume.py) tq_blob=091d0b8d4357778a77322142d5c4c6bd6da85579 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $tq_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat tenant quota content: $file"; exit 1
       fi ;;
     # Chat v1 system prompt placeholder fix files require exact reviewed regular-file blobs in the index and working tree.
     services/chat-service/app/ai/prompts/versions/v1/system.md|services/chat-service/tests/unit/test_rag_answer_provenance.py)
