@@ -9,6 +9,8 @@ import com.mongodb.ClientSessionOptions;
 import com.mongodb.ReadConcern;
 import com.mongodb.TransactionOptions;
 import com.mongodb.WriteConcern;
+import com.mongodb.client.ClientSession;
+import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
 import com.mongodb.client.model.ReturnDocument;
 import java.util.Date;
@@ -109,8 +111,10 @@ public final class IndexPublication {
                         .append("failedGeneration", token).append("failureCode", "INDEXING_FAILED")
                         .append("finishedAt", new Date()).append("updatedAt", new Date()));
                 if (db.getCollection(DocumentsRepository.DOCUMENTS).updateOne(session, doc, failed)
-                        .getMatchedCount() == 1 && jobs.updateOne(session, job, failed).getMatchedCount() != 1)
-                    throw incomplete();
+                        .getMatchedCount() != 1) return true;
+                if (jobs.updateOne(session, job, failed).getMatchedCount() != 1) throw incomplete();
+                finishAttempt(db, session, attempt, new Document("status", "FAILED").append("stage", "failed")
+                        .append("failureCode", "INDEXING_FAILED"));
                 return true;
             }, TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
                     .writeConcern(WriteConcern.MAJORITY).build());
@@ -143,10 +147,10 @@ public final class IndexPublication {
                         .append("publishClaim", claim).append("publishState", "PENDING")
                         .append("publishAfter", new Document("$gt", new Date()));
                 var ready = new Document("publishState", "READY").append("publishedAt", new Date());
-                if (db.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(session, owner,
+                var attempt = db.getCollection(ExtractionAttemptsRepository.COLLECTION).findOneAndUpdate(session, owner,
                         new Document("$set", ready).append("$unset", new Document("publishClaim", "")
-                                .append("publishAfter", "").append("publishFailure", ""))).getMatchedCount() != 1)
-                    throw incomplete();
+                                .append("publishAfter", "").append("publishFailure", "")));
+                if (attempt == null) throw incomplete();
                 var completed = new Document("status", "COMPLETED").append("finishedAt", new Date())
                         .append("updatedAt", new Date()).append("chunkCount", chunks.size());
                 if (db.getCollection(DocumentsRepository.JOBS).updateOne(session,
@@ -158,6 +162,8 @@ public final class IndexPublication {
                         new Document("_id", source.documentId()).append("status", "PROCESSING")
                                 .append("documentVersion", source.documentVersion()),
                         new Document("$set", publication)).getMatchedCount() != 1) throw incomplete();
+                finishAttempt(db, session, attempt, new Document("status", "COMPLETED").append("stage", "completed")
+                        .append("pageCount", attempt.get("extractionPageCount")).append("chunkCount", chunks.size()));
                 return true;
             }, TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
                     .writeConcern(WriteConcern.MAJORITY).build());
@@ -166,6 +172,21 @@ public final class IndexPublication {
 
     static long backoffMillis(int count) {
         return Math.min(MAX_BACKOFF_MS, 30_000L << Math.min(Math.max(count, 1) - 1, 10));
+    }
+
+    /** A manual retry has its own identity; the first publication belongs to the extraction attempt. */
+    private static String attemptId(Document ledger) {
+        String retry = ledger.getString("publishAttemptId");
+        return retry == null ? ledger.getString("attemptToken") : retry;
+    }
+
+    /** Closes the user-visible attempt when one exists. Direct uploads have no such row. */
+    private static void finishAttempt(MongoDatabase db, ClientSession session, Document ledger, Document outcome) {
+        db.getCollection("ingestion_attempts").updateOne(session,
+                new Document("_id", attemptId(ledger)).append("tenantId", ledger.get("tenantId"))
+                        .append("documentId", ledger.get("documentId"))
+                        .append("documentVersion", ledger.get("documentVersion")).append("status", "PROCESSING"),
+                new Document("$set", outcome.append("finishedAt", new Date())));
     }
 
     static Document generation(ChunkSource source, String operation, EmbeddingProfile profile) {

@@ -1,14 +1,24 @@
 package com.linh.document.services.extraction.impl;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.repository.ExtractionMessageAuditRepository;
+import com.linh.document.exception.DocumentException;
+import com.linh.document.services.business.DocumentOperationsService;
 import com.linh.document.services.embedding.EmbeddingProfile;
+import com.linh.document.services.embedding.EmbeddingProvider;
+import com.linh.document.services.storage.IDocumentObjectStore;
 import com.linh.document.utils.IngestionJobIds;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.bson.Document;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class IndexPublicationIntegrationTest extends CommittedExtractionFixture {
     private final String job = IngestionJobIds.forIdentity(id, 1);
@@ -52,6 +62,85 @@ class IndexPublicationIntegrationTest extends CommittedExtractionFixture {
         assertThrows(IllegalStateException.class, () -> coordinator.publish(source, operation, "expired"));
         assertEquals("PROCESSING", current().getString("status"));
         assertNull(current().get("indexStatus"));
+    }
+
+    private DocumentOperationsService operations() {
+        var storage = mock(IDocumentObjectStore.class);
+        when(storage.exists(anyString())).thenReturn(true);
+        return new DocumentOperationsService(mongo, new TransactionTemplate(new MongoTransactionManager(factory)),
+                storage, true, true, true);
+    }
+
+    private Document ledger() {
+        return mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).find(new Document("_id", job)).first();
+    }
+
+    private void makeDue() {
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job)
+                .append("publishState", "PENDING"), new Document("$set", new Document("publishAfter", new java.util.Date(0))));
+    }
+
+    @Test void outageBacksOffThenUserCanRetryWithoutExtractingAgain() {
+        var down = new AtomicBoolean(true);
+        var calls = new AtomicInteger();
+        var store = new VersionedVectorStore(mongo);
+        store.initializeIndexes();
+        var worker = new VersionedEmbeddingWorker(reader, store, (profile, texts) -> {
+            calls.incrementAndGet();
+            if (down.get()) throw new EmbeddingProvider.Unavailable();
+            return List.of(new double[]{3, 4});
+        }, new EmbeddingProfile("demo", "v1", "index1", 2, 2));
+        var coordinator = new IndexPublication(mongo, worker);
+        for (int i = 1; i < IndexPublication.MAX_ATTEMPTS; i++) {
+            coordinator.processNext(job);
+            assertEquals("PENDING", ledger().get("publishState"));
+            assertEquals("PROCESSING", current().getString("status"));
+            int before = calls.get();
+            coordinator.processNext(job);
+            assertEquals(before, calls.get(), "Backoff must hold the next call");
+            makeDue();
+        }
+        coordinator.processNext(job);
+        assertEquals("DEAD_LETTER", ledger().get("publishState"));
+        assertEquals("INDEXING_FAILED", current().getString("failureCode"));
+        assertTrue(DocumentOperationsService.retryable(current().getString("failureCode")));
+        assertEquals("INGESTION_FAILED", DocumentOperationsService.failureView("INDEXING_FAILED").get("reasonCode"));
+
+        // A leftover staged vector from another model output must not block the retry.
+        mongo.getCollection(VersionedVectorStore.VECTORS).insertOne(IndexPublication.generation(source, operation, worker.profile())
+                .append("chunkId", "leftover").append("payload", new Document("text", "old")));
+        var operations = operations();
+        var failed = current();
+        var accepted = operations.reprocess(failed, "actor", "retry-index");
+        assertEquals("PROCESSING", accepted.get("status"));
+        assertEquals(accepted, operations.reprocess(failed, "actor", "retry-index"));
+        down.set(false);
+        coordinator.processNext(job);
+        assertEquals("READY", current().getString("indexStatus"));
+        assertEquals("COMPLETED", current().getString("status"));
+        assertNull(current().get("failureCode"));
+        assertEquals(operation, current().getString("activeGeneration"));
+        assertEquals(accepted.get("attemptId"), current().getString("currentAttemptId"));
+        var attempt = mongo.getCollection("ingestion_attempts").find(new Document("_id", accepted.get("attemptId"))).first();
+        assertEquals("COMPLETED", attempt.getString("status"));
+        assertEquals(1, attempt.getInteger("chunkCount"));
+        assertTrue(new ExtractionMessageAuditRepository(mongo).hasVerifiedExtractionCommit(
+                "document-ingestion", id, "1-0", tenant, id, 1, job, operation));
+    }
+
+    @Test void retryIsRefusedAfterDeletionOrWithoutCommittedExtraction() {
+        new IndexPublication(mongo, worker(1)).processNext(job);
+        var failed = current();
+        var operations = operations();
+        mongo.getCollection(ExtractionAttemptsRepository.COLLECTION).updateOne(new Document("_id", job),
+                new Document("$set", new Document("publishState", "READY")));
+        assertEquals("REPROCESS_NOT_ALLOWED", assertThrows(DocumentException.class,
+                () -> operations.reprocess(failed, "actor", "wrong-state")).code());
+        assertEquals("FAILED", current().getString("status"));
+        mongo.getCollection("documents").updateOne(new Document("_id", id),
+                new Document("$set", new Document("status", "DELETING")));
+        assertThrows(DocumentException.class, () -> operations.reprocess(failed, "actor", "deleted"));
+        assertEquals("DELETING", current().getString("status"));
     }
 
     @Test void backoffIsBounded() {
