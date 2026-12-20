@@ -21,6 +21,8 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
     "services/retrieval-service/app/main.py",
     "services/retrieval-service/evaluation/README.md",
     "services/retrieval-service/evaluation/review/vi-queries.jsonl",
+    "services/retrieval-service/evaluation/review_sheet.py",
+    "services/retrieval-service/evaluation/docs/annotation-guidelines.md",
     "services/retrieval-service/tests/evaluation/test_vi_review.py",
     "services/retrieval-service/tests/integration/test_retrieval_app_flow.py",
     "contracts/examples/document-vector-search.v1.json",
