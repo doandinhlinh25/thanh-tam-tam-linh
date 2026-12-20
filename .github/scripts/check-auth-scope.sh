@@ -4,8 +4,20 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
-    services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java) linh_blob=3080cf86fbcacc3a5b648d79acc125d74f5f434b ;;
-    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java) linh_blob=a9688c7c9dbee7a3e89a4b5fb3ec785a48d1285c ;;
+    services/document-service/.env.example) linh_blob=2cdab04bc23708f3e48973806dcfd75f70d0682d ;;
+    services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=1d0dd9c1abcccade70a5f4344f6b97f2cdd604a5 ;;
+    services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=cb2359b8ee13ebc7713fb115b522354b377c7eb1 ;;
+    services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProvider.java) linh_blob=23741f219b8015699e09770b5bf902cceaf877a0 ;;
+    services/document-service/src/main/java/com/linh/document/services/embedding/OpenAiEmbeddingProvider.java) linh_blob=675d3fbf1deb3767df121d97ce24edc426f97f29 ;;
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java) linh_blob=91712bbe6629b9cb0078e98a7c8968a835cdad1b ;;
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/VersionedEmbeddingWorker.java) linh_blob=acdb939af640b4fd9be795fc4ef9e3fc5a09771b ;;
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/VersionedVectorStore.java) linh_blob=95dd9845457f93fc81fca4b191587bfcc07487d0 ;;
+    services/document-service/src/main/resources/application.properties) linh_blob=c02289fe11fcd12695d88dca3722869dc53731cb ;;
+    services/document-service/src/test/java/com/linh/document/configuration/EmbeddingConfigurationTest.java) linh_blob=940bd78a842e23cfcd486586d1b0d178e863e087 ;;
+    services/document-service/src/test/java/com/linh/document/services/embedding/OpenAiEmbeddingProviderTest.java) linh_blob=b261cebe3fbf083d52be3bc2d016cebc4ca22d12 ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java) linh_blob=09b499deef3767c83e5b6c0127bba66e752fef91 ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/VersionedEmbeddingWorkerIntegrationTest.java) linh_blob=6e056ceaf862d8d3d2bb747ae5d9a56902b0b30f ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/VersionedVectorStoreIntegrationTest.java) linh_blob=f162c641750d14ce39c978d522e2b975ea1eb55c ;;
     services/document-service/src/test/java/com/linh/document/services/queue/impl/DurableUploadExtractionIntegrationTest.java) linh_blob=afc6217047bcc1c951d857b4edffed38c019baf7 ;;
     services/retrieval-service/app/api/routes/health.py) linh_blob=fbae948ae829f6e283dd16523a5b594f1c3f0a7d ;;
     services/retrieval-service/app/api/routes/retrieval.py) linh_blob=2ad58c2e43de0f123e86991a9102265e8c7478c8 ;;
