@@ -49,7 +49,7 @@ public final class CommittedChunkReader {
         return List.copyOf(chunks);
     }
 
-    private List<ExtractedPage> load(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
+    static int requireCommitted(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
         String job = IngestionJobIds.forIdentity(source.documentId(), source.documentVersion());
         Document scope = new Document("tenantId", source.tenantId()).append("documentId", source.documentId())
                 .append("documentVersion", source.documentVersion());
@@ -78,6 +78,14 @@ public final class CommittedChunkReader {
                 || db.getCollection("extraction_message_audit").find(session, audit).first() == null) {
             throw new IllegalStateException("Extraction no longer eligible");
         }
+        return count;
+    }
+
+    private List<ExtractedPage> load(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
+        int count = requireCommitted(db, session, source, operation);
+        String job = IngestionJobIds.forIdentity(source.documentId(), source.documentVersion());
+        Document scope = new Document("tenantId", source.tenantId()).append("documentId", source.documentId())
+                .append("documentVersion", source.documentVersion());
         List<ExtractedPage> pages = new ArrayList<>();
         for (Document page : db.getCollection(ExtractedPagesRepository.COLLECTION).find(session, scope)
                 .sort(new Document("pageNumber", 1))) {

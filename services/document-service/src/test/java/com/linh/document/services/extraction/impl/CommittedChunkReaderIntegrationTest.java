@@ -24,15 +24,15 @@ import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Real MongoDB, PDFBox and D04 tokenizer. Only the object read is stubbed. */
-class CommittedChunkReaderIntegrationTest {
-    private static SimpleMongoClientDatabaseFactory factory;
-    private static MongoTemplate mongo;
-    private static ChunkingService chunker;
-    private final String id = UUID.randomUUID().toString();
-    private final String tenant = "tenant-" + id;
-    private final String operation = "operation-" + id;
-    private final ChunkSource source = new ChunkSource(tenant, "course", id, 1);
-    private CommittedChunkReader reader;
+abstract class CommittedExtractionFixture {
+    static SimpleMongoClientDatabaseFactory factory;
+    static MongoTemplate mongo;
+    static ChunkingService chunker;
+    final String id = UUID.randomUUID().toString();
+    final String tenant = "tenant-" + id;
+    final String operation = "operation-" + id;
+    final ChunkSource source = new ChunkSource(tenant, "course", id, 1);
+    CommittedChunkReader reader;
 
     @BeforeAll static void connect() {
         String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
@@ -77,6 +77,9 @@ class CommittedChunkReaderIntegrationTest {
         assertTrue(processor.process(attempt));
     }
 
+}
+
+class CommittedChunkReaderIntegrationTest extends CommittedExtractionFixture {
     @Test void rebuildsSameChunksWithoutPromotingDocument() {
         var chunks = reader.read(source, operation);
         assertEquals(chunks, new CommittedChunkReader(new MongoTemplate(factory), chunker).read(source, operation));
