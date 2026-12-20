@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linh.document.configuration.ChunkingServiceConfiguration;
 import com.linh.document.configuration.MongoPersistenceConfiguration;
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.repository.DocumentsRepository;
@@ -18,6 +19,8 @@ import com.linh.document.services.authorization.UploadCourseAuthorizationInterce
 import com.linh.document.services.authorization.UploadCourseAuthorizationConfiguration;
 import com.linh.document.services.authorization.impl.HttpCourseAuthorizationGatewayImpl;
 import com.linh.document.services.business.impl.UploadServiceImpl;
+import com.linh.document.services.chunking.ChunkSource;
+import com.linh.document.services.extraction.impl.CommittedChunkReader;
 import com.linh.document.services.extraction.impl.DocumentExtractionProcessor;
 import com.linh.document.services.extraction.impl.ExtractionCommitService;
 import com.linh.document.services.extraction.impl.ExtractionReservationService;
@@ -294,12 +297,24 @@ class DurableUploadExtractionIntegrationTest {
                             .append("decision", COMMITTED_DECISION).append("verification", "VERIFIED")).first();
             assertNotNull(committedAudit);
             assertEquals(0, redis.opsForStream().pending(DocumentContract.INGEST_STREAM, group).getTotalPendingMessages());
+            var chunker = new ChunkingServiceConfiguration().chunkingService(
+                    "text-embedding-3-small", "unversioned-alias", "cl100k_base", 8191, 0, "", 512, 64);
+            var chunkSource = new ChunkSource(tenant, COURSE_ID, document, DocumentContract.INITIAL_DOCUMENT_VERSION);
+            String operation = ledger.getString("extractionOperationId");
+            var chunks = new CommittedChunkReader(mongo, chunker).read(chunkSource, operation);
+            assertEquals(1, chunks.size());
+            assertEquals(expectedText, chunks.getFirst().text());
+            assertEquals(chunkSource, chunks.getFirst().source());
+            assertEquals(1, chunks.getFirst().pageFrom());
 
             long streamSizeAfterExtraction = redis.opsForStream().size(DocumentContract.INGEST_STREAM);
             var duplicateResponse = uploadHttp(uploadUri, AUTH_SESSION_COOKIE, idempotencyKey, pdf);
             assertEquals(202, duplicateResponse.statusCode());
             var duplicateBody = mapper.readTree(duplicateResponse.body());
             assertEquals(document, duplicateBody.path("data").path("documentId").asText());
+            assertEquals(chunks, new CommittedChunkReader(mongo, chunker).read(chunkSource, operation));
+            assertEquals(PROCESSING_STATUS, mongo.getCollection(DocumentsRepository.DOCUMENTS)
+                    .find(new Document("_id", document)).first().getString("status"));
             assertEquals(tenant, duplicateBody.path("data").path("tenantId").asText());
             assertEquals(streamSizeAfterExtraction, redis.opsForStream().size(DocumentContract.INGEST_STREAM),
                     "idempotent upload reuse must not create a second publication");

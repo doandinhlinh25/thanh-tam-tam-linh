@@ -4,13 +4,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from time import perf_counter
 
-import httpx
 from fastapi import FastAPI
 
 from app.api.routes.health import router as health_router
 from app.api.routes.observability import router as observability_router
 from app.api.routes.retrieval import router as retrieval_router
-from app.clients.document_provider import DocumentProvider
+from app.clients.document_client import DocumentHttpClient
+from app.clients.document_provider import DocumentCapability, DocumentProvider
 from app.clients.tenant_authorization import (
     TenantAuthorizationConfig,
     TenantAuthorizationHttpClient,
@@ -31,6 +31,7 @@ from app.observability.tracing import (
     CleanupStatus,
     create_tracing_runtime,
 )
+from app.retrieval.reranker import Reranker, build_reranker
 from app.retrieval.service import RetrievalService
 
 CleanupResource = tuple[str, Callable[[], Awaitable[object]]]
@@ -66,18 +67,43 @@ async def _attempt_cleanup(
 def create_app(
     actor_context_verifier: ActorContextVerifier | None = None,
     document_provider: DocumentProvider | None = None,
+    *,
+    document_capability: DocumentCapability | None = None,
+    reranker: Reranker | None = None,
 ) -> FastAPI:
+    """Wire the configured HTTP adapter only with a trusted index capability probe.
+
+    Without an injected ``reranker``, one is built only when the settings enable it;
+    the application closes the one it built, never an injected one.
+    """
     resolved_settings = get_settings()
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
     initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
+    owned_reranker = build_reranker(resolved_settings) if reranker is None else None
+    active_reranker = reranker or owned_reranker
     initial_service = (
-        RetrievalService(document_provider, metrics) if document_provider is not None else None
+        RetrievalService(document_provider, metrics, active_reranker)
+        if document_provider is not None
+        else None
     )
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
-        tenant_client: httpx.AsyncClient | None = None
+        owned: list[CleanupResource] = []
+        if owned_reranker is not None:
+
+            async def close_reranker() -> None:
+                owned_reranker.close()
+
+            owned.append(("reranker", close_reranker))
+
+        def release_resources() -> list[CleanupResource]:
+            _application.state.runtime_configured = False
+            _application.state.retrieval_service = initial_service
+            _application.state.actor_context_verifier = initial_verifier
+            return [*reversed(owned), ("tracing runtime", tracing.shutdown)]
+
         startup_started_at = perf_counter()
         log_lifecycle_event(
             "application_startup_started",
@@ -109,6 +135,7 @@ def create_app(
                     max_future_clock_skew=resolved_settings.tenant_max_future_clock_skew_seconds,
                 )
                 tenant_client = create_tenant_httpx_client(tenant_config)
+                owned.append(("Tenant client", tenant_client.aclose))
                 tenant_gateway = TenantAuthorizationHttpClient(tenant_config, client=tenant_client)
                 _application.state.actor_context_verifier = TenantActorContextVerifier(
                     tenant_gateway,
@@ -117,13 +144,24 @@ def create_app(
                         max_future_clock_skew=resolved_settings.tenant_max_future_clock_skew_seconds,
                     ),
                 )
-            # URL and bearer presence cannot establish the provisional Document
-            # adapter's canonical contract, ACL-before-top-K behavior, or index state.
-            # Keep the default production runtime unavailable until that owner-backed
-            # provider capability exists. Explicit provider injection is reserved for
-            # isolated tests and approved embeddings.
+            # Upload readiness cannot prove ACL filtering or index availability.
+            # Neither credentials nor a deployment flag can replace the owner probe.
+            if (
+                document_provider is None
+                and document_capability is not None
+                and resolved_settings.service_auth_configured
+                and resolved_settings.document_base_url
+                and resolved_settings.retrieval_to_document_token
+                and _application.state.actor_context_verifier.is_available
+            ):
+                document = DocumentHttpClient(resolved_settings, metrics=metrics)
+                owned.append(("Document client", document.aclose))
+                _application.state.retrieval_service = RetrievalService(
+                    document, metrics, active_reranker
+                )
             _application.state.runtime_configured = (
-                actor_context_verifier is not None and document_provider is not None
+                _application.state.retrieval_service is not None
+                and _application.state.actor_context_verifier.is_available
             )
             startup_duration_ms = max(0.0, (perf_counter() - startup_started_at) * 1_000)
             log_lifecycle_event(
@@ -142,12 +180,8 @@ def create_app(
                 reason_code="lifespan_startup_cancelled",
                 cleanup_status=CleanupStatus.UNKNOWN.value,
             )
-            resources: list[CleanupResource] = []
-            if tenant_client is not None:
-                resources.append(("Tenant client", tenant_client.aclose))
-            resources.append(("tracing runtime", tracing.shutdown))
             errors, _cleanup_cancellation, _outcome = await _attempt_cleanup(
-                resources,
+                release_resources(),
                 resolved_settings.retrieval_http_graceful_shutdown_seconds
                 + resolved_settings.telemetry_cleanup_budget_seconds,
             )
@@ -164,12 +198,8 @@ def create_app(
                 reason_code="lifespan_startup_failed",
                 cleanup_status=CleanupStatus.INCOMPLETE.value,
             )
-            resources: list[CleanupResource] = []
-            if tenant_client is not None:
-                resources.append(("Tenant client", tenant_client.aclose))
-            resources.append(("tracing runtime", tracing.shutdown))
             errors, cleanup_cancellation, _outcome = await _attempt_cleanup(
-                resources,
+                release_resources(),
                 resolved_settings.retrieval_http_graceful_shutdown_seconds
                 + resolved_settings.telemetry_cleanup_budget_seconds,
             )
@@ -199,12 +229,8 @@ def create_app(
                 outcome="started",
                 telemetry_mode="otlp" if tracing.enabled else "disabled",
             )
-            resources: list[CleanupResource] = []
-            if tenant_client is not None:
-                resources.append(("Tenant client", tenant_client.aclose))
-            resources.append(("tracing runtime", tracing.shutdown))
             errors, cleanup_cancellation, raw_telemetry_outcome = await _attempt_cleanup(
-                resources,
+                release_resources(),
                 resolved_settings.retrieval_http_graceful_shutdown_seconds
                 + resolved_settings.telemetry_cleanup_budget_seconds,
             )
@@ -317,6 +343,7 @@ def create_app(
     application.state.tracing = tracing
     application.state.actor_context_verifier = initial_verifier
     application.state.retrieval_service = initial_service
+    application.state.document_capability = document_capability
     application.state.runtime_configured = (
         actor_context_verifier is not None and document_provider is not None
     )

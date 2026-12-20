@@ -54,6 +54,17 @@ class RetrievalUnavailableError(ServiceError):
         super().__init__(503, "DEPENDENCY_UNAVAILABLE", "A required dependency is unavailable.")
 
 
+class IndexVersionMismatchError(ServiceError):
+    """Document switched index versions. Temporary, so 503 rather than a caller error."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            "INDEX_VERSION_MISMATCH",
+            "The requested search index version is no longer active.",
+        )
+
+
 class UpstreamInvalidResponseError(ServiceError):
     def __init__(self) -> None:
         super().__init__(

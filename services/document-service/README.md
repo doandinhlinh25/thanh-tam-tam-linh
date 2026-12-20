@@ -48,7 +48,16 @@ The PDF is stored privately under `tenantId/courseId/documentId/1.pdf`. Metadata
 
 Upload validation checks the declared `application/pdf` MIME type and the leading `%PDF-` magic bytes only. It does not verify the full PDF structure or whether the file contains a text layer. HTTP 202 with `QUEUED` means upload and queueing were accepted; it does not mean the document is `READY` or searchable.
 
-This implementation covers upload only. The contract's get, delete, retrieval, and PDF text-layer processing endpoints need separate implementation.
+The D03 worker commits extracted pages and audit evidence in MongoDB. With
+`DOCUMENT_CHUNKING_ENABLED=true`, the internal `CommittedChunkReader.read(source, operationId)`
+rebuilds D04 chunks from a single verified course extraction snapshot. Tokenization
+runs after the read transaction. This bean does not schedule embedding, write vectors,
+or change PROCESSING to READY. An indexing worker must recheck the current operation,
+version and lifecycle at activation. Course delete and vector search remain pending.
+
+For the PDF-to-chunks integration test set `DOCUMENT_PAGES_TEST_MONGODB_URI` to a
+disposable replica set on 127.0.0.1 with database `d03_pages_fixture`, then run
+`./mvnw -Dtest=CommittedChunkReaderIntegrationTest test`. It uses a stub object read.
 
 ## Isolated integration environment
 

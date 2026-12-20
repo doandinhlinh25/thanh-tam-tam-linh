@@ -14,10 +14,29 @@ API thành công dùng `ApiResponse` của `@saas/common`; API lỗi dùng `ApiF
 ## Quyền và ranh giới dữ liệu
 
 1. Gateway xác thực yêu cầu công khai. Document Service vẫn kiểm tra quyền quản lý hoặc xem tài liệu bằng API của Tenant Service. Không coi `tenantId`, `actorUserId`, vai trò hoặc header do client tự gửi là bằng chứng cấp quyền.
-2. `/internal/v1/retrieval/search` chỉ cho Chat Service gọi bằng thông tin xác thực giữa các service và không mở qua Kong. Document Service kiểm tra lại quyền môn học hiện tại của `actorUserId` với Tenant Service. Xác thực service gọi không thay thế việc kiểm tra quyền của người hỏi.
+2. `/internal/v1/documents/vector-search` chỉ cho Retrieval Service gọi bằng thông tin xác thực giữa các service và không mở qua Kong. Document Service kiểm tra lại quyền môn học hiện tại của `actorUserId` với Tenant Service. Xác thực service gọi không thay thế việc kiểm tra quyền của người hỏi.
 3. Truy xuất giới hạn theo tenant, môn học, quyền tài liệu, trạng thái `READY`, phiên bản tài liệu và phiên bản chỉ mục đang hoạt động **trước khi trả các ứng viên**. `COURSE` dành cho người có quyền môn học; `RESTRICTED` yêu cầu thêm quyền được cấp theo người dùng. Không đọc trực tiếp cơ sở dữ liệu Tenant/Identity/Chat.
 4. Khi xóa, ghi nhận `DELETING` trước khi dọn tệp, chunk và vector. Truy xuất loại `DELETING` và `DELETED` ngay; tiến trình xử lý hàng đợi phải kiểm tra lại trạng thái trước khi ghi dữ liệu hoặc chuyển sang `READY`.
-5. `evidenceId` chỉ định một ứng viên trong phản hồi truy xuất; Chat lưu ảnh chụp tập bằng chứng của lượt hỏi và chỉ chấp nhận ID trích dẫn thuộc tập đó. `chunkId` là ID ổn định của chunk thuộc một phiên bản tài liệu.
+5. Retrieval Service tạo `evidenceId` sau khi kiểm tra ứng viên, Document không trả trường này. `evidenceId` chỉ định một ứng viên trong phản hồi truy xuất; Chat lưu ảnh chụp tập bằng chứng của lượt hỏi và chỉ chấp nhận ID trích dẫn thuộc tập đó. `chunkId` là ID ổn định của chunk thuộc một phiên bản tài liệu.
+
+## Tìm kiếm vector, đã chốt ngày 19/12/2026 (L01)
+
+Linh giao Tam quyền chốt. Bản chuẩn là cách gọi mà Retrieval đã cài đặt, vì phía Document chưa có mã nguồn nào cho API này. Riêng lỗi 409 thì Retrieval phải sửa theo Document.
+
+| Chỗ lệch | Quyết định | Bên phải sửa |
+|---|---|---|
+| Đường dẫn | `POST /internal/v1/documents/vector-search`. `/internal/v1/retrieval/search` là API của Retrieval dành cho Chat | Hợp đồng Document |
+| `scope`, `action` | Bắt buộc, giá trị cố định `course_only` và `chat:ask` | Hợp đồng Document |
+| Trường của ứng viên | Thêm `tenantId`, `courseId`, `rank`; bỏ `evidenceId`. Không nhận trường lạ | Hợp đồng Document |
+| Bên tạo `evidenceId` | Retrieval | Hợp đồng Document |
+| Index cũ | Document trả 409 `INDEX_VERSION_MISMATCH`. Retrieval trả cho Chat mã đó kèm HTTP 503, không còn là 502 | Mã nguồn Retrieval |
+| Mã lỗi quyền | `ACCESS_DENIED` cho API này, không dùng `DOCUMENT_ACCESS_DENIED` | Hợp đồng Document |
+
+Retrieval trả 503 thay vì chuyển tiếp 409 vì Chat đang đổi mọi lỗi 4xx lạ thành 400, tức là báo người hỏi gửi sai. Index vừa đổi phiên bản là lỗi tạm thời ở phía hệ thống.
+
+Ví dụ hợp lệ và bị từ chối nằm ở `contracts/examples/document-vector-search.v1.json`; test hợp đồng của Retrieval chạy các ví dụ này với cả OpenAPI lẫn DTO. Muốn thêm trường vào phản hồi thì sửa hợp đồng và DTO của Retrieval trước.
+
+Quyết định này không có nghĩa API đã chạy. Document còn thiếu embedding, index và controller. API để Chat kiểm tra nguồn còn hiệu lực trước khi trả lời cũng chưa có trong hợp đồng.
 
 ## Xử lý tài liệu và chống xử lý trùng
 
@@ -35,7 +54,8 @@ API thành công dùng `ApiResponse` của `@saas/common`; API lỗi dùng `ApiF
 | `DOCUMENT_NOT_FOUND` | Không tồn tại hoặc đã xóa |
 | `DOCUMENT_ACCESS_DENIED` | Không có quyền môn học hoặc tài liệu |
 | `PDF_TEXT_NOT_FOUND` | PDF dạng ảnh hoặc không có lớp văn bản |
-| `INDEX_VERSION_MISMATCH` | Phiên bản chỉ mục yêu cầu khác phiên bản đang hoạt động |
+| `ACCESS_DENIED` | Người hỏi không có quyền, dùng riêng cho API tìm kiếm vector |
+| `INDEX_VERSION_MISMATCH` | Phiên bản chỉ mục yêu cầu khác phiên bản đang hoạt động (HTTP 409) |
 | `RETRIEVAL_UNAVAILABLE` | Không thể kiểm tra quyền hoặc truy xuất index |
 | `DOCUMENT_DEPENDENCY_UNAVAILABLE` | Dịch vụ xác minh quyền upload chưa sẵn sàng |
 
@@ -46,7 +66,7 @@ Lỗi kỹ thuật dùng `successful: false`; không diễn giải thành `insuf
 | Người | Quyết định cần chốt |
 |---|---|
 | Người 2 | Cookie/CSRF qua gateway, thông tin xác thực giữa các service, API kiểm tra quyền môn học, mã lỗi chung, PostgreSQL/pgvector, Redis, kho lưu trữ tệp và hạn mức tải lên. |
-| Người 4 | Tên trường trong phản hồi truy xuất, vòng đời `evidenceId`, ảnh chụp tập bằng chứng, `candidateK`, phiên bản chỉ mục đang hoạt động và cách xử lý tài liệu bị xóa trong lúc chat. |
+| Người 4 | Ảnh chụp tập bằng chứng, `candidateK`, phiên bản chỉ mục đang hoạt động và cách xử lý tài liệu bị xóa trong lúc chat. |
 | Người 1 | Cách hiển thị tiến độ/trạng thái, mã lỗi PDF dạng ảnh, thông tin tài liệu và trang trích dẫn. |
 
 Khi chốt mô hình embedding, bản di trú cơ sở dữ liệu phải khai báo số chiều vector cố định và chỉ mục tương ứng. Không chọn mô hình, số chiều, giới hạn tệp hay ngưỡng truy xuất chỉ dựa trên giá trị ví dụ trong sổ tay.

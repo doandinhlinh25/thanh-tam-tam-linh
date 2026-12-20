@@ -11,19 +11,34 @@ Implemented:
 - Actor verification through Tenant (`/internal/authorization/actor-delegation`) using the opaque `X-Actor-Delegation` reference. It runs before the Document call and again before the response is released; a changed or revoked authority is denied. Without Tenant configuration the verifier fails closed.
 - `POST /internal/v1/retrieval/search` wired end to end: service auth, Tenant pre-check, Document search, Tenant post-check, with a 9-second total budget split into Tenant and Document phases.
 - Dense Retrieval Variant A orchestration: full candidate validation, provider-order deduplication, final Top-K selection, and deterministic evidence IDs.
-- A provisional HTTPX adapter for the Document provider, tested with HTTPX MockTransport.
+- A provisional HTTPX adapter tested with MockTransport and loopback HTTP fixtures.
 - Sanitized error envelopes, liveness/readiness probes, request logs, low-cardinality metrics, and W3C tracing.
 - Offline evaluation runner for Variant A on a synthetic dataset (see `evaluation/`).
 
 Not implemented, waiting on other owners:
 
-- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The adapter's `POST /internal/v1/documents/vector-search` endpoint and wire format are proposals that Document has not approved.
-- Because of that, the Document provider is never constructed at startup. With a valid caller and Tenant configured, search returns `503 DEPENDENCY_UNAVAILABLE` after actor verification; without Tenant configuration it returns `503 ACTOR_VERIFICATION_UNAVAILABLE`. It never turns either case into an empty successful result. Readiness stays 503 for the same reason, while liveness returns 200.
-- Hybrid retrieval for Variant C, and runtime wiring of the Variant B reranker (the module exists but is not wired; see below).
+- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The wire format for `POST /internal/v1/documents/vector-search` is settled in `contracts/openapi/document.v1.yaml`; only the Document runtime is missing.
+- Default startup keeps search and readiness unavailable until Document supplies an approved capability check for its ACL-filtered index. URL and token configuration alone leaves readiness at 503. Liveness is independent.
+- Hybrid retrieval for Variant C. The Variant B reranker is wired but disabled by default, and Chat does not request it yet (see below).
 - Index-version consistency checks that depend on Document's `indexVersion`.
 - Human-labelled evaluation data. The current evaluation set is synthetic.
 
 The internal route must not be exposed by the public gateway. Swagger, ReDoc, and runtime OpenAPI routes are disabled in every environment; contracts/openapi/retrieval.v1.yaml is the single published contract source.
+
+### Variant A integration
+
+With a trusted async `document_capability` supplied to `create_app`, a configured
+Chat bearer, Tenant verifier and both `DOCUMENT_BASE_URL` and
+`RETRIEVAL_TO_DOCUMENT_TOKEN`, lifespan constructs and owns one Document HTTP
+client. Readiness and each authorized search require the probe to return true.
+Search charges the check to its existing Document phase. Startup failure and
+shutdown close owned clients. Explicitly injected providers remain caller-owned.
+The stock entry point has no probe. Document's upload health check cannot verify
+index readiness, model compatibility or ACL filtering.
+
+Run `uv run --locked --no-sync pytest tests/integration/test_retrieval_app_flow.py -q`
+to exercise the configured clients against synthetic loopback servers, including
+revocation, timeout and cleanup. This does not verify a deployed Document endpoint.
 
 ## Shutdown budget
 
@@ -93,15 +108,17 @@ Copy .env.example to a local .env and set CHAT_TO_RETRIEVAL_SERVICE_TOKEN to a l
 
 Runtime integrations remain default-off. Tenant and Document each require a fixed base URL and a distinct service credential; partial configuration leaves search unavailable. Tenant and Document credentials are never interchangeable, and browser cookies/CSRF values are never forwarded. The 9-second total request budget includes bounded Tenant pre-check, Document search, Tenant post-check, and response reserve. Readiness returns 503 until service auth and the complete verifier/provider graph are configured.
 
-## Provisional Document provider adapter
+## Document provider adapter
 
-The adapter proposes `POST /internal/v1/documents/vector-search`, sends `course_only` / `chat:ask` and actor fields from the request-local Tenant-verified context, and transports the opaque delegation reference in `X-Actor-Delegation`. It never accepts raw actor claims as authorization. It omits `expectedIndexVersion` when no version is requested; explicit null is not sent. Provider response fields, proof transport, current ACL enforcement, status/error mapping, identity binding, ranking metadata, and timeout/size defaults are documented as `PROVISIONAL — NOT OWNER APPROVED` in `docs/document-provider-contract-provisional.md`.
+The adapter calls `POST /internal/v1/documents/vector-search`, sends `course_only` / `chat:ask` and actor fields from the request-local Tenant-verified context, and transports the opaque delegation reference in `X-Actor-Delegation`. It never accepts raw actor claims as authorization. It omits `expectedIndexVersion` when no version is requested; explicit null is not sent. The request, response and error contract is `contracts/openapi/document.v1.yaml`; `docs/document-provider-contract-provisional.md` describes how the adapter applies it and which operational limits are still provisional. A Document 409 `INDEX_VERSION_MISMATCH` reaches Chat as 503 with the same code.
 
 MockTransport and ASGI tests exercise the Retrieval component only. They do not verify a live Tenant or Document service, Document-side ACL prefiltering, Chat's ability to issue/forward the delegation reference, production network policy, or cross-service availability. Until the relevant owners approve and provide those capabilities, production search remains fail-closed.
 
 The adapter disables redirects and environment proxy inheritance, sends `Accept-Encoding: identity`, rejects unsupported/ambiguous response encodings before reading, uses raw streamed bytes with a configured cap, applies explicit HTTPX phase timeouts plus an overall deadline, performs no retries, and closes the response stream on errors. Document owner 03 has not approved the encoding policy. An adapter-created HTTPX client is owned/closed by the adapter; an injected client remains caller-owned. The response-size bound protects only Retrieval from upstream Document responses.
 
 Run isolated provider tests with `uv run --locked --no-sync pytest tests/unit/test_document_client.py tests/contract/test_document_provider_contract.py -q`. They use MockTransport and are consumer-side tests, not Document provider verification or runtime E2E.
+
+`uv run --locked --no-sync pytest tests/e2e -q` asks questions through Chat's real pipeline and this service over loopback HTTP. Auth, Tenant, Document and the LLM are simulated, and the Document stub is checked against its OpenAPI contract. It does not verify Document's own permission checks or search quality.
 
 ## Local development
 
@@ -155,9 +172,9 @@ The Uvicorn entrypoint fixes one worker and uses bounded concurrency, backlog, k
 
 Structured request logs contain an internal correlation ID, validated trace ID when available, route template, method, status, duration and event only. Low-cardinality metrics are available at internal-only /internal/metrics; the service does not publish that path through a public gateway. W3C trace propagation is enabled; OTLP export remains disabled unless an approved internal endpoint is explicitly configured. See docs/infrastructure.md for trust boundaries and deployment checks.
 
-## Baseline reranker (Variant B, not wired)
+## Baseline reranker (Variant B, disabled by default)
 
-`app/retrieval/reranker.py` holds a baseline cross-encoder reranker behind a `Reranker` interface ([ADR-0002](../../docs/architecture/adr/0002-reranker-variant-b.md)). It only reorders the validated, ACL-filtered candidates it receives and rejects any output that is not an exact permutation. It is disabled by default (`RETRIEVAL_RERANKER_ENABLED=false`), the search route still accepts only Variant A, and the ML dependency is optional:
+`app/retrieval/reranker.py` holds a baseline cross-encoder reranker behind a `Reranker` interface ([ADR-0002](../../docs/architecture/adr/0002-reranker-variant-b.md)). It only reorders the validated, ACL-filtered candidates it receives and rejects any output that is not an exact permutation. It is disabled by default (`RETRIEVAL_RERANKER_ENABLED=false`), and while it is off the search route rejects `pipeline_variant: B` with 422. When it is on, callers opt in per request and Variant A is unchanged. The ML dependency is optional:
 
     uv sync --locked --extra dev --extra reranker
 
