@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "../../../shared/ui/Primitives";
 import { formatBytes } from "../../workspace/model/readQueries";
 import {
@@ -33,6 +33,10 @@ export function ReplaceVersionForm({
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const intentRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     onClearError();

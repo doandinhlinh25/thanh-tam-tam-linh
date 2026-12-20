@@ -127,6 +127,7 @@ export default function DocumentVersionsSection({
   }, [listError?.revalidateSession, detailError?.revalidateSession, operationError?.revalidateSession, session]);
 
   function refreshAllVersions() {
+    setConfirmation(null);
     void queryClient.invalidateQueries({
       predicate: (q) =>
         q.queryKey[0] === "document-versions" &&

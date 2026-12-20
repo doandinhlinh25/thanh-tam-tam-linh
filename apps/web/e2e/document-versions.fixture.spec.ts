@@ -187,16 +187,79 @@ test("owner manages course document versions: list, detail, replace (UPLOADING->
     }),
   );
 
+  await page.route(`**/api/v1/courses/${courseId}/documents/${DOC_ID}/versions/2/restore`, (route) => {
+    expect(route.request().headers()["x-csrf-token"]).toBe("e2e-csrf-token");
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    currentVersion = 5;
+    versions = [
+      {
+        documentVersion: 5,
+        fileName: "giao-trinh-v2.pdf",
+        byteSize: 184320,
+        status: "QUEUED",
+        pageCount: null,
+        chunkCount: null,
+        restoredFrom: 2,
+        state: "CURRENT",
+        current: true,
+        createdAt: "2026-12-20T10:05:00.000Z",
+        archivedAt: null,
+        finishedAt: null,
+        restorable: false,
+        cleanupPending: false,
+      },
+      ...versions.map((v) => ({ ...v, current: false, state: "RETAINED", restorable: true })),
+    ];
+    return route.fulfill({
+      status: 202,
+      json: shared({
+        operationId: `vop-${"b".repeat(64)}`,
+        state: "ACCEPTED",
+        acceptedVersion: 5,
+        currentVersion: 5,
+        isCurrent: true,
+        attemptId: null,
+        jobId: "job-v5",
+      }),
+    });
+  });
+
+  let purgePollCount = 0;
   await page.route(`**/api/v1/courses/${courseId}/documents/${DOC_ID}/versions/2/purge`, (route) => {
     purgeHeaderHasIdempotencyKey = "idempotency-key" in route.request().headers();
     versions = versions.map((v) =>
       v.documentVersion === 2
-        ? { ...v, state: "PURGED", restorable: false, cleanupPending: false }
+        ? { ...v, state: "PURGING", restorable: false, cleanupPending: true }
         : v,
     );
     return route.fulfill({
       status: 202,
       json: shared(versions.find((v) => v.documentVersion === 2)),
+    });
+  });
+
+  await page.route(`**/api/v1/courses/${courseId}/documents/${DOC_ID}/versions?*`, (route) => {
+    if (versions.some((v) => v.state === "PURGING")) {
+      purgePollCount += 1;
+      if (purgePollCount >= 2) {
+        versions = versions.map((v) =>
+          v.documentVersion === 2
+            ? { ...v, state: "PURGED", restorable: false, cleanupPending: false }
+            : v,
+        );
+      }
+    }
+    return route.fulfill({
+      status: 200,
+      json: shared({
+        documentId: DOC_ID,
+        currentVersion,
+        items: versions,
+        page: 1,
+        pageSize: 20,
+        total: versions.length,
+        totalPages: 1,
+      }),
     });
   });
 
@@ -208,8 +271,7 @@ test("owner manages course document versions: list, detail, replace (UPLOADING->
   await expect(page.getByText("giao-trinh-v2.pdf")).toBeVisible();
 
   // Open detail for v2
-  const v2Row = page.locator("tr", { hasText: "v2" });
-  await v2Row.getByRole("button", { name: "Chi tiết" }).click();
+  await page.getByRole("button", { name: "Chi tiết phiên bản v2" }).click();
   await expect(page.getByRole("heading", { name: "Chi tiết phiên bản v2" })).toBeVisible();
 
   // Replace PDF (UPLOADING -> polled to ACCEPTED)
@@ -222,11 +284,17 @@ test("owner manages course document versions: list, detail, replace (UPLOADING->
   await page.getByRole("button", { name: "Xác nhận thay thế PDF" }).click();
   await expect(page.getByText(/Đã tiếp nhận phiên bản v4 vào hàng đợi xử lý/i)).toBeVisible();
 
-  // Purge retired v2 (must omit Idempotency-Key)
-  const v2RowAfter = page.locator("tr", { hasText: "v2" });
-  await v2RowAfter.getByRole("button", { name: "Xóa vĩnh viễn" }).click();
+  // Restore retained v2 -> creates new version v5
+  await page.getByRole("button", { name: "Khôi phục phiên bản v2" }).click();
+  await page.getByRole("button", { name: "Xác nhận khôi phục v2" }).click();
+  await expect(page.getByText(/Đã tiếp nhận phiên bản v5 vào hàng đợi xử lý/i)).toBeVisible();
+
+  // Purge retired v2 (must omit Idempotency-Key; PURGING -> refreshed to PURGED)
+  await page.getByRole("button", { name: "Xóa vĩnh viễn phiên bản v2" }).click();
   await page.getByRole("button", { name: "Xác nhận xóa vĩnh viễn v2" }).click();
-  await expect(page.getByText(/Phiên bản v2 đã được xóa vĩnh viễn/i)).toBeVisible();
+  await expect(page.getByText(/Đã tiếp nhận xóa vĩnh viễn phiên bản v2/i)).toBeVisible();
+  await page.getByRole("button", { name: "Làm mới phiên bản" }).click();
+  await expect(page.getByText("Đã xóa vĩnh viễn")).toBeVisible();
   expect(purgeHeaderHasIdempotencyKey).toBe(false);
 });
 

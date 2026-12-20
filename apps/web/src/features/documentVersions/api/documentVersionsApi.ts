@@ -79,6 +79,9 @@ function operationState(value: unknown): OperationState {
 function decodeVersion(raw: unknown): DocumentVersion {
   const v = object(raw);
   const documentVersion = assertVersionNumber(count(v.documentVersion, 1));
+  const state = versionState(v.state);
+  const current = bool(v.current);
+  if ((state === "CURRENT") !== current) throw invalid();
   return {
     documentVersion,
     fileName: nullableText(v.fileName),
@@ -87,8 +90,8 @@ function decodeVersion(raw: unknown): DocumentVersion {
     pageCount: nullableCount(v.pageCount),
     chunkCount: nullableCount(v.chunkCount),
     restoredFrom: nullablePositiveInt(v.restoredFrom),
-    state: versionState(v.state),
-    current: bool(v.current),
+    state,
+    current,
     createdAt: nullableInstant(v.createdAt),
     archivedAt: nullableInstant(v.archivedAt),
     finishedAt: nullableInstant(v.finishedAt),
@@ -148,7 +151,8 @@ export function createDocumentVersionsApi(options: HttpOptions = {}) {
       expectedStatus: readonly number[];
     },
   ): Promise<unknown> {
-    const headers: Record<string, string> = { "X-Tenant-Id": id(tenantId) };
+    const normalizedTenantId = id(tenantId);
+    const headers: Record<string, string> = { "X-Tenant-Id": normalizedTenantId };
     const reqInit: RequestInit = {
       method: init.method,
       headers,
@@ -170,7 +174,7 @@ export function createDocumentVersionsApi(options: HttpOptions = {}) {
       }
     }
 
-    const opKey = `${init.method}:${path.split("?")[0]}`;
+    const opKey = `${normalizedTenantId}:${init.method}:${path.split("?")[0]}`;
     const deadline = deadlines.get(opKey);
     if (deadline && deadline > Date.now()) {
       throw new WorkspaceError("http", 429, undefined, deadline);

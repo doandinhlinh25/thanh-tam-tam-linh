@@ -6,6 +6,10 @@ import { AuthSessionProvider } from "../../auth/model/AuthSessionProvider";
 import type { AuthApi } from "../../auth/api/authApi.types";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
 import type { DocumentVersionsApi } from "../api/documentVersionsApi";
+import { documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
+import { DocumentDetails } from "../../documents/components/DocumentDetails";
+import { workspaceApi } from "../../workspace/api/workspaceApi";
+import { completed as workspaceCompleted, processing as workspaceProcessing } from "../../../test/workspaceFixtures";
 import DocumentVersionsSection from "./DocumentVersionsSection";
 import {
   abortedReceiptFixture,
@@ -90,10 +94,7 @@ describe("DocumentVersionsSection", () => {
     expect(screen.queryByRole("button", { name: /Xóa vĩnh viễn/i })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    const rows = screen.getAllByRole("row");
-    const v1Row = rows.find((row) => within(row).queryByText("v1"));
-    expect(v1Row).toBeDefined();
-    await user.click(within(v1Row!).getByRole("button", { name: "Chi tiết" }));
+    await user.click(screen.getByRole("button", { name: "Chi tiết phiên bản v1" }));
 
     expect(await screen.findByText(/đã bị xóa vĩnh viễn \(tombstone\)/i)).toBeInTheDocument();
     expect(api.detail).toHaveBeenCalledWith(versionScopeFixture, 1, expect.any(AbortSignal));
@@ -104,11 +105,8 @@ describe("DocumentVersionsSection", () => {
     renderSection(api, { canManage: true });
 
     expect(await screen.findByText("giao-trinh-v3.pdf")).toBeInTheDocument();
-    const rows = screen.getAllByRole("row");
-    const currentRow = rows.find((row) => within(row).queryByText("v3"));
-    expect(currentRow).toBeDefined();
-    expect(within(currentRow!).queryByRole("button", { name: "Xóa vĩnh viễn" })).not.toBeInTheDocument();
-    expect(within(currentRow!).queryByRole("button", { name: "Khôi phục" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Xóa vĩnh viễn phiên bản v3" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Khôi phục phiên bản v3" })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Thay thế PDF" }));
@@ -175,7 +173,7 @@ describe("DocumentVersionsSection", () => {
     expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Khôi phục" }));
+    await user.click(screen.getByRole("button", { name: "Khôi phục phiên bản v2" }));
     expect(screen.getByText(/lớn hơn v3/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Xác nhận khôi phục v2" }));
 
@@ -191,7 +189,7 @@ describe("DocumentVersionsSection", () => {
     expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Xóa vĩnh viễn" }));
+    await user.click(screen.getByRole("button", { name: "Xóa vĩnh viễn phiên bản v2" }));
     expect(screen.getByText(/không thể hoàn tác/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Xác nhận xóa vĩnh viễn v2" }));
 
@@ -230,7 +228,7 @@ describe("DocumentVersionsSection", () => {
     expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Khôi phục" }));
+    await user.click(screen.getByRole("button", { name: "Khôi phục phiên bản v2" }));
     await user.click(screen.getByRole("button", { name: "Xác nhận khôi phục v2" }));
 
     expect(await screen.findByRole("button", { name: "Đóng thông báo tiến trình" })).toBeInTheDocument();
@@ -238,5 +236,93 @@ describe("DocumentVersionsSection", () => {
 
     await user.click(screen.getByRole("button", { name: "Đóng thông báo tiến trình" }));
     expect(screen.getByRole("button", { name: "Thay thế PDF" })).toBeEnabled();
+  });
+
+  it("keeps DocumentVersionsSection unmounted and issues zero /versions calls when flag is off (AC-01)", async () => {
+    expect(documentVersionsEnabled()).toBe(false);
+    const detailSpy = vi.spyOn(workspaceApi, "detail").mockResolvedValue(workspaceCompleted);
+    const processingSpy = vi.spyOn(workspaceApi, "processing").mockResolvedValue({
+      ...workspaceProcessing,
+      document: workspaceCompleted,
+      pollAfterSeconds: 0,
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <DocumentDetails
+            scope={{ userId: versionScopeFixture.userId, tenantId: versionScopeFixture.tenantId }}
+            reference={{ id: workspaceCompleted.id, courseId: workspaceCompleted.courseId }}
+            canManage
+            onClose={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText(workspaceCompleted.fileName)).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Lịch sử phiên bản" })).not.toBeInTheDocument();
+    } finally {
+      detailSpy.mockRestore();
+      processingSpy.mockRestore();
+    }
+  });
+
+  it("supports pagination and empty page > 1 recovery back to page 1 (AC-02)", async () => {
+    const listMock = vi.fn().mockImplementation((_scope, page: number) =>
+      Promise.resolve(
+        page === 2
+          ? { ...versionPageFixture, items: [], page: 2, total: 25, totalPages: 2 }
+          : { ...versionPageFixture, page: 1, total: 25, totalPages: 2 },
+      ),
+    );
+    const api = createMockApi({ list: listMock });
+    renderSection(api, { canManage: true });
+
+    expect(await screen.findByText(/Trang 1 \/ 2/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sau" }));
+
+    expect(await screen.findByRole("button", { name: "Về trang đầu" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Về trang đầu" }));
+    expect(await screen.findByText("giao-trinh-v3.pdf")).toBeInTheDocument();
+    expect(listMock).toHaveBeenLastCalledWith(versionScopeFixture, 1, 20, expect.any(AbortSignal));
+  });
+
+  it("completes Restore ACCEPTED happy path with CSRF, Idempotency-Key, and parent refresh (AC-07)", async () => {
+    const onAcceptedMutation = vi.fn();
+    const restoreMock = vi.fn().mockResolvedValue(acceptedReceiptFixture);
+    const api = createMockApi({ restore: restoreMock });
+    renderSection(api, { canManage: true, onAcceptedMutation });
+
+    expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Khôi phục phiên bản v2" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận khôi phục v2" }));
+
+    expect(await screen.findByText(/Đã tiếp nhận phiên bản v4 vào hàng đợi xử lý/i)).toBeInTheDocument();
+    expect(onAcceptedMutation).toHaveBeenCalledTimes(1);
+    expect(restoreMock).toHaveBeenCalledWith(
+      versionScopeFixture,
+      expect.objectContaining({ version: 2, expectedVersion: 3, idempotencyKey: expect.stringMatching(/^ver-restore-/) }),
+      "csrf-live-token",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("transitions PURGING detail to PURGED tombstone when refreshed/polled (AC-08)", async () => {
+    const detailMock = vi
+      .fn()
+      .mockResolvedValueOnce(purgingVersionFixture)
+      .mockResolvedValueOnce({ ...purgingVersionFixture, state: "PURGED", cleanupPending: false });
+    const api = createMockApi({ detail: detailMock });
+    renderSection(api, { canManage: true });
+
+    expect(await screen.findByText("giao-trinh-v2.pdf")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Chi tiết phiên bản v2" }));
+    expect(await screen.findByText(/đang được dọn dẹp tệp nguồn và vector/i)).toBeInTheDocument();
+
+    const detailRegion = screen.getByRole("region", { name: "Chi tiết phiên bản v2" });
+    await user.click(within(detailRegion).getByRole("button", { name: "Làm mới" }));
+    expect(await screen.findByText(/đã bị xóa vĩnh viễn \(tombstone\)/i)).toBeInTheDocument();
   });
 });

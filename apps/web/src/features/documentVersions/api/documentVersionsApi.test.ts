@@ -207,4 +207,24 @@ describe("documentVersionsApi", () => {
       api.purge(versionScopeFixture, { version: 2, expectedVersion: 2147483647 }, "csrf"),
     ).resolves.toMatchObject({ state: "PURGING" });
   });
+
+  it("scopes 429 Retry-After deadlines by tenantId and rejects mismatched state/current invariant", async () => {
+    const otherTenantScope = { ...versionScopeFixture, tenantId: "507f1f77bcf86cd799439099" };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(sharedError(429, "RATE_LIMITED", "Quá nhiều yêu cầu", {}, { "Retry-After": "30" }))
+      .mockResolvedValueOnce(sharedSuccess(versionPageFixture, 200))
+      .mockResolvedValueOnce(
+        sharedSuccess({ ...retainedVersionFixture, state: "CURRENT", current: false }, 200),
+      );
+    const api = createDocumentVersionsApi({ fetcher: fetchMock, baseUrl: "" });
+
+    await expect(api.list(versionScopeFixture)).rejects.toMatchObject({ status: 429 });
+    // Tenant A is cooled down locally, but Tenant B is unaffected.
+    const pageB = await api.list(otherTenantScope);
+    expect(pageB.currentVersion).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await expect(api.detail(otherTenantScope, 2)).rejects.toMatchObject({ kind: "invalid-response" });
+  });
 });

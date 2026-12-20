@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Button } from "../../../shared/ui/Primitives";
 import { formatBytes, formatInstant } from "../../workspace/model/readQueries";
 import type { DocumentVersion, DocumentVersionPage } from "../api/documentVersionsApi.types";
@@ -41,14 +42,33 @@ export function VersionHistoryTable({
   onCancelConfirm,
   onPageChange,
 }: VersionHistoryTableProps) {
+  const confirmBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (confirmation) {
+      confirmBoxRef.current?.focus();
+    }
+  }, [confirmation]);
+
   if (pageData.items.length === 0) {
-    return <p className="muted-copy">Chưa có bản ghi lịch sử phiên bản nào trong trang này.</p>;
+    return (
+      <div className="doc-versions-actions">
+        <p className="muted-copy">Chưa có bản ghi lịch sử phiên bản nào trong trang này.</p>
+        {pageData.page > 1 && (
+          <Button type="button" onClick={() => onPageChange(1)}>
+            Về trang đầu
+          </Button>
+        )}
+      </div>
+    );
   }
 
   return (
     <>
       {confirmation && (
         <div
+          ref={confirmBoxRef}
+          tabIndex={-1}
           className={`doc-versions-confirm-box ${confirmation.kind === "purge" ? "doc-versions-confirm-box--danger" : ""}`}
           role="region"
           aria-label={confirmation.kind === "restore" ? "Xác nhận khôi phục phiên bản" : "Xác nhận xóa vĩnh viễn phiên bản"}
@@ -126,6 +146,7 @@ export function VersionHistoryTable({
                       <Button
                         type="button"
                         variant="ghost"
+                        aria-label={`Chi tiết phiên bản v${item.documentVersion}`}
                         aria-pressed={selectedVersion === item.documentVersion}
                         onClick={() => onSelectVersion(item.documentVersion)}
                       >
@@ -135,6 +156,7 @@ export function VersionHistoryTable({
                         <Button
                           type="button"
                           variant="ghost"
+                          aria-label={`Khôi phục phiên bản v${item.documentVersion}`}
                           disabled={mutationsBusy}
                           onClick={() => onRequestRestore(item)}
                         >
@@ -145,6 +167,7 @@ export function VersionHistoryTable({
                         <Button
                           type="button"
                           variant="ghost"
+                          aria-label={`Xóa vĩnh viễn phiên bản v${item.documentVersion}`}
                           disabled={mutationsBusy}
                           onClick={() => onRequestPurge(item)}
                         >
