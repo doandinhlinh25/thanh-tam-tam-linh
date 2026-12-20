@@ -116,6 +116,23 @@ page. After leaving or reloading, check the library before uploading again.
 Disable the library flag and rebuild to remove the entry point without deleting
 stored files.
 
+## Scoped AI usage & quota reporting (PR-FE-6)
+
+Build with both `VITE_REAL_AUTH_ENABLED=true` and `VITE_AI_USAGE_REPORTS_ENABLED=true`.
+The report defaults to off and works independently of `VITE_DOCUMENT_READS_ENABLED`.
+Tenant owners, admins, and lecturers can open **Báo cáo AI** from `/account` or the
+workspace at `/workspace/ai-usage` (students do not see the tab, and the server enforces
+`403 ACCESS_DENIED`).
+
+Use the [public AI usage report API](../../contracts/openapi/ai-usage.v1.yaml) through
+Kong (`GET /api/v1/tenants/{tenantId}/ai-usage`) with `AI_USAGE_REPORTS_ENABLED=true`
+in `chat-service`. Reports aggregate persisted course chat `model_usage` records in UTC
+(up to 93 days; default last 7 UTC days including today). Owner/Admin users see **Chat
+runtime quota** (`chat.model_usage`) and **Tenant reservation quota** (`tenant.daily_usage`)
+as two separate current-UTC-day ledgers; lecturers receive `quota: null`. The frontend
+Nginx template sets `proxy_read_timeout 30s` on `/api/v1/tenants/{tenantId}/ai-usage`
+to accommodate Chat's 18s deadline and Kong's 25s read timeout.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
