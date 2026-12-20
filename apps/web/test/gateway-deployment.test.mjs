@@ -170,8 +170,14 @@ test("Nginx template preserves runtime variables, normalizes origin slash and re
   assert.match(parsed.stdout, /client_max_body_size 21m;/);
   assert.match(parsed.stdout, /proxy_read_timeout 30s;/);
   assert.match(parsed.stdout, /proxy_send_timeout 30s;/);
+  assert.match(parsed.stdout, /conversation-library/);
+  assert.match(parsed.stdout, /proxy_read_timeout 25s;/);
   assert.match(parsed.stdout, /proxy_ssl_verify on;/); assert.match(parsed.stdout, /proxy_next_upstream off;/);
   assert.match(parsed.stdout, /evaluation-runs\/evr-\[a-f0-9\]\{64\}\/advance\$"[\s\S]*proxy_read_timeout 65s;/);
+  assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/tenants\/\[a-f0-9\]\{24\}\/ai-usage\$"[\s\S]*proxy_read_timeout 30s;/);
+  assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/tenants\/\[a-f0-9\]\{24\}\/activity\(\/\(export\|\[a-f0-9\]\{24\}\)\)\?\$"[\s\S]*proxy_read_timeout 25s;/);
+  assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/courses\/\[a-f0-9\]\{24\}\/documents\/\[A-Za-z0-9_-\]\{1,128\}\/versions/);
+  assert.match(parsed.stdout, /proxy_read_timeout 185s;/); assert.match(parsed.stdout, /proxy_send_timeout 185s;/);
   for (const value of ["ftp://127.0.0.1", "https://user:synthetic-secret@gateway.example.test", "http://127.0.0.1/api", "http://127.0.0.1:70000", "http://127.0.0.1\n;return 200", "http://127.0.0.1/?query"]) {
     const failed = docker(["run", "--rm", "--network", "none", "-e", `GATEWAY_UPSTREAM=${value}`, image, "nginx", "-t"]);
     assert.notEqual(failed.status, 0); assert.doesNotMatch(failed.stdout + failed.stderr, /synthetic-secret/);
@@ -189,8 +195,43 @@ test("Nginx same-origin HTTP gateway proxy retains request/response boundary", c
   const upload = await request(origin + "/api/v1/personal-documents", { method: "POST", body });
   assert.equal(upload.status, 200);
   assert.equal(JSON.parse(upload.body).body.length, body.length);
+  const versionReplace = await request(origin + "/api/v1/courses/aaaaaaaaaaaaaaaaaaaaaaaa/documents/doc-1/versions", { method: "POST", body });
+  assert.equal(versionReplace.status, 200);
+  assert.equal(JSON.parse(versionReplace.body).body.length, body.length);
   assert.equal((await request(origin + "/api/v1/auth/logout", { method: "POST", body })).status, 413);
   const fallback = await request(origin + "/signup"); assert.equal(fallback.status, 200); assert.match(fallback.body, /<div id="root">/);
+});
+test("Nginx proxies conversation-library list, PATCH and export routes", containerOptions, async t => {
+  const upstream = httpServer(echo); const port = await listen(upstream, "0.0.0.0"); t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const origin = await startNginx(t, { GATEWAY_UPSTREAM: `http://host.docker.internal:${port}/` });
+  const convList = await request(origin + "/api/v1/conversation-library?q=test&archived=active", {
+    headers: { Cookie: "tokenAdmin=synthetic-input", "X-Tenant-Id": "676500000000000000000001" },
+  });
+  assert.equal(convList.status, 200);
+  assert.equal(JSON.parse(convList.body).path, "/api/v1/conversation-library?q=test&archived=active");
+  assert.equal(JSON.parse(convList.body).cookie, "tokenAdmin=synthetic-input");
+  const convPatch = await request(origin + "/api/v1/conversation-library/conv-123", {
+    method: "PATCH",
+    headers: {
+      Cookie: "tokenAdmin=synthetic-input",
+      Origin: origin,
+      "X-CSRF-Token": "synthetic-csrf",
+      "X-Tenant-Id": "676500000000000000000001",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ revision: 1, pinned: true }),
+  });
+  assert.equal(convPatch.status, 200);
+  assert.equal(JSON.parse(convPatch.body).method, "PATCH");
+  assert.equal(JSON.parse(convPatch.body).csrf, "synthetic-csrf");
+  assert.equal(JSON.parse(convPatch.body).origin, origin);
+  assert.equal(JSON.parse(convPatch.body).cookie, "tokenAdmin=synthetic-input");
+  const convExport = await request(origin + "/api/v1/conversation-library/conv-123/export?format=txt", {
+    headers: { Cookie: "tokenAdmin=synthetic-input", "X-Tenant-Id": "676500000000000000000001" },
+  });
+  assert.equal(convExport.status, 200);
+  assert.equal(JSON.parse(convExport.body).path, "/api/v1/conversation-library/conv-123/export?format=txt");
+  assert.equal(JSON.parse(convExport.body).cookie, "tokenAdmin=synthetic-input");
 });
 test("Nginx HTTPS gateway proxy trusts the mounted CA and checks the configured TLS name", containerOptions, async t => {
   const tls = await tlsFixture(t);
@@ -205,4 +246,14 @@ test("Nginx rejects an untrusted HTTPS gateway before an HTTP request reaches it
   const origin = await startNginx(t, { GATEWAY_UPSTREAM: `https://host.docker.internal:${port}`, GATEWAY_TLS_SERVER_NAME: "localhost" });
   const result = await request(origin + "/api/v1/auth/me", { headers: { Cookie: "tokenAdmin=synthetic-input" } });
   assert.equal(result.status, 502); assert.equal(received, 0);
+});
+
+test("Nginx template configures 30s read timeout for scoped AI usage reporting endpoint", async () => {
+  const template = await readFile(join(root, "nginx/default.conf.template"), "utf8");
+  assert.match(template, /location ~ "\^\/api\/v1\/tenants\/\[a-f0-9\]\{24\}\/ai-usage\$"[\s\S]*proxy_read_timeout 30s;/);
+});
+
+test("Nginx template configures 25s read timeout for tenant activity audit endpoints", async () => {
+  const template = await readFile(join(root, "nginx/default.conf.template"), "utf8");
+  assert.match(template, /location ~ "\^\/api\/v1\/tenants\/\[a-f0-9\]\{24\}\/activity\(\/\(export\|\[a-f0-9\]\{24\}\)\)\?\$"[\s\S]*proxy_read_timeout 25s;/);
 });

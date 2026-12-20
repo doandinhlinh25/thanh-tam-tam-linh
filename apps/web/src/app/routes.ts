@@ -4,6 +4,7 @@ export const routes = {
   login: "/login",
   signup: "/signup",
   account: "/account",
+  notifications: "/notifications",
   demo: { login: "/demo/login", signup: "/demo/signup" },
   student: {
     home: "/student/home",

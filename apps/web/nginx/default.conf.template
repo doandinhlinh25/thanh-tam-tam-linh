@@ -50,6 +50,30 @@ server {
             proxy_pass ${GATEWAY_UPSTREAM};
             access_log off;
         }
+        # Match Chat's 18s report deadline and Kong's 25s read_timeout without loosening other /api/ routes.
+        location ~ "^/api/v1/tenants/[a-f0-9]{24}/ai-usage$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            proxy_read_timeout 30s;
+        }
+        # Match Kong's 20s read_timeout for tenant activity search/detail/export (up to 5000 rows / 4 MiB).
+        location ~ "^/api/v1/tenants/[a-f0-9]{24}/activity(/(export|[a-f0-9]{24}))?$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            proxy_read_timeout 25s;
+        }
+        # Course document version history, replace PDF, restore, purge and operation status (Kong read/write timeout 180s).
+        location ~ "^/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/versions(/[1-9][0-9]{0,9}(/(restore|purge))?|/operations/vop-[a-f0-9]{64})?$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            client_max_body_size 21m;
+            proxy_read_timeout 185s;
+            proxy_send_timeout 185s;
+        }
+        # Owner-scoped conversation history search, detail, PATCH and bounded export (Kong read_timeout 20s).
+        location ~ "^/api/v1/conversation-library(/[A-Za-z0-9_-]{1,128}(/export)?)?$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            proxy_read_timeout 25s;
+            proxy_send_timeout 15s;
+            access_log off;
+        }
     }
     location / { try_files $uri $uri/ /index.html; }
 }

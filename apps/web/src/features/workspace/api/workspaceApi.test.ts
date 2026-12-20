@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createWorkspaceApi, WorkspaceError } from "./workspaceApi";
-import { completed, courseId, coursePage, dashboard, document, failedRetryableProcessing, failure, pageOf, processing, reprocessAttempt, secondTenantId, shared, tenantId, tenantPage, uploadedCourseDocument } from "../../../test/workspaceFixtures";
+import { completed, courseId, coursePage, dashboard, document, failedRetryableProcessing, failure, pageOf, processing, reprocessAttempt, secondTenantId, shared, storageUsage, storageUsageEmpty, storageUsageLarge3Gb, storageUsageOverQuota, tenantId, tenantPage, uploadedCourseDocument } from "../../../test/workspaceFixtures";
 
 const scope = { userId: "test-user", tenantId };
 const filters = { q: "", status: "" as const, page: 1, pageSize: 20 };
@@ -88,6 +88,48 @@ describe("workspace contract adapters", () => {
       await expect(api.documents(scope, { ...filters, ...values })).rejects.toMatchObject({ kind: "invalid-response" });
     }
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("reads tenant storage quota with exact X-Tenant-Id, no query params, and no-store", async () => {
+    const { api, fetcher } = client(shared(storageUsage));
+    const result = await api.storageUsage(tenantId);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url.origin).toBe("https://gateway.example.test");
+    expect(url.pathname).toBe(`/api/v1/tenants/${tenantId}/storage`);
+    expect(url.search).toBe("");
+    expect(init).toMatchObject({ credentials: "include", redirect: "error", cache: "no-store", headers: { "X-Tenant-Id": tenantId } });
+    expect(result).toEqual(storageUsage);
+  });
+  it("accepts empty, over-quota, and >2GiB tenant storage usage snapshots", async () => {
+    expect(await client(shared(storageUsageEmpty)).api.storageUsage(tenantId)).toEqual(storageUsageEmpty);
+    expect(await client(shared(storageUsageOverQuota)).api.storageUsage(tenantId)).toEqual(storageUsageOverQuota);
+    expect(await client(shared(storageUsageLarge3Gb)).api.storageUsage(tenantId)).toEqual(storageUsageLarge3Gb);
+  });
+  it.each([
+    ["wrong tenant", { ...storageUsage, tenantId: secondTenantId }],
+    ["zero limit", { ...storageUsage, limitBytes: 0, remainingBytes: 0, overQuota: true }],
+    ["negative used", { ...storageUsage, usedBytes: -1 }],
+    ["bad scope", { ...storageUsage, accountingScope: "bucket_total" }],
+    ["allocated mismatch", { ...storageUsage, allocatedBytes: storageUsage.usedBytes }],
+    ["remaining mismatch", { ...storageUsage, remainingBytes: 0 }],
+    ["overQuota mismatch", { ...storageUsage, overQuota: true }],
+    ["bad asOf", { ...storageUsage, asOf: "not-a-date" }],
+  ])("rejects invalid storageUsage payload: %s", async (_label, payload) => {
+    await expect(client(shared(payload)).api.storageUsage(tenantId)).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+  it("rejects invalid tenantId before transport on storageUsage", async () => {
+    const { api, fetcher } = client(shared(storageUsage));
+    await expect(api.storageUsage("not-a-hex-id")).rejects.toMatchObject({ kind: "invalid-response" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([
+    [401, "SESSION_INVALID"],
+    [403, "ACCESS_DENIED"],
+    [403, "FEATURE_DISABLED"],
+    [503, "STORAGE_ACCOUNT_NOT_READY"],
+    [503, "STORAGE_ACCOUNT_UNAVAILABLE"],
+    [503, "STORAGE_POLICY_UNAVAILABLE"],
+  ])("preserves structured storageUsage error %d %s", async (status, errorCode) => {
+    await expect(client(failure(errorCode), status).api.storageUsage(tenantId)).rejects.toMatchObject({ kind: "api", status, errorCode });
   });
   it("decodes processing.reprocess eligibility and rejects invalid reprocess reason codes", async () => {
     const enabled = await client(shared(failedRetryableProcessing)).api.processing(scope, document);

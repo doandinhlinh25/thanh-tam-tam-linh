@@ -53,3 +53,15 @@ export interface Dashboard {
   feedback: Section<{ total: number; positive: number; negative: number; positiveRate: number | null }>;
   evaluation: { available: false; values: null };
 }
+export interface StorageUsage {
+  tenantId: string;
+  limitBytes: number;
+  usedBytes: number;
+  reservedBytes: number;
+  allocatedBytes: number;
+  remainingBytes: number;
+  fileCount: number;
+  overQuota: boolean;
+  accountingScope: "original_source_files";
+  asOf: string;
+}

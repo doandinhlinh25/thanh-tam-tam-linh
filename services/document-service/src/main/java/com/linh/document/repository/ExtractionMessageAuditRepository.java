@@ -74,7 +74,8 @@ public class ExtractionMessageAuditRepository {
                 classification = "DOCUMENT_DELETING";
                 verified = "VERIFIED";
             } else if ("QUEUED".equals(status) || "PROCESSING".equals(status) || "UPLOADED".equals(status)
-                    || "RETRY_PENDING".equals(status)) {
+                    || "RETRY_PENDING".equals(status) || ("COMPLETED".equals(status)
+                    && "READY".equals(actual.getString("indexStatus")))) {
                 classification = "DOCUMENT_PRESENT";
                 verified = "VERIFIED";
             } else {
@@ -247,14 +248,18 @@ public class ExtractionMessageAuditRepository {
                 Document ledger = db.getCollection(ExtractionAttemptsRepository.COLLECTION).find(session, identity).first();
                 Document doc = db.getCollection(DocumentsRepository.DOCUMENTS).find(session,
                         new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
-                                .append("status", "PROCESSING")).first();
+                                .append("$or", List.of(new Document("status", "PROCESSING"),
+                                        new Document("status", "COMPLETED").append("indexStatus", "READY")
+                                                .append("activeGeneration", ledger == null ? null : ledger.get("reservationId")),
+                                        new Document("status", "FAILED").append("indexStatus", "FAILED")
+                                                .append("failedGeneration", ledger == null ? null : ledger.get("reservationId"))))).first();
                 classification = "DUPLICATE_OUTCOME_UNKNOWN";
                 if (ledger != null && doc != null && ledger.get("reservationSource") instanceof Document ownerSource
                         && ledger.get("fencingToken") instanceof Number && ledger.getString("reservationId") != null
                         && ledger.getString("ownerId") != null) {
                     String token = ledger.getString("reservationId");
                     Document jobIdentity = new Document("_id", job).append("tenantId", tenant).append("documentId", document)
-                            .append("documentVersion", version).append("status", "PROCESSING").append("attemptToken", token)
+                            .append("documentVersion", version).append("status", doc.getString("status")).append("attemptToken", token)
                             .append("ownerId", ledger.getString("ownerId")).append("fencingToken", ledger.get("fencingToken"));
                     if (db.getCollection(DocumentsRepository.JOBS).find(session, jobIdentity).first() != null) {
                         boolean sameSource = ownerSource.equals(source);
@@ -374,10 +379,18 @@ public class ExtractionMessageAuditRepository {
                 Document expectedSource = new Document("stream", stream).append("group", group).append("messageId", messageId);
                 Document actualDocument = database.getCollection(DocumentsRepository.DOCUMENTS).find(session,
                         new Document("_id", document).append("tenantId", tenant).append("documentVersion", version)
-                                .append("status", "PROCESSING")).first();
+                                .append("$or", List.of(new Document("status", "PROCESSING"),
+                                        new Document("status", "COMPLETED").append("indexStatus", "READY")
+                                                .append("activeGeneration", operation),
+                                        new Document("status", "FAILED").append("indexStatus", "FAILED")
+                                                .append("failedGeneration", operation)))).first();
+                if (actualDocument == null) {
+                    session.commitTransaction();
+                    return false;
+                }
                 Document actualJob = database.getCollection(DocumentsRepository.JOBS).find(session,
                         new Document("_id", job).append("tenantId", tenant).append("documentId", document)
-                                .append("documentVersion", version).append("status", "PROCESSING")
+                                .append("documentVersion", version).append("status", actualDocument.getString("status"))
                                 .append("attemptToken", operation).append("ownerId", audit.getString("ownerId"))
                                 .append("fencingToken", fence)).first();
                 Object pageCountValue = ledger == null ? null : ledger.get("extractionPageCount");
