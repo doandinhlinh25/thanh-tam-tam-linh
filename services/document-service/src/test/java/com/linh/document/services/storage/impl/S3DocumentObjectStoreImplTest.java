@@ -21,6 +21,19 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 class S3DocumentObjectStoreImplTest {
+    @Test void courseVersionCleanupAllowsOnlyAnExactOperationOrLegacyArtifactPrefix() {
+        var client = mock(S3Client.class); var store = new S3DocumentObjectStoreImpl(client, BUCKET);
+        String root = "a".repeat(24) + "/" + "b".repeat(24) + "/doc-one/";
+        String prefix = "course-versions/v1/" + root + "vop-" + "c".repeat(64) + "/";
+        org.mockito.Mockito.when(client.listObjectsV2(any(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.class)))
+                .thenReturn(software.amazon.awssdk.services.s3.model.ListObjectsV2Response.builder().build());
+        assertEquals(true, store.removePrefix(prefix)); assertEquals(true, store.removePrefix(root + "1.pdf.processing/"));
+        for (String unsafe : java.util.List.of("course-versions/v1/" + root, root, root + "1.pdf", prefix + "../"))
+            assertThrows(IllegalArgumentException.class, () -> store.removePrefix(unsafe));
+        store.put(prefix + "source.pdf", PDF);
+        var request = ArgumentCaptor.forClass(PutObjectRequest.class); verify(client).putObject(request.capture(), any(RequestBody.class));
+        assertEquals(java.time.Duration.ofSeconds(60), request.getValue().overrideConfiguration().orElseThrow().apiCallTimeout().orElseThrow());
+    }
     private static final String BUCKET = "private-documents";
     private static final String KEY = "tenant/course/document/1.pdf";
     private static final byte[] PDF = {0x25, 0x50, 0x44, 0x46, 0x2D, 0x00, (byte) 0xFF, 0x12, 0x34};

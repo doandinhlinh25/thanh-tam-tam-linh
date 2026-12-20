@@ -1,0 +1,11 @@
+{
+  "replaceMultipart": {"expectedVersion": 1, "file": "<PDF binary, application/pdf>", "Idempotency-Key": "replace-lesson-01"},
+  "accepted": {"successful": true, "error": null, "data": {"operationId": "vop-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "state": "ACCEPTED", "acceptedVersion": 2, "currentVersion": 2, "isCurrent": true, "attemptId": null, "jobId": "<canonical version job>"}},
+  "restoreRequest": {"expectedVersion": 2},
+  "restoreMeaning": "POST .../versions/1/restore creates version 3; never resets current to 1",
+  "purgeRequest": {"expectedVersion": 3},
+  "purgeProgress": {"state": "PURGING", "cleanupPending": true, "restorable": false},
+  "vectorClaimRequest": {},
+  "vectorCompleteRequest": {"vectorsDeleted": true},
+  "versionConflict": {"successful": false, "data": null, "error": {"errorCode": "VERSION_CONFLICT", "errorMessage": "Cần đúng expectedVersion hiện tại", "fieldErrors": {}}}
+}

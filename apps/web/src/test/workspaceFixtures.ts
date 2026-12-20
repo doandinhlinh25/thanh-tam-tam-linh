@@ -1,4 +1,4 @@
-import type { Dashboard, DocumentMetadata, ProcessingState, StorageUsage } from "../features/workspace/api/workspaceApi.types";
+import type { Dashboard, DocumentMetadata, ProcessingAttemptDetail, ProcessingState, StorageUsage, UploadedCourseDocument } from "../features/workspace/api/workspaceApi.types";
 
 // Synthetic fixtures, shaped by dashboard/document-operations and the PR 2A
 // tenant-course contract. No fixture is a fallback for production reads.
@@ -14,7 +14,25 @@ export const document: DocumentMetadata = {
   error: null, extractedText: null, excerptAvailable: false,
 };
 export const completed: DocumentMetadata = { ...document, rawStatus: "COMPLETED", uiStatus: "completed", pageCount: 3, chunkCount: 0, finishedAt: now, excerptAvailable: true, extractedText: "Nội dung đã xử lý. <script>window.pwned = true</script>" };
-export const processing: ProcessingState & { job: null; reprocess: { enabled: false; stateEligible: false; reasonCode: string } } = { document, progress: null, pollAfterSeconds: 5, attempt: null, dispatch: null, job: null, reprocess: { enabled: false, stateEligible: false, reasonCode: "FEATURE_DISABLED" } };
+export const failedRetryable: DocumentMetadata = {
+  ...document, rawStatus: "FAILED", uiStatus: "failed", finishedAt: now,
+  error: { reasonCode: "EXTRACTION_FAILED", message: "Trích xuất văn bản tạm thời thất bại.", retryable: true },
+};
+export const uploadedCourseDocument: UploadedCourseDocument = {
+  documentId: "288c1365-071e-5dd4-a582-911334073552", tenantId, courseId, fileName: "Bài giảng 02.pdf",
+  status: "QUEUED", documentVersion: 1, pageCount: null, failureCode: null, createdAt: now, updatedAt: now,
+};
+export const reprocessAttempt: ProcessingAttemptDetail = {
+  attemptId: "att-02", jobId: "ingest:177b0254-960d-4cc3-9471-800223962441:v1",
+  status: "QUEUED", stage: null, documentVersion: 1, createdAt: now, startedAt: null,
+  finishedAt: null, heartbeatAt: null, queuedAt: now, leaseExpiresAt: null,
+  leaseExpired: false, error: null, pageCount: null, chunkCount: null,
+};
+export const processing: ProcessingState & { job: null } = { document, progress: null, pollAfterSeconds: 5, attempt: null, dispatch: null, job: null, reprocess: { enabled: false, stateEligible: false, reasonCode: "FEATURE_DISABLED" } };
+export const failedRetryableProcessing: ProcessingState & { job: null } = {
+  document: failedRetryable, progress: null, pollAfterSeconds: 0, attempt: null, dispatch: null, job: null,
+  reprocess: { enabled: true, stateEligible: true, reasonCode: null },
+};
 const { error: _error, extractedText: _excerpt, ...summary } = document;
 export const dashboard: Dashboard = { tenantId, asOf: now, courses: 1, members: null, documents: { available: true, values: { total: 1, byStatus: { pending: 1, processing: 0, completed: 0, failed: 0 }, recentDocuments: [summary] } }, feedback: { available: false, values: null }, evaluation: { available: false, values: null }, partial: true };
 export const shared = (data: unknown) => ({ successful: true, data, error: null });
