@@ -5,6 +5,11 @@ import { resolve } from "node:path";
 /** Additive indexes only. Legacy consent/progress is never invented or backfilled true. */
 export const operationsIndexes = {
   document: {
+    document_versions: [{ key: { tenantId: 1, courseId: 1, documentId: 1, documentVersion: -1 }, unique: true, name: "version_history" }],
+    document_version_cleanup: [
+      { key: { state: 1, nextAt: 1, claimUntil: 1 }, name: "version_cleanup_dispatch" },
+      { key: { kind: 1, state: 1, vectorLeaseUntil: 1 }, name: "version_cleanup_vector" }
+    ],
     personal_documents: [
       { key: { tenantId: 1, ownerUserId: 1, idempotencyKey: 1 }, unique: true, name: "personal_upload_key" },
       { key: { tenantId: 1, ownerUserId: 1, deletedAt: 1, courseId: 1, createdAt: -1, _id: -1 }, name: "personal_owner_page" },
@@ -38,7 +43,9 @@ export async function migrateOperations(db, service, apply) {
       const existing = current.find((item) => item.name === index.name);
       if (existing) {
         if (JSON.stringify(existing.key) !== JSON.stringify(index.key) || Boolean(existing.unique) !== Boolean(index.unique) ||
-          JSON.stringify(existing.partialFilterExpression) !== JSON.stringify(index.partialFilterExpression)) throw new Error("Index definition mismatch");
+          JSON.stringify(existing.partialFilterExpression) !== JSON.stringify(index.partialFilterExpression) ||
+          existing.sparse || existing.hidden || existing.expireAfterSeconds !== undefined ||
+          existing.collation && existing.collation.locale !== "simple") throw new Error("Index definition mismatch");
       } else {
         missing.push(name + ":" + index.name);
         if (apply) await db.collection(name).createIndexes([index]);

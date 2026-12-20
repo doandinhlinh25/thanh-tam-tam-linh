@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # Per-tenant chat requests per UTC day; 0 disables enforcement.
     # Usage is always recorded in tt_chat_db.model_usage.
     CHAT_TENANT_DAILY_REQUEST_LIMIT: int = Field(default=0, ge=0)
+    # "local" keeps the UTC counter above. "tenant" consumes Tenant's quota v1
+    # (Vietnam day, tenant + per-user allowance) per chat operation and ignores
+    # CHAT_TENANT_DAILY_REQUEST_LIMIT. Switch only after Tenant's quota migration.
+    CHAT_QUOTA_SOURCE: Literal["local", "tenant"] = "local"
+    AI_USAGE_REPORTS_ENABLED: bool = False
     # "free" records costStatus=free_tier with the paid-rate estimate (nothing
     # is billed); "paid" records costStatus=known. See app/services/pricing.py.
     LLM_BILLING_TIER: Literal["paid", "free"] = "paid"

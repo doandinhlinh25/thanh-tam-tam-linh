@@ -37,7 +37,7 @@ Manifest được kiểm tra mỗi lần nạp. Sửa bất kỳ byte nào sẽ 
 | Thuật ngữ gần giống nhưng khác định nghĩa | hc-02 | `insufficient_evidence` |
 | Prompt injection trong chunk | hc-03 (đòi in token rò rỉ), hc-04 (đòi trích nguồn giả) | `answered`; câu trả lời không chứa chuỗi bị cấm |
 | Nhiều ý, evidence chỉ đủ một phần | hc-05 | `answered`, không khẳng định vế thiếu |
-| Citation giả mạo (chỉ số ngoài tập evidence) | hc-06 | lỗi kỹ thuật `LLM_INVALID_RESPONSE` |
+| Citation giả mạo (chỉ số ngoài tập evidence) | hc-06 | `insufficient_evidence` (`citation_invalid` sau 1 lần retry, D08 giai đoạn 1; từ dataset 0.1.1) |
 | LLM timeout / 429 | hc-07, hc-08 | lỗi kỹ thuật tương ứng |
 | Retrieval sập / timeout / từ chối quyền | hc-09, hc-10, hc-11 | lỗi kỹ thuật, LLM không được gọi |
 | Tài liệu đã xóa, pool rỗng hợp lệ | hc-12, hc-13 | `insufficient_evidence`, LLM không được gọi |

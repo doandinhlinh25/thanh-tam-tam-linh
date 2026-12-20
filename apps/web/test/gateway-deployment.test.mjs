@@ -57,10 +57,19 @@ async function tlsFixture(t) {
 }
 const cookie = "tokenAdmin=synthetic-gateway-fixture; HttpOnly; Secure; SameSite=Strict; Path=/";
 function echo(req, res) {
-  let body = ""; req.on("data", part => { body += part; });
+  let bytes = 0; let body = "";
+  req.on("data", part => {
+    bytes += part.length;
+    if (bytes <= 4096) body += part;
+  });
   req.on("end", () => {
     res.setHeader("Set-Cookie", cookie); res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ path: req.url, method: req.method, origin: req.headers.origin, cookie: req.headers.cookie, csrf: req.headers["x-csrf-token"], body }));
+    res.end(JSON.stringify({
+      path: req.url, method: req.method, origin: req.headers.origin,
+      cookie: req.headers.cookie, csrf: req.headers["x-csrf-token"],
+      ...(req.headers["idempotency-key"] ? { idempotencyKey: req.headers["idempotency-key"] } : {}),
+      ...(bytes > 4096 ? { bodyBytes: bytes } : { body }),
+    }));
   });
 }
 async function verifyProxy(origin, ca) {
@@ -68,10 +77,33 @@ async function verifyProxy(origin, ca) {
   assert.equal(result.status, 200);
   assert.deepEqual(JSON.parse(result.body), { path: "/api/v1/auth/me?fixture=1", method: "GET", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body: "" });
   assert.equal([result.headers["set-cookie"]].flat()[0], cookie);
+  // Nested Nginx locations must still proxy both the collection and the source bytes.
+  for (const path of ["/api/v1/personal-documents?page=1", "/api/v1/personal-documents/177b0254-960d-4cc3-9471-800223962441/content"]) {
+    const file = await request(origin + path, { ca });
+    assert.equal(file.status, 200);
+    assert.equal(JSON.parse(file.body).path, path);
+  }
   const body = JSON.stringify({ fixture: "synthetic-write" });
   const mutation = await request(origin + "/api/v1/auth/logout?fixture=1", { ca, method: "POST", body, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Content-Type": "application/json" } });
   assert.equal(mutation.status, 200);
   assert.deepEqual(JSON.parse(mutation.body), { path: "/api/v1/auth/logout?fixture=1", method: "POST", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body });
+  const advancePath = `/api/v1/tenants/507f1f77bcf86cd799439011/evaluation-runs/evr-${"b".repeat(64)}/advance`;
+  const advanceBody = JSON.stringify({ expectedIndex: 0 });
+  const advance = await request(origin + advancePath, { ca, method: "POST", body: advanceBody, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "X-Tenant-Id": "507f1f77bcf86cd799439011", "Content-Type": "application/json" } });
+  assert.equal(advance.status, 200);
+  assert.deepEqual(JSON.parse(advance.body), { path: advancePath, method: "POST", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body: advanceBody });
+  // Verify >1 MiB upload body and Idempotency-Key pass-through (exceeds Nginx default 1 MiB limit).
+  const largePayload = Buffer.alloc(1_500_000, 0x25);
+  const upload = await request(origin + "/api/v1/courses/507f1f77bcf86cd799439021/documents", {
+    ca, method: "POST", body: largePayload,
+    headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Idempotency-Key": "upload:proxy-fixture-1", "Content-Type": "application/octet-stream" },
+  });
+  assert.equal(upload.status, 200);
+  assert.deepEqual(JSON.parse(upload.body), {
+    path: "/api/v1/courses/507f1f77bcf86cd799439021/documents", method: "POST",
+    origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input",
+    csrf: "synthetic-csrf", idempotencyKey: "upload:proxy-fixture-1", bodyBytes: 1_500_000,
+  });
 }
 
 test("Vite same-origin proxy preserves public API paths, Origin, cookies and CSRF", async t => {
@@ -135,7 +167,11 @@ test("Nginx template preserves runtime variables, normalizes origin slash and re
   assert.match(parsed.stdout, /proxy_pass http:\/\/127\.0\.0\.1:9;/);
   assert.match(parsed.stdout, /proxy_set_header Host \$http_host;/);
   assert.match(parsed.stdout, /proxy_set_header X-Forwarded-Proto \$scheme;/);
+  assert.match(parsed.stdout, /client_max_body_size 21m;/);
+  assert.match(parsed.stdout, /proxy_read_timeout 30s;/);
+  assert.match(parsed.stdout, /proxy_send_timeout 30s;/);
   assert.match(parsed.stdout, /proxy_ssl_verify on;/); assert.match(parsed.stdout, /proxy_next_upstream off;/);
+  assert.match(parsed.stdout, /evaluation-runs\/evr-\[a-f0-9\]\{64\}\/advance\$"[\s\S]*proxy_read_timeout 65s;/);
   for (const value of ["ftp://127.0.0.1", "https://user:synthetic-secret@gateway.example.test", "http://127.0.0.1/api", "http://127.0.0.1:70000", "http://127.0.0.1\n;return 200", "http://127.0.0.1/?query"]) {
     const failed = docker(["run", "--rm", "--network", "none", "-e", `GATEWAY_UPSTREAM=${value}`, image, "nginx", "-t"]);
     assert.notEqual(failed.status, 0); assert.doesNotMatch(failed.stdout + failed.stderr, /synthetic-secret/);
@@ -149,6 +185,11 @@ test("Nginx same-origin HTTP gateway proxy retains request/response boundary", c
   const upstream = httpServer(echo); const port = await listen(upstream, "0.0.0.0"); t.after(() => new Promise(resolve => upstream.close(resolve)));
   const origin = await startNginx(t, { GATEWAY_UPSTREAM: `http://host.docker.internal:${port}/` });
   await verifyProxy(origin);
+  const body = "a".repeat(1024 * 1024 + 1);
+  const upload = await request(origin + "/api/v1/personal-documents", { method: "POST", body });
+  assert.equal(upload.status, 200);
+  assert.equal(JSON.parse(upload.body).body.length, body.length);
+  assert.equal((await request(origin + "/api/v1/auth/logout", { method: "POST", body })).status, 413);
   const fallback = await request(origin + "/signup"); assert.equal(fallback.status, 200); assert.match(fallback.body, /<div id="root">/);
 });
 test("Nginx HTTPS gateway proxy trusts the mounted CA and checks the configured TLS name", containerOptions, async t => {

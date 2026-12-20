@@ -15,10 +15,10 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
         services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=f2abec74fcdba4bb68e34563e349fede9d5b7e11 ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
-        services/chat-service/app/ai/pipeline.py) p04_blob=8838d7f86d5e46ff6fe40b534ad3512c651fe6ac ;;
+        services/chat-service/app/ai/pipeline.py) p04_blob=237ccfd9cd062183144e163116123c1144ca9469 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=3414554c31aebcbedd048845788faa17031c505d ;;
-        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=9b895cb15119edfcb28c4b31d7b3aa8d07e0657d ;;
+        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=eddb9395dde7531ad6510a0546baf883cf63c488 ;;
         services/chat-service/app/api/controllers/llm_controller.py) p04_blob=05d77c27c87ce778c6091de33a3860920aecd3fe ;;
         services/chat-service/app/api/error_handlers.py) p04_blob=e70ddbe33ba09714495e3e24863d3c58a55df66e ;;
         services/chat-service/app/api/middleware/request_id.py) p04_blob=aa07e2d9df252670adba94c28d662edc3b660008 ;;
@@ -59,11 +59,11 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/database/session.py) p04_blob=57e0fa864454e068a5aa424722d9e63f29f9329e ;;
         services/chat-service/app/integrations/database/unit_of_work.py) p04_blob=ff4816f368e5541e6f13bafe7018cadff09b9e88 ;;
         services/chat-service/app/integrations/final_authority.py) p04_blob=f30c3264da1d9d56d4751813ef639508c6eefa89 ;;
-        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=c79f2a49a9e95ea5e61d30156077c27cdcf9c698 ;;
+        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ;;
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
         services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
-        services/chat-service/app/observability/metrics.py) p04_blob=1e8a0aff8230417677788b8f3c775efbc00c371f ;;
+        services/chat-service/app/observability/metrics.py) p04_blob=3f9385e14944a81fd311da44101135d489fc6a71 ;;
         services/chat-service/app/observability/tracing.py) p04_blob=491c8d8c695094ddce8d3a0f9aa95c1de55f451a ;;
         services/chat-service/app/providers/base.py) p04_blob=aa50b6a229089c8e01ab4fbb9e939f85c5a6ebfa ;;
         services/chat-service/app/providers/openai_compatible.py) p04_blob=7a8eee9045f4accaa0a29814649bfa28ad0f1834 ;;
@@ -87,7 +87,7 @@ while IFS= read -r file; do
         services/chat-service/tests/evaluation/test_dataset.py) p04_blob=d5338b4131eab979160ce7e050097f6be7718e47 ;;
         services/chat-service/tests/evaluation/test_metrics.py) p04_blob=333e1f2ff9332c9fbf628d78590725c286d540d4 ;;
         services/chat-service/tests/evaluation/test_report_cli.py) p04_blob=5f718a0659f3d532395b1241caf2c5bc388ce7fb ;;
-        services/chat-service/tests/evaluation/test_runner.py) p04_blob=35a0716b39303aca26ed201050b0d9ed43a5c931 ;;
+        services/chat-service/tests/evaluation/test_runner.py) p04_blob=1005cfa3f1e2b23bbf42488b259cdd898237ab01 ;;
         services/chat-service/tests/integration/test_chat_authorization.py) p04_blob=6a44cc30c6bad22dde1901ac182e4688bf99efb1 ;;
         services/chat-service/tests/integration/test_chat_final_component.py) p04_blob=228c26fae05734f55a3b115ba0ba60f24cf46946 ;;
         services/chat-service/tests/integration/test_chat_idempotency.py) p04_blob=f999b49cb0391e2cf72adb4c54f727e8a33425a8 ;;
@@ -103,7 +103,7 @@ while IFS= read -r file; do
         services/chat-service/tests/unit/test_hardening_fixes.py) p04_blob=41a090ea3c84a7324da8a5d4af7f20a696f336ef ;;
         services/chat-service/tests/unit/test_health.py) p04_blob=8c85a9d9d646c75b94acd1babb5ac26882ae1ec8 ;;
         services/chat-service/tests/unit/test_llm_adapter.py) p04_blob=89b40d176341b04ab18d47678e2764d9068cff9c ;;
-        services/chat-service/tests/unit/test_observability_metrics.py) p04_blob=d217835b737b04421ca70fcb37f4a0d620af7b34 ;;
+        services/chat-service/tests/unit/test_observability_metrics.py) p04_blob=bd68d5c141ed93a8919fdf115c8c3f54be5d814f ;;
         services/chat-service/tests/unit/test_pagination.py) p04_blob=cec172fbcef98a59a67f8b4f6fef1bede9f0f09f ;;
         services/chat-service/tests/unit/test_postgres_backfill.py) p04_blob=fa369375062dd5b24f2bac07e439e20248245443 ;;
         services/chat-service/tests/unit/test_tenant_authorization_client.py) p04_blob=76fa5500cb27c0fcfec8a68ed5877af6037f2170 ;;
@@ -112,6 +112,95 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $p04_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed Person 04 chat content: $file"; exit 1
+      fi ;;
+    # Frontend PR #52/#53/#62 files require exact reviewed regular-file blobs in the index and working tree.
+    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/course-document-writes.fixture.spec.ts|apps/web/e2e/demo.smoke.spec.ts|apps/web/e2e/evaluation.fixture.spec.ts|apps/web/e2e/notifications.fixture.spec.ts|apps/web/e2e/personal-documents.fixture.spec.ts|apps/web/e2e/storage-quota.fixture.spec.ts|apps/web/nginx/default.conf.template|apps/web/playwright.config.ts|apps/web/playwright.course-writes.config.ts|apps/web/playwright.evaluation.config.ts|apps/web/playwright.notifications.config.ts|apps/web/playwright.storage-quota.config.ts|apps/web/playwright.workspace.config.ts|apps/web/src/app/App.tsx|apps/web/src/app/routes.ts|apps/web/src/features/auth/model/authSession.test.ts|apps/web/src/features/auth/model/authSession.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/documents/components/CourseUploadPanel.tsx|apps/web/src/features/documents/components/DocumentDetails.tsx|apps/web/src/features/documents/model/coursePdfValidation.test.ts|apps/web/src/features/documents/model/coursePdfValidation.ts|apps/web/src/features/documents/pages/CourseDocumentWrites.test.tsx|apps/web/src/features/documents/pages/LiveDocumentsPage.tsx|apps/web/src/features/evaluation/api/evaluationApi.test.ts|apps/web/src/features/evaluation/api/evaluationApi.ts|apps/web/src/features/evaluation/api/evaluationApi.types.ts|apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx|apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx|apps/web/src/features/evaluation/components/EvaluationSetModal.tsx|apps/web/src/features/evaluation/config/evaluationConfig.ts|apps/web/src/features/evaluation/model/evaluationHelpers.test.ts|apps/web/src/features/evaluation/model/evaluationHelpers.ts|apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx|apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx|apps/web/src/features/notifications/api/notificationsApi.test.ts|apps/web/src/features/notifications/api/notificationsApi.ts|apps/web/src/features/notifications/api/notificationsApi.types.ts|apps/web/src/features/notifications/components/NotificationBell.test.tsx|apps/web/src/features/notifications/components/NotificationBell.tsx|apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx|apps/web/src/features/notifications/config/notificationsConfig.ts|apps/web/src/features/notifications/model/useNotificationsInbox.ts|apps/web/src/features/notifications/pages/NotificationsPage.tsx|apps/web/src/features/personalDocuments/api/personalApi.test.ts|apps/web/src/features/personalDocuments/api/personalApi.ts|apps/web/src/features/personalDocuments/api/personalDocument.test.ts|apps/web/src/features/personalDocuments/api/personalDocument.ts|apps/web/src/features/personalDocuments/components/CourseLabel.tsx|apps/web/src/features/personalDocuments/components/PersonalDetails.tsx|apps/web/src/features/personalDocuments/components/RemovalNotice.tsx|apps/web/src/features/personalDocuments/components/UploadForm.tsx|apps/web/src/features/personalDocuments/model/files.ts|apps/web/src/features/personalDocuments/model/library.ts|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx|apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx|apps/web/src/features/personalDocuments/pages/personalDocuments.css|apps/web/src/features/storage/components/StorageQuotaCard.test.tsx|apps/web/src/features/storage/components/StorageQuotaCard.tsx|apps/web/src/features/storage/model/storageFormatting.ts|apps/web/src/features/storage/model/storageQuotaErrors.test.ts|apps/web/src/features/storage/model/storageQuotaErrors.ts|apps/web/src/features/workspace/api/workspaceApi.test.ts|apps/web/src/features/workspace/api/workspaceApi.ts|apps/web/src/features/workspace/api/workspaceApi.types.ts|apps/web/src/features/workspace/api/workspaceRequest.ts|apps/web/src/features/workspace/config/workspaceConfig.ts|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/shared/ui/Icon.tsx|apps/web/src/test/evaluationFixtures.ts|apps/web/src/test/personalFixtures.ts|apps/web/src/test/workspaceFixtures.ts|apps/web/src/vite-env.d.ts|apps/web/test/gateway-deployment.test.mjs)
+      case "$file" in
+        apps/web/.env.example) fe01_blobs="89bc8ddadd19c434ecf2509bca955329167eb90d 3222e8593f1187fe6f50ee5653f3c9ad71e0ee0f 41f83cec5b30f5b3aa10c1db4818fdde9ed06c14 a74c9aeb9d46d2d4f653a5715093498bbb140119 168a4487264bca8a7b5449280c761e4372398396 eb0733d7e56d03455adcc98a343ed4cf28f915b4" ;;
+        apps/web/Dockerfile) fe01_blobs="a2f15abb81ab51724b5fe3e879a3ad26c3b5a35e 84ae70300e95588ce107175abb2840b18cd1fe97 e108a43bfef7bc91c051b2f41e4d5d903c5e9f0a f3459025486211600b0957da819792a6bd1bf645 50e91e90ec4cefdc393af5cf8e890cc248db9041 611d1e91f18b0d1ecd7d4669724e1111109c6416" ;;
+        apps/web/README.md) fe01_blobs="b6279855ca09ed2c230646b2b13ef4a8b6024a80 d8a2c594f1f4d1b5ffcbee1d8a9b0cafa33e0f6e aae41a759d1fbecbc7e5e571d0a19abfe32e4190 f8448a11a5e71b2fe7b019f871157b4c33c2c3a0 8582fb3e5aec8af09c0a65e517706af674736742 c29e10e71f52d93b09efcf91b59c6ca370a25568" ;;
+        apps/web/e2e/course-document-writes.fixture.spec.ts) fe01_blobs="d892c0681ee9f7cd9313decb7a0eb6c033b1d2a1" ;;
+        apps/web/e2e/demo.smoke.spec.ts) fe01_blobs="3de7e14717c48cf028f6def1169812118a733e6c" ;;
+        apps/web/e2e/evaluation.fixture.spec.ts) fe01_blobs="3ab2632e6498764c0cdcbfeb61c3cd1783cff4d7" ;;
+        apps/web/e2e/notifications.fixture.spec.ts) fe01_blobs="6c4aaa3969c253b26115e117d6b792492ec77d6b" ;;
+        apps/web/e2e/personal-documents.fixture.spec.ts) fe01_blobs="ab93696b9e227ce687648ef9e0d346e1a102d7c7" ;;
+        apps/web/e2e/storage-quota.fixture.spec.ts) fe01_blobs="b109f21ca1baea664978204c1fcce8fb503144ca" ;;
+        apps/web/nginx/default.conf.template) fe01_blobs="5b6c8588ec64d7304419bf9dad940947bd5ce289 70432d718cf55ba371296216f290c3dcf8281f0d 3c7f80b2d973e4c618d7f0cb1278dbc92dea0be8 31150ac1ae6a7c1d813ea07f16e316ddb8d9e875" ;;
+        apps/web/playwright.config.ts) fe01_blobs="601116e249baa3ebfdb157e7076b733f29b8c0dc 4bc0c732fb70c42cb89021d0b0162c1dceac15b9 69b0a29f065aa1685de1890da07b4594dfe84f53 8f749466ef4a2cc96fe674277c2be32379c4f320 52cd1d39e7e6938612db8f2818b49773793cdfee 1535a4aa40b672a5c4b2890eba7065cac9310489" ;;
+        apps/web/playwright.course-writes.config.ts) fe01_blobs="33cb1bbe20a20373254713832a6fcd9871679435" ;;
+        apps/web/playwright.evaluation.config.ts) fe01_blobs="597557ab139b5b6d1b900652c152218611be3a91" ;;
+        apps/web/playwright.notifications.config.ts) fe01_blobs="a4ead83ab60846ba91042e30844e186fe8c98712" ;;
+        apps/web/playwright.storage-quota.config.ts) fe01_blobs="4dd124b5c6dcd89db5408a80e4091f2d01da22a5" ;;
+        apps/web/playwright.workspace.config.ts) fe01_blobs="f5abccf5c5b7ccacdf7facb868a58069b1924087" ;;
+        apps/web/src/app/App.tsx) fe01_blobs="f8702629a1a1a2164b7dd579788b8e4f8076250a 1582cb20e16477515c64bd628dfd9e03c1c65445" ;;
+        apps/web/src/app/routes.ts) fe01_blobs="e72588167810a4692e9dc317f8052fe07eebadb9" ;;
+        apps/web/src/features/auth/model/authSession.test.ts) fe01_blobs="48c09f5f7cbf1c54810f51fff2807dd0783ed835 5803e6c2ebe2df9ba159685eee0d4d8784641ae0 8d5491e816611596a4c7e02e4065c32cd21c7188" ;;
+        apps/web/src/features/auth/model/authSession.ts) fe01_blobs="76f1114e1594d0bae1c6d65fba1fb6536b2b3116 42313a11d1601f4bfc2ddbc90b537816c9d98203" ;;
+        apps/web/src/features/auth/pages/AccountPage.tsx) fe01_blobs="cf13d923e0d49371f7bfaac066d1c085b04c9764 050528ee75392be491ee7b292ed124ae6849a925 b77938be60d6bec2945c000f24e8e174653798ac" ;;
+        apps/web/src/features/documents/components/CourseUploadPanel.tsx) fe01_blobs="aa2b080703a9dc426b76fba479b31bd463e465e0" ;;
+        apps/web/src/features/documents/components/DocumentDetails.tsx) fe01_blobs="2f5ad27174f0830a153a560ecffe88876a088021" ;;
+        apps/web/src/features/documents/model/coursePdfValidation.test.ts) fe01_blobs="73e7fd505fc19f5928954a7b011f92cc3f8b6c57" ;;
+        apps/web/src/features/documents/model/coursePdfValidation.ts) fe01_blobs="8729650373b5f5da054314b6d2210c6ebb85d81c" ;;
+        apps/web/src/features/documents/pages/CourseDocumentWrites.test.tsx) fe01_blobs="15bf9d34841ca809fae045727dceb79213d78b77" ;;
+        apps/web/src/features/documents/pages/LiveDocumentsPage.tsx) fe01_blobs="02f25cf3f67fac466ed7c2d3e3b653027d09b7ed" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.test.ts) fe01_blobs="edbb8f9605e18848aef86a24115de89a8fb7c922" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.ts) fe01_blobs="a7da9e2427e7b43f57364fe92008887818210d92" ;;
+        apps/web/src/features/evaluation/api/evaluationApi.types.ts) fe01_blobs="30e4554a1a51811638c09d3cbbbb3a730e5415b4" ;;
+        apps/web/src/features/evaluation/components/EvaluationHistoryCard.tsx) fe01_blobs="eb54c9104b5a61502a90907e28be2e2efba8dca8" ;;
+        apps/web/src/features/evaluation/components/EvaluationRunPanel.tsx) fe01_blobs="9d0fcf0c0d0963a3042f96bd5d4f1738c6a3355c" ;;
+        apps/web/src/features/evaluation/components/EvaluationSetModal.tsx) fe01_blobs="a4d2742b58291cb86450edfc23b1ece82bf30176" ;;
+        apps/web/src/features/evaluation/config/evaluationConfig.ts) fe01_blobs="6a4246494a73e56c0a2ef5a2bde79b62b5d844ec" ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.test.ts) fe01_blobs="6747485eb39e2206d9cab598e8823bb097091118" ;;
+        apps/web/src/features/evaluation/model/evaluationHelpers.ts) fe01_blobs="7773bf1685f7e5e06fba6f5db21cc771bbbb5c55" ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx) fe01_blobs="4e45b597f15480de3da24cb3fa0837f339bdf82f" ;;
+        apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) fe01_blobs="ac008673206bf13d86fbd75c0304f5741a6ced6d" ;;
+        apps/web/src/features/notifications/api/notificationsApi.test.ts) fe01_blobs="d04d3364bc4b1f9775e4faa48075553720b7c9cc" ;;
+        apps/web/src/features/notifications/api/notificationsApi.ts) fe01_blobs="fa42e267aca2da6debd1611537527192c2beed69" ;;
+        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe01_blobs="0bed99e4db4ff0894ed709ec2b6bb0421ea022f1" ;;
+        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe01_blobs="e77f579816c5ac5b88dd184be666823b3d7d7bcb" ;;
+        apps/web/src/features/notifications/components/NotificationBell.tsx) fe01_blobs="b3220b3a9cd201e228ed563354763b07a2ead302" ;;
+        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe01_blobs="2dbee69f929a7fbc5afae3a6fc014f0581f75c91" ;;
+        apps/web/src/features/notifications/config/notificationsConfig.ts) fe01_blobs="0417968715761e7759abe67e9cf0dca873f7c700" ;;
+        apps/web/src/features/notifications/model/useNotificationsInbox.ts) fe01_blobs="3a2c0391c364a832514b4067d055392e9a0a43e2" ;;
+        apps/web/src/features/notifications/pages/NotificationsPage.tsx) fe01_blobs="59b9fbecc1e2e9ac4abb21f7779e474c5eb293c7" ;;
+        apps/web/src/features/personalDocuments/api/personalApi.test.ts) fe01_blobs="2c2a07c46cea6fadac6bb2eba5bc1c5d4628dd7a" ;;
+        apps/web/src/features/personalDocuments/api/personalApi.ts) fe01_blobs="7771faa2aecd2a572c7890725b08eed4ba6486af" ;;
+        apps/web/src/features/personalDocuments/api/personalDocument.test.ts) fe01_blobs="4fa5e6eacccf626ad2b9015010d12a2266a74c0c" ;;
+        apps/web/src/features/personalDocuments/api/personalDocument.ts) fe01_blobs="afd7740217c7d3aab77e5cd27ee66ccdc7796ef9" ;;
+        apps/web/src/features/personalDocuments/components/CourseLabel.tsx) fe01_blobs="f91897908a780c7eaf63113121feecf799d3a465" ;;
+        apps/web/src/features/personalDocuments/components/PersonalDetails.tsx) fe01_blobs="fb5a836a9d3025d2fbf8352be5c21ca52a5f13e1" ;;
+        apps/web/src/features/personalDocuments/components/RemovalNotice.tsx) fe01_blobs="54741f4fe1d3ab351a6586a226966c7426988e5f" ;;
+        apps/web/src/features/personalDocuments/components/UploadForm.tsx) fe01_blobs="28de532854a97d741a2200d9b6e001954799d06e" ;;
+        apps/web/src/features/personalDocuments/model/files.ts) fe01_blobs="8a48d742665c5be7d6c5f795537f666737fa9ac1" ;;
+        apps/web/src/features/personalDocuments/model/library.ts) fe01_blobs="eb0ed069988bc099b4b20e2eda81bd636e435534" ;;
+        apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx) fe01_blobs="bc8d4785d5d98cd64bab8a0158f74348255c6d8a" ;;
+        apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx) fe01_blobs="d1295fa4ab132b5fccb2c8f115a0c598b73e841b" ;;
+        apps/web/src/features/personalDocuments/pages/personalDocuments.css) fe01_blobs="014497ea1969d205f3a745ad5f9c7079652076e6" ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.test.tsx) fe01_blobs="9cdbe002e0bc80d06b6c2244e7efe462f329115f" ;;
+        apps/web/src/features/storage/components/StorageQuotaCard.tsx) fe01_blobs="45c9a0b659caf64d27e876b254821549445845bd" ;;
+        apps/web/src/features/storage/model/storageFormatting.ts) fe01_blobs="3283769a35be7e1e12b7bed0413f4631fbb2142e" ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.test.ts) fe01_blobs="acde3dd5e1e619f3e17b36f4a6a9dba7ad441dcd" ;;
+        apps/web/src/features/storage/model/storageQuotaErrors.ts) fe01_blobs="f97a9aa7349df5f616ea7cf4ba9340f5be63cd4d" ;;
+        apps/web/src/features/workspace/api/workspaceApi.test.ts) fe01_blobs="c1c5d1c8479ad72684c615c68860f3f92b54382c d45889692e829769eedfd02970f9b79b4034ee1e" ;;
+        apps/web/src/features/workspace/api/workspaceApi.ts) fe01_blobs="20d71881a9ee5a12b932bf76aa5e8f16ffb0a5ea e5a1b80a02e35dae30d92141c525b9c61020923f de37faa6500e362a10ccfac6513760350493f17d 34e886c0ddccc8ab45aa3c3359b378ef5ba0f260" ;;
+        apps/web/src/features/workspace/api/workspaceApi.types.ts) fe01_blobs="37f6c83353635f87d3f8eb531b9d7d522323074c 2e547f5554f5472a93440d38885895187b557323" ;;
+        apps/web/src/features/workspace/api/workspaceRequest.ts) fe01_blobs="50874f1a06e5c1c6679468d3f887643ee4df8e3c" ;;
+        apps/web/src/features/workspace/config/workspaceConfig.ts) fe01_blobs="42906e9121d8e520b89e7585ecc031b65f5cb7b1 d7d9823605cab914865a678af52e18b1e11ce22a e354a44bb829debcbd88114893b92fc5264a716b 52eaa74cbc43556a4bbc5493dd5b848ce5037338" ;;
+        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe01_blobs="fdb7bd8de9f9651271e74427ea9b8c139142097f d7b3fd427021e9cc42a12914b80bbfc3368d2791 70cfa2cf1d63f892f3612f5b9a2ef72c2df66d97 5ea0cb953629b2ece06d365692e5b1fdb5480ba7 9da80cbacb9bfafc34493db2780d07ca923f88de 72819705c547d1439fb2997e0e44b94ccb505cd3" ;;
+        apps/web/src/shared/theme/styles.css) fe01_blobs="9fa6b8dac11b514b845ae7e4dc9f0b7efa460573 7f4fde3197e3dd55471c189a3d5aaa43acf748eb 0f3735ab816652b6aa7cfeb9c12b9d4032581b2d 927ed2807c6a1d7b3a1f1c5a1f18b07b4d84ca1d" ;;
+        apps/web/src/shared/ui/Icon.tsx) fe01_blobs="93edaf4a4854f5e9aba7fe1fac1a103cc688eab9" ;;
+        apps/web/src/test/evaluationFixtures.ts) fe01_blobs="102a98601285375e7100e79092635c994afa9370" ;;
+        apps/web/src/test/personalFixtures.ts) fe01_blobs="217fa0ffefeefea01162aa6b02e5ea3b51e1ea7a" ;;
+        apps/web/src/test/workspaceFixtures.ts) fe01_blobs="587c13bf5908f503c20d2f28c2ee9363c1b17005 bf2ca3196eea91af836aeabc7f1b780e0676b757" ;;
+        apps/web/src/vite-env.d.ts) fe01_blobs="be4fdfebf5be838e71d5448974c2b9d4ad58a52d 68a6ec9c60501777f7cd1e647f1799f47b25f095 3884ccb8b910b421b265e0178c8e9b550c639554 0a549bd6d9204bc3cf38aeed796b8627b4417b33 759d3b228f7e6fd496c5229ef7fc0763890e0879" ;;
+        apps/web/test/gateway-deployment.test.mjs) fe01_blobs="05c6a9c6b3263083fc8b789aa0631a0bd5f2b959 b5856b2ad5c705b94f7218a5b3d351c722864c18 59e10a7d6daf9f11465dea187b59cf376b0ea021 5d4fd4fa15f216eaa27aabd220098a52e6e79cff" ;;
+      esac
+      fe01_staged="$(git ls-files --stage -- "$file" 2>/dev/null)"; fe01_ok=0
+      for fe01_blob in $fe01_blobs; do
+        if [[ "$fe01_staged" == "100644 $fe01_blob 0"$'\t'"$file" ]]; then fe01_ok=1; fi
+      done
+      if [[ "$fe01_ok" != 1 ]] || ! git diff --quiet -- "$file"; then
+        echo "Unreviewed frontend content: $file"; exit 1
       fi ;;
     # SEC01 files require exact reviewed regular-file blobs in the index and working tree.
     apps/web/package.json|apps/web/package-lock.json|services/tenant-service/package.json|services/tenant-service/services/tenant.service.ts|services/tenant-service/test/public-tenant-course.integration.test.ts)
@@ -125,36 +214,6 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sec01_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed SEC01 content: $file"; exit 1
-      fi ;;
-    # PR-FE-5 frontend notifications inbox files require exact reviewed regular-file blobs in the index and working tree.
-    apps/web/.env.example|apps/web/Dockerfile|apps/web/README.md|apps/web/e2e/notifications.fixture.spec.ts|apps/web/playwright.config.ts|apps/web/playwright.notifications.config.ts|apps/web/src/app/App.tsx|apps/web/src/app/routes.ts|apps/web/src/features/auth/pages/AccountPage.tsx|apps/web/src/features/notifications/api/notificationsApi.test.ts|apps/web/src/features/notifications/api/notificationsApi.ts|apps/web/src/features/notifications/api/notificationsApi.types.ts|apps/web/src/features/notifications/components/NotificationBell.test.tsx|apps/web/src/features/notifications/components/NotificationBell.tsx|apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx|apps/web/src/features/notifications/config/notificationsConfig.ts|apps/web/src/features/notifications/model/useNotificationsInbox.ts|apps/web/src/features/notifications/pages/NotificationsPage.tsx|apps/web/src/features/workspace/pages/WorkspacePage.tsx|apps/web/src/shared/theme/styles.css|apps/web/src/shared/ui/Icon.tsx|apps/web/src/vite-env.d.ts)
-      case "$file" in
-        apps/web/.env.example) fe05_blob=ec06a766b965e097a558163c64d6b9a5f3f80fdb ;;
-        apps/web/Dockerfile) fe05_blob=33cf31a3edecebf7c0399f9e24fca9705e97f588 ;;
-        apps/web/README.md) fe05_blob=fca706b7ac9c947200759cea697d2fe0f4fe1f09 ;;
-        apps/web/e2e/notifications.fixture.spec.ts) fe05_blob=6c4aaa3969c253b26115e117d6b792492ec77d6b ;;
-        apps/web/playwright.config.ts) fe05_blob=507a376dd7ec3123975097c2869ecea119ee7b71 ;;
-        apps/web/playwright.notifications.config.ts) fe05_blob=a4ead83ab60846ba91042e30844e186fe8c98712 ;;
-        apps/web/src/app/App.tsx) fe05_blob=fc4779398e3a056d39becb6a78b4a8dc2aaf8788 ;;
-        apps/web/src/app/routes.ts) fe05_blob=e72588167810a4692e9dc317f8052fe07eebadb9 ;;
-        apps/web/src/features/auth/pages/AccountPage.tsx) fe05_blob=d55532845c78a5dedc14908760e374c22f017770 ;;
-        apps/web/src/features/notifications/api/notificationsApi.test.ts) fe05_blob=d04d3364bc4b1f9775e4faa48075553720b7c9cc ;;
-        apps/web/src/features/notifications/api/notificationsApi.ts) fe05_blob=fa42e267aca2da6debd1611537527192c2beed69 ;;
-        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe05_blob=0bed99e4db4ff0894ed709ec2b6bb0421ea022f1 ;;
-        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe05_blob=e77f579816c5ac5b88dd184be666823b3d7d7bcb ;;
-        apps/web/src/features/notifications/components/NotificationBell.tsx) fe05_blob=b3220b3a9cd201e228ed563354763b07a2ead302 ;;
-        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe05_blob=2dbee69f929a7fbc5afae3a6fc014f0581f75c91 ;;
-        apps/web/src/features/notifications/config/notificationsConfig.ts) fe05_blob=0417968715761e7759abe67e9cf0dca873f7c700 ;;
-        apps/web/src/features/notifications/model/useNotificationsInbox.ts) fe05_blob=3a2c0391c364a832514b4067d055392e9a0a43e2 ;;
-        apps/web/src/features/notifications/pages/NotificationsPage.tsx) fe05_blob=59b9fbecc1e2e9ac4abb21f7779e474c5eb293c7 ;;
-        apps/web/src/features/workspace/pages/WorkspacePage.tsx) fe05_blob=30a7b183c8ced629a4664812c55c7abfb42b1444 ;;
-        apps/web/src/shared/theme/styles.css) fe05_blob=88861448e1aaf0390506e0696854a9b9a4d0bd84 ;;
-        apps/web/src/shared/ui/Icon.tsx) fe05_blob=93edaf4a4854f5e9aba7fe1fac1a103cc688eab9 ;;
-        apps/web/src/vite-env.d.ts) fe05_blob=a6b017df956d519e7a4279ba4bd0777d9e5004a6 ;;
-      esac
-      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $fe05_blob 0"$'\t'"$file" ]] ||
-         ! git diff --quiet -- "$file"; then
-        echo "Unreviewed PR-FE-5 notifications inbox content: $file"; exit 1
       fi ;;
     # Reranker variant B (ADR-0002) retrieval-service files require exact reviewed regular-file blobs in the index and working tree.
     services/retrieval-service/.env.example|services/retrieval-service/app/core/config.py|services/retrieval-service/app/observability/metrics.py|services/retrieval-service/app/retrieval/reranker.py|services/retrieval-service/evaluation/README.md|services/retrieval-service/evaluation/reranking/__init__.py|services/retrieval-service/evaluation/reranking/ab.py|services/retrieval-service/evaluation/reranking/cli.py|services/retrieval-service/pyproject.toml|services/retrieval-service/tests/evaluation/test_reranking_ab.py|services/retrieval-service/tests/unit/test_reranker.py|services/retrieval-service/uv.lock)
@@ -176,6 +235,19 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed reranker variant B content: $file"; exit 1
       fi ;;
+    # D08 phase 1 citation retry files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/hard_cases.jsonl|services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/manifest.json|services/chat-service/app/evaluation/docs/dataset_card.md|services/chat-service/tests/unit/test_citation_retry.py|services/chat-service/tests/unit/test_refusal_without_citation.py)
+      case "$file" in
+        services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/hard_cases.jsonl) d08_blob=962f66ca0c5f335d7985e75e69ef175ff299953a ;;
+        services/chat-service/app/evaluation/datasets/synthetic-chat-v0.1/manifest.json) d08_blob=37dd91c83eeb2e4233e341f9813a5cbf586b24b4 ;;
+        services/chat-service/app/evaluation/docs/dataset_card.md) d08_blob=8e595c4c91b8eaba1b6a731aa6444a2e38b12499 ;;
+        services/chat-service/tests/unit/test_citation_retry.py) d08_blob=ce326e3077b46f455866e0e85d0055f83ecda977 ;;
+        services/chat-service/tests/unit/test_refusal_without_citation.py) d08_blob=09e42dba353685301f3304c25040a3b0357d237a ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $d08_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed D08 phase 1 content: $file"; exit 1
+      fi ;;
     # Chat inference pricing (pricing-2026-12-18) files require exact reviewed regular-file blobs in the index and working tree.
     services/chat-service/app/services/pricing.py|services/chat-service/tests/unit/test_pricing.py)
       case "$file" in
@@ -185,6 +257,26 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $prc_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat pricing content: $file"; exit 1
+      fi ;;
+    # Chat consumer of Tenant quota v1 files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/integrations/tenant_authorization/errors.py|services/chat-service/tests/unit/test_tenant_quota_consume.py)
+      case "$file" in
+        services/chat-service/app/integrations/tenant_authorization/errors.py) tq_blob=80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 ;;
+        services/chat-service/tests/unit/test_tenant_quota_consume.py) tq_blob=091d0b8d4357778a77322142d5c4c6bd6da85579 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $tq_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat tenant quota content: $file"; exit 1
+      fi ;;
+    # Chat v1 system prompt placeholder fix files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/ai/prompts/versions/v1/system.md|services/chat-service/tests/unit/test_rag_answer_provenance.py)
+      case "$file" in
+        services/chat-service/app/ai/prompts/versions/v1/system.md) sp_blob=6e26601732b99b71a7a8a6ed0508b67dea280c12 ;;
+        services/chat-service/tests/unit/test_rag_answer_provenance.py) sp_blob=a247058586439317b2e25f77ce4262f4ee64de60 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sp_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat system prompt content: $file"; exit 1
       fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
@@ -229,6 +321,9 @@ while IFS= read -r file; do
     services/document-service/.env.example|services/document-service/README.md|services/document-service/src/main/resources/application.properties|services/document-service/src/*/java/com/linh/document/services/authorization/*DelegatedCourseAuthorizationGateway*|services/document-service/src/main/java/com/linh/document/services/authorization/AuthorizedActor.java) ;;
   .github/scripts/check-auth-scope.sh|.github/scripts/check-approved-d03-scope.mjs|test/ci-approved-d03-scope.test.js|scripts/gateway-auth-cleanup.mjs|test/gateway-auth-cleanup.test.js|.github/workflows/gateway-auth.yml) ;;
     # Exact feature and CI integration paths reviewed for this PR; protected blob cases remain above.
+    .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/document-versions.v1.json|contracts/openapi/document-versions.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|services/document-service/src/main/java/com/linh/document/configuration/DocumentVersionConfiguration.java|services/document-service/src/main/java/com/linh/document/controller/DocumentVersionCleanupController.java|services/document-service/src/main/java/com/linh/document/controller/DocumentVersionController.java|services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java|services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionCleanup.java|services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionService.java|services/document-service/src/test/java/com/linh/document/controller/DocumentVersionHttpTest.java|services/document-service/src/test/java/com/linh/document/services/business/DocumentVersionMongoTest.java|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionPublication.java) ;;
+    .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/ai-usage.v1.json|contracts/openapi/ai-usage.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|services/chat-service/app/api/controllers/ai_usage_controller.py|services/chat-service/app/services/ai_usage_report.py|services/chat-service/app/services/ai_usage_scope.py|services/chat-service/scripts/ai_usage_migrate.py|services/chat-service/tests/contract/test_ai_usage_contract.py|services/chat-service/tests/integration/test_ai_usage_report.py|services/tenant-service/services/ai-usage-quota.service.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/notifications.v1.json|contracts/openapi/notifications.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/notification-migrate.mjs|services/document-service/src/main/java/com/linh/document/controller/NotificationOutboxController.java|services/document-service/src/main/java/com/linh/document/services/business/NotificationOutbox.java|services/notification-service/.env.example|services/notification-service/README.md|services/notification-service/compose.yaml|services/notification-service/database/schema.dbml|services/notification-service/dto/request/notification.request.ts|services/notification-service/helpers/notification-http.helper.ts|services/notification-service/index.ts|services/notification-service/package.json|services/notification-service/repositories/notification.repository.ts|services/notification-service/routes/notification.route.ts|services/notification-service/services/notification.service.ts|services/tenant-service/helpers/notification-outbox.helper.ts|services/tenant-service/models/tenant-invitation.model.ts|services/tenant-service/routes/notification.route.ts|services/tenant-service/services/membership.service.ts|test/notifications-config.test.js|test/notifications.integration.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/conversation-library.v1.json|contracts/openapi/conversation-library.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|services/chat-service/app/api/controllers/conversation_library_controller.py|services/chat-service/app/schemas/conversation_library.py|services/chat-service/app/services/conversation_library.py|services/chat-service/scripts/conversation_library_migrate.py|services/chat-service/tests/contract/test_conversation_library.py|services/chat-service/tests/integration/test_conversation_library.py|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/activity-audit.v1.json|contracts/openapi/activity-audit.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/activity-audit-migrate.mjs|services/tenant-service/configs/activity.config.ts|services/tenant-service/controllers/admin/tenant.controller.ts|services/tenant-service/dto/request/activity.request.ts|services/tenant-service/helpers/tenant.helper.ts|services/tenant-service/models/tenant-audit.model.ts|services/tenant-service/routes/activity.route.ts|services/tenant-service/services/activity.service.ts|services/tenant-service/services/course.service.ts|services/tenant-service/services/membership.service.ts|services/tenant-service/test/activity.test.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;

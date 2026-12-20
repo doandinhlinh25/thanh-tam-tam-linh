@@ -23,6 +23,8 @@ import { getRoleHomePath, getRouteId, routes } from "./routes";
 import { NotFoundPage } from "../shared/ui/NotFoundPage";
 import { WorkspacePage } from "../features/workspace/pages/WorkspacePage";
 import { NotificationsPage } from "../features/notifications/pages/NotificationsPage";
+import { LiveEvaluationPage } from "../features/evaluation/pages/LiveEvaluationPage";
+import { evaluationManagementEnabled } from "../features/evaluation/config/evaluationConfig";
 
 const navigation: { id: PageId; label: string; icon: IconName; group: "workspace" | "admin" }[] = [
   { id: "overview", label: "Tổng quan", icon: "overview", group: "workspace" },
@@ -213,6 +215,7 @@ export default function App() {
       <Route path={routes.account} element={<AccountPage />} />
       <Route path={routes.notifications} element={<NotificationsPage />} />
       <Route path="/workspace/*" element={<WorkspacePage />} />
+      {evaluationManagementEnabled() && <Route path={routes.admin.evaluation} element={<LiveEvaluationPage />} />}
     </Route>
     <Route path="*" element={<DemoRoutes />} />
   </Routes>;

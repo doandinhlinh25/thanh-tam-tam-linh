@@ -1,35 +1,61 @@
-import { ApiError } from "../../../shared/api/apiError";
 import { isAborted, sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
-import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingState, Scope, Section, TenantSummary } from "./workspaceApi.types";
+import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingAttemptDetail, ProcessingState, RawDocumentStatus, ReprocessAvailability, Scope, Section, StorageUsage, TenantSummary, UploadedCourseDocument } from "./workspaceApi.types";
+import { array, bool, count, id, instant, invalid, match, nullableCount, nullableInstant, object, segment, text, unique, WorkspaceError, workspaceRequest } from "./workspaceRequest";
 
-export class WorkspaceError extends ApiError {
-  constructor(kind: ApiError["kind"], status?: number, code?: string, readonly retryAt?: number) {
-    super("Không thể đọc dữ liệu.", kind, status, code);
-  }
-}
-const invalid = () => new WorkspaceError("invalid-response");
-const object = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw invalid();
-  return v as Record<string, unknown>;
-};
-const text = (v: unknown): string => { if (typeof v !== "string") throw invalid(); return v; };
-const bool = (v: unknown): boolean => { if (typeof v !== "boolean") throw invalid(); return v; };
-const count = (v: unknown, min = 0): number => {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min) throw invalid(); return v;
-};
-const nullableCount = (v: unknown) => v === null ? null : count(v);
-const instant = (v: unknown): string => { const s = text(v); if (!Number.isFinite(Date.parse(s))) throw invalid(); return s; };
-const nullableInstant = (v: unknown) => v === null ? null : instant(v);
-const id = (v: unknown): string => { const s = text(v); if (!/^[a-f0-9]{24}$/.test(s)) throw invalid(); return s; };
-const segment = (v: string): string => {
-  if (!v || v === "." || v === ".." || /[\s/\\?#\u0000-\u001f]/.test(v)) throw invalid();
-  return encodeURIComponent(v);
-};
+export { WorkspaceError };
 const statuses = ["pending", "processing", "completed", "failed"] as const;
+const rawStatuses: readonly RawDocumentStatus[] = ["UPLOADED", "QUEUED", "PROCESSING", "READY", "FAILED", "DELETING", "DELETED"];
+const reprocessReasonCodes = ["FEATURE_DISABLED", "REPROCESS_NOT_ALLOWED"] as const;
 const status = (v: unknown) => { if (!statuses.includes(v as typeof statuses[number])) throw invalid(); return v as typeof statuses[number]; };
-const array = <T>(v: unknown, decode: (item: unknown) => T): T[] => { if (!Array.isArray(v)) throw invalid(); return v.map(decode); };
-const match = (actual: string, expected?: string) => { if (expected !== undefined && actual !== expected) throw invalid(); };
-const unique = <T extends { id: string }>(items: T[]) => { if (new Set(items.map(item => item.id)).size !== items.length) throw invalid(); return items; };
+const rawStatus = (v: unknown): RawDocumentStatus => {
+  const s = text(v);
+  if (!rawStatuses.includes(s as RawDocumentStatus)) throw invalid();
+  return s as RawDocumentStatus;
+};
+const reprocessAvailability = (value: unknown): ReprocessAvailability => {
+  const v = object(value);
+  const reason = v.reasonCode === null ? null : text(v.reasonCode);
+  if (reason !== null && !reprocessReasonCodes.includes(reason as typeof reprocessReasonCodes[number])) throw invalid();
+  return { enabled: bool(v.enabled), stateEligible: bool(v.stateEligible), reasonCode: reason as ReprocessAvailability["reasonCode"] };
+};
+const uploadedDocument = (value: unknown, tenantId: string, courseId: string): UploadedCourseDocument => {
+  const v = object(value);
+  const documentId = text(v.documentId);
+  segment(documentId);
+  match(id(v.tenantId), tenantId);
+  match(id(v.courseId), courseId);
+  return {
+    documentId, tenantId, courseId, fileName: text(v.fileName),
+    status: rawStatus(v.status), documentVersion: count(v.documentVersion, 1),
+    pageCount: nullableCount(v.pageCount), failureCode: v.failureCode === null ? null : text(v.failureCode),
+    createdAt: instant(v.createdAt), updatedAt: instant(v.updatedAt),
+  };
+};
+const attemptDetail = (value: unknown): ProcessingAttemptDetail => {
+  const v = object(value);
+  const e = v.error === null ? null : object(v.error);
+  return {
+    attemptId: text(v.attemptId), jobId: text(v.jobId), status: text(v.status),
+    stage: v.stage === null ? null : text(v.stage), documentVersion: count(v.documentVersion, 1),
+    createdAt: nullableInstant(v.createdAt), startedAt: nullableInstant(v.startedAt),
+    finishedAt: nullableInstant(v.finishedAt), heartbeatAt: nullableInstant(v.heartbeatAt),
+    queuedAt: nullableInstant(v.queuedAt), leaseExpiresAt: nullableInstant(v.leaseExpiresAt),
+    leaseExpired: bool(v.leaseExpired),
+    error: e === null ? null : { reasonCode: text(e.reasonCode), message: text(e.message), retryable: bool(e.retryable) },
+    pageCount: v.pageCount === null ? null : count(v.pageCount, 1),
+    chunkCount: nullableCount(v.chunkCount),
+  };
+};
+const mapKongUploadError = (httpStatus: number, message: string): string | undefined => {
+  if (httpStatus === 401) return "SESSION_INVALID";
+  if (httpStatus === 403) {
+    if (message === "Origin is not allowed.") return "ORIGIN_NOT_ALLOWED";
+    if (message === "CSRF proof required.") return "CSRF_REQUIRED";
+    return "ACCESS_DENIED";
+  }
+  if (httpStatus === 503) return "DEPENDENCY_UNAVAILABLE";
+  return undefined;
+};
 
 function metadata(value: unknown, scope: Pick<Scope, "tenantId" | "courseId">, reference?: DocumentReference): DocumentSummary {
   const v = object(value);
@@ -63,33 +89,54 @@ function section<T>(value: unknown, decode: (v: unknown) => T): Section<T> {
 
 /** Per-operation envelopes; shared transport never guesses between backend DTOs. */
 export function createWorkspaceApi(options: HttpOptions = {}) {
-  async function read(path: string, envelope: "shared" | "reporting", signal?: AbortSignal, tenantId?: string) {
-    const response = await sendHttp(path, { signal, cache: "no-store", ...(tenantId ? { headers: { "X-Tenant-Id": id(tenantId) } } : {}) }, options);
+  async function request(path: string, config: {
+    envelope: "shared" | "reporting" | "upload";
+    method?: "GET" | "POST";
+    expectedStatus?: 200 | 202;
+    headers?: Record<string, string>;
+    body?: BodyInit;
+    signal?: AbortSignal;
+  }) {
+    const response = await sendHttp(path, {
+      method: config.method ?? "GET",
+      signal: config.signal,
+      cache: "no-store",
+      ...(config.headers ? { headers: config.headers } : {}),
+      ...(config.body !== undefined ? { body: config.body } : {}),
+    }, options);
     const retry = response.headers.get("Retry-After");
     const retryTime = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : retry ? Date.parse(retry) : NaN;
     const retryAt = Number.isFinite(retryTime) && retryTime > Date.now() ? retryTime : undefined;
     let body: unknown;
     try { body = await response.json(); }
     catch (error) {
-      if (isAborted(error, signal)) throw new WorkspaceError("aborted", response.status);
+      if (isAborted(error, config.signal)) throw new WorkspaceError("aborted", response.status);
       throw new WorkspaceError(response.ok ? "invalid-response" : "http", response.status, undefined, retryAt);
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new WorkspaceError(response.ok ? "invalid-response" : "http", response.status, undefined, retryAt);
     const v = object(body);
-    if (envelope === "shared" && v.successful === false && v.data === null) {
+    if ((config.envelope === "shared" || config.envelope === "upload") && v.successful === false && v.data === null) {
       const e = object(v.error);
       text(e.errorMessage);
       if (!Object.values(object(e.fieldErrors)).every(value => typeof value === "string")) throw invalid();
       throw new WorkspaceError("api", response.status, text(e.errorCode), retryAt);
     }
-    if (envelope === "reporting" && v.code === "error") {
+    if (config.envelope === "upload" && !response.ok && typeof v.message === "string") {
+      const code = mapKongUploadError(response.status, v.message);
+      if (code) throw new WorkspaceError("api", response.status, code, retryAt);
+    }
+    if (config.envelope === "reporting" && v.code === "error") {
       text(v.message);
       throw new WorkspaceError("api", response.status, v.reasonCode === undefined ? undefined : text(v.reasonCode), retryAt);
     }
     if (!response.ok) throw new WorkspaceError("http", response.status, undefined, retryAt);
-    if (response.status !== 200 || (envelope === "shared" ? v.successful !== true || v.error !== null : v.code !== "success")) throw invalid();
+    const expected = config.expectedStatus ?? 200;
+    const isShared = config.envelope === "shared" || config.envelope === "upload";
+    if (response.status !== expected || (isShared ? v.successful !== true || v.error !== null : v.code !== "success")) throw invalid();
     return v.data;
   }
+  const read = (path: string, envelope: "shared" | "reporting", signal?: AbortSignal, tenantId?: string) =>
+    workspaceRequest(options, path, envelope, signal, tenantId);
   return {
     // Dependency: tenant-course.v1.yaml + configured public routes in PRs #38/#40.
     async tenants(page: number, signal?: AbortSignal) {
@@ -161,7 +208,79 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
       const e = d?.error === null || d === null ? null : object(d.error);
       return { document, progress: null, pollAfterSeconds: v.pollAfterSeconds,
         attempt: a && { attemptId: text(a.attemptId), status: text(a.status), stage: a.stage === null ? null : text(a.stage), leaseExpired: bool(a.leaseExpired) },
-        dispatch: d && { status: text(d.status), error: e && { reasonCode: text(e.reasonCode), message: text(e.message) } } };
+        dispatch: d && { status: text(d.status), error: e && { reasonCode: text(e.reasonCode), message: text(e.message) } },
+        reprocess: reprocessAvailability(v.reprocess) };
+    },
+    async uploadCourseDocument(scope: Scope, targetCourseId: string, file: File, csrf: string, idempotencyKey: string, signal?: AbortSignal): Promise<UploadedCourseDocument> {
+      const tenantId = id(scope.tenantId);
+      const validCourseId = id(targetCourseId);
+      if (!csrf.trim() || !idempotencyKey.trim() || idempotencyKey.length > 128) throw invalid();
+      const form = new FormData();
+      form.append("file", file);
+      const data = await request(`/api/v1/courses/${validCourseId}/documents`, {
+        envelope: "upload",
+        method: "POST",
+        expectedStatus: 202,
+        headers: { "X-CSRF-Token": csrf, "Idempotency-Key": idempotencyKey },
+        body: form,
+        signal,
+      });
+      return uploadedDocument(data, tenantId, validCourseId);
+    },
+    async reprocessDocument(scope: Scope, ref: DocumentReference, csrf: string, idempotencyKey: string, signal?: AbortSignal): Promise<ProcessingAttemptDetail> {
+      match(ref.courseId, scope.courseId);
+      const tenantId = id(scope.tenantId);
+      const validCourseId = id(ref.courseId);
+      if (!csrf.trim() || !/^[A-Za-z0-9._:-]{1,128}$/.test(idempotencyKey)) throw invalid();
+      const data = await request(`/api/v1/courses/${validCourseId}/documents/${segment(ref.id)}/reprocess`, {
+        envelope: "shared",
+        method: "POST",
+        expectedStatus: 202,
+        headers: {
+          "X-Tenant-Id": tenantId,
+          "X-CSRF-Token": csrf,
+          "Idempotency-Key": idempotencyKey,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+        signal,
+      });
+      return attemptDetail(data);
+    },
+    async storageUsage(tenantId: string, signal?: AbortSignal): Promise<StorageUsage> {
+      const targetTenant = id(tenantId);
+      const v = object(await read(`/api/v1/tenants/${targetTenant}/storage`, "shared", signal, targetTenant));
+      const actualTenant = id(v.tenantId);
+      match(actualTenant, targetTenant);
+      const limitBytes = count(v.limitBytes, 1);
+      const usedBytes = count(v.usedBytes, 0);
+      const reservedBytes = count(v.reservedBytes, 0);
+      const allocatedBytes = count(v.allocatedBytes, 0);
+      const remainingBytes = count(v.remainingBytes, 0);
+      const fileCount = count(v.fileCount, 0);
+      const overQuota = bool(v.overQuota);
+      const accountingScope = text(v.accountingScope);
+      const asOf = instant(v.asOf);
+      if (
+        accountingScope !== "original_source_files" ||
+        allocatedBytes !== usedBytes + reservedBytes ||
+        remainingBytes !== Math.max(0, limitBytes - allocatedBytes) ||
+        overQuota !== (allocatedBytes > limitBytes)
+      ) {
+        throw invalid();
+      }
+      return {
+        tenantId: actualTenant,
+        limitBytes,
+        usedBytes,
+        reservedBytes,
+        allocatedBytes,
+        remainingBytes,
+        fileCount,
+        overQuota,
+        accountingScope,
+        asOf,
+      };
     },
   };
 }
