@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           # Gate implementation changes require an explicit reviewed pin update here.
-          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "e5cb9c936bb46834e2140d7a469d0b491c74548a"
+          test "$(git hash-object --no-filters .github/scripts/check-auth-scope.sh)" = "e59fbbe0a5cf1dd8918bbc95ea6c92afe5777daf"
           test "$(git hash-object --no-filters .github/scripts/check-approved-d03-scope.mjs)" = "06b8b3d813f5deaa73ebe25f6b6b6a7836066107"
           git diff --no-renames --name-only origin/main...HEAD | bash .github/scripts/check-auth-scope.sh
       - run: npm ci
