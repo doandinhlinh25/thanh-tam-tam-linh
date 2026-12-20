@@ -95,3 +95,12 @@ PERSONAL_DOCUMENTS_ENABLED; PERSONAL_DOCUMENT_WORKER_READY stays false until a
 compatible private worker/cleanup contract is verified. Real .env secrets stay
 outside Git. See [private library contract/config/recovery](../../docs/architecture/personal-document-library-v1.md)
 and [OpenAPI](../../contracts/openapi/personal-documents.v1.yaml).
+
+## Course document versions
+
+Backend version history, PDF replacement, restore into a new revision and explicit
+retired-version purge use current Tenant read/upload/delete rights. All version
+rollout flags default false. Purge completion requires the external vector owner;
+the private claim/ack contract does not implement a vector store. Apply additive
+indexes and verify worker/search fences before enabling. See
+[version contract, recovery and rollout](../../docs/architecture/document-versions-v1.md).

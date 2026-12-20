@@ -22,6 +22,17 @@ server {
         proxy_ssl_name ${GATEWAY_TLS_SERVER_NAME};
         proxy_ssl_verify on;
         proxy_ssl_trusted_certificate ${GATEWAY_TLS_CA_FILE};
+
+        # Allow the service's 20 MiB ceiling plus multipart framing only on the private collection.
+        location = /api/v1/personal-documents {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            client_max_body_size 21m;
+            access_log off;
+        }
+        location /api/v1/personal-documents/ {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            access_log off;
+        }
     }
     location / { try_files $uri $uri/ /index.html; }
 }

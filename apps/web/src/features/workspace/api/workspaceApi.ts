@@ -1,30 +1,8 @@
-import { ApiError } from "../../../shared/api/apiError";
 import { isAborted, sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
 import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingAttemptDetail, ProcessingState, RawDocumentStatus, ReprocessAvailability, Scope, Section, TenantSummary, UploadedCourseDocument } from "./workspaceApi.types";
+import { array, bool, count, id, instant, invalid, match, nullableCount, nullableInstant, object, segment, text, unique, WorkspaceError, workspaceRequest } from "./workspaceRequest";
 
-export class WorkspaceError extends ApiError {
-  constructor(kind: ApiError["kind"], status?: number, code?: string, readonly retryAt?: number) {
-    super("Không thể đọc dữ liệu.", kind, status, code);
-  }
-}
-const invalid = () => new WorkspaceError("invalid-response");
-const object = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== "object" || Array.isArray(v)) throw invalid();
-  return v as Record<string, unknown>;
-};
-const text = (v: unknown): string => { if (typeof v !== "string") throw invalid(); return v; };
-const bool = (v: unknown): boolean => { if (typeof v !== "boolean") throw invalid(); return v; };
-const count = (v: unknown, min = 0): number => {
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min) throw invalid(); return v;
-};
-const nullableCount = (v: unknown) => v === null ? null : count(v);
-const instant = (v: unknown): string => { const s = text(v); if (!Number.isFinite(Date.parse(s))) throw invalid(); return s; };
-const nullableInstant = (v: unknown) => v === null ? null : instant(v);
-const id = (v: unknown): string => { const s = text(v); if (!/^[a-f0-9]{24}$/.test(s)) throw invalid(); return s; };
-const segment = (v: string): string => {
-  if (!v || v === "." || v === ".." || /[\s/\\?#\u0000-\u001f]/.test(v)) throw invalid();
-  return encodeURIComponent(v);
-};
+export { WorkspaceError };
 const statuses = ["pending", "processing", "completed", "failed"] as const;
 const rawStatuses: readonly RawDocumentStatus[] = ["UPLOADED", "QUEUED", "PROCESSING", "READY", "FAILED", "DELETING", "DELETED"];
 const reprocessReasonCodes = ["FEATURE_DISABLED", "REPROCESS_NOT_ALLOWED"] as const;
@@ -78,9 +56,6 @@ const mapKongUploadError = (httpStatus: number, message: string): string | undef
   if (httpStatus === 503) return "DEPENDENCY_UNAVAILABLE";
   return undefined;
 };
-const array = <T>(v: unknown, decode: (item: unknown) => T): T[] => { if (!Array.isArray(v)) throw invalid(); return v.map(decode); };
-const match = (actual: string, expected?: string) => { if (expected !== undefined && actual !== expected) throw invalid(); };
-const unique = <T extends { id: string }>(items: T[]) => { if (new Set(items.map(item => item.id)).size !== items.length) throw invalid(); return items; };
 
 function metadata(value: unknown, scope: Pick<Scope, "tenantId" | "courseId">, reference?: DocumentReference): DocumentSummary {
   const v = object(value);
@@ -160,9 +135,8 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
     if (response.status !== expected || (isShared ? v.successful !== true || v.error !== null : v.code !== "success")) throw invalid();
     return v.data;
   }
-  async function read(path: string, envelope: "shared" | "reporting", signal?: AbortSignal, tenantId?: string) {
-    return request(path, { envelope, signal, ...(tenantId ? { headers: { "X-Tenant-Id": id(tenantId) } } : {}) });
-  }
+  const read = (path: string, envelope: "shared" | "reporting", signal?: AbortSignal, tenantId?: string) =>
+    workspaceRequest(options, path, envelope, signal, tenantId);
   return {
     // Dependency: tenant-course.v1.yaml + configured public routes in PRs #38/#40.
     async tenants(page: number, signal?: AbortSignal) {

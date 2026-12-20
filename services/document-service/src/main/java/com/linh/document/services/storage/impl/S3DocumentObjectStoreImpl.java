@@ -44,7 +44,7 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     @Override public void putTyped(String key, byte[] content, String mediaType) {
         try {
             var requestBuilder = PutObjectRequest.builder().bucket(bucket).key(key).contentType(mediaType);
-            if (key.startsWith("personal/v1/")) requestBuilder.overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60))
+            if (key.startsWith("personal/v1/") || key.startsWith("course-versions/v1/")) requestBuilder.overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60))
                     .apiCallAttemptTimeout(java.time.Duration.ofSeconds(20)));
             PutObjectRequest request = requestBuilder.build();
             client.putObject(request, RequestBody.fromBytes(content));
@@ -92,7 +92,8 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     @Override
     public void remove(String key) {
         try {
-            client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+            client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key)
+                    .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60)).apiCallAttemptTimeout(java.time.Duration.ofSeconds(20))).build());
         } catch (RuntimeException error) {
             throw new DocumentException(HttpStatus.SERVICE_UNAVAILABLE, ERROR_CODE, ERROR_MESSAGE);
         }
@@ -101,7 +102,8 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     @Override
     public boolean exists(String key) {
         try {
-            client.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            client.headObject(software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder().bucket(bucket).key(key)
+                    .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60)).apiCallAttemptTimeout(java.time.Duration.ofSeconds(20))).build());
             return true;
         } catch (software.amazon.awssdk.services.s3.model.S3Exception error) {
             if (error.statusCode() == 404) return false;
@@ -112,7 +114,8 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     }
 
     @Override public byte[] read(String key, int maxBytes) {
-        try (var stream = client.getObject(software.amazon.awssdk.services.s3.model.GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+        try (var stream = client.getObject(software.amazon.awssdk.services.s3.model.GetObjectRequest.builder().bucket(bucket).key(key)
+                .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60)).apiCallAttemptTimeout(java.time.Duration.ofSeconds(20))).build())) {
             byte[] bytes = stream.readNBytes(maxBytes + 1);
             if (bytes.length > maxBytes) throw new IllegalStateException("Object exceeds private read limit");
             return bytes;
@@ -123,13 +126,16 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
     }
 
     @Override public boolean removePrefix(String prefix) {
-        if (!prefix.matches("personal/v1/[a-f0-9]{24}/[a-f0-9]{24}/[a-f0-9-]{36}/"))
+        if (!prefix.matches("personal/v1/[a-f0-9]{24}/[a-f0-9]{24}/[a-f0-9-]{36}/")
+                && !prefix.matches("course-versions/v1/[a-f0-9]{24}/[a-f0-9]{24}/[A-Za-z0-9_-]{1,128}/vop-[a-f0-9]{64}/")
+                && !prefix.matches("[a-f0-9]{24}/[a-f0-9]{24}/[A-Za-z0-9_-]{1,128}/[1-9][0-9]{0,9}\\.pdf\\.processing/"))
             throw new IllegalArgumentException("Invalid private document cleanup prefix");
         try {
             var result = client.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
-                    .bucket(bucket).prefix(prefix).maxKeys(1000).build());
+                    .bucket(bucket).prefix(prefix).maxKeys(1000).overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60))).build());
             if (!result.contents().isEmpty()) {
                 var deleted = client.deleteObjects(software.amazon.awssdk.services.s3.model.DeleteObjectsRequest.builder().bucket(bucket)
+                        .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60)))
                         .delete(software.amazon.awssdk.services.s3.model.Delete.builder().quiet(true).objects(result.contents().stream()
                             .map(object -> software.amazon.awssdk.services.s3.model.ObjectIdentifier.builder().key(object.key()).build()).toList()).build()).build());
                 if (!deleted.errors().isEmpty()) throw new IllegalStateException("Private prefix cleanup not confirmed");

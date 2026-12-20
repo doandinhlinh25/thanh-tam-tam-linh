@@ -77,9 +77,29 @@ class PersonalDocumentMongoTest {
     @AfterEach void cleanup() {
         for (String collection : List.of(PersonalDocumentService.FILES, PersonalDocumentService.OUTBOX, PersonalDocumentService.CLEANUP))
             mongo.remove(Query.query(Criteria.where("tenantId").is(owner.tenantId())), collection);
+        mongo.remove(Query.query(Criteria.where("event.tenantId").is(owner.tenantId())), "notification_outbox");
     }
     @AfterAll static void close() throws Exception { if (factory != null) factory.destroy(); }
     String upload(String key) { return (String) library.upload(owner, key, "private.pdf", null, pdf).get("id"); }
+    @Test void privateFailureNotificationContainsOnlyOwnerSafeReference() {
+        org.springframework.test.util.ReflectionTestUtils.setField(lifecycle, "notificationsEnabled", true);
+        String id = upload("private-notification"), attempt = library.find(owner, id, false).getString("attemptId");
+        var lease = lifecycle.claim(owner, id, attempt);
+        lifecycle.event(owner, id, attempt, (String) lease.get("leaseToken"), "FAILED", null, null, null, "INGESTION_FAILED", false, null);
+        var event = mongo.findById("document:" + attempt, Document.class, "notification_outbox").get("event", Document.class);
+        assertEquals("document.failed", event.getString("kind")); assertEquals(owner.userId(), event.getString("recipientUserId"));
+        assertNull(event.get("courseId")); assertEquals(id, event.getString("resourceId")); assertFalse(event.containsKey("storageKey"));
+    }
+    @Test void privateExpiredLeaseCreatesExactlyOneFailureAlert() {
+        org.springframework.test.util.ReflectionTestUtils.setField(lifecycle, "notificationsEnabled", true);
+        String id = upload("private-expiry-alert"), attempt = library.find(owner, id, false).getString("attemptId");
+        lifecycle.claim(owner, id, attempt);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("leaseUntil", new Date(0)), PersonalDocumentService.FILES);
+        lifecycle.tick(); lifecycle.tick();
+        assertEquals("FAILED", library.find(owner, id, false).getString("status"));
+        assertEquals(1, mongo.count(Query.query(Criteria.where("event.tenantId").is(owner.tenantId())), "notification_outbox"));
+        assertEquals("document.failed", mongo.findById("document:" + attempt, Document.class, "notification_outbox").get("event", Document.class).getString("kind"));
+    }
     @Test void filesAreOwnerPrivateAndNeverAppearInCourseCollections() {
         String id = upload("owner-private");
         assertArrayEquals(pdf, library.content(owner, id));
@@ -158,6 +178,29 @@ class PersonalDocumentMongoTest {
         assertThrows(DocumentException.class, () -> lifecycle.event(owner, id, attempt, token, "HEARTBEAT", null, null, null, null, false, null));
         var cleanup = mongo.findById(id, Document.class, PersonalDocumentService.CLEANUP);
         assertTrue(cleanup.getDate("nextAt").after(new Date()));
+    }
+    @Test void storageQuotaIsRetainedUntilS3CleanupActuallyCompletes() {
+        var policy = org.mockito.Mockito.mock(com.linh.document.services.storage.StoragePolicyGateway.class);
+        org.mockito.Mockito.when(policy.limit(owner.tenantId())).thenReturn(1048576L);
+        var quota = new com.linh.document.services.storage.StorageQuotaService(mongo, transactions, policy, true);
+        library.setStorageQuota(quota);
+        mongo.insert(new Document("_id", "tenant:" + owner.tenantId()).append("initialized", true).append("usedBytes", 0L).append("reservedBytes", 0L)
+                .append("allocatedBytes", 0L).append("fileCount", 0L), com.linh.document.services.storage.StorageQuotaService.ACCOUNTS);
+        try {
+            String id = upload("quota-delete");
+            upload("quota-delete"); // a retry must not consume storage twice
+            assertEquals((long) pdf.length, quota.summary(owner.tenantId()).get("usedBytes"));
+            library.delete(owner, id); store.failDelete = true; lifecycle.cleanup();
+            assertEquals((long) pdf.length, quota.summary(owner.tenantId()).get("allocatedBytes"));
+            store.failDelete = false;
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id)), new Update().set("nextAt", new Date(0)), PersonalDocumentService.CLEANUP);
+            lifecycle.cleanup(); lifecycle.cleanup();
+            assertEquals(0L, quota.summary(owner.tenantId()).get("allocatedBytes"));
+            assertEquals("DELETED", library.deletion(owner, id).get("status"));
+        } finally {
+            mongo.remove(Query.query(Criteria.where("_id").is("tenant:" + owner.tenantId())), com.linh.document.services.storage.StorageQuotaService.ACCOUNTS);
+            mongo.remove(Query.query(Criteria.where("tenantId").is(owner.tenantId())), com.linh.document.services.storage.StorageQuotaService.ENTRIES);
+        }
     }
     @Test void lateUploadAfterDeletionReopensDurableCleanupWithoutResurrectingReads() throws Exception {
         store.entered = new CountDownLatch(1); store.release = new CountDownLatch(1);

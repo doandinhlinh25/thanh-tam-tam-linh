@@ -48,6 +48,10 @@ async function openStudentAssistant(page: Page) {
 }
 
 test("demo entry reaches the student home and personal library route", async ({ page }) => {
+  const calls: string[] = [];
+  page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/")) calls.push(request.method()); });
+  await page.goto("/workspace/personal-documents");
+  await expect(page.getByText("Thư viện cá nhân chưa được bật.")).toBeVisible();
   await page.goto("/demo/login");
   await expect(page.getByRole("heading", { name: "Đăng nhập" })).toBeVisible();
   await page.getByRole("button", { name: /Sinh viên/ }).click();
@@ -56,6 +60,10 @@ test("demo entry reaches the student home and personal library route", async ({ 
   await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("button", { name: "Tài liệu cá nhân", exact: true }).click();
   await expect(page).toHaveURL(/\/student\/documents$/);
   await expect(page.getByRole("heading", { name: "Thêm tài liệu của bạn" })).toBeVisible();
+  await page.getByLabel("Chọn tệp PDF hoặc DOCX").setInputFiles({ name: "Demo.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-") });
+  await page.getByRole("button", { name: "Thêm vào tài liệu cá nhân" }).click();
+  await expect(page.getByRole("button", { name: "Xóa Demo.pdf khỏi phiên demo" })).toBeVisible();
+  expect(calls).toEqual([]);
 });
 
 for (const width of [390, 768, 1440]) {
