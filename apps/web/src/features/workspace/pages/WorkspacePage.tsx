@@ -11,8 +11,12 @@ import { readOptions, workspaceKey } from "../model/readQueries";
 import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
+import { StorageQuotaCard } from "../../storage/components/StorageQuotaCard";
+import { NotificationBell } from "../../notifications/components/NotificationBell";
 import type { LibraryMemory } from "../../personalDocuments/model/library";
 import { aiUsageEnabled, aiUsagePath, personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
+import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
+import { routes } from "../../../app/routes";
 
 const PersonalDocumentsPage = lazy(() => import("../../personalDocuments/pages/PersonalDocumentsPage"));
 const AiUsagePage = lazy(() => import("../../aiUsage/pages/AiUsagePage"));
@@ -69,7 +73,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   }, [tenantId, tenant, tenants.isSuccess, remember]);
   return <div className="live-workspace">
     <a className="skip-link" href="#live-main">Đến nội dung chính</a>
-    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
+    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><NotificationBell userId={userId} /><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
     <main id="live-main" className="live-main">
       {state.message && <p role="alert">{state.message}</p>}
       <section className="panel live-scope" aria-label="Chọn tổ chức">
@@ -99,6 +103,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       {workspaceEnabled() && tenant.role !== "student" && <Link to="/workspace/dashboard" aria-current={pathname === "/workspace/dashboard" ? "page" : undefined}>Tổng quan</Link>}
       {workspaceEnabled() && <Link to="/workspace/documents" aria-current={pathname === "/workspace/documents" ? "page" : undefined}>Tài liệu</Link>}
       {personalEnabled() && <Link to={personalPath} aria-current={personal ? "page" : undefined}>Tài liệu cá nhân</Link>}
+      {tenant.role !== "student" && evaluationManagementEnabled() && <Link to={routes.admin.evaluation}>Đánh giá AI</Link>}
       {aiUsageEnabled() && tenant.role !== "student" && <Link to={aiUsagePath} aria-current={aiUsage ? "page" : undefined}>Báo cáo AI</Link>}
     </nav>
     {personal ? <Suspense fallback={<p role="status">Đang mở thư viện…</p>}>
@@ -129,9 +134,12 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
         {courses.data.pagination.totalPages > 1 && <Pagination page={coursePage} pageSize={courses.data.pagination.limit} total={courses.data.pagination.total} onPageChange={next => { setSelected(null); setCourseId(""); setCoursePage(next); }} />}
       </>}
     </section>
+    {known && (overview ? dashboard : true) && (
+      <StorageQuotaCard userId={userId} tenantId={tenant.id} tenantRole={tenant.role} variant={overview ? "full" : "compact"} />
+    )}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
       {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
-        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} selected={selected} onSelect={setSelected} />}
+        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} selected={selected} onSelect={setSelected} />}
     </div>}
   </>;
 }
