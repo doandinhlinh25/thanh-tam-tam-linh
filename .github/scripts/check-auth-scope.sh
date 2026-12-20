@@ -233,6 +233,16 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat tenant quota content: $file"; exit 1
       fi ;;
+    # Chat v1 system prompt placeholder fix files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/ai/prompts/versions/v1/system.md|services/chat-service/tests/unit/test_rag_answer_provenance.py)
+      case "$file" in
+        services/chat-service/app/ai/prompts/versions/v1/system.md) sp_blob=6e26601732b99b71a7a8a6ed0508b67dea280c12 ;;
+        services/chat-service/tests/unit/test_rag_answer_provenance.py) sp_blob=a247058586439317b2e25f77ce4262f4ee64de60 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sp_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat system prompt content: $file"; exit 1
+      fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
       case "$file" in

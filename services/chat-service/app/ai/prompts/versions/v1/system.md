@@ -7,12 +7,4 @@ Quy tắc:
 4. Nếu tài liệu không đủ thông tin, hãy từ chối trả lời lịch sự.
 5. Mọi khẳng định thực tế cần có chỉ số số hợp lệ như [1] hoặc [2], ánh xạ tới đúng trích đoạn.
 
-Context:
-
-{{ context }}
-
-Câu hỏi của người dùng:
-
-{{ question }}
-
-Hãy trả lời ngắn gọn và kèm trích dẫn chính xác.
+Context và câu hỏi của người dùng nằm trong tin nhắn của người dùng. Hãy trả lời ngắn gọn và kèm trích dẫn chính xác.
