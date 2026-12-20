@@ -133,7 +133,8 @@ export default function DocumentVersionsSection({
         q.queryKey[1] === scope.userId &&
         q.queryKey[2] === scope.tenantId &&
         q.queryKey[3] === scope.courseId &&
-        q.queryKey[4] === scope.documentId,
+        q.queryKey[4] === scope.documentId &&
+        (q.queryKey[5] === "list" || q.queryKey[5] === "detail"),
     });
   }
 
