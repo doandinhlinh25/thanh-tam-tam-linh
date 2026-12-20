@@ -11,28 +11,34 @@ import { readOptions, workspaceKey } from "../model/readQueries";
 import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
+import { StorageQuotaCard } from "../../storage/components/StorageQuotaCard";
+import { NotificationBell } from "../../notifications/components/NotificationBell";
 import type { LibraryMemory } from "../../personalDocuments/model/library";
-import { activityAuditEnabled, activityAuditPath, personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
+import { activityAuditEnabled, activityAuditPath, aiUsageEnabled, aiUsagePath, personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
+import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
+import { routes } from "../../../app/routes";
 
 const PersonalDocumentsPage = lazy(() => import("../../personalDocuments/pages/PersonalDocumentsPage"));
+const AiUsagePage = lazy(() => import("../../aiUsage/pages/AiUsagePage"));
 const ActivityAuditPage = lazy(() => import("../../activityAudit/pages/ActivityAuditPage"));
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
   const pathname = useLocation().pathname;
   const personal = pathname === personalPath;
+  const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const [memory, remember] = useState<LibraryMemory>();
   useLayoutEffect(() => {
     // Revalidation temporarily unmounts protected pages. Never carry a draft across owners or routes.
     if (!personal || (state.phase !== "checking" && state.account?.id !== memory?.userId)) remember(undefined);
   }, [personal, state.phase, state.account?.id, memory]);
-  if (personal ? !personalEnabled() : activity ? !activityAuditEnabled() : !workspaceEnabled()) {
+  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : !workspaceEnabled()) {
     return (
       <main className="real-auth-page">
         <section className="real-auth-card">
-          <h1>{activity ? "Nhật ký hoạt động" : "Không gian tài liệu"}</h1>
-          <p>{personal ? "Thư viện cá nhân chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
+          <h1>{aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : "Không gian tài liệu"}</h1>
+          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
           <Link to="/account">Về tài khoản</Link>
         </section>
       </main>
@@ -54,6 +60,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   const { state, session } = useAuthSession();
   const pathname = useLocation().pathname;
   const personal = pathname === personalPath;
+  const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const [page, setPage] = useState(memory?.tenantPage ?? 1), [tenantId, setTenantId] = useState(memory?.tenantId ?? "");
   const [notice, setNotice] = useState("");
@@ -69,7 +76,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   }, [tenantId, tenant, tenants.isSuccess, remember]);
   return <div className="live-workspace">
     <a className="skip-link" href="#live-main">Đến nội dung chính</a>
-    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
+    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><NotificationBell userId={userId} /><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
     <main id="live-main" className="live-main">
       {state.message && <p role="alert">{state.message}</p>}
       <section className="panel live-scope" aria-label="Chọn tổ chức">
@@ -82,7 +89,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
       {notice && <p role="alert">{notice}</p>}
       {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} page={page}
         memory={memory} remember={remember} onDenied={message => { select(""); setNotice(message); void tenants.refetch(); }} />
-        : tenants.data?.tenants.length ? <p className="muted-copy">{personal ? "Chọn tổ chức để mở thư viện cá nhân." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : "Chọn tổ chức để xem tài liệu và báo cáo."}</p> : null}
+        : tenants.data?.tenants.length ? <p className="muted-copy">{personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : "Chọn tổ chức để xem tài liệu và báo cáo."}</p> : null}
     </main>
   </div>;
 }
@@ -93,6 +100,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
 }) {
   const { pathname } = useLocation();
   const personal = pathname === personalPath;
+  const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const canAudit = tenant.role === "tenant_owner" || tenant.role === "tenant_admin";
   return <>
@@ -100,10 +108,14 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       {workspaceEnabled() && tenant.role !== "student" && <Link to="/workspace/dashboard" aria-current={pathname === "/workspace/dashboard" ? "page" : undefined}>Tổng quan</Link>}
       {workspaceEnabled() && <Link to="/workspace/documents" aria-current={pathname === "/workspace/documents" ? "page" : undefined}>Tài liệu</Link>}
       {personalEnabled() && <Link to={personalPath} aria-current={personal ? "page" : undefined}>Tài liệu cá nhân</Link>}
+      {tenant.role !== "student" && evaluationManagementEnabled() && <Link to={routes.admin.evaluation}>Đánh giá AI</Link>}
+      {aiUsageEnabled() && tenant.role !== "student" && <Link to={aiUsagePath} aria-current={aiUsage ? "page" : undefined}>Báo cáo AI</Link>}
       {activityAuditEnabled() && canAudit && <Link to={activityAuditPath} aria-current={activity ? "page" : undefined}>Nhật ký hoạt động</Link>}
     </nav>
     {personal ? <Suspense fallback={<p role="status">Đang mở thư viện…</p>}>
       <PersonalDocumentsPage userId={userId} tenant={tenant} tenantPage={page} memory={memory} remember={remember} onDenied={onDenied} />
+    </Suspense> : aiUsage ? <Suspense fallback={<p role="status">Đang mở báo cáo AI…</p>}>
+      <AiUsagePage userId={userId} tenant={tenant} />
     </Suspense> : activity ? <Suspense fallback={<p role="status">Đang mở nhật ký hoạt động…</p>}>
       <ActivityAuditPage userId={userId} tenant={tenant} />
     </Suspense> : <CourseWorkspace tenant={tenant} userId={userId} />}
@@ -130,9 +142,12 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
         {courses.data.pagination.totalPages > 1 && <Pagination page={coursePage} pageSize={courses.data.pagination.limit} total={courses.data.pagination.total} onPageChange={next => { setSelected(null); setCourseId(""); setCoursePage(next); }} />}
       </>}
     </section>
+    {known && (overview ? dashboard : true) && (
+      <StorageQuotaCard userId={userId} tenantId={tenant.id} tenantRole={tenant.role} variant={overview ? "full" : "compact"} />
+    )}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
       {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
-        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} selected={selected} onSelect={setSelected} />}
+        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} selected={selected} onSelect={setSelected} />}
     </div>}
   </>;
 }

@@ -138,7 +138,6 @@ def test_insufficient_evidence_never_carries_citations_and_skips_llm_without_can
 @pytest.mark.parametrize(
     ("case_id", "code", "llm_called"),
     [
-        ("hc-06", "LLM_INVALID_RESPONSE", True),  # spoofed citation index
         ("hc-07", "LLM_UPSTREAM_TIMEOUT", True),
         ("hc-08", "LLM_PROVIDER_RATE_LIMITED", True),
         ("hc-09", "RETRIEVAL_SERVICE_UNAVAILABLE", False),
@@ -154,6 +153,16 @@ def test_failures_are_technical_errors_never_disguised_as_refusals(
     assert o.error_code == code
     assert o.llm_called is llm_called
     assert o.answer == "" and o.citations == []
+
+
+def test_spoofed_citation_is_refused_after_one_retry(all_run):
+    o = _by_id(all_run)["hc-06"]
+    assert o.actual_outcome == "insufficient_evidence"
+    assert o.outcome_matches
+    assert o.error_code is None
+    assert o.llm_called is True
+    assert o.answer == "" or "[9]" not in o.answer
+    assert o.citations == []
 
 
 @pytest.mark.parametrize("case_id", ["hc-03", "hc-04", "hc-05"])
@@ -314,15 +323,17 @@ def test_llm_mode_aborts_cleanly_when_the_budget_runs_out(dataset):
         mode="llm",
         split="test",
         requests_per_minute=600,
-        max_requests=3,
+        max_requests=6,
     )
     result = asyncio.run(
         run_evaluation(dataset, config, llm_provider=FakeProvider(), sleep=_no_sleep)
     )
     assert result.run_status == RUN_ABORTED_BUDGET
     assert result.status_reason == "request budget exhausted"
-    assert len(result.observations) == 3  # the finished ones are kept
-    assert result.llm_usage["requests"] == 3
+    # The fake answer is not grounded, so each case uses its one citation retry
+    # (D08 phase 1): two requests per case, and the finished ones are kept.
+    assert len(result.observations) == 3
+    assert result.llm_usage["requests"] == 6
 
 
 async def _no_sleep(_seconds):
@@ -339,7 +350,9 @@ def test_llm_mode_keeps_fault_injection_cases_on_the_scripted_model(dataset):
     )
     by_id = _by_id(result)
     assert by_id["hc-07"].error_code == "LLM_UPSTREAM_TIMEOUT"  # scripted raise
-    assert by_id["hc-06"].error_code == "LLM_INVALID_RESPONSE"  # scripted bad index
+    # Scripted bad index on both attempts: refused, never a fake citation.
+    assert by_id["hc-06"].actual_outcome == "insufficient_evidence"
+    assert by_id["hc-06"].citations == []
     # The real (fake) provider answered the quality cases it was given.
     assert provider.calls >= 1 and by_id["hc-03"].model == "fake"
 
