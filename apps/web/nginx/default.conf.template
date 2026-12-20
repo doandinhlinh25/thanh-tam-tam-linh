@@ -33,6 +33,13 @@ server {
             proxy_pass ${GATEWAY_UPSTREAM};
             access_log off;
         }
+        # Owner-scoped conversation history search, detail, PATCH and bounded export (Kong read_timeout 20s).
+        location ~ "^/api/v1/conversation-library(/[A-Za-z0-9_-]{1,128}(/export)?)?$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            proxy_read_timeout 25s;
+            proxy_send_timeout 15s;
+            access_log off;
+        }
     }
     location / { try_files $uri $uri/ /index.html; }
 }

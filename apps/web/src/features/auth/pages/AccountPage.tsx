@@ -2,7 +2,13 @@ import { useEffect, useRef } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
-import { personalEnabled, personalPath, workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import {
+  conversationLibraryEnabled,
+  conversationLibraryPath,
+  personalEnabled,
+  personalPath,
+  workspaceEnabled,
+} from "../../workspace/config/workspaceConfig";
 
 export function AccountPage() {
   const { state, session } = useAuthSession();
@@ -18,6 +24,7 @@ export function AccountPage() {
         <dl className="real-account-details"><dt>Họ và tên</dt><dd>{state.account.fullName}</dd><dt>Email</dt><dd>{state.account.email}</dd><dt>Xác minh hai bước</dt><dd>{state.account.mfaEnabled ? "Đã bật" : "Chưa bật"}</dd></dl>
         {workspaceEnabled() && <Link className="button button-primary" to="/workspace">Mở không gian tài liệu</Link>}
         {personalEnabled() && <Link className="button" to={personalPath}>Tài liệu cá nhân</Link>}
+        {conversationLibraryEnabled() && <Link className="button" to={conversationLibraryPath}>Lịch sử hội thoại</Link>}
         {state.message && <p className="auth-error" role="alert">{state.message}</p>}
         <RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction>
       </>}
