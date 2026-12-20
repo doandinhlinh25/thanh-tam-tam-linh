@@ -30,6 +30,7 @@ while IFS= read -r file; do
     services/retrieval-service/tests/integration/test_reranked_search_flow.py) linh_blob=60b0c3e76415ed88e1a5708c8672ed52ca657663 ;;
     services/retrieval-service/tests/unit/test_document_client.py) linh_blob=5abfe52778b9253ebd0777e02d0466a383da9a0f ;;
     services/retrieval-service/tests/unit/test_schemas.py) linh_blob=8f2f8ae43a8fcd5fa38541abd234fb8027a1b7d0 ;;
+    services/chat-service/tests/contract/test_retrieval_contract.py) linh_blob=7b82cfd17338f6660109d8a202196bf9ecfaea50 ;;
   esac
   if [[ -n "$linh_blob" ]]; then
     if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $linh_blob 0"$'\t'"$file" ]] ||

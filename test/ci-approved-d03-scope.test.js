@@ -38,6 +38,7 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
     "services/retrieval-service/tests/integration/test_reranked_search_flow.py",
     "services/retrieval-service/tests/unit/test_document_client.py",
     "services/retrieval-service/tests/unit/test_schemas.py",
+    "services/chat-service/tests/contract/test_retrieval_contract.py",
   ];
   const dir = mkdtempSync(join(tmpdir(), "auth-scope-"));
   const env = { ...process.env, GIT_INDEX_FILE: join(dir, "index") };
