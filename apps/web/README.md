@@ -116,6 +116,20 @@ page. After leaving or reloading, check the library before uploading again.
 Disable the library flag and rebuild to remove the entry point without deleting
 stored files.
 
+## Course document versions & cleanup (PR-FE-8)
+
+Build with `VITE_REAL_AUTH_ENABLED=true`, `VITE_DOCUMENT_READS_ENABLED=true`, and
+`VITE_DOCUMENT_VERSIONS_ENABLED=true`. The flag defaults to `false`. When enabled,
+`DocumentDetails` renders a **Lịch sử phiên bản** section backed by
+[`contracts/openapi/document-versions.v1.yaml`](../../contracts/openapi/document-versions.v1.yaml)
+through Kong (`document-version-service`). Owners, admins and assigned lecturers
+can replace the PDF (`expectedVersion` CAS + `Idempotency-Key` + `X-CSRF-Token`),
+restore retained versions (creating a new monotonically increasing version), track
+operation receipts (`UPLOADING` → `ACCEPTED`/`ABORTED`), and permanently purge
+retired versions (`PURGING` → `PURGED` tombstone, blocked on the current version).
+Students see read-only version history. Nginx allows `21m` upload body and `185s`
+read/send timeouts on the course document version routes.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
@@ -138,6 +152,8 @@ npm run test:e2e --prefix apps/web
 npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1
 # Workspace and personal document library fixtures at 390px, 768px and 1440px (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --workers=1
+# Course document versions & cleanup fixtures (not a live integration):
+npm run test:e2e --prefix apps/web -- --config=playwright.document-versions.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:
