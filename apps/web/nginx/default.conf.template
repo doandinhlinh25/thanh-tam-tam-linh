@@ -32,6 +32,11 @@ server {
             proxy_pass ${GATEWAY_UPSTREAM};
             access_log off;
         }
+        # Match Kong's 20s read_timeout for tenant activity search/detail/export (up to 5000 rows / 4 MiB).
+        location ~ "^/api/v1/tenants/[a-f0-9]{24}/activity(/(export|[a-f0-9]{24}))?$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            proxy_read_timeout 25s;
+        }
     }
     location / { try_files $uri $uri/ /index.html; }
 }

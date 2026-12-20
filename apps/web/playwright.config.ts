@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
-  testIgnore: ["auth.fixture.spec.ts", "auth.live.spec.ts", "workspace.fixture.spec.ts", "personal-documents.fixture.spec.ts"],
+  testIgnore: ["auth.fixture.spec.ts", "auth.live.spec.ts", "workspace.fixture.spec.ts", "personal-documents.fixture.spec.ts", "activity-audit.fixture.spec.ts"],
   outputDir: "../../.test-data/fe-auth-session/browser-demo",
   reporter: "list",
   use: { baseURL: "http://127.0.0.1:4173", trace: "retain-on-failure" },

@@ -116,6 +116,22 @@ page. After leaving or reloading, check the library before uploading again.
 Disable the library flag and rebuild to remove the entry point without deleting
 stored files.
 
+## Tenant activity audit & export (PR-FE-7)
+
+Build with both `VITE_REAL_AUTH_ENABLED=true` and `VITE_ACTIVITY_AUDIT_ENABLED=true`.
+The audit log defaults to off and works independently of `VITE_DOCUMENT_READS_ENABLED`.
+Tenant owners and admins can open **Nhật ký hoạt động** from `/account` or the workspace
+at `/workspace/activity` (hidden for lecturers and students; the server enforces
+`403 ACCESS_DENIED`).
+
+Use the [public tenant activity audit API](../../contracts/openapi/activity-audit.v1.yaml)
+through Kong (`GET /api/v1/tenants/{tenantId}/activity`, `/{eventId}`, and `/export`)
+with `ACTIVITY_AUDIT_ENABLED=true` in `tenant-service`. Pagination reuses the server's
+returned `window` across pages and exports to prevent drift. Exports support CSV and JSON
+attachments up to 5,000 rows / 4 MiB (`413 EXPORT_TOO_LARGE` when exceeded). The frontend
+Nginx template sets `proxy_read_timeout 25s` on the activity audit paths to match Kong's
+20s read timeout.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
