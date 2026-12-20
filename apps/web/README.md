@@ -121,6 +121,23 @@ page. After leaving or reloading, check the library before uploading again.
 Disable the library flag and rebuild to remove the entry point without deleting
 stored files.
 
+## Course-scoped AI Evaluation Management
+
+Set both `VITE_REAL_AUTH_ENABLED=true` and `VITE_EVALUATION_MANAGEMENT_ENABLED=true`,
+restart Vite/rebuild, sign in, and navigate to `/admin/evaluation` (also linked from
+`/account` and non-student `/workspace/*` views). The flag defaults to `false`, leaving
+`/admin/evaluation` in Demo mode until opted in. Docker accepts the same optional
+`VITE_EVALUATION_MANAGEMENT_ENABLED` build argument.
+
+Activation requires the merged Evaluation Management backend (PR #39,
+`contracts/openapi/evaluation-management.v1.yaml`), `EVALUATION_MANAGEMENT_ENABLED=true`
+and `python -m scripts.evaluation_migrate` on `chat-service`, Kong `chat-evaluation-service`
+routes, and public Tenant/course reads. Starting a run (`POST .../runs`) returns HTTP 202
+without executing a model; the browser drives sequential `POST .../advance` calls with
+`expectedIndex`, supporting pause, resume, 1-step advance, cancel, and CSV/JSON export.
+Container Nginx routes `.../evaluation-runs/.../advance` with `proxy_read_timeout 65s`
+to match Kong's 60-second read timeout.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
@@ -143,6 +160,8 @@ npm run test:e2e --prefix apps/web
 npm run test:e2e --prefix apps/web -- --config=playwright.auth.config.ts --workers=1
 # Workspace and personal document library fixtures at 390px, 768px and 1440px (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --workers=1
+# Course AI Evaluation Management fixtures at 1280px/375px (not a live integration):
+npm run test:e2e --prefix apps/web -- --config=playwright.evaluation.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:

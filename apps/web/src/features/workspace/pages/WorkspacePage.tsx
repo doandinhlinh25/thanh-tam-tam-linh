@@ -13,6 +13,8 @@ import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
 import type { LibraryMemory } from "../../personalDocuments/model/library";
 import { personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
+import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
+import { routes } from "../../../app/routes";
 
 const PersonalDocumentsPage = lazy(() => import("../../personalDocuments/pages/PersonalDocumentsPage"));
 
@@ -83,6 +85,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       {workspaceEnabled() && tenant.role !== "student" && <Link to="/workspace/dashboard" aria-current={pathname === "/workspace/dashboard" ? "page" : undefined}>Tổng quan</Link>}
       {workspaceEnabled() && <Link to="/workspace/documents" aria-current={pathname === "/workspace/documents" ? "page" : undefined}>Tài liệu</Link>}
       {personalEnabled() && <Link to={personalPath} aria-current={personal ? "page" : undefined}>Tài liệu cá nhân</Link>}
+      {tenant.role !== "student" && evaluationManagementEnabled() && <Link to={routes.admin.evaluation}>Đánh giá AI</Link>}
     </nav>
     {personal ? <Suspense fallback={<p role="status">Đang mở thư viện…</p>}>
       <PersonalDocumentsPage userId={userId} tenant={tenant} tenantPage={page} memory={memory} remember={remember} onDenied={onDenied} />

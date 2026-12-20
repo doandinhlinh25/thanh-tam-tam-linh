@@ -1335,3 +1335,72 @@ body:has(.real-auth-page) { min-width: 0; }
   .live-workspace .pagination { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .live-heading-actions > *, .live-detail-actions > * { width: 100%; }
 }
+
+/* Course-scoped live AI Evaluation Management */
+.live-workspace .page-stack, .eval-run-stack { grid-template-columns: minmax(0, 1fr); }
+.eval-live-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.eval-live-grid > *, .eval-run-stack, .eval-run-stack > *, .live-workspace .panel { min-width: 0; max-width: 100%; overflow-x: clip; }
+.live-workspace .panel-heading { flex-wrap: wrap; gap: 10px; }
+.live-workspace .eval-set-search { min-width: 0; flex-wrap: wrap; }
+.live-workspace .table-scroll { max-width: 100%; overflow-x: auto; }
+.live-workspace .evaluation-run-card { flex-wrap: wrap; min-width: 0; }
+.live-workspace .run-card-copy, .live-workspace .run-card-copy > div { min-width: 0; overflow-wrap: anywhere; }
+.live-workspace .run-card-actions { flex-wrap: wrap; }
+.eval-metric-footnote code { overflow-wrap: anywhere; word-break: break-word; }
+.eval-set-search { margin-bottom: 14px; }
+.eval-set-list, .eval-history-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.eval-set-item, .eval-history-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #e3e7ef; border-radius: 10px; background: #fff; min-width: 0; }
+.eval-set-item.is-active, .eval-history-item.is-active { border-color: #6150b9; background: #f6f4ff; }
+.eval-set-select-btn { display: grid; gap: 4px; flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; color: inherit; }
+.eval-set-select-btn strong, .eval-history-copy strong { overflow-wrap: anywhere; font-size: 14px; }
+.eval-set-select-btn span, .eval-history-copy span, .eval-history-copy small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.eval-set-item-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.eval-history-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.eval-run-stack { display: grid; gap: 20px; }
+.eval-export-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.eval-progress-block { display: grid; gap: 10px; margin-bottom: 18px; }
+.eval-progress-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.eval-progress-track { width: 100%; height: 10px; border-radius: 99px; background: #e8eaf2; overflow: hidden; }
+.eval-progress-fill { height: 100%; background: #6150b9; transition: width .2s ease; }
+.eval-run-badge, .eval-case-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+.eval-run-queued, .eval-case-pending { background: #eef1f7; color: #47536b; }
+.eval-run-running { background: #fff3d5; color: #7a4e0b; }
+.eval-run-completed, .eval-case-answered { background: #e7f6ef; color: #1c6a4d; }
+.eval-run-completed_with_errors, .eval-case-insufficient_evidence { background: #fff3d5; color: #7a4e0b; }
+.eval-run-cancelled, .eval-run-interrupted, .eval-case-error { background: #fff0f1; color: #9f2d38; }
+.eval-warning-banner { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fff5df; color: #6e480a; font-size: 13px; line-height: 1.5; }
+.eval-metric-footnote { margin: 12px 0 0; font-size: 12px; line-height: 1.55; }
+.eval-case-status-cell, .eval-answer-cell { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.eval-answer-cell p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eval-error-code { font-size: 12px; color: #9f2d38; background: #fff0f1; padding: 2px 6px; border-radius: 4px; width: fit-content; }
+.eval-sources-details { font-size: 12px; }
+.eval-sources-details summary { cursor: pointer; color: #5140ae; font-weight: 600; }
+.eval-source-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.eval-case-metrics { display: grid; gap: 4px; margin: 0; font-size: 12px; min-width: 140px; }
+.eval-case-metrics > div { display: flex; justify-content: space-between; gap: 8px; }
+.eval-case-metrics dt { color: var(--muted); }
+.eval-case-metrics dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.eval-metric-reasons { flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid #eceef4; }
+.eval-metric-reasons dd { text-align: left; font-weight: 400; color: var(--muted); }
+.eval-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.eval-questions-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.eval-questions-list { display: grid; gap: 14px; max-height: 48vh; overflow-y: auto; padding-right: 4px; }
+.eval-question-editor { display: grid; gap: 8px; border: 1px solid #dce1ec; border-radius: 10px; padding: 12px; margin: 0; }
+.eval-question-editor legend { padding: 0 6px; font-weight: 600; font-size: 13px; }
+.eval-question-editor-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eval-radio-inline { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; }
+.eval-radio-inline label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.eval-expected-sources { border-top: 1px solid #eceef4; padding-top: 8px; }
+.eval-expected-sources summary { cursor: pointer; font-size: 13px; color: #5140ae; font-weight: 600; }
+.eval-expected-sources-body { display: grid; gap: 8px; margin-top: 8px; }
+.eval-source-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.eval-form-alert { display: grid; gap: 8px; justify-items: start; padding: 12px; border-radius: 8px; background: #fff1f2; color: #9b202b; }
+.eval-form-alert p { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .eval-live-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .eval-form-row, .eval-source-row { grid-template-columns: minmax(0, 1fr); }
+  .eval-set-item, .eval-history-item { flex-wrap: wrap; }
+  .eval-set-item-actions { width: 100%; justify-content: flex-end; }
+}
