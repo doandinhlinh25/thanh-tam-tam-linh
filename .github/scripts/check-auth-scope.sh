@@ -18,7 +18,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/pipeline.py) p04_blob=237ccfd9cd062183144e163116123c1144ca9469 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=3414554c31aebcbedd048845788faa17031c505d ;;
-        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=9b895cb15119edfcb28c4b31d7b3aa8d07e0657d ;;
+        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=eddb9395dde7531ad6510a0546baf883cf63c488 ;;
         services/chat-service/app/api/controllers/llm_controller.py) p04_blob=05d77c27c87ce778c6091de33a3860920aecd3fe ;;
         services/chat-service/app/api/error_handlers.py) p04_blob=e70ddbe33ba09714495e3e24863d3c58a55df66e ;;
         services/chat-service/app/api/middleware/request_id.py) p04_blob=aa07e2d9df252670adba94c28d662edc3b660008 ;;
@@ -59,7 +59,7 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/database/session.py) p04_blob=57e0fa864454e068a5aa424722d9e63f29f9329e ;;
         services/chat-service/app/integrations/database/unit_of_work.py) p04_blob=ff4816f368e5541e6f13bafe7018cadff09b9e88 ;;
         services/chat-service/app/integrations/final_authority.py) p04_blob=f30c3264da1d9d56d4751813ef639508c6eefa89 ;;
-        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=c79f2a49a9e95ea5e61d30156077c27cdcf9c698 ;;
+        services/chat-service/app/integrations/tenant_authorization/client.py) p04_blob=4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ;;
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
         services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
@@ -237,6 +237,16 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $prc_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat pricing content: $file"; exit 1
+      fi ;;
+    # Chat consumer of Tenant quota v1 files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/integrations/tenant_authorization/errors.py|services/chat-service/tests/unit/test_tenant_quota_consume.py)
+      case "$file" in
+        services/chat-service/app/integrations/tenant_authorization/errors.py) tq_blob=80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 ;;
+        services/chat-service/tests/unit/test_tenant_quota_consume.py) tq_blob=091d0b8d4357778a77322142d5c4c6bd6da85579 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $tq_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat tenant quota content: $file"; exit 1
       fi ;;
     # Chat v1 system prompt placeholder fix files require exact reviewed regular-file blobs in the index and working tree.
     services/chat-service/app/ai/prompts/versions/v1/system.md|services/chat-service/tests/unit/test_rag_answer_provenance.py)
