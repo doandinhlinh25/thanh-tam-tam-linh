@@ -30,13 +30,20 @@ public class ReportingAuthorizationGateway {
     }
 
     public JsonNode authorize(HttpServletRequest request, String tenantId, String courseId, boolean write) {
+        return authorizeAction(request, tenantId, courseId, write ? "document:upload" : "document:read");
+    }
+
+    /** Exact existing course action; version purge requires delete rather than upload. */
+    public JsonNode authorizeAction(HttpServletRequest request, String tenantId, String courseId, String action) {
+        if (!Set.of("document:read", "document:upload", "document:delete").contains(action))
+            throw new DocumentException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Action không hợp lệ");
         if (courseId != null && !courseId.matches("[a-f0-9]{24}"))
             throw new DocumentException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Course không hợp lệ");
         if (url.isBlank() || token.length() < 32 || tenantId == null || !tenantId.matches("[a-f0-9]{24}"))
             throw new DocumentException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Thiếu selected tenant hợp lệ");
         var payload = new java.util.HashMap<String, Object>();
         payload.put("tenantId", tenantId);
-        payload.put("action", write ? "document:upload" : "document:read");
+        payload.put("action", action);
         if (courseId != null) payload.put("courseId", courseId);
         try {
             return client.post().uri(url).headers(headers -> {

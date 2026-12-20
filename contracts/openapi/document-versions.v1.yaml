@@ -1,0 +1,305 @@
+openapi: 3.0.3
+info:
+  title: Course document versions and cleanup
+  version: 1.0.0
+  description: >-
+    Backend-only, flags default off. Stable documentId, monotonically increasing documentVersion.
+    Replace/restore require current document:upload, purge document:delete, reads document:read.
+    Tenant reuses CourseService.canAccessCourse; selected tenant and session remain live.
+    New content must be terminal COMPLETED/FAILED before another mutation.
+    An ACCEPTED receipt means durable processing acceptance, never processing completion.
+    Restore copies a checksum-verified retained PDF to a new source and new processing generation.
+    No browser DTO returns storageKey, credentials, lease hashes or extracted content.
+security:
+  - sessionCookie: []
+paths:
+  /api/v1/courses/{courseId}/documents/{documentId}/versions:
+    parameters: &scope
+      - $ref: '#/components/parameters/Course'
+      - $ref: '#/components/parameters/Document'
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      operationId: listCourseDocumentVersions
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 10000, default: 1}
+        - name: pageSize
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '200':
+          description: Current first then retired descending; total includes current; no invented legacy history.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          documentId: {type: string}
+                          currentVersion: {type: integer}
+                          items: {type: array, items: {$ref: '#/components/schemas/Version'}}
+                          page: {type: integer}
+                          pageSize: {type: integer}
+                          total: {type: integer, format: int64}
+                          totalPages: {type: integer}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: replaceCourseDocument
+      description: >-
+        Exactly file and expectedVersion. Reject unknown/duplicate fields and query string.
+        Idempotency key is scoped to tenant/course/document/actor. Same accepted payload replays
+        original acceptance even if currentVersion is newer; conflicting payload returns 409.
+        A concurrent same-key upload can return UPLOADING; poll the operation receipt.
+        ABORTED requires a fresh key. Source upload never deletes the previous source.
+      parameters: &write
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Key'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, expectedVersion]
+              properties:
+                file: {type: string, format: binary, description: PDF magic and application/pdf, configurable max bytes (default 10 MiB).}
+                expectedVersion: {type: integer, minimum: 1, maximum: 2147483646}
+            encoding:
+              file: {contentType: application/pdf}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/courses/{courseId}/documents/{documentId}/versions/{version}:
+    parameters: &versionScope
+      - $ref: '#/components/parameters/Course'
+      - $ref: '#/components/parameters/Document'
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/Version'
+    get:
+      operationId: getCourseDocumentVersion
+      responses:
+        '200':
+          description: Version metadata only, including retained/purging/purged tombstone.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Version'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/courses/{courseId}/documents/{documentId}/versions/operations/{operationId}:
+    parameters:
+      - $ref: '#/components/parameters/Course'
+      - $ref: '#/components/parameters/Document'
+      - $ref: '#/components/parameters/Tenant'
+      - name: operationId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^vop-[a-f0-9]{64}$'}
+    get:
+      operationId: getOwnDocumentVersionOperation
+      description: Requires live document:read and original requesting actor; another actor gets 404.
+      responses:
+        '200': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/courses/{courseId}/documents/{documentId}/versions/{version}/restore:
+    parameters: *versionScope
+    post:
+      operationId: restoreCourseDocumentVersion
+      parameters: *write
+      requestBody: {$ref: '#/components/requestBodies/Expected'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/courses/{courseId}/documents/{documentId}/versions/{version}/purge:
+    parameters: *versionScope
+    post:
+      operationId: purgeRetiredCourseDocumentVersion
+      description: >-
+        Irreversible explicit source deletion, requires document:delete. Current version cannot be purged.
+        Idempotent resource transition; does not use Idempotency-Key. Remains PURGING until S3 deletion,
+        exact-version vector-owner attestation and Mongo metadata cleanup all finish. Repeating a purged
+        version returns its tombstone. Source retained indefinitely otherwise.
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody: {$ref: '#/components/requestBodies/Expected'}
+      responses:
+        '202':
+          description: Purge accepted or replay; data is Version, state PURGING or PURGED.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Version'}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/document-versions/cleanup/claim:
+    post:
+      operationId: claimVersionVectorCleanup
+      security: [{cleanupCredential: []}]
+      description: Private network only; no Kong route. Dedicated vector owner must delete only this tenant/course/document/version across generations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, maxProperties: 0}
+      responses:
+        '200':
+          description: Zero or one leased task. No heartbeat; after 120s re-claim and repeat idempotent exact-version deletion. LeaseToken is never logged.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: [success]}
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 1
+                        items:
+                          type: object
+                          required: [jobId, tenantId, courseId, documentId, documentVersion, leaseToken, leaseSeconds]
+                          properties:
+                            jobId: {type: string}
+                            tenantId: {type: string}
+                            courseId: {type: string}
+                            documentId: {type: string}
+                            documentVersion: {type: integer}
+                            leaseToken: {type: string, format: uuid}
+                            leaseSeconds: {type: integer, enum: [120]}
+        default: {$ref: '#/components/responses/Error'}
+  /internal/document-versions/cleanup/{jobId}/complete:
+    post:
+      operationId: acknowledgeVersionVectorCleanup
+      security: [{cleanupCredential: []}]
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: {type: string, pattern: '^vp-[a-f0-9]{64}$'}
+        - name: X-Cleanup-Lease
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [vectorsDeleted]
+              properties:
+                vectorsDeleted: {type: boolean, enum: [true]}
+      responses:
+        '200':
+          description: '{code: success, data: {completed: true}}; matching completed lease replays. ACK only after actual vector deletion.'
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: tokenAdmin}
+    cleanupCredential: {type: http, scheme: bearer, description: Dedicated DOCUMENT_VERSION_CLEANUP_TOKEN, minimum 32 chars, distinct from browser/Auth/Tenant/ingestion credentials.}
+  parameters:
+    Course: {name: courseId, in: path, required: true, schema: {type: string, pattern: '^[a-f0-9]{24}$'}}
+    Document: {name: documentId, in: path, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}}
+    Tenant: {name: X-Tenant-Id, in: header, required: true, schema: {type: string, pattern: '^[a-f0-9]{24}$'}}
+    Version: {name: version, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 2147483647}}
+    Origin: {name: Origin, in: header, required: true, schema: {type: string, format: uri}}
+    Csrf: {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$'}}
+  requestBodies:
+    Expected:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [expectedVersion]
+            properties:
+              expectedVersion: {type: integer, minimum: 1, maximum: 2147483647}
+  responses:
+    Accepted:
+      description: Durable receipt; HTTP 202 even for UPLOADING/replay. Poll own operation; no automatic processing success.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Envelope'
+              - type: object
+                properties:
+                  data: {$ref: '#/components/schemas/Receipt'}
+    Error:
+      description: >-
+        400 VALIDATION_FAILED; 401 SESSION_INVALID (browser), SERVICE_CREDENTIAL_INVALID (internal);
+        403 FEATURE_DISABLED/ACCESS_DENIED/CSRF_INVALID; 404 RESOURCE_NOT_FOUND/DOCUMENT_SOURCE_MISSING;
+        409 VERSION_CONFLICT/VERSION_BUSY/IDEMPOTENCY_CONFLICT/VERSION_OPERATION_ABORTED/
+        VERSION_NOT_RESTORABLE/VERSION_SOURCE_UNVERIFIED/VERSION_SOURCE_CHANGED/CLEANUP_LEASE_INVALID;
+        413 VERSION_FILE_LIMIT; 415 DOCUMENT_INVALID_FILE; 503 DEPENDENCY_UNAVAILABLE/
+        DOCUMENT_STORAGE_UNAVAILABLE/VERSION_DATA_INVALID. Dependency failure never means user logout.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [successful, data, error]
+            properties:
+              successful: {type: boolean, enum: [false]}
+              data: {type: object, nullable: true}
+              error:
+                type: object
+                required: [errorCode, errorMessage, fieldErrors]
+                properties:
+                  errorCode: {type: string}
+                  errorMessage: {type: string}
+                  fieldErrors: {type: object, additionalProperties: {type: string}}
+  schemas:
+    Envelope:
+      type: object
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {type: object, nullable: true}
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [operationId, state, acceptedVersion, currentVersion, isCurrent, attemptId, jobId]
+      properties:
+        operationId: {type: string}
+        state: {type: string, enum: [UPLOADING, ACCEPTED, ABORTED]}
+        acceptedVersion: {type: integer, nullable: true}
+        currentVersion: {type: integer}
+        isCurrent: {type: boolean}
+        attemptId: {type: string, nullable: true}
+        jobId: {type: string, nullable: true}
+    Version:
+      type: object
+      additionalProperties: false
+      properties:
+        documentVersion: {type: integer}
+        fileName: {type: string, nullable: true}
+        byteSize: {type: integer, format: int64, nullable: true}
+        status: {type: string, nullable: true}
+        pageCount: {type: integer, nullable: true}
+        chunkCount: {type: integer, nullable: true}
+        restoredFrom: {type: integer, nullable: true}
+        state: {type: string, enum: [CURRENT, RETAINED, PURGING, PURGED]}
+        current: {type: boolean}
+        createdAt: {type: string, format: date-time, nullable: true}
+        archivedAt: {type: string, format: date-time, nullable: true}
+        finishedAt: {type: string, format: date-time, nullable: true}
+        restorable: {type: boolean}
+        cleanupPending: {type: boolean}
