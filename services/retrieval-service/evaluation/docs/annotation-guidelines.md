@@ -1,5 +1,20 @@
 # Synthetic relevance annotation guidelines
 
+## Vietnamese review
+
+Run `python -X utf8 -m evaluation.review_sheet` from the Retrieval service. Save its
+JSONL output as UTF-8 outside the frozen dataset. Each row pairs a pending question
+with one eligible passage from its parent's canonical authorization case.
+Reviewers work independently without access to parent grades or retrieval scores.
+
+For each row, record a grade from 0 to 3, a Vietnamese rationale citing the page
+and a boolean hard_negative. Mark a hard negative only when it shares the topic
+but fails to answer the question. Check every eligible passage before declaring
+a question unanswerable. Flag ambiguous translations and missing context for
+adjudication. Record reviewer, date and dataset revision with each completed sheet.
+Keep unresolved grades outside the benchmark. Publish only an approved new dataset
+version after checking document and course overlap across splits.
+
 All current judgments are synthetic-author draft data. No human review or benchmark acceptance has occurred.
 
 ## Relevance grades
