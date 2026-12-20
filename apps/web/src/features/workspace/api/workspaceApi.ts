@@ -1,5 +1,5 @@
 import { isAborted, sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
-import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingAttemptDetail, ProcessingState, RawDocumentStatus, ReprocessAvailability, Scope, Section, TenantSummary, UploadedCourseDocument } from "./workspaceApi.types";
+import type { CourseSummary, Dashboard, DocumentFilters, DocumentMetadata, DocumentPage, DocumentReference, DocumentSummary, PageInfo, ProcessingAttemptDetail, ProcessingState, RawDocumentStatus, ReprocessAvailability, Scope, Section, StorageUsage, TenantSummary, UploadedCourseDocument } from "./workspaceApi.types";
 import { array, bool, count, id, instant, invalid, match, nullableCount, nullableInstant, object, segment, text, unique, WorkspaceError, workspaceRequest } from "./workspaceRequest";
 
 export { WorkspaceError };
@@ -246,6 +246,41 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
         signal,
       });
       return attemptDetail(data);
+    },
+    async storageUsage(tenantId: string, signal?: AbortSignal): Promise<StorageUsage> {
+      const targetTenant = id(tenantId);
+      const v = object(await read(`/api/v1/tenants/${targetTenant}/storage`, "shared", signal, targetTenant));
+      const actualTenant = id(v.tenantId);
+      match(actualTenant, targetTenant);
+      const limitBytes = count(v.limitBytes, 1);
+      const usedBytes = count(v.usedBytes, 0);
+      const reservedBytes = count(v.reservedBytes, 0);
+      const allocatedBytes = count(v.allocatedBytes, 0);
+      const remainingBytes = count(v.remainingBytes, 0);
+      const fileCount = count(v.fileCount, 0);
+      const overQuota = bool(v.overQuota);
+      const accountingScope = text(v.accountingScope);
+      const asOf = instant(v.asOf);
+      if (
+        accountingScope !== "original_source_files" ||
+        allocatedBytes !== usedBytes + reservedBytes ||
+        remainingBytes !== Math.max(0, limitBytes - allocatedBytes) ||
+        overQuota !== (allocatedBytes > limitBytes)
+      ) {
+        throw invalid();
+      }
+      return {
+        tenantId: actualTenant,
+        limitBytes,
+        usedBytes,
+        reservedBytes,
+        allocatedBytes,
+        remainingBytes,
+        fileCount,
+        overQuota,
+        accountingScope,
+        asOf,
+      };
     },
   };
 }
