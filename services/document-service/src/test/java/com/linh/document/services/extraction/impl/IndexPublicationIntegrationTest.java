@@ -128,6 +128,49 @@ class IndexPublicationIntegrationTest extends CommittedExtractionFixture {
                 "document-ingestion", id, "1-0", tenant, id, 1, job, operation));
     }
 
+    private List<Document> notifications() {
+        return mongo.getCollection("notification_outbox").find(new Document("event.resourceId", id))
+                .sort(new Document("createdAt", 1)).map(row -> row.get("event", Document.class)).into(new java.util.ArrayList<>());
+    }
+
+    private void owner(String user) {
+        mongo.getCollection("documents").updateOne(new Document("_id", id),
+                new Document("$set", new Document("uploaderUserId", user)));
+    }
+
+    @Test void notifiesOwnerOncePerOutcomeIncludingRetry() {
+        owner("a".repeat(24));
+        new IndexPublication(mongo, worker(1), true).processNext(job);
+        assertEquals(1, notifications().size());
+        assertEquals("document.failed", notifications().getFirst().getString("kind"));
+        var accepted = operations().reprocess(current(), "actor", "notify-retry");
+        var coordinator = new IndexPublication(mongo, worker(3, 4), true);
+        coordinator.processNext(job);
+        coordinator.processNext(job);
+        var events = notifications();
+        assertEquals(2, events.size());
+        var completed = events.getLast();
+        assertEquals("document.completed", completed.getString("kind"));
+        assertEquals("document:" + accepted.get("attemptId"), completed.getString("id"));
+        assertEquals("a".repeat(24), completed.getString("recipientUserId"));
+        assertEquals(tenant, completed.getString("tenantId"));
+        assertEquals("course", completed.getString("courseId"));
+    }
+
+    @Test void staysSilentWhileDisabledOrRolledBack() {
+        owner("b".repeat(24));
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job),
+                new Document("$set", new Document("attemptToken", "newer")));
+        new IndexPublication(mongo, worker(3, 4), true).processNext(job);
+        assertTrue(notifications().isEmpty());
+        mongo.getCollection("ingestion_jobs").updateOne(new Document("_id", job),
+                new Document("$set", new Document("attemptToken", operation)));
+        makeDue();
+        new IndexPublication(mongo, worker(3, 4)).processNext(job);
+        assertEquals("READY", current().getString("indexStatus"));
+        assertTrue(notifications().isEmpty());
+    }
+
     @Test void retryIsRefusedAfterDeletionOrWithoutCommittedExtraction() {
         new IndexPublication(mongo, worker(1)).processNext(job);
         var failed = current();

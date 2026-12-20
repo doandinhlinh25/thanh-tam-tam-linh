@@ -2,6 +2,7 @@ package com.linh.document.services.extraction.impl;
 
 import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.repository.ExtractionAttemptsRepository;
+import com.linh.document.services.business.NotificationOutbox;
 import com.linh.document.services.chunking.ChunkSource;
 import com.linh.document.services.embedding.EmbeddingProfile;
 import com.linh.document.utils.IngestionJobIds;
@@ -17,6 +18,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import org.bson.Document;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -33,10 +36,18 @@ public final class IndexPublication {
     private static final long MAX_BACKOFF_MS = 900_000;
     private final MongoTemplate mongo;
     private final VersionedEmbeddingWorker worker;
+    private final boolean notificationsEnabled;
 
     public IndexPublication(MongoTemplate mongo, VersionedEmbeddingWorker worker) {
+        this(mongo, worker, false);
+    }
+
+    @Autowired
+    public IndexPublication(MongoTemplate mongo, VersionedEmbeddingWorker worker,
+            @Value("${document.notifications.events-enabled:false}") boolean notificationsEnabled) {
         this.mongo = mongo;
         this.worker = worker;
+        this.notificationsEnabled = notificationsEnabled;
     }
 
     @Scheduled(fixedDelayString = "${document.embedding.poll-ms:5000}")
@@ -110,11 +121,12 @@ public final class IndexPublication {
                 var failed = new Document("$set", new Document("status", "FAILED").append("indexStatus", "FAILED")
                         .append("failedGeneration", token).append("failureCode", "INDEXING_FAILED")
                         .append("finishedAt", new Date()).append("updatedAt", new Date()));
-                if (db.getCollection(DocumentsRepository.DOCUMENTS).updateOne(session, doc, failed)
-                        .getMatchedCount() != 1) return true;
+                var parent = db.getCollection(DocumentsRepository.DOCUMENTS).findOneAndUpdate(session, doc, failed);
+                if (parent == null) return true;
                 if (jobs.updateOne(session, job, failed).getMatchedCount() != 1) throw incomplete();
                 finishAttempt(db, session, attempt, new Document("status", "FAILED").append("stage", "failed")
                         .append("failureCode", "INDEXING_FAILED"));
+                if (notificationsEnabled) NotificationOutbox.record(db, session, parent, attemptId(attempt), "FAILED");
                 return true;
             }, TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
                     .writeConcern(WriteConcern.MAJORITY).build());
@@ -158,12 +170,14 @@ public final class IndexPublication {
                         new Document("$set", completed)).getMatchedCount() != 1) throw incomplete();
                 var publication = new Document(completed).append("indexStatus", "READY")
                         .append("activeGeneration", operation).append("activeVectorIndex", generation);
-                if (db.getCollection(DocumentsRepository.DOCUMENTS).updateOne(session,
+                var parent = db.getCollection(DocumentsRepository.DOCUMENTS).findOneAndUpdate(session,
                         new Document("_id", source.documentId()).append("status", "PROCESSING")
                                 .append("documentVersion", source.documentVersion()),
-                        new Document("$set", publication)).getMatchedCount() != 1) throw incomplete();
+                        new Document("$set", publication));
+                if (parent == null) throw incomplete();
                 finishAttempt(db, session, attempt, new Document("status", "COMPLETED").append("stage", "completed")
                         .append("pageCount", attempt.get("extractionPageCount")).append("chunkCount", chunks.size()));
+                if (notificationsEnabled) NotificationOutbox.record(db, session, parent, attemptId(attempt), "COMPLETED");
                 return true;
             }, TransactionOptions.builder().readConcern(ReadConcern.SNAPSHOT)
                     .writeConcern(WriteConcern.MAJORITY).build());
