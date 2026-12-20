@@ -112,7 +112,7 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
     </section>
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
       {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
-        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} selected={selected} onSelect={setSelected} />}
+        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} selected={selected} onSelect={setSelected} />}
     </div>}
   </>;
 }
