@@ -195,6 +195,36 @@ as two separate current-UTC-day ledgers; lecturers receive `quota: null`. The fr
 Nginx template sets `proxy_read_timeout 30s` on `/api/v1/tenants/{tenantId}/ai-usage`
 to accommodate Chat's 18s deadline and Kong's 25s read timeout.
 
+## Tenant activity audit & export (PR-FE-7)
+
+Build with both `VITE_REAL_AUTH_ENABLED=true` and `VITE_ACTIVITY_AUDIT_ENABLED=true`.
+The audit log defaults to off and works independently of `VITE_DOCUMENT_READS_ENABLED`.
+Tenant owners and admins can open **Nhật ký hoạt động** from `/account` or the workspace
+at `/workspace/activity` (hidden for lecturers and students; the server enforces
+`403 ACCESS_DENIED`).
+
+Use the [public tenant activity audit API](../../contracts/openapi/activity-audit.v1.yaml)
+through Kong (`GET /api/v1/tenants/{tenantId}/activity`, `/{eventId}`, and `/export`)
+with `ACTIVITY_AUDIT_ENABLED=true` in `tenant-service`. Pagination reuses the server's
+returned `window` across pages and exports to prevent drift. Exports support CSV and JSON
+attachments up to 5,000 rows / 4 MiB (`413 EXPORT_TOO_LARGE` when exceeded). The frontend
+Nginx template sets `proxy_read_timeout 25s` on the activity audit paths to match Kong's
+20s read timeout.
+
+## Course document versions & cleanup (PR-FE-8)
+
+Build with `VITE_REAL_AUTH_ENABLED=true`, `VITE_DOCUMENT_READS_ENABLED=true`, and
+`VITE_DOCUMENT_VERSIONS_ENABLED=true`. The flag defaults to `false`. When enabled,
+`DocumentDetails` renders a **Lịch sử phiên bản** section backed by
+[`contracts/openapi/document-versions.v1.yaml`](../../contracts/openapi/document-versions.v1.yaml)
+through Kong (`document-version-service`). Owners, admins and assigned lecturers
+can replace the PDF (`expectedVersion` CAS + `Idempotency-Key` + `X-CSRF-Token`),
+restore retained versions (creating a new monotonically increasing version), track
+operation receipts (`UPLOADING` → `ACCEPTED`/`ABORTED`), and permanently purge
+retired versions (`PURGING` → `PURGED` tombstone, blocked on the current version).
+Students see read-only version history. Nginx allows `21m` upload body and `185s`
+read/send timeouts on the course document version routes.
+
 ## Demo roles
 
 Open `/demo/login`. Use a quick-entry card to open one of the three role views:
@@ -221,6 +251,8 @@ npm run test:e2e --prefix apps/web -- --config=playwright.workspace.config.ts --
 npm run test:e2e --prefix apps/web -- --config=playwright.evaluation.config.ts --workers=1
 # Notifications inbox contract fixtures at 1280px/375px (not a live integration):
 npm run test:e2e --prefix apps/web -- --config=playwright.notifications.config.ts --workers=1
+# Course document versions & cleanup fixtures (not a live integration):
+npm run test:e2e --prefix apps/web -- --config=playwright.document-versions.config.ts --workers=1
 # Disposable Vite/proxy integration tests; container cases explicitly skip without an image:
 node --test apps/web/test/gateway-deployment.test.mjs
 # Include actual Nginx startup/proxy/TLS tests after building the image above:
