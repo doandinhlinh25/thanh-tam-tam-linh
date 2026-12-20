@@ -12,6 +12,7 @@ import { ReadError } from "../components/ReadError";
 import { LiveOverviewPage } from "../../admin/pages/LiveOverviewPage";
 import { LiveDocumentsPage } from "../../documents/pages/LiveDocumentsPage";
 import { StorageQuotaCard } from "../../storage/components/StorageQuotaCard";
+import { NotificationBell } from "../../notifications/components/NotificationBell";
 import type { LibraryMemory } from "../../personalDocuments/model/library";
 import { personalEnabled, personalPath, workspaceEnabled } from "../config/workspaceConfig";
 import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
@@ -57,7 +58,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   }, [tenantId, tenant, tenants.isSuccess, remember]);
   return <div className="live-workspace">
     <a className="skip-link" href="#live-main">Đến nội dung chính</a>
-    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
+    <header className="live-header"><Link className="real-auth-brand" to="/account">Minh Tâm</Link><span>{name}</span><NotificationBell userId={userId} /><Link to="/account">Tài khoản</Link><RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction></header>
     <main id="live-main" className="live-main">
       {state.message && <p role="alert">{state.message}</p>}
       <section className="panel live-scope" aria-label="Chọn tổ chức">
