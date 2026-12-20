@@ -4,9 +4,12 @@ export const courseDocumentWritesEnabled = () => workspaceEnabled() && import.me
 export const personalPath = "/workspace/personal-documents";
 export const personalEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   import.meta.env.VITE_PERSONAL_DOCUMENTS_ENABLED === "true";
-
 /** Opt-in rollout for tenant storage quota card (requires live auth and workspace reads). */
 export const storageQuotaEnabled = () =>
   import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   workspaceEnabled() &&
   import.meta.env.VITE_STORAGE_QUOTA_ENABLED === "true";
+
+export const aiUsagePath = "/workspace/ai-usage";
+export const aiUsageEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
+  import.meta.env.VITE_AI_USAGE_REPORTS_ENABLED === "true";
