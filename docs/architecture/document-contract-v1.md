@@ -36,7 +36,7 @@ Retrieval trả 503 thay vì chuyển tiếp 409 vì Chat đang đổi mọi l�
 
 Ví dụ hợp lệ và bị từ chối nằm ở `contracts/examples/document-vector-search.v1.json`; test hợp đồng của Retrieval chạy các ví dụ này với cả OpenAPI lẫn DTO. Muốn thêm trường vào phản hồi thì sửa hợp đồng và DTO của Retrieval trước.
 
-Quyết định này không có nghĩa API đã chạy. Document còn thiếu embedding, index và controller. API để Chat kiểm tra nguồn còn hiệu lực trước khi trả lời cũng chưa có trong hợp đồng.
+Trên nhánh `codex/linh-ready-search`, Document đã có embedding, index và controller nhưng tắt mặc định và chưa chạy với model thật. Nếu một tài liệu đã xuất bản có index thiếu hoặc sai, tìm kiếm bỏ qua riêng tài liệu đó và ghi cảnh báo kèm mã tài liệu. API chỉ trả 503 `RETRIEVAL_UNAVAILABLE` khi không còn tài liệu nào dùng được. API để Chat kiểm tra nguồn còn hiệu lực trước khi trả lời cũng chưa có trong hợp đồng.
 
 ## Xử lý tài liệu và chống xử lý trùng
 

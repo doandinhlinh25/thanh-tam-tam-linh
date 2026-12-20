@@ -42,14 +42,17 @@ public final class CommittedChunkReader {
         if (source == null || operationId == null || operationId.isBlank()) {
             throw new IllegalArgumentException("Extraction identity required");
         }
-        List<ExtractedPage> pages = ConsistentSnapshot.read(mongo,
-                (db, session) -> load(db, session, source, operationId));
+        return ConsistentSnapshot.read(mongo, (db, session) -> read(db, session, source, operationId));
+    }
+
+    List<DocumentChunk> read(MongoDatabase db, ClientSession session, ChunkSource source, String operationId) {
+        var pages = load(db, session, source, operationId);
         List<DocumentChunk> chunks = chunker.chunk(source, pages);
-        if (chunks.isEmpty()) throw new IllegalStateException("No indexable text");
+        if (chunks.isEmpty()) throw new IllegalArgumentException("No indexable text");
         return List.copyOf(chunks);
     }
 
-    private List<ExtractedPage> load(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
+    static int requireCommitted(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
         String job = IngestionJobIds.forIdentity(source.documentId(), source.documentVersion());
         Document scope = new Document("tenantId", source.tenantId()).append("documentId", source.documentId())
                 .append("documentVersion", source.documentVersion());
@@ -78,6 +81,14 @@ public final class CommittedChunkReader {
                 || db.getCollection("extraction_message_audit").find(session, audit).first() == null) {
             throw new IllegalStateException("Extraction no longer eligible");
         }
+        return count;
+    }
+
+    private List<ExtractedPage> load(MongoDatabase db, ClientSession session, ChunkSource source, String operation) {
+        int count = requireCommitted(db, session, source, operation);
+        String job = IngestionJobIds.forIdentity(source.documentId(), source.documentVersion());
+        Document scope = new Document("tenantId", source.tenantId()).append("documentId", source.documentId())
+                .append("documentVersion", source.documentVersion());
         List<ExtractedPage> pages = new ArrayList<>();
         for (Document page : db.getCollection(ExtractedPagesRepository.COLLECTION).find(session, scope)
                 .sort(new Document("pageNumber", 1))) {

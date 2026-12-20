@@ -23,6 +23,8 @@ public class DocumentOperationsService {
     private final MongoTemplate mongo;
     private final TransactionTemplate transactions;
     private final IDocumentObjectStore objects;
+    /** Extraction is committed; only embedding and index publication failed. Reported as INGESTION_FAILED. */
+    public static final String INDEXING_FAILED = "INDEXING_FAILED";
     private final boolean enabled;
     private final boolean retryEnabled;
 
@@ -187,6 +189,8 @@ public class DocumentOperationsService {
             if (mongo.count(Query.query(Criteria.where("tenantId").is(tenantId).and("documentId").is(documentId)
                     .and("manual").is(true).and("createdAt").gte(Date.from(Instant.now().minusSeconds(3600)))), "ingestion_attempts") >= 3)
                 throw error(HttpStatus.TOO_MANY_REQUESTS, "RETRY_RATE_LIMITED", "Vượt giới hạn xử lý lại trong giờ");
+            if (authority == com.linh.document.repository.IngestionAuthorityRepository.Authority.D03
+                    && INDEXING_FAILED.equals(row.getString("failureCode"))) return retryIndexing(row, jobId, actorId, key);
             if (authority == com.linh.document.repository.IngestionAuthorityRepository.Authority.D03) {
                 var ledgerGuard = Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId)
                         .and("documentId").is(documentId).and("documentVersion").is(row.get("documentVersion"))
@@ -254,6 +258,46 @@ public class DocumentOperationsService {
         });
     }
 
+    /**
+     * Requeues publication of an already committed extraction; must run inside the caller's transaction.
+     * Pages are reused. Unpublished vectors of the failed generation are dropped so a changed model output cannot conflict.
+     */
+    private Map<String, Object> retryIndexing(Document row, String jobId, String actorId, String key) {
+        if (actorId == null || actorId.isBlank()) throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Cần actor hợp lệ");
+        String tenantId = row.getString("tenantId"), documentId = row.getString("_id"), generation = row.getString("failedGeneration");
+        Object version = row.get("documentVersion");
+        String attemptId = UUID.randomUUID().toString();
+        Date now = new Date();
+        var ledger = Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId).and("documentId").is(documentId)
+                .and("documentVersion").is(version).and("registration").is("D03_REGISTERED").and("state").is("EXTRACTED")
+                .and("commitPhase").is("COMMITTED").and("publishState").is("DEAD_LETTER").and("attemptToken").is(generation));
+        if (generation == null || mongo.updateFirst(ledger, new Update().set("publishState", "PENDING").set("publishCount", 0)
+                .set("publishAfter", now).set("publishAttemptId", attemptId).unset("publishFailure"),
+                "extraction_message_attempts").getMatchedCount() != 1)
+            throw error(HttpStatus.CONFLICT, "REPROCESS_NOT_ALLOWED", "Không còn kết quả trích xuất để lập chỉ mục lại");
+        var reopened = new Update().set("status", "PROCESSING").set("currentAttemptId", attemptId).set("updatedAt", now)
+                .unset("failureCode").unset("failedGeneration").unset("indexStatus").unset("finishedAt");
+        if (mongo.updateFirst(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId)
+                        .and("documentVersion").is(version).and("status").is("FAILED").and("failedGeneration").is(generation)),
+                reopened, "documents").getMatchedCount() != 1
+                || mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId).and("tenantId").is(tenantId)
+                        .and("documentId").is(documentId).and("documentVersion").is(version).and("status").is("FAILED")
+                        .and("attemptToken").is(generation)), reopened, "ingestion_jobs").getMatchedCount() != 1)
+            throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Job đã thay đổi");
+        mongo.remove(Query.query(Criteria.where("tenantId").is(tenantId).and("courseId").is(row.getString("courseId"))
+                .and("documentId").is(documentId).and("documentVersion").is(version).and("operationId").is(generation)),
+                "document_chunk_vectors");
+        var attempt = new Document("_id", attemptId).append("tenantId", tenantId).append("documentId", documentId)
+                .append("courseId", row.getString("courseId")).append("documentVersion", version).append("jobId", jobId)
+                .append("requestedBy", actorId).append("idempotencyKey", key).append("manual", true)
+                .append("status", "PROCESSING").append("stage", "indexing").append("createdAt", now).append("startedAt", now);
+        mongo.insert(attempt, "ingestion_attempts");
+        mongo.insert(new Document("tenantId", tenantId).append("documentId", documentId).append("actorId", actorId)
+                .append("action", "document:reprocess").append("attemptId", attemptId).append("createdAt", now),
+                "document_operation_audit");
+        return attemptView(attempt);
+    }
+
     public <T> T retryTransaction(java.util.function.Supplier<T> work) {
         for (int attempt = 0; attempt < 5; attempt++) {
             try { return transactions.execute(status -> work.get()); }
@@ -302,7 +346,7 @@ public class DocumentOperationsService {
     public static String safeFailure(String code) {
         return Set.of("INGESTION_FAILED", "SOURCE_MISSING", "UNSUPPORTED_FORMAT", "WORKER_LEASE_EXPIRED").contains(code == null ? "" : code) ? code : "INGESTION_FAILED";
     }
-    public static boolean retryable(String code) { return Set.of("INGESTION_FAILED", "WORKER_LEASE_EXPIRED").contains(code == null ? "" : code); }
+    public static boolean retryable(String code) { return Set.of("INGESTION_FAILED", "WORKER_LEASE_EXPIRED", INDEXING_FAILED).contains(code == null ? "" : code); }
     private static Object instant(Object value) { return value instanceof Date date ? date.toInstant().toString() : value instanceof Instant time ? time.toString() : null; }
     public static DocumentException error(HttpStatus status, String code, String message) { return new DocumentException(status, code, message); }
 }
