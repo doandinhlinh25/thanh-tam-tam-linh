@@ -250,6 +250,25 @@ services:
         methods: [POST, OPTIONS]
         protocols: [https]
         strip_path: false
+  - name: document-version-service
+    host: document-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 180000
+    write_timeout: 180000
+    retries: 0
+    routes:
+      - name: document-version-reads
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/versions(/[1-9][0-9]{0,9}|/operations/vop-[a-f0-9]{64})?$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: document-version-mutations
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/versions(/[1-9][0-9]{0,9}/(restore|purge))?$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: auth-service
     host: auth-service
     port: 8080
