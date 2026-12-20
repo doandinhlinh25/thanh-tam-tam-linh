@@ -15,12 +15,14 @@ export function LiveDocumentsPage({
   scope,
   courses,
   canUpload = false,
+  canManage = canUpload,
   selected,
   onSelect,
 }: {
   scope: Scope;
   courses: CourseSummary[];
   canUpload?: boolean;
+  canManage?: boolean;
   selected: DocumentReference | null;
   onSelect: (document: DocumentReference | null) => void;
 }) {
@@ -79,6 +81,6 @@ export function LiveDocumentsPage({
         <div className="pagination"><span>{data.total} kết quả · Trang {data.page} / {Math.max(1, data.totalPages)}</span><div className="pagination-controls"><Button aria-label="Trang trước" disabled={!data.hasPreviousPage} onClick={() => setFilters(current => ({ ...current, page: current.page - 1 }))}>Trước</Button><Button aria-label="Trang sau" disabled={!data.hasNextPage || filters.page >= 10000} onClick={() => setFilters(current => ({ ...current, page: current.page + 1 }))}>Sau</Button>{!data.items.length && filters.page > 1 && <Button onClick={() => setFilters(current => ({ ...current, page: 1 }))}>Về trang đầu</Button>}</div></div>
       </>}
     </section>
-    {selected && <DocumentDetails key={`${selected.courseId}/${selected.id}`} scope={scope} reference={selected} canManage={canUpload} onClose={() => onSelect(null)} />}
+    {selected && <DocumentDetails key={`${selected.courseId}/${selected.id}`} scope={scope} reference={selected} canManage={canManage} onClose={() => onSelect(null)} />}
   </div>;
 }
