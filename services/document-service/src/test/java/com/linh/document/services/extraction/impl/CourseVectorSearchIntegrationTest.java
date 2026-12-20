@@ -86,6 +86,24 @@ class CourseVectorSearchIntegrationTest extends CommittedExtractionFixture {
         assertEquals(2, checks.get());
     }
 
+    @Test void skipsOnlyTheDocumentsWithAnInconsistentIndex() throws Exception {
+        cloneSource("missing", "accessScope", "COURSE");
+        cloneSource("malformed", "accessScope", "COURSE");
+        cloneSource("stale", "accessScope", "COURSE");
+        var vectors = mongo.getCollection(VersionedVectorStore.VECTORS);
+        vectors.deleteOne(new Document("documentId", id + "missing"));
+        vectors.updateOne(new Document("documentId", id + "malformed"),
+                new Document("$set", new Document("payload.vector", List.of(5.0, 0.0))));
+        mongo.getCollection("documents").updateOne(new Document("_id", id + "stale"),
+                new Document("$set", new Document("activeGeneration", "other")));
+        request.put("candidateK", 10);
+        mvc.perform(call()).andExpect(status().isOk()).andExpect(jsonPath("$.data.candidates.length()").value(1))
+                .andExpect(jsonPath("$.data.candidates[0].documentId").value(id));
+        vectors.deleteOne(new Document("documentId", id));
+        mvc.perform(call()).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.errorCode").value("RETRIEVAL_UNAVAILABLE"));
+    }
+
     @Test void breaksEqualScoresByChunkBeforeDocument() throws Exception {
         cloneSource("later", "accessScope", "COURSE");
         mongo.getCollection(VersionedVectorStore.VECTORS).updateOne(new Document("documentId", id + "later"),

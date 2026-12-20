@@ -140,7 +140,7 @@ public final class IndexPublication {
                             .append("payload.dimension", profile.dimension()).append("payload.metric", "cosine");
                     var row = rows.find(session, key).first();
                     if (row == null) throw incomplete();
-                    unitVector(row.get("payload", Document.class), profile.dimension());
+                    if (!isUnitVector(row.get("payload", Document.class), profile.dimension())) throw incomplete();
                 }
                 String job = IngestionJobIds.forIdentity(source.documentId(), source.documentVersion());
                 var owner = new Document("_id", job).append("attemptToken", operation)
@@ -196,12 +196,14 @@ public final class IndexPublication {
                 .append("revision", profile.revision()).append("indexVersion", profile.indexVersion());
     }
 
-    static List<Double> unitVector(Document payload, int dimension) {
-        var vector = payload.getList("vector", Double.class);
-        if (vector == null || vector.size() != dimension) throw incomplete();
-        double norm = vector.stream().mapToDouble(x -> x * x).sum();
-        if (!Double.isFinite(norm) || Math.abs(norm - 1) > 1e-6) throw incomplete();
-        return vector;
+    static boolean isUnitVector(Document payload, int dimension) {
+        if (!(payload.get("vector") instanceof List<?> vector) || vector.size() != dimension) return false;
+        double norm = 0;
+        for (Object value : vector) {
+            if (!(value instanceof Double number)) return false;
+            norm += number * number;
+        }
+        return Double.isFinite(norm) && Math.abs(norm - 1) <= 1e-6;
     }
 
     private static IllegalStateException incomplete() {

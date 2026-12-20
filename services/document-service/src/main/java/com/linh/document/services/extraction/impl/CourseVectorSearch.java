@@ -5,12 +5,18 @@ import com.linh.document.repository.DocumentsRepository;
 import com.linh.document.services.authorization.AuthorizedActor;
 import com.linh.document.services.authorization.IDelegatedCourseAuthorizationGateway;
 import com.linh.document.services.chunking.ChunkSource;
+import com.linh.document.services.embedding.EmbeddingProfile;
+import com.mongodb.client.ClientSession;
+import com.mongodb.client.MongoDatabase;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.stream.IntStream;
 import org.bson.Document;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.HttpStatus;
@@ -20,6 +26,7 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name = {"document.embedding.enabled", "document.delegation.enabled"})
 public final class CourseVectorSearch {
+    private static final Logger LOG = LoggerFactory.getLogger(CourseVectorSearch.class);
     public record Request(String requestId, String scope, String tenantId, String courseId, String actorUserId,
             String action, String query, int candidateK, String expectedIndexVersion) { }
     public record Candidate(String tenantId, String courseId, String chunkId, String documentId, int documentVersion,
@@ -71,36 +78,24 @@ public final class CourseVectorSearch {
         var query = profile.normalize(embeddings.getFirst());
         var hits = ConsistentSnapshot.read(mongo, (db, session) -> {
             var top = new PriorityQueue<Hit>(BEST.reversed());
-            var vectors = db.getCollection(VersionedVectorStore.VECTORS);
+            int usable = 0, broken = 0;
             try (var docs = db.getCollection(DocumentsRepository.DOCUMENTS).find(session, eligible(request)).iterator()) {
                 while (docs.hasNext()) {
                     var doc = docs.next();
-                    var source = new ChunkSource(request.tenantId(), request.courseId(), doc.getString("_id"),
-                            doc.getInteger("documentVersion"));
-                    String operation = doc.getString("activeGeneration");
-                    if (operation == null || operation.isBlank()) throw unavailable();
-                    var generation = IndexPublication.generation(source, operation, profile);
-                    if (!generation.equals(doc.get("activeVectorIndex"))) throw unavailable();
-                    int count = 0;
-                    try (var rows = vectors.find(session, generation).iterator()) {
-                        while (rows.hasNext()) {
-                            var row = rows.next();
-                            var payload = row.get("payload", Document.class);
-                            if (payload.getInteger("dimension") != profile.dimension()
-                                    || !"cosine".equals(payload.getString("metric"))) throw unavailable();
-                            var vector = IndexPublication.unitVector(payload, profile.dimension());
-                            double score = 0;
-                            for (int i = 0; i < query.size(); i++) score += query.get(i) * vector.get(i);
-                            top.add(new Hit(source, operation, doc.getString("fileName"), row.getString("chunkId"),
-                                    payload.getInteger("pageFrom"), payload.getInteger("pageTo"),
-                                    payload.getString("text"), score));
-                            if (top.size() > request.candidateK()) top.remove();
-                            count++;
-                        }
+                    var ranked = rank(db, session, request, profile, query, doc);
+                    if (ranked == null) {
+                        broken++;
+                        // Identifiers only. Text, vectors and the question never enter logs.
+                        LOG.warn("Skipped document {} version {} with an inconsistent published index",
+                                doc.getString("_id"), doc.get("documentVersion"));
+                        continue;
                     }
-                    if (count == 0 || count != doc.getInteger("chunkCount")) throw unavailable();
+                    usable++;
+                    for (var hit : ranked) offer(top, hit, request.candidateK());
                 }
             }
+            // Nothing trustworthy to rank is an outage, not an empty answer.
+            if (usable == 0 && broken > 0) throw unavailable();
             return top.stream().sorted(BEST).toList();
         });
         authorize(request, proof);
@@ -113,6 +108,40 @@ public final class CourseVectorSearch {
         }
         return new Result(request.requestId(), profile.indexVersion(), profile.model() + "@" + profile.revision(),
                 IntStream.range(0, hits.size()).mapToObj(i -> hits.get(i).ranked(i + 1)).toList());
+    }
+
+    private static void offer(PriorityQueue<Hit> top, Hit hit, int limit) {
+        top.add(hit);
+        if (top.size() > limit) top.remove();
+    }
+
+    /** Best hits of one document, or null when its published generation is incomplete or malformed. */
+    private static Collection<Hit> rank(MongoDatabase db, ClientSession session, Request request,
+            EmbeddingProfile profile, List<Double> query, Document doc) {
+        if (!(doc.get("documentVersion") instanceof Integer version) || !(doc.get("chunkCount") instanceof Integer expected)
+                || !(doc.get("activeGeneration") instanceof String operation) || operation.isBlank()) return null;
+        var source = new ChunkSource(request.tenantId(), request.courseId(), doc.getString("_id"), version);
+        var generation = IndexPublication.generation(source, operation, profile);
+        if (!generation.equals(doc.get("activeVectorIndex"))) return null;
+        var best = new PriorityQueue<Hit>(BEST.reversed());
+        int count = 0;
+        try (var rows = db.getCollection(VersionedVectorStore.VECTORS).find(session, generation).iterator()) {
+            while (rows.hasNext()) {
+                var row = rows.next();
+                if (!(row.get("payload") instanceof Document payload)
+                        || !Integer.valueOf(profile.dimension()).equals(payload.get("dimension"))
+                        || !"cosine".equals(payload.get("metric"))
+                        || !(payload.get("pageFrom") instanceof Integer from) || !(payload.get("pageTo") instanceof Integer to)
+                        || !IndexPublication.isUnitVector(payload, profile.dimension())) return null;
+                var vector = payload.getList("vector", Double.class);
+                double score = 0;
+                for (int i = 0; i < query.size(); i++) score += query.get(i) * vector.get(i);
+                offer(best, new Hit(source, operation, doc.getString("fileName"), row.getString("chunkId"), from, to,
+                        payload.getString("text"), score), request.candidateK());
+                count++;
+            }
+        }
+        return count > 0 && count == expected ? best : null;
     }
 
     private static DocumentException unavailable() {
