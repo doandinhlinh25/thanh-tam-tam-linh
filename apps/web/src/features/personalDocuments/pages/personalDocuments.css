@@ -1,0 +1,57 @@
+.personal-library { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.personal-library .button, .personal-library .auth-submit { font-size: 14px; min-height: 42px; white-space: normal; padding: 8px 14px; }
+.personal-library .button-primary, .personal-library .auth-submit { background: var(--violet-dark); border-color: var(--violet-dark); }
+.personal-library .button-danger, .personal-library [role="alert"] { color: #972833; }
+.personal-library .auth-submit { width: auto; margin: 0; }
+.personal-library .icon-button { color: #4e536a; }
+.personal-library .page-description, .personal-library .empty-state strong { font-size: 15px; }
+.personal-library p, .personal-library h3 { margin-bottom: 0; }
+.personal-library small, .personal-upload fieldset > p, .personal-library .empty-state p { color: #535f77; font-size: 14px; }
+.personal-library small { display: block; }
+.personal-upload fieldset { padding: 0; margin: 0; border: none; min-width: 0; }
+.personal-upload legend { font-weight: 700; padding: 0; font-size: 17px; }
+.personal-upload fieldset > p { margin-top: 4px; }
+.personal-upload .personal-actions { margin-block: 14px; }
+.personal-actions, .personal-label, .personal-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.personal-actions > * { min-width: 0; max-width: 100%; }
+.personal-library .select-field, .personal-library .search-field { border-color: #80889b; }
+.personal-library .select-field select, .personal-library .search-field input { font-size: 14px; min-height: 36px; }
+.personal-library .select-field:focus-within, .personal-library .search-field:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.personal-chosen { flex: 1 1 270px; }
+.personal-picker { position: relative; margin-right: auto; text-align: center; padding: 10px 16px; border: 1px dashed var(--violet-dark); border-radius: 8px; color: #4138ab; background: var(--violet-soft); font-size: 14px; font-weight: 600; }
+.personal-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.personal-picker:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.personal-label { gap: 6px; }
+.personal-label:has(.personal-choices) { flex-basis: 100%; }
+.personal-label .personal-choices { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 10px; }
+.personal-choices .select-field { width: min(100%, 520px); }
+.personal-notice { background: #eff1ff; color: #393274; padding: 14px 18px; border-radius: 10px; justify-content: space-between; }
+.personal-list.panel { padding: 0; }
+.personal-filters { padding: 18px; }
+.personal-rows { list-style: none; padding: 0; margin: 0; }
+.personal-rows li { display: grid; align-items: center; gap: 16px; grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 18px; border-top: 1px solid var(--line); }
+.personal-rows small { margin-top: 4px; font-size: 13px; }
+.personal-icon { padding: 10px; display: flex; color: var(--violet-dark); background: var(--violet-soft); border-radius: 10px; }
+.personal-rows .status-badge { width: fit-content; font-size: 13px; padding: 4px 10px; }
+.personal-library .pagination { color: #535f77; padding-block: 16px; }
+.personal-library .pagination > span { font-size: 14px; }
+.personal-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.personal-detail > .button { justify-self: start; }
+.personal-detail .live-metrics { padding: 14px; background: var(--canvas); border-radius: 8px; }
+.personal-pdf { width: 100%; height: min(55vh, 600px); margin-top: 16px; border: 1px solid var(--line); }
+.personal-library .modal-header h2 { font-size: 18px; }
+.personal-library .modal-footer { flex-wrap: wrap; }
+@media (max-width: 880px) {
+  .personal-rows li { grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }
+  .personal-rows .status-badge, .personal-rows .personal-actions { grid-column: 2; }
+}
+@media (max-width: 600px) {
+  .personal-library .page-heading { flex-direction: column; align-items: stretch; gap: 14px; }
+  .personal-upload .personal-actions > *, .personal-filters > *, .personal-label .button { flex-basis: 100%; }
+  .personal-rows li, .personal-filters { padding: 14px; }
+  .personal-rows .personal-actions { grid-column: 1 / -1; }
+  .personal-rows .button { flex-grow: 1; }
+  .personal-library .pagination { align-items: center; }
+  .personal-library .live-search { min-width: 0; }
+  .personal-library .status-badge { white-space: normal; }
+}

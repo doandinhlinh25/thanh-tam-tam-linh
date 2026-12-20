@@ -68,6 +68,12 @@ async function verifyProxy(origin, ca) {
   assert.equal(result.status, 200);
   assert.deepEqual(JSON.parse(result.body), { path: "/api/v1/auth/me?fixture=1", method: "GET", origin: "https://frontend.example.test", cookie: "tokenAdmin=synthetic-input", csrf: "synthetic-csrf", body: "" });
   assert.equal([result.headers["set-cookie"]].flat()[0], cookie);
+  // Nested Nginx locations must still proxy both the collection and the source bytes.
+  for (const path of ["/api/v1/personal-documents?page=1", "/api/v1/personal-documents/177b0254-960d-4cc3-9471-800223962441/content"]) {
+    const file = await request(origin + path, { ca });
+    assert.equal(file.status, 200);
+    assert.equal(JSON.parse(file.body).path, path);
+  }
   const body = JSON.stringify({ fixture: "synthetic-write" });
   const mutation = await request(origin + "/api/v1/auth/logout?fixture=1", { ca, method: "POST", body, headers: { Origin: "https://frontend.example.test", Cookie: "tokenAdmin=synthetic-input", "X-CSRF-Token": "synthetic-csrf", "Content-Type": "application/json" } });
   assert.equal(mutation.status, 200);
@@ -149,6 +155,11 @@ test("Nginx same-origin HTTP gateway proxy retains request/response boundary", c
   const upstream = httpServer(echo); const port = await listen(upstream, "0.0.0.0"); t.after(() => new Promise(resolve => upstream.close(resolve)));
   const origin = await startNginx(t, { GATEWAY_UPSTREAM: `http://host.docker.internal:${port}/` });
   await verifyProxy(origin);
+  const body = "a".repeat(1024 * 1024 + 1);
+  const upload = await request(origin + "/api/v1/personal-documents", { method: "POST", body });
+  assert.equal(upload.status, 200);
+  assert.equal(JSON.parse(upload.body).body.length, body.length);
+  assert.equal((await request(origin + "/api/v1/auth/logout", { method: "POST", body })).status, 413);
   const fallback = await request(origin + "/signup"); assert.equal(fallback.status, 200); assert.match(fallback.body, /<div id="root">/);
 });
 test("Nginx HTTPS gateway proxy trusts the mounted CA and checks the configured TLS name", containerOptions, async t => {
