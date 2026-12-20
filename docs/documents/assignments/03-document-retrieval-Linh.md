@@ -10,7 +10,7 @@ Biến PDF text thành chunk có nguồn/trang rõ ràng, truy xuất được t
 
 ## Công việc theo thứ tự
 
-1. **Tuần 1 — hợp đồng:** thống nhất với Người 4 request/response retrieval, evidence ID, page range, model version và lỗi; với Người 2 chốt API kiểm tra quyền course, storage, PostgreSQL/pgvector và Redis. Công bố contract có phiên bản trước khi ghép service.
+1. **Tuần 1 — hợp đồng:** thống nhất với Người 4 request/response retrieval, evidence ID, page range, model version và lỗi; với Người 2 chốt API kiểm tra quyền course, storage, backend vector phù hợp M12 và Redis. Công bố contract có phiên bản trước khi ghép service.
 2. **Tuần 2–3 — ingestion:** tạo Document Service từ template hiện tại, DBML và migration riêng; API upload xác thực MIME/size, checksum, object storage private, trạng thái UPLOADED/QUEUED/PROCESSING/READY/FAILED. Queue job theo document ID + version, retry có giới hạn và xử lý idempotent.
 3. **Tuần 3 — worker và retrieval**. Trích xuất theo trang, phát hiện PDF scan, giữ khoảng trang khi chia chunk và lưu embedding theo phiên bản model. Chốt backend vector với chủ hạ tầng theo M12 trước khi triển khai. API search lọc tenant/course/document ACL trước top-K và loại tài liệu đang xóa hoặc đã xóa.
 4. **Tuần 3–4 — dữ liệu và mô hình:** xây guideline gán nhãn question–evidence, hard negatives và split theo document/course để tránh rò dữ liệu. Chạy A: dense retrieval, B: dense + reranker gốc, C: dense + reranker fine-tuned trên cùng test set và cấu hình có thể lặp lại.
