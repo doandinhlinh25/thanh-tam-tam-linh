@@ -9,5 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_DOCUMENT_VERSIONS_ENABLED?: string;
   readonly VITE_STORAGE_QUOTA_ENABLED?: string;
   readonly VITE_NOTIFICATIONS_ENABLED?: string;
+  readonly VITE_CONVERSATION_LIBRARY_ENABLED?: string;
   readonly VITE_PUBLIC_API_BASE_URL?: string;
 }

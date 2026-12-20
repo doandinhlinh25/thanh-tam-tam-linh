@@ -2,7 +2,17 @@ import { useEffect, useRef } from "react";
 import { Navigate, Link } from "react-router-dom";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
-import { activityAuditEnabled, activityAuditPath, aiUsageEnabled, aiUsagePath, personalEnabled, personalPath, workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import {
+  activityAuditEnabled,
+  activityAuditPath,
+  aiUsageEnabled,
+  aiUsagePath,
+  conversationLibraryEnabled,
+  conversationLibraryPath,
+  personalEnabled,
+  personalPath,
+  workspaceEnabled,
+} from "../../workspace/config/workspaceConfig";
 import { evaluationManagementEnabled } from "../../evaluation/config/evaluationConfig";
 import { NotificationBell } from "../../notifications/components/NotificationBell";
 import { routes } from "../../../app/routes";
@@ -27,6 +37,7 @@ export function AccountPage() {
         {evaluationManagementEnabled() && <Link className="button" to={routes.admin.evaluation}>Đánh giá AI</Link>}
         {aiUsageEnabled() && <Link className="button" to={aiUsagePath}>Báo cáo AI</Link>}
         {activityAuditEnabled() && <Link className="button" to={activityAuditPath}>Nhật ký hoạt động</Link>}
+        {conversationLibraryEnabled() && <Link className="button" to={conversationLibraryPath}>Lịch sử hội thoại</Link>}
         {state.message && <p className="auth-error" role="alert">{state.message}</p>}
         <RetryAction retryAt={state.retryAt} onRetry={session.logout}>Đăng xuất</RetryAction>
       </>}
