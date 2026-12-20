@@ -11,6 +11,12 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
   const workflow = readFileSync(".github/workflows/auth-features.yml", "utf8");
   const files = [
     "services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java",
+    "services/document-service/src/main/java/com/linh/document/services/extraction/impl/IndexPublication.java",
+    "services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java",
+    "services/document-service/src/test/java/com/linh/document/services/extraction/impl/IndexPublicationIntegrationTest.java",
+    "services/document-service/src/main/java/com/linh/document/services/extraction/impl/CourseVectorSearch.java",
+    "services/document-service/src/main/java/com/linh/document/controller/VectorSearchController.java",
+    "services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchIntegrationTest.java",
     "services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java",
     "services/document-service/.env.example",
     "services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java",
