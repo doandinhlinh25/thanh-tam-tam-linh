@@ -25,7 +25,7 @@ REQUEST_STATUSES = frozenset(
 )
 STEPS = frozenset({"retrieval", "llm", "total"})
 REFUSAL_REASONS = frozenset(
-    {"empty_query", "insufficient_evidence", "semantic_refusal"}
+    {"empty_query", "insufficient_evidence", "semantic_refusal", "citation_invalid"}
 )
 TOKEN_KINDS = frozenset({"prompt", "completion"})
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, Self
 
-from app.ai.answer_parser import parse_answer
+from app.ai.answer_parser import ParsedAnswer, parse_answer
 from app.ai.answer_validator import AnswerValidator
 from app.ai.citation_validator import CitationValidator
 from app.ai.context_builder import ContextBuilder
@@ -33,8 +33,66 @@ from app.observability import metrics
 from app.services.errors import (
     FinalAuthorityDeniedError,
     FinalAuthorityUnavailableError,
-    ProviderInvalidResponseError,
 )
+
+CITATION_RETRY_INSTRUCTION = (
+    "Câu trả lời trước có trích dẫn không hợp lệ hoặc không được Context hỗ trợ. "
+    "Hãy trả lời lại: mỗi khẳng định thực tế phải kèm chỉ số dạng [n] với n từ 1 "
+    "đến {count}, chỉ dùng thông tin trong Context. Nếu không đủ căn cứ, hãy từ "
+    "chối lịch sự và không kèm trích dẫn."
+)
+
+
+def _raw_text(response: Any) -> str:
+    raw = (
+        response.content
+        if hasattr(response, "content")
+        else getattr(response, "text", "")
+    )
+    return str(raw or "")
+
+
+def _token_counts(response: Any) -> tuple[Any, Any, Any]:
+    input_tokens = getattr(response, "prompt_tokens", None)
+    output_tokens = getattr(response, "completion_tokens", None)
+    total_tokens = getattr(response, "total_tokens", None)
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        input_tokens = getattr(usage, "input_tokens", input_tokens)
+        output_tokens = getattr(usage, "output_tokens", output_tokens)
+        total_tokens = getattr(usage, "total_tokens", total_tokens)
+    if total_tokens is None and input_tokens is not None and output_tokens is not None:
+        total_tokens = input_tokens + output_tokens
+    return input_tokens, output_tokens, total_tokens
+
+
+def _combined_usage(responses: list[Any]) -> dict[str, Any]:
+    """Usage facts for one inference operation, summed over its LLM calls.
+
+    A count is kept only when every call reported it, so a partial sum is never
+    presented as the operation's real usage.
+    """
+    per_call = [_token_counts(response) for response in responses]
+    combined = []
+    for position in range(3):
+        values = [counts[position] for counts in per_call]
+        combined.append(
+            sum(values)
+            if all(isinstance(v, int) and not isinstance(v, bool) for v in values)
+            else None
+        )
+    input_tokens, output_tokens, total_tokens = combined
+    present = sum(value is not None for value in combined)
+    return {
+        "model": getattr(responses[-1], "model", None),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "usage_status": (
+            "known" if present == 3 else "partial" if present else "not_returned"
+        ),
+        "provider_outcome": "success",
+    }
 
 
 @dataclass
@@ -71,6 +129,9 @@ class PipelineResult:
 
 
 class AIPipeline:
+    # One answer plus one bounded retry after an invalid citation (D08 phase 1).
+    MAX_ANSWER_ATTEMPTS = 2
+
     def __init__(
         self,
         retrieval_client: RetrievalClient | None = None,
@@ -207,53 +268,45 @@ class AIPipeline:
             .replace("{{ question }}", user_query)
             .replace("{{question}}", user_query)
         )
+        messages = [
+            LLMMessage(role="system", content=system),
+            LLMMessage(role="user", content=prompt),
+        ]
         if inference_started is not None:
             await inference_started()
-        llm_started = time.perf_counter()
-        try:
-            response = await self.llm_provider.generate(
-                LLMRequest(
-                    messages=[
-                        LLMMessage(role="system", content=system),
-                        LLMMessage(role="user", content=prompt),
-                    ],
-                    temperature=0.1,
+        responses: list[Any] = []
+        parsed: ParsedAnswer | None = None
+        for attempt in range(self.MAX_ANSWER_ATTEMPTS):
+            if attempt:
+                # D08 phase 1: one bounded retry after an invalid or unsupported
+                # citation, telling the model what was wrong.
+                messages = [
+                    *messages,
+                    LLMMessage(role="assistant", content=_raw_text(responses[-1])),
+                    LLMMessage(
+                        role="user",
+                        content=CITATION_RETRY_INSTRUCTION.format(
+                            count=len(candidates)
+                        ),
+                    ),
+                ]
+            llm_started = time.perf_counter()
+            try:
+                response = await self.llm_provider.generate(
+                    LLMRequest(messages=messages, temperature=0.1)
                 )
-            )
-        finally:
-            metrics.observe_step("llm", time.perf_counter() - llm_started)
+            except Exception:
+                if responses and usage_recorded is not None:
+                    await usage_recorded(_combined_usage(responses))
+                raise
+            finally:
+                metrics.observe_step("llm", time.perf_counter() - llm_started)
+            responses.append(response)
+            parsed = self._checked_answer(_raw_text(response), candidates)
+            if parsed is not None:
+                break
         if usage_recorded is not None:
-            usage = getattr(response, "usage", None)
-            input_tokens = getattr(response, "prompt_tokens", None)
-            output_tokens = getattr(response, "completion_tokens", None)
-            total_tokens = getattr(response, "total_tokens", None)
-            if usage is not None:
-                input_tokens = getattr(usage, "input_tokens", input_tokens)
-                output_tokens = getattr(usage, "output_tokens", output_tokens)
-                total_tokens = getattr(usage, "total_tokens", total_tokens)
-            if (
-                total_tokens is None
-                and input_tokens is not None
-                and output_tokens is not None
-            ):
-                total_tokens = input_tokens + output_tokens
-            present = sum(
-                value is not None
-                for value in (input_tokens, output_tokens, total_tokens)
-            )
-            usage_status = (
-                "known" if present == 3 else "partial" if present else "not_returned"
-            )
-            await usage_recorded(
-                {
-                    "model": getattr(response, "model", None),
-                    "input_tokens": input_tokens,
-                    "output_tokens": output_tokens,
-                    "total_tokens": total_tokens,
-                    "usage_status": usage_status,
-                    "provider_outcome": "success",
-                }
-            )
+            await usage_recorded(_combined_usage(responses))
         if self.require_final_authority:
             verifier = self.final_authority_verifier
             if verifier is None or delegation_context is None:
@@ -300,51 +353,44 @@ class AIPipeline:
                 raise FinalAuthorityUnavailableError() from None
             if verified is not True:
                 raise FinalAuthorityDeniedError()
-        raw = (
-            response.content
-            if hasattr(response, "content")
-            else getattr(response, "text", "")
-        )
-        try:
-            parsed = parse_answer(str(raw or ""), len(candidates))
-        except ValueError:
-            raise ProviderInvalidResponseError() from None
+        response = responses[-1]
+        model = getattr(response, "model", "")
+        llm_metadata = {
+            **common,
+            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "llm_called": True,
+            "llm_attempts": len(responses),
+            "llm_model": model,
+            "model": model,
+            "prompt_version": "v1",
+        }
+        if parsed is None:
+            return PipelineResult(
+                "insufficient_evidence",
+                RefusalPolicy.get_refusal("insufficient_evidence"),
+                metadata={**llm_metadata, "reason": "citation_invalid"},
+                retrieval_provenance=provenance,
+            )
         if parsed.semantic_refusal:
             return PipelineResult(
                 "insufficient_evidence",
                 RefusalPolicy.get_refusal("insufficient_evidence"),
                 metadata={
-                    **common,
-                    "latency_ms": int((time.perf_counter() - started) * 1000),
+                    **llm_metadata,
                     "reason": "semantic_refusal",
-                    "llm_called": True,
-                    "llm_model": getattr(response, "model", ""),
-                    "model": getattr(response, "model", ""),
-                    "prompt_version": "v1",
                     "prompt_tokens": getattr(response, "prompt_tokens", 0),
                     "completion_tokens": getattr(response, "completion_tokens", 0),
                     "total_tokens": getattr(response, "total_tokens", 0),
                 },
                 retrieval_provenance=provenance,
             )
-        if not self.citation_validator.validate_citations(parsed.text, candidates):
-            raise ProviderInvalidResponseError()
-        cited_candidates = [candidates[index - 1] for index in parsed.citation_indices]
-        cited_context = self.context_builder.build_context(cited_candidates)
-        if not self.answer_validator.validate(parsed.text, cited_context):
-            raise ProviderInvalidResponseError()
         citations = self.citation_validator.build_citations(parsed.text, candidates)
         return PipelineResult(
             "answered",
             parsed.text,
             citations,
             {
-                **common,
-                "latency_ms": int((time.perf_counter() - started) * 1000),
-                "llm_called": True,
-                "llm_model": getattr(response, "model", ""),
-                "model": getattr(response, "model", ""),
-                "prompt_version": "v1",
+                **llm_metadata,
                 "prompt_tokens": getattr(response, "prompt_tokens", None),
                 "completion_tokens": getattr(response, "completion_tokens", None),
                 "total_tokens": getattr(response, "total_tokens", None),
@@ -352,6 +398,22 @@ class AIPipeline:
             },
             provenance,
         )
+
+    def _checked_answer(self, raw: str, candidates: list[Any]) -> ParsedAnswer | None:
+        """Parse and verify one LLM answer; ``None`` means its citations fail."""
+        try:
+            parsed = parse_answer(raw, len(candidates))
+        except ValueError:
+            return None
+        if parsed.semantic_refusal:
+            return parsed
+        if not self.citation_validator.validate_citations(parsed.text, candidates):
+            return None
+        cited_candidates = [candidates[index - 1] for index in parsed.citation_indices]
+        cited_context = self.context_builder.build_context(cited_candidates)
+        if not self.answer_validator.validate(parsed.text, cited_context):
+            return None
+        return parsed
 
     async def close(self) -> None:
         if self._owns_retrieval_client and hasattr(self.retrieval_client, "close"):
