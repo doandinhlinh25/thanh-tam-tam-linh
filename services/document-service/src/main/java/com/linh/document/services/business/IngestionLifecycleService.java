@@ -12,6 +12,8 @@ import org.springframework.data.mongodb.core.query.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import com.linh.document.services.storage.IDocumentObjectStore;
 
 /** Trusted worker adapter only; it does not implement the absent PDF/vector consumer. */
@@ -21,8 +23,15 @@ public class IngestionLifecycleService {
     private final TransactionTemplate transactions;
     private final DocumentOperationsService operations;
     private final IDocumentObjectStore objects;
+    private final boolean notificationsEnabled;
     public IngestionLifecycleService(MongoTemplate mongo, TransactionTemplate transactions, DocumentOperationsService operations, IDocumentObjectStore objects) {
+        this(mongo, transactions, operations, objects, false);
+    }
+    @Autowired
+    public IngestionLifecycleService(MongoTemplate mongo, TransactionTemplate transactions, DocumentOperationsService operations, IDocumentObjectStore objects,
+            @Value("${document.notifications.events-enabled:false}") boolean notificationsEnabled) {
         this.mongo = mongo; this.transactions = transactions; this.operations = operations; this.objects = objects;
+        this.notificationsEnabled = notificationsEnabled;
     }
 
     /**
@@ -187,6 +196,7 @@ public class IngestionLifecycleService {
                     .and("status").is("PROCESSING").and("leaseUntil").gt(now)), update, "ingestion_attempts");
             if (claimed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Lease đã thay đổi");
             if (!"HEARTBEAT".equals(type)) {
+                if (notificationsEnabled) NotificationOutbox.record(mongo, document, attemptId, type);
                 var record = new Update().set("status", type).set("updatedAt", now).set("finishedAt", now);
                 if ("COMPLETED".equals(type)) record.set("pageCount", pages).set("chunkCount", chunks).set("activeGeneration", generation)
                         .set("artifactExcerpt", excerpt).unset("failureCode");
@@ -214,6 +224,11 @@ public class IngestionLifecycleService {
                         new Update().set("status", "FAILED").set("finishedAt", new Date()).set("stage", "lease_expired")
                                 .set("failureCode", "WORKER_LEASE_EXPIRED").unset("leaseHash").unset("leaseUntil"), "ingestion_attempts");
                 if (expired.getModifiedCount() == 1) {
+                    if (notificationsEnabled) {
+                        var parent = mongo.findOne(Query.query(Criteria.where("_id").is(attempt.getString("documentId"))
+                                .and("tenantId").is(attempt.getString("tenantId")).and("currentAttemptId").is(attempt.getString("_id"))), Document.class, "documents");
+                        if (parent != null) NotificationOutbox.record(mongo, parent, attempt.getString("_id"), "FAILED");
+                    }
                     mongo.updateFirst(Query.query(Criteria.where("_id").is(attempt.getString("documentId")).and("tenantId").is(attempt.getString("tenantId"))
                             .and("currentAttemptId").is(attempt.getString("_id")).and("status").is("PROCESSING")),
                             new Update().set("status", "FAILED").set("failureCode", "WORKER_LEASE_EXPIRED")

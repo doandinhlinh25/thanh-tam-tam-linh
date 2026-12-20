@@ -4,8 +4,12 @@ on:
   push:
     branches: [feat/linh-r1-conversion-20261114]
   pull_request:
-    branches: [Linh]
+    branches: [main, Linh]
   workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
 
 permissions:
   contents: read
@@ -24,8 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Validate checkout candidate identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_MERGE_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/verify-ci-candidate.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,9 +55,10 @@ jobs:
           mkdir -p .test-data/ci-document-r1
           docker version
           docker compose version
-          docker run --detach --name document-r1-ci-redis --publish 127.0.0.1:16379:6379 redis:7.4-alpine
+          docker run --detach --name document-r1-ci-redis --publish 127.0.0.1:16379:6379 redis:7.4-alpine redis-server --appendonly yes --appendfsync always
           for attempt in $(seq 1 30); do
-            if docker exec document-r1-ci-redis redis-cli ping | grep -q PONG; then exit 0; fi
+            if docker exec document-r1-ci-redis redis-cli ping | grep -q PONG &&
+               docker exec document-r1-ci-redis redis-cli INFO persistence | grep -q '^aof_enabled:1'; then exit 0; fi
             sleep 1
           done
           exit 1
@@ -69,6 +84,12 @@ jobs:
         run: npm run sandbox:fixtures 2>&1 | tee .test-data/ci-document-r1/fixtures.log
       - name: Run every U1-U7 case
         run: npm run sandbox:upload-e2e 2>&1 | tee .test-data/ci-document-r1/upload-e2e.log
+      - name: Collect bounded sandbox diagnostics
+        if: failure()
+        run: |
+          if test -f infrastructure/sandbox/.env; then
+            npm run sandbox:logs > .test-data/ci-document-r1/runtime.log 2>&1 || true
+          fi
       - name: Record exact head and sanitize evidence
         if: always()
         env:

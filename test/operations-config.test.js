@@ -3,6 +3,65 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const YAML = require("yaml");
 
+test("document version routes stay exact and cleanup remains private, with explicit rollout gates", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((s) => s.name === "document-version-service");
+  assert.equal(service.retries, 0); assert.equal(service.read_timeout, 180000);
+  const root = `/api/v1/courses/${"a".repeat(24)}/documents/doc-one/versions`;
+  const matches = (path, method) => service.routes.some((r) => r.protocols.includes("https") && r.methods.includes(method) && r.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  for (const path of [root, root + "/1", root + "/operations/vop-" + "b".repeat(64)]) assert.ok(matches(path, "GET"));
+  for (const path of [root, root + "/1/restore", root + "/1/purge"]) assert.ok(matches(path, "POST"));
+  for (const path of ["/prefix" + root, root + "/1/restore/extra", "/internal/document-versions/cleanup/claim", root + "/0", root + "/1/delete"])
+    for (const method of ["GET", "POST", "DELETE"]) assert.equal(matches(path, method), false);
+  assert.equal(matches(root + "/1/restore", "GET"), false); assert.equal(matches(root + "/1", "POST"), false);
+  const props = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
+  for (const name of ["DOCUMENT_VERSIONING_ENABLED", "DOCUMENT_VERSION_SEARCH_FENCE_READY", "DOCUMENT_VERSION_CLEANUP_ENABLED", "DOCUMENT_VERSION_VECTOR_CLEANUP_READY"])
+    assert.ok(props.includes("${" + name + ":false}"));
+  assert.match(props, /spring.servlet.multipart.resolve-lazily=true/);
+  const contract = YAML.parse(readFileSync("contracts/openapi/document-versions.v1.yaml", "utf8"));
+  assert.equal(Object.keys(contract.paths).length, 7);
+  assert.deepEqual(contract.paths["/internal/document-versions/cleanup/claim"].post.security, [{ cleanupCredential: [] }]);
+  JSON.parse(readFileSync("contracts/examples/document-versions.v1.json", "utf8"));
+});
+
+test("AI usage report gateway exposes only exact scoped HTTPS reads", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((item) => item.name === "chat-ai-usage-service");
+  assert.equal(service.retries, 0);
+  assert.equal(service.read_timeout, 25000);
+  const matches = (path, method) => service.routes.some((route) => route.protocols.includes("https") && route.strip_path === false && route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path)));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/ai-usage";
+  assert.ok(matches(path, "GET")); assert.equal(matches(path, "POST"), false);
+  for (const bad of ["/prefix" + path, path + "/extra", "/internal/reporting/authorize"]) assert.equal(matches(bad, "GET"), false);
+  assert.match(readFileSync("services/chat-service/.env.example", "utf8"), /AI_USAGE_REPORTS_ENABLED=false/);
+});
+
+test("conversation history utilities expose exact owner API routes without retries", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find((s) => s.name === "chat-conversation-library-service");
+  assert.equal(service.retries, 0);
+  assert.equal(service.read_timeout, 20000);
+  const matches = (path, method) => service.routes.some((r) => r.protocols.includes("https") && !r.strip_path && r.methods.includes(method)
+    && r.paths.some((p) => new RegExp("^" + p.slice(1)).test(path)));
+  assert.ok(matches("/api/v1/conversation-library", "GET"));
+  assert.ok(matches("/api/v1/conversation-library/conv-123", "PATCH"));
+  assert.ok(matches("/api/v1/conversation-library/conv-123/export", "GET"));
+  for (const path of ["/prefix/api/v1/conversation-library", "/api/v1/conversation-library/conv-123/export/extra", "/internal/conversation-library", "/api/v1/conversation-library/" + "a".repeat(129)])
+    for (const method of ["GET", "PATCH", "POST", "DELETE"]) assert.equal(matches(path, method), false);
+  assert.equal(matches("/api/v1/conversation-library/conv-123/export", "PATCH"), false);
+});
+
+test("activity gateway exposes only exact HTTPS history and export reads", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "tenant-activity-service");
+  const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/activity";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]); assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(service.retries, 0); assert.equal(route.strip_path, false);
+  for (const value of [path, path + "/export", path + "/" + "b".repeat(24)]) assert.ok(pattern.test(value));
+  for (const value of ["/prefix" + path, path + "/export/extra", path + "/delete", "/admin/tenant-audit"]) assert.equal(pattern.test(value), false);
+});
+
 test("evaluation gateway exposes only scoped management paths and never retries model calls", () => {
   const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
   const service = kong.services.find((s) => s.name === "chat-evaluation-service");
@@ -94,4 +153,18 @@ test("personal library routes are exact, owner-private and distinct from persona
   const config = readFileSync("services/document-service/src/main/resources/application.properties", "utf8");
   assert.match(config, /document.personal.enabled=\$\{PERSONAL_DOCUMENTS_ENABLED:false\}/);
   assert.match(config, /document.personal.worker-ready=\$\{PERSONAL_DOCUMENT_WORKER_READY:false\}/);
+});
+
+test("storage usage gateway is an exact HTTPS read route with no private policy exposure", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "document-storage-quota");
+  assert.equal(service.retries, 0);
+  const route = service.routes[0], pattern = new RegExp("^" + route.paths[0].slice(1));
+  const path = "/api/v1/tenants/" + "a".repeat(24) + "/storage";
+  assert.deepEqual(route.methods, ["GET", "OPTIONS"]);
+  assert.deepEqual(route.protocols, ["https"]);
+  assert.equal(route.strip_path, false);
+  assert.ok(pattern.test(path));
+  for (const invalid of ["/prefix" + path, path + "/extra", "/internal/storage/policy", path.replace("a".repeat(24), "wrong")])
+    assert.equal(pattern.test(invalid), false);
 });

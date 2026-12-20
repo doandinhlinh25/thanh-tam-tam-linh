@@ -26,6 +26,9 @@ public class PersonalDocumentService {
     private final IDocumentObjectStore objects;
     private final boolean enabled, workerReady;
     private final int maxBytes;
+    private com.linh.document.services.storage.StorageQuotaService storageQuota;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setStorageQuota(com.linh.document.services.storage.StorageQuotaService storageQuota) { this.storageQuota = storageQuota; }
     public PersonalDocumentService(MongoTemplate mongo, TransactionTemplate transactions, IDocumentObjectStore objects,
             @Value("${document.personal.enabled:false}") boolean enabled,
             @Value("${document.personal.worker-ready:false}") boolean workerReady,
@@ -93,7 +96,10 @@ public class PersonalDocumentService {
                 if (existing.get("deletedAt") != null) throw error(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_RETIRED", "Tài liệu đã xóa; dùng khóa mới");
                 if (!checksum.equals(existing.getString("checksum")) || !Objects.equals(courseId, existing.get("courseId")))
                     throw error(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "Khóa upload đã thuộc nội dung hoặc nhãn môn khác");
-                if (!Set.of("UPLOADING", "FAILED_UPLOAD").contains(existing.getString("status"))) return metadata(existing);
+                if (!Set.of("UPLOADING", "FAILED_UPLOAD").contains(existing.getString("status"))) {
+                    if (storageQuota != null) storageQuota.commit(actor.tenantId(), "personal", existing.getString("_id"));
+                    return metadata(existing);
+                }
                 var retryable = new Criteria().orOperator(Criteria.where("status").is("FAILED_UPLOAD"),
                         new Criteria().andOperator(Criteria.where("status").is("UPLOADING"), Criteria.where("uploadLeaseUntil").lte(new Date())));
                 var reservation = Query.query(owner(actor).and("_id").is(existing.getString("_id")).and("deletedAt").is(null).andOperator(retryable));
@@ -107,6 +113,13 @@ public class PersonalDocumentService {
         }
         if (row == null) throw error(HttpStatus.CONFLICT, "UPLOAD_IN_PROGRESS", "Thử lại cùng khóa upload");
         String id = row.getString("_id");
+        try { if (storageQuota != null) storageQuota.reserve(actor.tenantId(), "personal", id, bytes.length); }
+        catch (RuntimeException quotaFailure) {
+            mongo.updateFirst(Query.query(owner(actor).and("_id").is(id).and("deletedAt").is(null).and("uploadClaim").is(claim)),
+                    new Update().set("status", "FAILED_UPLOAD").set("stage", "upload_failed").set("failureCode", "STORAGE_RESERVATION_FAILED")
+                            .unset("uploadClaim").unset("uploadLeaseUntil"), FILES);
+            throw quotaFailure;
+        }
         try { objects.putTyped(row.getString("storageKey"), bytes, format.mediaType); }
         catch (RuntimeException failure) {
             mongo.updateFirst(Query.query(owner(actor).and("_id").is(id).and("deletedAt").is(null).and("uploadClaim").is(claim)),
@@ -140,7 +153,11 @@ public class PersonalDocumentService {
             }
             if (Set.of("UPLOADING", "FAILED_UPLOAD").contains(observed.getString("status"))) throw uncertain;
         }
+        if (storageQuota != null) storageQuota.commit(actor.tenantId(), "personal", id);
         return metadata(find(actor, id, false));
+    }
+    public void releaseStorage(Actor actor, String id) {
+        if (storageQuota != null) storageQuota.release(actor.tenantId(), "personal", id);
     }
     public Map<String, Object> list(Actor actor, String q, String courseId, String status, int page, int size) {
         requireEnabled();

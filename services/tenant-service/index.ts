@@ -9,6 +9,8 @@ import { connectDB } from "./config/database";
 import adminRoutes from "./routes/admin/index.route";
 import internalRoutes from "./routes/internal.route";
 import reportingRoutes from "./routes/reporting.route";
+import { createActivityRouter } from "./routes/activity.route";
+import storageRoutes from "./routes/storage.route";
 import actorDelegationRoutes from "./routes/internal/actor-delegation.route";
 import { ACTOR_DELEGATION } from "./configs/actor-delegation.config";
 import { delegationErrorResponse } from "./helpers/actor-delegation.helper";
@@ -28,6 +30,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
 // Cấu hình CORS, JSON và cookie.
 app.disable("x-powered-by");
 app.use(createPublicTenantCourseRouter(publicTenantCourseController(), allowedOrigins));
+app.use(createActivityRouter(allowedOrigins));
 app.use(
   cors({
     origin: allowedOrigins,
@@ -49,6 +52,7 @@ app.use("/admin", adminRoutes);
 app.use("/internal", actorDelegationRoutes);
 app.use("/internal", internalRoutes);
 app.use(reportingRoutes);
+app.use(storageRoutes);
 registerHealthRoutes(app, SERVICE_NAME);
 app.get("/health/live", (_req, res) => res.json({ code: "success", service: SERVICE_NAME }));
 app.get("/health/ready", async (_req, res) => {

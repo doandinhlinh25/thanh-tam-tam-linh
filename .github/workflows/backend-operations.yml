@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*']
+    branches: ['feat/duy-tam-document-versioning-*', 'feat/duy-tam-ai-evaluation-*', 'feat/duy-tam-dashboard-feedback-document-*', 'feat/duy-tam-search-filter-pagination-*', 'feat/duy-tam-document-tracking-reprocess-*', 'feat/duy-tam-feedback-review-*', 'feat/duy-tam-personal-document-library-*', 'feat/duy-tam-storage-quota-*', 'feat/duy-tam-ai-usage-reporting-*', 'feat/duy-tam-notifications-*', 'feat/duy-tam-activity-audit-*', 'feat/duy-tam-conversation-history-tools-*']
   workflow_dispatch:
 defaults:
   run:
@@ -12,7 +12,7 @@ defaults:
 permissions:
   contents: read
 concurrency:
-  group: backend-operations-${{ github.head_ref || github.ref_name }}
+  group: backend-operations-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   operations:
@@ -21,7 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Validate checkout candidate identity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_MERGE_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: node .github/scripts/verify-ci-candidate.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22

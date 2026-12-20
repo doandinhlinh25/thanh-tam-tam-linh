@@ -29,6 +29,8 @@ public class PersonalDocumentLifecycle {
     private final IDocumentObjectStore objects;
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
+    @org.springframework.beans.factory.annotation.Value("${document.notifications.events-enabled:false}")
+    private boolean notificationsEnabled;
     private static final List<String> STAGES = List.of("processing", "extracting", "chunking", "embedding", "indexing");
     private static final DefaultRedisScript<Long> PUBLISH = new DefaultRedisScript<>(
         "if redis.call('EXISTS',KEYS[1]) == 1 then return 0 end redis.call('XADD',KEYS[2],'*','payload',ARGV[1]); redis.call('SET',KEYS[1],'1'); return 1", Long.class);
@@ -94,12 +96,24 @@ public class PersonalDocumentLifecycle {
             var changed = mongo.updateFirst(Query.query(work(actor, id, attempt).and("status").is("PROCESSING").and("leaseHash").is(tokenHash(lease))
                     .and("leaseUntil").gt(new Date())), update, PersonalDocumentService.FILES);
             if (changed.getModifiedCount() != 1) throw error(HttpStatus.CONFLICT, "PROCESSING_CONFLICT", "Lease đã thay đổi");
+            if (notificationsEnabled && !"HEARTBEAT".equals(type)) NotificationOutbox.record(mongo, row, attempt, type);
             return Map.of("accepted", true, "status", "HEARTBEAT".equals(type) ? "PROCESSING" : type);
         });
     }
     @Scheduled(fixedDelay = 5000) public void tick() {
         if (library.workerReady()) dispatch();
-        mongo.updateMulti(Query.query(Criteria.where("deletedAt").is(null).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())),
+        if (notificationsEnabled) {
+            for (var row : mongo.find(Query.query(Criteria.where("deletedAt").is(null).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())).limit(100), Document.class, PersonalDocumentService.FILES)) {
+                library.transaction(() -> {
+                    var expired = mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id")).and("attemptId").is(row.getString("attemptId"))
+                            .and("deletedAt").is(null).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())),
+                            new Update().set("status", "FAILED").set("stage", "lease_expired").set("failureCode", "WORKER_LEASE_EXPIRED")
+                                    .set("finishedAt", new Date()).set("updatedAt", new Date()).unset("leaseHash").unset("leaseUntil"), PersonalDocumentService.FILES);
+                    if (expired.getModifiedCount() == 1) NotificationOutbox.record(mongo, row, row.getString("attemptId"), "FAILED");
+                    return true;
+                });
+            }
+        } else mongo.updateMulti(Query.query(Criteria.where("deletedAt").is(null).and("status").is("PROCESSING").and("leaseUntil").lte(new Date())),
                 new Update().set("status", "FAILED").set("stage", "lease_expired").set("failureCode", "WORKER_LEASE_EXPIRED")
                         .set("finishedAt", new Date()).set("updatedAt", new Date()).unset("leaseHash").unset("leaseUntil"), PersonalDocumentService.FILES);
         mongo.updateMulti(Query.query(Criteria.where("deletedAt").is(null).and("status").is("UPLOADING").and("uploadLeaseUntil").lte(new Date())),
@@ -153,9 +167,12 @@ public class PersonalDocumentLifecycle {
                 library.transaction(() -> {
                     var changed = mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id")).and("claimOwner").is(claim).and("status").is("PENDING")),
                             new Update().set("status", "DONE").unset("claimOwner").unset("claimUntil"), PersonalDocumentService.CLEANUP);
-                    if (changed.getModifiedCount() == 1) mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))
+                    if (changed.getModifiedCount() == 1) {
+                        library.releaseStorage(actor, row.getString("_id"));
+                        mongo.updateFirst(Query.query(Criteria.where("_id").is(row.getString("_id"))
                             .and("tenantId").is(actor.tenantId()).and("ownerUserId").is(actor.userId()).and("deletedAt").ne(null)),
                             new Update().set("status", "DELETED").unset("storageKey").unset("fileName").unset("checksum").unset("pageCount").unset("chunkCount"), PersonalDocumentService.FILES);
+                    }
                     return true;
                 });
             } catch (RuntimeException e) { retry(PersonalDocumentService.CLEANUP, row, claim, true); }

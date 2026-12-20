@@ -3,8 +3,10 @@ import { verifyService, verifyContextCsrf, verifyOrigin, verifyCsrf } from "../m
 import { verifyToken } from "../middlewares/admin/auth.middleware";
 import * as internalController from "../controllers/internal.controller";
 import * as internalValidate from "../validates/internal.validate";
+import { notificationInternalRouter } from "./notification.route";
 
 const router = Router();
+router.use(notificationInternalRouter);
 router.post(
   "/authorization/gateway-document-upload",
   verifyService("GATEWAY_TENANT_TOKEN"),
