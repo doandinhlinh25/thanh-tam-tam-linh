@@ -13,3 +13,7 @@ export const storageQuotaEnabled = () =>
 export const aiUsagePath = "/workspace/ai-usage";
 export const aiUsageEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   import.meta.env.VITE_AI_USAGE_REPORTS_ENABLED === "true";
+
+export const activityAuditPath = "/workspace/activity";
+export const activityAuditEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
+  import.meta.env.VITE_ACTIVITY_AUDIT_ENABLED === "true";
