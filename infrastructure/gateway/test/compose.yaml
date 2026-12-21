@@ -216,6 +216,23 @@ services:
         ipv4_address: ${GATEWAY_TEST_FAULT_IP}
     profiles: [test]
 
+  chat-route-probe:
+    image: gateway-auth-node:${GATEWAY_TEST_ID}
+    command: [node, /app/test/gateway-chat-route-probe.mjs]
+    environment:
+      GATEWAY_TEST_NODE: "1"
+      GATEWAY_TEST_CONTROL_TOKEN: ${GATEWAY_TEST_CONTROL_TOKEN}
+    volumes: ['../../../test:/app/test:ro']
+    networks:
+      edge:
+        aliases: [chat-service]
+    profiles: [test]
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:8000/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
   runner:
     image: gateway-auth-node:${GATEWAY_TEST_ID}
     command: [node, /app/test/gateway-auth.e2e.mjs, functional]

@@ -2,6 +2,45 @@ _format_version: "3.0"
 _transform: true
 
 services:
+  - name: chat-public-service
+    host: chat-service
+    port: 8000
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 90000
+    write_timeout: 10000
+    retries: 0
+    routes:
+      - name: course-chat
+        paths: ['~/api/v1/courses/[^/]+/chat$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: chat-conversations
+        paths: ['~/api/v1/conversations$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: chat-conversation-detail
+        paths: ['~/api/v1/conversations/[^/]+$']
+        methods: [GET, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: chat-message-feedback
+        paths: ['~/api/v1/messages/[^/]+/feedback$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
+      - name: chat-legacy-feedback
+        paths: ['~/api/v1/feedback$']
+        methods: [POST, OPTIONS]
+        protocols: [https]
+        strip_path: false
+        path_handling: v0
   - name: document-storage-quota
     host: document-service
     port: 8080

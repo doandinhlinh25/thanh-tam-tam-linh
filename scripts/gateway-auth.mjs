@@ -199,6 +199,7 @@ export async function runGatewayIntegration() {
     });
     docker(["run", "--rm", "--no-deps", "opa", "test", "/policies"]);
     docker(["run", "--rm", "--no-deps", "kong", "kong", "config", "parse", "/etc/kong/kong.yml"]);
+    docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "45", "chat-route-probe"]);
     docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "240", "kong"]);
     phase("gate");
     env.AUTH_REGISTRATION_ENABLED = "true";
@@ -208,6 +209,9 @@ export async function runGatewayIntegration() {
     docker(["run", "--rm", "--no-deps", "client2"]);
     phase("client-ips");
     tenantPhase("tenant-functional");
+    // Transport-only probe through the production Kong configuration, not a Chat authorization mock.
+    try { phase("chat-routing", "gateway-chat.e2e.mjs"); }
+    finally { docker(["stop", "chat-route-probe"]); }
     docker(["up", "-d", "--no-build", "redis", "s3"]);
     docker(["run", "--rm", "--no-deps", "s3-init"]);
     docker(["up", "-d", "--no-build", "document-service"]);
