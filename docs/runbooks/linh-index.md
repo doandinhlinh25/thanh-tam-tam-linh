@@ -23,8 +23,35 @@ CommittedChunkReader. `cl100k_base` chỉ ước lượng chiều dài, cần đ
 `DOCUMENT_ACTOR_AUTH_URL` trỏ tới `/internal/authorization/actor-delegation` của Tenant.
 Ghép RETRIEVAL_SERVICE_TOKEN của Tenant với RETRIEVAL_TO_TENANT_TOKEN của Retrieval.
 
-`RedisExtractionStreamListener` không tự khởi chạy. Cần đăng ký consumer, processor và
-SafeExtractionAcknowledger trong sandbox. Xem cách nối trong GatewayUploadExtractionIT.
+### Bật worker tự động trên sandbox
+
+Chọn một group duy nhất cho pipeline và một consumer ổn định, riêng cho từng replica.
+Trên Redis sandbox mới, chạy `XGROUP CREATE document-ingestion d03-ready 0-0 MKSTREAM`
+trong phiên redis-cli đã xác thực. Với group đã có, kiểm tra `XINFO GROUPS document-ingestion`
+và dùng lại tên cũ. Không đặt lại offset. Consumer cần quyền XREADGROUP, XPENDING và XACK
+trên stream này. Khởi động Document với biến môi trường của tiến trình sau khi smoke qua.
+
+```dotenv
+DOCUMENT_CHUNKING_ENABLED=true
+DOCUMENT_EMBEDDING_ENABLED=true
+DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS=false
+DOCUMENT_EMBEDDING_BATCH_SIZE=1
+DOCUMENT_EMBEDDING_TIMEOUT_MS=60000
+DOCUMENT_EXTRACTION_WORKER_ENABLED=true
+DOCUMENT_EXTRACTION_PENDING_RECOVERY_ENABLED=true
+DOCUMENT_EXTRACTION_PENDING_RECOVERY_GROUP=d03-ready
+DOCUMENT_EXTRACTION_PENDING_RECOVERY_CONSUMER=document-1
+```
+
+Giữ model, revision, index version, dimension và port từ `services/document-service/.env.example`.
+Worker yêu cầu cấu hình embedding, recovery và group đã tồn tại khi khởi động.
+Mỗi lượt đọc một sự kiện mới. Nhánh recovery chỉ đọc lại sự kiện pending của cùng consumer.
+Khi khởi động lại, giữ nguyên tên consumer để tiếp tục xử lý. Không bật hai replica cùng tên.
+ACK chỉ diễn ra sau khi kiểm tra bằng chứng commit trích xuất hoặc quyết định kết thúc bền vững.
+IndexPublication đọc MongoDB độc lập nên ACK chưa chứng minh index đã READY.
+Để dừng, tắt DOCUMENT_EXTRACTION_WORKER_ENABLED và DOCUMENT_EXTRACTION_PENDING_RECOVERY_ENABLED,
+khởi động lại và giữ nguyên stream, group, pending và dữ liệu MongoDB.
+
 Khi chẩn đoán, tách bước upload (QUEUED), nhận event, trích trang (EXTRACTED/COMMITTED)
 và publish (READY). Redis có event không đảm bảo đã có consumer.
 

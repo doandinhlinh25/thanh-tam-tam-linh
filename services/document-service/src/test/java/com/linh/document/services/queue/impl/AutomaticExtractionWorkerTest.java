@@ -1,0 +1,212 @@
+package com.linh.document.services.queue.impl;
+
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.linh.document.configuration.ChunkingServiceConfiguration;
+import com.linh.document.configuration.EmbeddingConfiguration;
+import com.linh.document.constants.DocumentContract;
+import com.linh.document.entity.Documents;
+import com.linh.document.repository.*;
+import com.linh.document.services.extraction.impl.*;
+import com.linh.document.services.storage.IDocumentObjectStore;
+import com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl;
+import com.linh.document.utils.IngestionJobIds;
+import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.apache.pdfbox.pdmodel.*;
+import org.apache.pdfbox.pdmodel.font.*;
+import org.bson.Document;
+import org.bson.types.ObjectId;
+import org.junit.jupiter.api.*;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.io.support.ResourcePropertySource;
+import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+
+class AutomaticExtractionWorkerTest {
+    private static final String STREAM = DocumentContract.INGEST_STREAM;
+    private static final String REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
+    private final String id = UUID.randomUUID().toString();
+    private final String tenant = new ObjectId().toHexString(), course = new ObjectId().toHexString();
+    private final String group = "ready-" + id;
+
+    @Test void disabledByDefault() {
+        new ApplicationContextRunner().withUserConfiguration(AutomaticExtractionWorker.class,
+                PendingExtractionRecovery.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            assertTrue(context.getBeansOfType(AutomaticExtractionWorker.class).isEmpty());
+        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void automaticallyPublishesAfterEarlyDeliveryOrCrash(boolean crash) throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/embeddings", exchange -> {
+            try (exchange) {
+                var body = new ObjectMapper().readTree(exchange.getRequestBody());
+                assertEquals("demo@r1", body.path("model").asText());
+                String input = body.path("input").toString();
+                assertTrue(input.contains("Software testing lesson") || input.contains("index readiness"));
+                byte[] output = """
+                        {"model":"demo@r1","data":[{"index":0,"embedding":[3,4]}]}
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, output.length);
+                exchange.getResponseBody().write(output);
+            }
+        });
+        server.start();
+        try { exercise(server.getAddress().getPort(), false, crash); }
+        finally { server.stop(0); }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "DOCUMENT_QWEN_IT", matches = "true")
+    void automaticallyPublishesWithRealQwen() throws Exception {
+        exercise(8090, true, false);
+    }
+
+    private void exercise(int port, boolean real, boolean crash) throws Exception {
+        String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
+        String redisPort = System.getenv("P03_REDIS_PORT"), endpoint = NativeMinioFixture.endpoint();
+        Assumptions.assumeTrue(uri != null && redisPort != null && endpoint != null);
+        assertEquals("127.0.0.1", URI.create(uri).getHost());
+        assertEquals("/d03_pages_fixture", URI.create(uri).getPath());
+        assertEquals("127.0.0.1", URI.create(endpoint).getHost());
+        // Spring initializes production unique indexes. Keep them away from partial D03 fixtures.
+        String isolated = "/d03_auto_" + id.replace("-", "");
+        var factory = new SimpleMongoClientDatabaseFactory(uri.replace("/d03_pages_fixture", isolated));
+        var redisFactory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(redisPort));
+        redisFactory.afterPropertiesSet();
+        var redis = new StringRedisTemplate(redisFactory);
+        try (var s3 = S3Client.builder().endpointOverride(URI.create(endpoint)).region(Region.US_EAST_1)
+                .forcePathStyle(true).credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(NativeMinioFixture.access(), NativeMinioFixture.secret()))).build()) {
+            String bucket = "ready-" + id;
+            s3.createBucket(builder -> builder.bucket(bucket));
+            var storage = new S3DocumentObjectStoreImpl(s3, bucket) {
+                private boolean failOnce = crash;
+                @Override public byte[] get(String path, long size, long max) {
+                    if (failOnce) {
+                        failOnce = false;
+                        throw new IllegalStateException(new java.net.ConnectException("fixture"));
+                    }
+                    return super.get(path, size, max);
+                }
+            };
+            var mongo = new MongoTemplate(factory);
+            var tx = new TransactionTemplate(new MongoTransactionManager(factory));
+            var docs = new DocumentsRepository(mongo, tx);
+            var mapper = new ObjectMapper();
+            var pdf = pdf();
+            String key = tenant + "/" + course + "/" + id + "/1.pdf";
+            storage.put(key, pdf);
+            var saved = docs.createIfAbsent(new Documents(id, tenant, course, new ObjectId().toHexString(), id,
+                    "fixture.pdf", pdf.length, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf)),
+                    key, "COURSE", "UPLOADED", 1, null, null, null, null));
+            String job = IngestionJobIds.forDocument(saved);
+            var stream = redis.<String, String>opsForStream();
+            stream.createGroup(STREAM, ReadOffset.latest(), group);
+            var event = mapper.writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT, "eventVersion", 1,
+                    "tenantId", tenant, "courseId", course, "documentId", id, "documentVersion", 1, "jobId", job));
+            var config = new ResourcePropertySource("classpath:application.properties");
+            if (crash) {
+                docs.markQueued(saved);
+                stream.add(STREAM, Map.of("payload", event));
+                var pending = stream.read(org.springframework.data.redis.connection.stream.Consumer.from(group, "worker"),
+                        org.springframework.data.redis.connection.stream.StreamOffset.create(STREAM, ReadOffset.lastConsumed()));
+                assertEquals(1, pending.size());
+                assertEquals(0, mongo.getCollection("extraction_message_audit").countDocuments());
+            }
+            new ApplicationContextRunner().withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addLast(config))
+                    .withUserConfiguration(AutomaticExtractionWorker.class, PendingExtractionRecovery.class,
+                            RedisExtractionWorker.class, DocumentExtractionProcessor.class, PdfBoxTextExtractor.class,
+                            ExtractionAttemptsRepository.class, ExtractionMessageAuditRepository.class,
+                            ExtractedPagesRepository.class, ExtractionCommitService.class, ExtractionReservationService.class,
+                            ChunkingServiceConfiguration.class, CommittedChunkReader.class, EmbeddingConfiguration.class,
+                            IndexPublication.class)
+                    .withBean(MongoTemplate.class, () -> mongo).withBean(TransactionTemplate.class, () -> tx)
+                    .withBean(DocumentsRepository.class, () -> docs).withBean(StringRedisTemplate.class, () -> redis)
+                    .withBean(ObjectMapper.class, () -> mapper).withBean(IDocumentObjectStore.class, () -> storage)
+                    .withPropertyValues("MAX_UPLOAD_BYTES=1048576", "document.extraction.worker.enabled=true",
+                            "document.extraction.worker.poll-ms=200", "document.extraction.pending-recovery.enabled=true",
+                            "document.extraction.pending-recovery.group=" + group, "document.extraction.pending-recovery.consumer=worker",
+                            "document.extraction.pending-recovery.delay-ms=1000", "document.extraction.pending-recovery.min-idle-ms=1000",
+                            "document.chunking.enabled=true", "document.embedding.enabled=true", "document.embedding.poll-ms=250",
+                            "document.embedding.local-port=" + port, "document.embedding.timeout-ms=60000",
+                            "document.embedding.model=" + (real ? "Qwen/Qwen3-Embedding-0.6B" : "demo"),
+                            "document.embedding.revision=" + (real ? REVISION : "r1"),
+                            "document.embedding.index-version=" + (real ? "qwen3e-0.6b-1024-v1" : "test"),
+                            "document.embedding.dimension=" + (real ? 1024 : 2),
+                            "document.embedding.request-dimensions=false", "document.embedding.batch-size=1")
+                    .run(context -> {
+                        assertNull(context.getStartupFailure());
+                        // Cover both normal delivery and XADD racing markQueued on the same PEL entry.
+                        if (real) docs.markQueued(saved);
+                        if (!crash) assertNotNull(stream.add(STREAM, Map.of("payload", event)));
+                        if (!real && !crash) {
+                            var audit = new Document("documentId", id).append("classification", "DOCUMENT_PRESENT");
+                            await().atMost(Duration.ofSeconds(12)).until(() ->
+                                    mongo.getCollection("extraction_message_audit").countDocuments(audit) == 1);
+                            assertEquals(1, stream.pending(STREAM, group).getTotalPendingMessages());
+                            docs.markQueued(saved);
+                        }
+                        var ready = new Document("_id", id).append("status", "COMPLETED").append("indexStatus", "READY");
+                        await().atMost(Duration.ofSeconds(real ? 120 : 40)).until(() ->
+                                mongo.getCollection("documents").countDocuments(ready) == 1);
+                        await().atMost(Duration.ofSeconds(5)).until(() -> stream.pending(STREAM, group).getTotalPendingMessages() == 0);
+                        var rows = mongo.getCollection("document_chunk_vectors");
+                        var scope = new Document("tenantId", tenant).append("documentId", id).append("courseId", course);
+                        assertEquals(1, rows.countDocuments(scope));
+                        var vector = rows.find(scope).first().get("payload", Document.class).getList("vector", Double.class);
+                        assertEquals(real ? 1024 : 2, vector.size());
+                        if (!real) assertEquals(List.of(0.6, 0.8), vector);
+                        var search = new CourseVectorSearch(mongo, context.getBean(VersionedEmbeddingWorker.class),
+                                (tenantId, courseId, proof) -> { throw new AssertionError("Unexpected user request"); });
+                        var status = search.indexStatus();
+                        assertTrue(status.ready());
+                        assertEquals(real ? "qwen3e-0.6b-1024-v1" : "test", status.indexVersion());
+                        assertEquals(crash ? 2 : 1, mongo.getCollection("extraction_message_attempts")
+                                .find(new Document("_id", job)).first().getInteger("attemptCount"));
+                    });
+        } finally {
+            redisFactory.destroy();
+            factory.destroy();
+        }
+    }
+
+    private byte[] pdf() throws Exception {
+        try (var pdf = new PDDocument(); var out = new ByteArrayOutputStream()) {
+            var page = new PDPage();
+            pdf.addPage(page);
+            try (var text = new PDPageContentStream(pdf, page)) {
+                text.beginText();
+                text.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                text.newLineAtOffset(50, 700);
+                text.showText("Software testing lesson");
+                text.endText();
+            }
+            pdf.save(out);
+            return out.toByteArray();
+        }
+    }
+}
