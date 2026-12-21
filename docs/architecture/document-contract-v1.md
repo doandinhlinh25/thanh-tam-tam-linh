@@ -75,11 +75,13 @@ Khi chốt mô hình embedding, bản di trú cơ sở dữ liệu phải khai b
 
 Document gửi `Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` tới `http://127.0.0.1:8090/v1/embeddings`. Chỉ mục `qwen3e-0.6b-1024-v1` dùng 1024 chiều, cosine và vector chuẩn hóa. Phản hồi phải đúng tên deployment, đủ vector hữu hạn và khác vector không. Không công bố READY khi kiểm tra thất bại.
 
-D04 tiếp tục chia văn bản bằng `cl100k_base` với 512 token và phần chồng lặp 64 token. Đây là cách tính kích thước chunk, không thay thế tokenizer Qwen. Worker gửi nguyên văn từng chunk. Document thêm giá trị `document.embedding.query-instruction` và một dấu cách vào đầu câu hỏi sau khi kiểm tra quyền. Cấu hình rỗng mặc định giữ nguyên câu hỏi. Mẫu Qwen dùng hai dòng sau, trong biến môi trường có thể biểu diễn xuống dòng bằng `\n`.
+D04 tiếp tục chia văn bản bằng `cl100k_base` với 512 token và phần chồng lặp 64 token. Đây là cách tính kích thước chunk, không thay thế tokenizer Qwen. Worker gửi nguyên văn từng chunk. Document thêm giá trị `document.embedding.query-instruction` và một dấu cách vào đầu câu hỏi sau khi kiểm tra quyền. Cấu hình rỗng mặc định giữ nguyên câu hỏi. Mẫu `.env.example` để trống vì trên split test của synthetic-se v0.2 tiền tố làm nDCG@8 giảm (0,860 so với 0,877) và tăng khoảng 260 ms p95 ([báo cáo F](../reports/2026-12-21/linh-v6-qwen-evaluation.md)). Khi muốn thử, dùng hai dòng sau, trong biến môi trường có thể biểu diễn xuống dòng bằng `\n`.
 
 ```text
 Instruct: Given a question, retrieve passages that answer the question
 Query: <câu hỏi>
 ```
 
-Không thêm tiền tố lần nữa ở Chat hoặc Retrieval. Khi thay revision hoặc dimension, tạo indexVersion riêng, lập chỉ mục lại và kiểm tra phạm vi trang, số chunk và số vector trước khi chuyển traffic. Không ghi đè generation cũ.
+Không thêm tiền tố lần nữa ở Chat hoặc Retrieval.
+
+Hồ sơ embedding lấy hoàn toàn từ cấu hình, không ghi cứng trong mã. `document.embedding.request-dimensions` (`DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS`, mặc định `true`) quyết định có gửi trường `dimensions` hay không. vLLM phục vụ Qwen3 ở 1024 chiều gốc và từ chối trường này nếu chưa bật Matryoshka, nên mẫu Qwen đặt `false`. Muốn dùng 512 chiều, chạy vLLM với `--hf-overrides '{"is_matryoshka": true}'`, đặt `DIMENSION=512`, `REQUEST_DIMENSIONS=true` và một indexVersion mới. Chunking chấp nhận `cl100k_base` làm thước đo cho mọi model ghim bằng commit đủ 40 ký tự hex và không có tiền tố tài liệu. Retrieval đọc hồ sơ chấp nhận từ `RETRIEVAL_EXPECTED_INDEX_VERSION`, `RETRIEVAL_EXPECTED_EMBEDDING_MODEL_VERSION` và `RETRIEVAL_EXPECTED_EMBEDDING_DIMENSION`, mặc định khớp bản Qwen ở trên; đổi ba giá trị này cùng lúc với Document. Khi thay revision hoặc dimension, tạo indexVersion riêng, lập chỉ mục lại và kiểm tra phạm vi trang, số chunk và số vector trước khi chuyển traffic. Không ghi đè generation cũ.
