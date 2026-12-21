@@ -3,12 +3,19 @@ package com.linh.document.services.embedding;
 import java.util.List;
 import java.util.stream.IntStream;
 
-/** Immutable model/index identity. Cosine similarity uses unit-length vectors. */
-public record EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize) {
-    public static final String QWEN_MODEL = "Qwen/Qwen3-Embedding-0.6B";
-    public static final String QWEN_REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
-    public static final String QWEN_INDEX = "qwen3e-0.6b-1024-v1";
-    public static final int QWEN_DIMENSION = 1024;
+/**
+ * Immutable model/index identity. Cosine similarity uses unit-length vectors.
+ *
+ * <p>{@code requestDimensions} controls whether the {@code dimensions} field is sent. Servers that
+ * return only the model's native width (for example vLLM without Matryoshka enabled) reject it, so
+ * such deployments set it to false. The returned width is checked against {@code dimension} either way.
+ */
+public record EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize,
+        boolean requestDimensions) {
+
+    public EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize) {
+        this(model, revision, indexVersion, dimension, batchSize, true);
+    }
 
     public EmbeddingProfile {
         for (String value : new String[]{model, revision, indexVersion}) {
@@ -18,12 +25,6 @@ public record EmbeddingProfile(String model, String revision, String indexVersio
         if ("unversioned-alias".equals(revision) || dimension < 1 || dimension > 4096
                 || batchSize < 1 || batchSize > 32)
             throw new IllegalArgumentException("Invalid embedding limits or revision");
-    }
-
-    /** This deployment returns its native width and rejects Matryoshka requests. */
-    boolean usesNativeQwenWidth() {
-        return QWEN_MODEL.equals(model) && QWEN_REVISION.equals(revision)
-                && QWEN_INDEX.equals(indexVersion) && dimension == QWEN_DIMENSION;
     }
 
     /** Reject malformed results before any persistence. */

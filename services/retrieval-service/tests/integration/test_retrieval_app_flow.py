@@ -277,6 +277,31 @@ async def test_qwen_probe_and_response_must_match_on_every_request(upstreams):
                 assert len(calls) == 1 and calls[0][0] == "/internal/authorization/actor-delegation"
 
 
+async def test_expected_index_profile_comes_from_settings(upstreams, monkeypatch):
+    state, calls = upstreams
+    reduced = replace(QWEN_INDEX, index_version="qwen3e-0.6b-512-v1", dimension=512)
+    monkeypatch.setenv("RETRIEVAL_EXPECTED_INDEX_VERSION", reduced.index_version)
+    monkeypatch.setenv("RETRIEVAL_EXPECTED_EMBEDDING_DIMENSION", "512")
+    get_settings.cache_clear()
+    snapshot = reduced
+
+    async def probe():
+        return snapshot
+
+    state["profile"] = {
+        "indexVersion": reduced.index_version,
+        "embeddingModelVersion": reduced.model_version,
+    }
+    app = create_app(document_index_probe=probe)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
+            assert (await client.get("/health/ready")).status_code == 200
+            assert (await call(app)).status_code == 200
+            assert calls[1][2]["expectedIndexVersion"] == reduced.index_version
+            snapshot = QWEN_INDEX
+            assert (await client.get("/health/ready")).status_code == 503
+
+
 async def test_document_session_cookie_is_never_replayed(upstreams):
     _, calls = upstreams
 

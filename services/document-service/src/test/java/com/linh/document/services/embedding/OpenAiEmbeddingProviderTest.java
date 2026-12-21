@@ -43,23 +43,23 @@ class OpenAiEmbeddingProviderTest {
 
     @AfterEach void close() { release.countDown(); server.stop(0); provider.close(); }
 
-    @Test void onlyPinnedNativeQwenOmitsDimensionsAndStillChecksWidth() {
-        var qwen = new EmbeddingProfile(EmbeddingProfile.QWEN_MODEL, EmbeddingProfile.QWEN_REVISION,
-                EmbeddingProfile.QWEN_INDEX, 1024, 8);
-        String deployment = qwen.model() + "@" + qwen.revision();
+    @Test void nativeWidthProfileOmitsDimensionsAndStillChecksWidth() {
+        var nativeWidth = new EmbeddingProfile("Qwen/Qwen3-Embedding-0.6B",
+                "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3", "qwen3e-0.6b-1024-v1", 1024, 8, false);
+        String deployment = nativeWidth.model() + "@" + nativeWidth.revision();
         body = "{\"model\":\"" + deployment + "\",\"data\":[{\"index\":0,\"embedding\":[1,0]}]}";
-        assertThrows(IllegalArgumentException.class, () -> provider.embed(qwen, List.of("test")));
+        assertThrows(IllegalArgumentException.class, () -> provider.embed(nativeWidth, List.of("test")));
         assertFalse(upgradeRequested);
         assertFalse(request.has("dimensions"));
         assertEquals(deployment, request.path("model").asText());
         assertEquals("float", request.path("encoding_format").asText());
         assertEquals("test", request.path("input").get(0).asText());
         body = body.replace("[1,0]", "[1" + ",0".repeat(1023) + "]");
-        assertEquals(1024, provider.embed(qwen, List.of("test")).getFirst().length);
+        assertEquals(1024, provider.embed(nativeWidth, List.of("test")).getFirst().length);
         status = 400;
         for (var other : List.of(profile,
-                new EmbeddingProfile(qwen.model(), qwen.revision(), "other", 512, 8),
-                new EmbeddingProfile(qwen.model(), "other", qwen.indexVersion(), 1024, 8))) {
+                new EmbeddingProfile(nativeWidth.model(), nativeWidth.revision(), "other", 512, 8),
+                new EmbeddingProfile(nativeWidth.model(), nativeWidth.revision(), "other", 1024, 8, true))) {
             assertThrows(IllegalArgumentException.class, () -> provider.embed(other, List.of("test")));
             assertEquals(other.dimension(), request.path("dimensions").asInt());
         }

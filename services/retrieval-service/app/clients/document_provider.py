@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from app.core.delegated_actor_context import (
     DelegatedVerifiedActorContext,
@@ -10,6 +10,9 @@ from app.core.delegated_actor_context import (
 from app.core.errors import RetrievalUnavailableError
 
 from .document_schemas import DocumentSearchInput, DocumentSearchResult
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 DocumentCapability = Callable[[], Awaitable[bool]]
 
@@ -35,7 +38,18 @@ QWEN_INDEX = DocumentIndex(
 )
 
 
-def qwen_capability(probe: DocumentIndexProbe) -> DocumentCapability:
+def expected_document_index(settings: "Settings") -> DocumentIndex:
+    """Build the index profile Retrieval accepts from configuration."""
+    return DocumentIndex(
+        settings.retrieval_expected_index_version,
+        settings.retrieval_expected_embedding_model_version,
+        settings.retrieval_expected_embedding_dimension,
+        acl_before_top_k=True,
+        ready=True,
+    )
+
+
+def index_capability(probe: DocumentIndexProbe, expected: DocumentIndex) -> DocumentCapability:
     async def verify() -> bool:
         snapshot = await probe()
         return (
@@ -43,10 +57,15 @@ def qwen_capability(probe: DocumentIndexProbe) -> DocumentCapability:
             and snapshot.ready is True
             and snapshot.acl_before_top_k is True
             and type(snapshot.dimension) is int
-            and snapshot == QWEN_INDEX
+            and snapshot == expected
         )
 
     return verify
+
+
+def qwen_capability(probe: DocumentIndexProbe) -> DocumentCapability:
+    """Capability bound to the default pinned Qwen3 index."""
+    return index_capability(probe, QWEN_INDEX)
 
 
 async def require_document_capability(probe: DocumentCapability, timeout: float) -> None:

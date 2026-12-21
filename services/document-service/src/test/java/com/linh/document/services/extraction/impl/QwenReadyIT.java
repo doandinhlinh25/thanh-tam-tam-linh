@@ -6,7 +6,6 @@ import com.linh.document.configuration.ChunkingServiceConfiguration;
 import com.linh.document.configuration.EmbeddingConfiguration;
 import com.linh.document.repository.ExtractionAttemptsRepository;
 import com.linh.document.services.business.DocumentOperationsService;
-import com.linh.document.services.embedding.EmbeddingProfile;
 import com.linh.document.services.embedding.EmbeddingProvider;
 import com.linh.document.services.storage.IDocumentObjectStore;
 import com.linh.document.services.extraction.PdfExtractionException;
@@ -36,6 +35,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Explicit sandbox only. No user documents or external model endpoints. */
 @EnabledIfEnvironmentVariable(named = "DOCUMENT_QWEN_IT", matches = "true")
 class QwenReadyIT extends PdfExtractionFixture {
+    private static final String QWEN_MODEL = "Qwen/Qwen3-Embedding-0.6B";
+    private static final String QWEN_REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
+    private static final String QWEN_INDEX = "qwen3e-0.6b-1024-v1";
     private final String job = IngestionJobIds.forIdentity(id, 1);
 
     QwenReadyIT() {
@@ -77,15 +79,16 @@ class QwenReadyIT extends PdfExtractionFixture {
                         CommittedChunkReader.class, EmbeddingConfiguration.class)
                 .withBean(MongoTemplate.class, () -> mongo)
                 .withPropertyValues("document.chunking.enabled=true", "document.embedding.enabled=true",
-                        "document.chunking.model-id=" + EmbeddingProfile.QWEN_MODEL,
-                        "document.chunking.model-revision=" + EmbeddingProfile.QWEN_REVISION,
+                        "document.chunking.model-id=" + QWEN_MODEL,
+                        "document.chunking.model-revision=" + QWEN_REVISION,
                         "document.chunking.tokenizer-version=cl100k_base", "document.chunking.max-input-tokens=8191",
                         "document.chunking.special-token-overhead=0", "document.chunking.prefix=",
                         "document.chunking.max-tokens=512", "document.chunking.overlap-tokens=64",
-                        "document.embedding.model=" + EmbeddingProfile.QWEN_MODEL,
-                        "document.embedding.revision=" + EmbeddingProfile.QWEN_REVISION,
-                        "document.embedding.index-version=" + EmbeddingProfile.QWEN_INDEX,
-                        "document.embedding.dimension=1024", "document.embedding.batch-size=1",
+                        "document.embedding.model=" + QWEN_MODEL,
+                        "document.embedding.revision=" + QWEN_REVISION,
+                        "document.embedding.index-version=" + QWEN_INDEX,
+                        "document.embedding.dimension=1024", "document.embedding.request-dimensions=false",
+                        "document.embedding.batch-size=1",
                         "document.embedding.local-port=8090", "document.embedding.timeout-ms=60000");
     }
 

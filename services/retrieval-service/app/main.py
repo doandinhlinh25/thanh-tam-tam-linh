@@ -11,11 +11,11 @@ from app.api.routes.observability import router as observability_router
 from app.api.routes.retrieval import router as retrieval_router
 from app.clients.document_client import DocumentHttpClient
 from app.clients.document_provider import (
-    QWEN_INDEX,
     DocumentCapability,
     DocumentIndexProbe,
     DocumentProvider,
-    qwen_capability,
+    expected_document_index,
+    index_capability,
 )
 from app.clients.tenant_authorization import (
     TenantAuthorizationConfig,
@@ -86,8 +86,10 @@ def create_app(
     if document_index_probe is not None:
         if document_capability is not None or document_provider is not None:
             raise ValueError("the index probe requires the owned Document HTTP adapter")
-        document_capability = qwen_capability(document_index_probe)
     resolved_settings = get_settings()
+    expected_index = expected_document_index(resolved_settings)
+    if document_index_probe is not None:
+        document_capability = index_capability(document_index_probe, expected_index)
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
     initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
@@ -168,7 +170,7 @@ def create_app(
                 document = DocumentHttpClient(
                     resolved_settings,
                     metrics=metrics,
-                    expected_index=QWEN_INDEX if document_index_probe is not None else None,
+                    expected_index=expected_index if document_index_probe is not None else None,
                 )
                 owned.append(("Document client", document.aclose))
                 _application.state.retrieval_service = RetrievalService(

@@ -35,7 +35,7 @@ class ChunkingServiceConfigurationTest {
     }
 
     @Test
-    void acceptsOnlyPinnedQwen() {
+    void acceptsOnlyCommitPinnedModelsAsCl100kProxy() {
         var settings = context.withPropertyValues("document.chunking.enabled=true",
                 "document.chunking.model-id=Qwen/Qwen3-Embedding-0.6B",
                 "document.chunking.tokenizer-version=cl100k_base", "document.chunking.max-input-tokens=8191",
@@ -43,7 +43,12 @@ class ChunkingServiceConfigurationTest {
                 "document.chunking.max-tokens=512", "document.chunking.overlap-tokens=64");
         settings.withPropertyValues("document.chunking.model-revision=97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3")
                 .run(app -> assertNotNull(app.getBean(ChunkingService.class)));
+        settings.withPropertyValues("document.chunking.model-revision=0123456789abcdef0123456789abcdef01234567")
+                .run(app -> assertNotNull(app.getBean(ChunkingService.class)));
         settings.withPropertyValues("document.chunking.model-revision=main")
+                .run(app -> assertNotNull(app.getStartupFailure()));
+        settings.withPropertyValues("document.chunking.model-revision=97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+                "document.chunking.prefix=passage: ")
                 .run(app -> assertNotNull(app.getStartupFailure()));
     }
 

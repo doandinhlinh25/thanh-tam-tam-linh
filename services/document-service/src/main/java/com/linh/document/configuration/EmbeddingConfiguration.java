@@ -21,14 +21,9 @@ public class EmbeddingConfiguration {
             @Value("${document.embedding.revision}") String revision,
             @Value("${document.embedding.index-version}") String index,
             @Value("${document.embedding.dimension}") int dimension,
-            @Value("${document.embedding.batch-size}") int batch) {
-        boolean qwen = EmbeddingProfile.QWEN_MODEL.equals(model);
-        boolean reservedIndex = EmbeddingProfile.QWEN_INDEX.equals(index);
-        if (qwen != reservedIndex || (qwen && (dimension != EmbeddingProfile.QWEN_DIMENSION
-                || !EmbeddingProfile.QWEN_REVISION.equals(revision)))) {
-            throw new IllegalArgumentException("Incompatible Qwen index profile");
-        }
-        return new EmbeddingProfile(model, revision, index, dimension, batch);
+            @Value("${document.embedding.batch-size}") int batch,
+            @Value("${document.embedding.request-dimensions:true}") boolean requestDimensions) {
+        return new EmbeddingProfile(model, revision, index, dimension, batch, requestDimensions);
     }
 
     @Bean(destroyMethod = "close")

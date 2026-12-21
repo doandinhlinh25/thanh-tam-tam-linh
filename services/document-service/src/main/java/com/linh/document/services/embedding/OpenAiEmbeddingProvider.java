@@ -43,7 +43,7 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
         try {
             var payload = JSON.createObjectNode().put("model", deployment).put("encoding_format", "float");
             payload.set("input", JSON.valueToTree(texts));
-            if (!profile.usesNativeQwenWidth()) payload.put("dimensions", profile.dimension());
+            if (profile.requestDimensions()) payload.put("dimensions", profile.dimension());
             byte[] body = JSON.writeValueAsBytes(payload);
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
