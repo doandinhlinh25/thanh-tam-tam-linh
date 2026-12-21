@@ -201,9 +201,11 @@ def upstreams(monkeypatch):
 
         def do_GET(self):
             """Serve only the authenticated service profile."""
-            if (self.path != "/internal/v1/documents/index-status"
-                    or self.headers.get("Authorization") != f"Bearer {DOCUMENT_TOKEN}"
-                    or "X-Actor-Delegation" in self.headers):
+            if (
+                self.path != "/internal/v1/documents/index-status"
+                or self.headers.get("Authorization") != f"Bearer {DOCUMENT_TOKEN}"
+                or "X-Actor-Delegation" in self.headers
+            ):
                 self.send_error(401)
                 return
             self.send_response(200)
@@ -272,8 +274,13 @@ async def test_runtime_index_status(upstreams):
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
             assert (await client.get("/health/ready")).status_code == 200
-            for change in ({"ready": False}, {"indexVersion": "stale"}, {"dimension": "1024"},
-                           {"aclBeforeTopK": False}, {"embeddingModelVersion": "wrong"}):
+            for change in (
+                {"ready": False},
+                {"indexVersion": "stale"},
+                {"dimension": "1024"},
+                {"aclBeforeTopK": False},
+                {"embeddingModelVersion": "wrong"},
+            ):
                 state["snapshot"] = profile | change
                 assert (await client.get("/health/ready")).status_code == 503
 

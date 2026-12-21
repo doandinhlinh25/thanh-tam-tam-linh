@@ -383,6 +383,7 @@ def create_app(
 
 def create_runtime_app() -> FastAPI:
     """Bind the live probe to the same lifespan and HTTP pool as vector search."""
+
     async def probe():
         return await application.state.document_client.index_status()
 

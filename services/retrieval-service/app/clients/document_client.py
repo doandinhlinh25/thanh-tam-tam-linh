@@ -93,7 +93,10 @@ class DocumentHttpClient:
         }
         async with asyncio.timeout(self._settings.document_total_timeout_seconds):
             async with self._client.stream(
-                "GET", _INDEX_STATUS_PATH, headers=headers, timeout=self._timeout,
+                "GET",
+                _INDEX_STATUS_PATH,
+                headers=headers,
+                timeout=self._timeout,
                 follow_redirects=False,
             ) as response:
                 if response.status_code != httpx.codes.OK or (
@@ -106,8 +109,11 @@ class DocumentHttpClient:
                     await self._read_bounded_response(response)
                 )
                 return DocumentIndex(
-                    profile.indexVersion, profile.embeddingModelVersion, profile.dimension,
-                    profile.aclBeforeTopK, profile.ready,
+                    profile.indexVersion,
+                    profile.embeddingModelVersion,
+                    profile.dimension,
+                    profile.aclBeforeTopK,
+                    profile.ready,
                 )
 
     async def search(
