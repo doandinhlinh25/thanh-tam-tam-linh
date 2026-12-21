@@ -232,6 +232,67 @@ class DocumentVersionMongoTest {
             assertEquals(1, mongo.count(Query.query(Criteria.where("tenantId").is(tenant)), "ingestion_jobs"));
         } finally { pool.shutdownNow(); }
     }
+    private void vector(String tenantId, String courseId, String documentId, int version, String operation) {
+        mongo.insert(new Document("tenantId", tenantId).append("courseId", courseId).append("documentId", documentId)
+                .append("documentVersion", version).append("operationId", operation).append("chunkId", operation)
+                .append("payload", new Document("text", "private " + operation).append("vector", List.of(0.0, 1.0))),
+                "document_chunk_vectors");
+    }
+
+    @Test void purgeWorkerDeletesEveryGenerationAndPreservesOtherScopes() {
+        replace("replace", 1);
+        versions.purge(tenant, course, id, 1, 2, actor);
+        vector(tenant, course, id, 1, "old-generation");
+        vector(tenant, course, id, 1, "partial");
+        vector(tenant, course, id, 2, "current");
+        vector(tenant, "other", id, 1, "other-course");
+        vector(tenant, course, id + "-other", 1, "other-doc");
+        vector(tenant + "-other", course, id, 1, "other-tenant");
+        var rows = mongo.getCollection("document_chunk_vectors");
+        var all = new Document("tenantId", new Document("$in", List.of(tenant, tenant + "-other")));
+        try {
+            due();
+            cleanup.sweep();
+            new DocumentVersionCleanup(mongo, operations, store, true, false).sweepVectors();
+            assertEquals(6, rows.countDocuments(all));
+            cleanup.sweepVectors();
+            cleanup.sweepVectors();
+            assertEquals(4, rows.countDocuments(all));
+            assertEquals(0, rows.countDocuments(new Document("tenantId", tenant).append("courseId", course)
+                    .append("documentId", id).append("documentVersion", 1)));
+            assertEquals("DONE", job().getString("state"));
+            assertEquals("PURGED", versions.detail(tenant, course, id, 1).get("state"));
+        } finally {
+            rows.deleteMany(all);
+        }
+    }
+
+    @Test void cannotAttestBeforeVectorRemovalOrDeleteUnderExpiredLease() {
+        replace("replace", 1);
+        versions.purge(tenant, course, id, 1, 2, actor);
+        due(); cleanup.sweep();
+        for (int i = 0; i < 130; i++) vector(tenant, course, id, 1, "partial-" + i);
+        var rows = mongo.getCollection("document_chunk_vectors");
+        var filter = new Document("tenantId", tenant);
+        try {
+            var claim = (Map<?, ?>) ((List<?>) cleanup.claimVectors().get("items")).get(0);
+            String jobId = claim.get("jobId").toString(), lease = claim.get("leaseToken").toString();
+            assertThrows(DocumentException.class, () -> cleanup.completeVectors(jobId, lease));
+            assertEquals(128, cleanup.deleteVectorBatch(jobId, lease));
+            assertThrows(DocumentException.class, () -> cleanup.completeVectors(jobId, lease));
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(jobId)),
+                    new Update().set("vectorLeaseUntil", new Date(0)), DocumentVersionService.CLEANUP);
+            assertThrows(DocumentException.class, () -> cleanup.deleteVectorBatch(jobId, lease));
+            assertEquals(2, rows.countDocuments(filter));
+            cleanup.sweepVectors();
+            assertEquals(0, rows.countDocuments(filter));
+            assertThrows(DocumentException.class, () -> cleanup.completeVectors(jobId, lease));
+            assertEquals("DONE", job().getString("state"));
+        } finally {
+            rows.deleteMany(filter);
+        }
+    }
+
     @Test void purgeWaitsForSourceAndLeasedVectorAttestationAndRemovesOnlyOldMetadata() {
         replace("replace", 1);
         assertThrows(DocumentException.class, () -> versions.purge(tenant, course, id, 2, 2, actor));

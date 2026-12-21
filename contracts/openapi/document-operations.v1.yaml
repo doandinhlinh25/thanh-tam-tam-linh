@@ -254,6 +254,38 @@ paths:
         '504':
           description: DEPENDENCY_TIMEOUT
   /api/v1/courses/{courseId}/documents/{documentId}:
+    delete:
+      summary: Request deletion of a course document and all retained versions
+      description: Requires document:delete from Tenant. Replays return the same deletion identity. No delegation.
+      security: &deleteSecurity
+      - sessionCookie: []
+        csrf: []
+      parameters: &deleteParameters
+      - *id003
+      - *id004
+      - name: documentId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}
+      - name: Origin
+        in: header
+        required: true
+        schema: {type: string}
+      responses:
+        '202':
+          description: Cleanup pending. The document is already excluded from search.
+          content: &deleteContent
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseDeletionResponse'
+        '200':
+          description: Already deleted
+          content: *deleteContent
+        '400': {description: Invalid request}
+        '401': {description: Invalid session}
+        '403': {description: Access denied or invalid CSRF}
+        '404': {description: Document unavailable}
+        '503': {description: Authorization unavailable}
     get:
       summary: Current document/attempt state; progress/artifacts unknown are null,
         never simulated
@@ -308,6 +340,20 @@ paths:
           description: DEPENDENCY_UNAVAILABLE; never user logout
         '504':
           description: DEPENDENCY_TIMEOUT
+  /api/v1/courses/{courseId}/documents/{documentId}/deletion:
+    get:
+      summary: Read deletion progress with a fresh document:delete authorization
+      security: *deleteSecurity
+      parameters: *deleteParameters
+      responses:
+        '200':
+          description: Current deletion status
+          content: *deleteContent
+        '400': {description: Invalid request}
+        '401': {description: Invalid session}
+        '403': {description: Access denied or invalid CSRF}
+        '404': {description: Deletion unavailable}
+        '503': {description: Authorization unavailable}
   /api/v1/courses/{courseId}/documents/{documentId}/processing:
     get:
       summary: Current document/attempt state; progress/artifacts unknown are null,
@@ -823,6 +869,23 @@ components:
       in: header
       name: X-Worker-Lease
   schemas:
+    CourseDeletionResponse:
+      type: object
+      additionalProperties: false
+      required: [successful, data, error]
+      properties:
+        successful: {type: boolean, enum: [true]}
+        error: {type: object, nullable: true, enum: [null]}
+        data:
+          type: object
+          additionalProperties: false
+          required: [documentId, deletionId, status, cleanupStatus, deletedAt]
+          properties:
+            documentId: {type: string}
+            deletionId: {type: string, pattern: '^del-[a-f0-9]{64}$'}
+            status: {type: string, enum: [DELETING, DELETED]}
+            cleanupStatus: {type: string, enum: [PENDING, DONE]}
+            deletedAt: {type: string, format: date-time, description: Time deletion was accepted}
     DocumentMetadata:
       type: object
       additionalProperties: false

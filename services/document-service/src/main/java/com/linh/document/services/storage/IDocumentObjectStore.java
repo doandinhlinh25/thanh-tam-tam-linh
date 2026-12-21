@@ -39,6 +39,11 @@ public interface IDocumentObjectStore {
                 "DOCUMENT_STORAGE_UNAVAILABLE", "Không thể đọc tệp gốc");
     }
 
+    /** True only after both the original and version namespaces have been observed empty. */
+    default boolean removeCourseSources(String tenant, String course, String document) {
+        throw new UnsupportedOperationException("Course cleanup unavailable");
+    }
+
     /** Bounded cleanup of a server-generated private document prefix; false means more work remains. */
     default boolean removePrefix(String prefix) {
         throw new com.linh.document.exception.DocumentException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
