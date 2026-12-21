@@ -180,3 +180,63 @@ This is gateway wiring, not a Document deletion implementation. On baseline main
 the handlers/cleanup are still pending with the Document owner. See the
 [agreed decisions and owner handoff](../../docs/handoffs/2026-12-21-course-delete-platform.md).
 Static routing and native Tenant tests do not prove live Kong/S3/vector cleanup.
+
+
+## Public Chat routing
+
+Kong forwards the existing Chat contract (`contracts/openapi/chat.yaml`) to
+`chat-service:8000` over the private Gateway network. Public routes accept HTTPS
+only and retain `/api/v1`, the original query and body:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /api/v1/courses/{courseId}/chat | Ask a course question |
+| GET | /api/v1/conversations | List owned conversations |
+| GET | /api/v1/conversations/{conversationId} | Read owned conversation history |
+| DELETE | /api/v1/conversations/{conversationId} | Delete an owned conversation |
+| POST | /api/v1/messages/{messageId}/feedback | Submit user feedback |
+| POST | /api/v1/feedback | Existing legacy feedback contract |
+
+OPTIONS is forwarded on each shape; Chat's existing CORSMiddleware owns the
+preflight response and configured origin allowlist. Methods and request/response
+schemas remain those in OpenAPI; there is no new streaming endpoint. Identifier
+validation stays in Chat (including invalid course IDs and oversized IDs).
+
+Forward the browser `tokenAdmin` cookie, selected `X-Tenant-ID`, `Origin`,
+`X-CSRF-Token` for mutations, and UUIDv4 `Idempotency-Key` for course questions.
+Kong preserves these headers and `X-Request-ID`; it neither supplies a trusted
+user ID nor substitutes a service credential for the user's session. Chat still
+verifies the live session, selected tenant/membership, `chat:ask`, conversation
+ownership and feedback rules using its existing Tenant/Auth dependencies. GET
+history retains its existing read authorization. Gateway adds no permissive OPA
+policy and no alternate user authentication path.
+
+Provision Chat's existing `TENANT_SERVICE_URL`, `AUTH_SERVICE_URL`,
+`CHAT_SERVICE_TOKEN`, `CORS_ORIGINS` and other runtime configuration outside Git.
+The operations compose already connects Chat to the Gateway network. No new
+production secret or database migration is required by this route change.
+
+The upstream connect/write/read timeouts are 3s/10s/90s. Retries are disabled for
+all these operations to avoid duplicate questions/feedback. Chat responses and
+status codes (including 401/403/409/422/429/503 and Retry-After) pass through.
+A Kong transport failure may instead be a non-JSON 502/503/504; clients must not
+assume every Gateway error has the Chat JSON envelope or retry mutations blindly.
+Personal-document Chat is currently unavailable and is not routed. Internal LLM,
+Retrieval, metrics, health, docs and OpenAPI are not exposed by these new routes.
+Existing conversation-library and admin feedback routes remain unchanged.
+
+### Verification boundary
+
+`node --test test/gateway-chat-config.test.js` checks the operation/method matrix,
+private-path exclusions, fixture isolation and the bounded upstream probe.
+`npm run test:gateway-auth` requires Docker Engine/Compose and runs the existing
+production Kong configuration with the new `chat-routing` TLS phase in CI.
+That phase verifies body/query/header/status forwarding, OPTIONS, HTTPS-only
+routing, denied methods/private paths and no retries using synthetic fixture
+requests and a private upstream probe. The probe has no published port, uses a
+random per-run control key, exists only in the test profile and is stopped after
+the phase. It is not the production Chat application and does not test real
+session/membership revocation, Mongo persistence, Retrieval or LLM completion.
+Existing Chat authorization integration tests cover controller policy separately;
+full Chat + dependencies E2E remains a separate deployment acceptance check.
+A missing Docker runtime is BLOCKED, never a passing or silently skipped E2E.

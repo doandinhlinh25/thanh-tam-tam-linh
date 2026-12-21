@@ -115,6 +115,7 @@ export async function runGatewayIntegration() {
     GATEWAY_TEST_AUTH_IP: networkPrefix + ".3", GATEWAY_TEST_OPA_IP: networkPrefix + ".4", GATEWAY_TEST_FAULT_IP: networkPrefix + ".5",
     GATEWAY_TEST_TENANT_IP: networkPrefix + ".6",
     GATEWAY_TEST_PROBE_IP: networkPrefix + ".7",
+    GATEWAY_TEST_CHAT_PROBE_IP: networkPrefix + ".8",
     GATEWAY_TEST_CONTROL_TOKEN: secret(),
     TENANT_MONGO_USERNAME: "tenant_" + id, TENANT_MONGO_PASSWORD: secret(),
     GATEWAY_TEST_CLIENT_IP: networkPrefix + ".10", GATEWAY_TEST_CLIENT2_IP: networkPrefix + ".11",
@@ -199,6 +200,7 @@ export async function runGatewayIntegration() {
     });
     docker(["run", "--rm", "--no-deps", "opa", "test", "/policies"]);
     docker(["run", "--rm", "--no-deps", "kong", "kong", "config", "parse", "/etc/kong/kong.yml"]);
+    docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "45", "chat-route-probe"]);
     docker(["up", "-d", "--no-build", "--wait", "--wait-timeout", "240", "kong"]);
     phase("gate");
     env.AUTH_REGISTRATION_ENABLED = "true";
@@ -208,6 +210,9 @@ export async function runGatewayIntegration() {
     docker(["run", "--rm", "--no-deps", "client2"]);
     phase("client-ips");
     tenantPhase("tenant-functional");
+    // Transport-only probe through the production Kong configuration, not a Chat authorization mock.
+    try { phase("chat-routing", "gateway-chat.e2e.mjs"); }
+    finally { docker(["stop", "chat-route-probe"]); }
     docker(["up", "-d", "--no-build", "redis", "s3"]);
     docker(["run", "--rm", "--no-deps", "s3-init"]);
     docker(["up", "-d", "--no-build", "document-service"]);

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ['feat/duy-tam-gateway-auth-*']
+    branches: ['feat/duy-tam-gateway-auth-*', 'feat/duy-tam-chat-gateway-*']
   workflow_dispatch:
 
 defaults:
@@ -43,7 +43,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Static routing and topology checks
-        run: node --test test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
+        run: node --test test/gateway-chat-config.test.js test/gateway-auth-config.test.js test/gateway-tenant-course-config.test.js test/operations-config.test.js test/tenant-course-contract.test.js
       - name: Docker and TLS prerequisites
         run: |
           npm run gateway:auth:check
