@@ -27,13 +27,21 @@ class CourseVectorSearchIntegrationTest extends CommittedExtractionFixture {
     private MockMvc mvc;
     private Document request;
 
+    private final List<String> inputs = new java.util.ArrayList<>();
+    private VersionedEmbeddingWorker worker;
+
     @BeforeEach void publish() {
         var store = new VersionedVectorStore(mongo);
         store.initializeIndexes();
-        var worker = new VersionedEmbeddingWorker(reader, store,
-                (profile, texts) -> List.of(texts.getFirst().equals("question") ? new double[]{1, 0} : new double[]{0, 1}),
+        worker = new VersionedEmbeddingWorker(reader, store,
+                (profile, texts) -> {
+                    inputs.addAll(texts);
+                    return List.of(texts.getFirst().equals("question") ? new double[]{1, 0} : new double[]{0, 1});
+                },
                 new EmbeddingProfile("demo", "r1", "idx", 2, 2));
+        var original = reader.read(source, operation).getFirst().text();
         new IndexPublication(mongo, worker).processNext(IngestionJobIds.forIdentity(id, 1));
+        assertEquals(List.of(original), inputs);
         var service = new CourseVectorSearch(mongo, worker, (tenantId, courseId, proof) -> {
             assertEquals(PROOF, proof);
             boolean release = checks.incrementAndGet() == 2;
@@ -46,6 +54,17 @@ class CourseVectorSearchIntegrationTest extends CommittedExtractionFixture {
         request = new Document("requestId", "req").append("tenantId", tenant).append("courseId", "course")
                 .append("actorUserId", "actor").append("query", "question").append("scope", "course_only")
                 .append("action", "chat:ask").append("candidateK", 1);
+    }
+
+    @Test void instructionOnlyAppliesToQueries() throws Exception {
+        mvc.perform(call()).andExpect(status().isOk());
+        assertEquals("question", inputs.getLast());
+        var service = new CourseVectorSearch(mongo, worker, (tenantId, courseId, proof) ->
+                new AuthorizedActor("actor", tenant, "course", Instant.now().plusSeconds(60), Instant.now()),
+                "Instruct: retrieve\\nQuery:");
+        service.search(new CourseVectorSearch.Request("req", "course_only", tenant, "course", "actor",
+                "chat:ask", "question", 1, "idx"), PROOF);
+        assertEquals("Instruct: retrieve\nQuery: question", inputs.getLast());
     }
 
     private MockHttpServletRequestBuilder call() throws Exception {

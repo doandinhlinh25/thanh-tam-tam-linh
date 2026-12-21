@@ -10,7 +10,13 @@ from app.api.routes.health import router as health_router
 from app.api.routes.observability import router as observability_router
 from app.api.routes.retrieval import router as retrieval_router
 from app.clients.document_client import DocumentHttpClient
-from app.clients.document_provider import DocumentCapability, DocumentProvider
+from app.clients.document_provider import (
+    DocumentCapability,
+    DocumentIndexProbe,
+    DocumentProvider,
+    expected_document_index,
+    index_capability,
+)
 from app.clients.tenant_authorization import (
     TenantAuthorizationConfig,
     TenantAuthorizationHttpClient,
@@ -69,6 +75,7 @@ def create_app(
     document_provider: DocumentProvider | None = None,
     *,
     document_capability: DocumentCapability | None = None,
+    document_index_probe: DocumentIndexProbe | None = None,
     reranker: Reranker | None = None,
 ) -> FastAPI:
     """Wire the configured HTTP adapter only with a trusted index capability probe.
@@ -76,7 +83,13 @@ def create_app(
     Without an injected ``reranker``, one is built only when the settings enable it;
     the application closes the one it built, never an injected one.
     """
+    if document_index_probe is not None:
+        if document_capability is not None or document_provider is not None:
+            raise ValueError("the index probe requires the owned Document HTTP adapter")
     resolved_settings = get_settings()
+    expected_index = expected_document_index(resolved_settings)
+    if document_index_probe is not None:
+        document_capability = index_capability(document_index_probe, expected_index)
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
     initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
@@ -154,7 +167,11 @@ def create_app(
                 and resolved_settings.retrieval_to_document_token
                 and _application.state.actor_context_verifier.is_available
             ):
-                document = DocumentHttpClient(resolved_settings, metrics=metrics)
+                document = DocumentHttpClient(
+                    resolved_settings,
+                    metrics=metrics,
+                    expected_index=expected_index if document_index_probe is not None else None,
+                )
                 owned.append(("Document client", document.aclose))
                 _application.state.retrieval_service = RetrievalService(
                     document, metrics, active_reranker

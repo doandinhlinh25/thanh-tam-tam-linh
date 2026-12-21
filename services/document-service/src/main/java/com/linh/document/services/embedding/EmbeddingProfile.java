@@ -3,8 +3,20 @@ package com.linh.document.services.embedding;
 import java.util.List;
 import java.util.stream.IntStream;
 
-/** Immutable model/index identity. Cosine similarity uses unit-length vectors. */
-public record EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize) {
+/**
+ * Immutable model/index identity. Cosine similarity uses unit-length vectors.
+ *
+ * <p>{@code requestDimensions} controls whether the {@code dimensions} field is sent. Servers that
+ * return only the model's native width (for example vLLM without Matryoshka enabled) reject it, so
+ * such deployments set it to false. The returned width is checked against {@code dimension} either way.
+ */
+public record EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize,
+        boolean requestDimensions) {
+
+    public EmbeddingProfile(String model, String revision, String indexVersion, int dimension, int batchSize) {
+        this(model, revision, indexVersion, dimension, batchSize, true);
+    }
+
     public EmbeddingProfile {
         for (String value : new String[]{model, revision, indexVersion}) {
             if (value == null || !value.matches("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}"))

@@ -24,14 +24,23 @@ import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Real MongoDB, PDFBox and D04 tokenizer. Only the object read is stubbed. */
-abstract class CommittedExtractionFixture {
+abstract class PdfExtractionFixture {
     static SimpleMongoClientDatabaseFactory factory;
     static MongoTemplate mongo;
     static ChunkingService chunker;
     final String id = UUID.randomUUID().toString();
-    final String tenant = "tenant-" + id;
+    final String tenant;
     final String operation = "operation-" + id;
-    final ChunkSource source = new ChunkSource(tenant, "course", id, 1);
+    final ChunkSource source;
+
+    PdfExtractionFixture() {
+        this("tenant-" + UUID.randomUUID(), "course");
+    }
+
+    PdfExtractionFixture(String tenant, String course) {
+        this.tenant = tenant;
+        source = new ChunkSource(tenant, course, id, 1);
+    }
     CommittedChunkReader reader;
 
     @BeforeAll static void connect() {
@@ -49,19 +58,14 @@ abstract class CommittedExtractionFixture {
         if (factory != null) factory.destroy();
     }
 
-    @BeforeEach void extract() throws Exception {
-        byte[] pdf;
-        try (var input = getClass().getResourceAsStream("/upload-r1.pdf")) {
-            assertNotNull(input);
-            pdf = input.readAllBytes();
-        }
+    void extractPdf(byte[] pdf) throws Exception {
         var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
         var documents = new DocumentsRepository(mongo, transactions);
         var pages = new ExtractedPagesRepository(mongo);
         pages.initializeIndexes();
         String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf));
         String key = tenant + "/" + id + ".pdf";
-        Documents uploaded = documents.createIfAbsent(new Documents(id, tenant, "course", "user", id,
+        Documents uploaded = documents.createIfAbsent(new Documents(id, tenant, source.courseId(), "user", id,
                 "fixture.pdf", pdf.length, checksum, key, "COURSE", "UPLOADED", 1, null, null, null, null));
         documents.markQueued(uploaded);
         var reservations = new ExtractionReservationService(mongo, transactions);
@@ -77,6 +81,17 @@ abstract class CommittedExtractionFixture {
         assertTrue(processor.process(attempt));
     }
 
+}
+
+abstract class CommittedExtractionFixture extends PdfExtractionFixture {
+    @BeforeEach void extract() throws Exception {
+        byte[] pdf;
+        try (var input = getClass().getResourceAsStream("/upload-r1.pdf")) {
+            assertNotNull(input);
+            pdf = input.readAllBytes();
+        }
+        extractPdf(pdf);
+    }
 }
 
 class CommittedChunkReaderIntegrationTest extends CommittedExtractionFixture {

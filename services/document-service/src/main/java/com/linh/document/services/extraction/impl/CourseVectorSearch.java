@@ -17,6 +17,8 @@ import java.util.stream.IntStream;
 import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.HttpStatus;
@@ -46,8 +48,18 @@ public final class CourseVectorSearch {
     private final VersionedEmbeddingWorker worker;
     private final IDelegatedCourseAuthorizationGateway gateway;
 
+    private final String queryInstruction;
+
     public CourseVectorSearch(MongoTemplate mongo, VersionedEmbeddingWorker worker,
             IDelegatedCourseAuthorizationGateway gateway) {
+        this(mongo, worker, gateway, "");
+    }
+
+    @Autowired
+    public CourseVectorSearch(MongoTemplate mongo, VersionedEmbeddingWorker worker,
+            IDelegatedCourseAuthorizationGateway gateway,
+            @Value("${document.embedding.query-instruction:}") String instruction) {
+        this.queryInstruction = instruction.replace("\\n", "\n").strip();
         this.mongo = mongo;
         this.worker = worker;
         this.gateway = gateway;
@@ -73,7 +85,8 @@ public final class CourseVectorSearch {
         var profile = worker.profile();
         if (request.expectedIndexVersion() != null && !request.expectedIndexVersion().equals(profile.indexVersion()))
             throw new DocumentException(HttpStatus.CONFLICT, "INDEX_VERSION_MISMATCH", "Index version mismatch");
-        var embeddings = worker.provider().embed(profile, List.of(request.query()));
+        String input = queryInstruction.isEmpty() ? request.query() : queryInstruction + " " + request.query();
+        var embeddings = worker.provider().embed(profile, List.of(input));
         if (embeddings.size() != 1) throw unavailable();
         var query = profile.normalize(embeddings.getFirst());
         var hits = ConsistentSnapshot.read(mongo, (db, session) -> {

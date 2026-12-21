@@ -21,6 +21,7 @@ from app.core.errors import (
 )
 from app.observability.metrics import RetrievalMetrics
 
+from .document_provider import DocumentIndex
 from .document_schemas import (
     DocumentCandidateResult,
     DocumentProviderFailureEnvelope,
@@ -44,6 +45,7 @@ class DocumentHttpClient:
         client: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         metrics: RetrievalMetrics | None = None,
+        expected_index: DocumentIndex | None = None,
     ) -> None:
         resolved_settings = settings or get_settings()
         if (
@@ -54,6 +56,7 @@ class DocumentHttpClient:
         if client is not None and transport is not None:
             raise ValueError("provide either an HTTPX client or transport, not both")
 
+        self._expected_index = expected_index
         self._metrics = metrics
         self._settings = resolved_settings
         self._token = resolved_settings.retrieval_to_document_token
@@ -114,6 +117,11 @@ class DocumentHttpClient:
         transport: DelegationTransportContext,
         deadline: float,
     ) -> DocumentSearchResult:
+        if self._expected_index is not None:
+            version = self._expected_index.index_version
+            if request.expected_index_version not in (None, version):
+                raise IndexVersionMismatchError()
+            request = request.model_copy(update={"expected_index_version": version})
         provider_request = self._build_request(request, actor_context)
         payload = provider_request.model_dump(mode="json", by_alias=True, exclude_none=True)
         headers = {
@@ -267,6 +275,11 @@ class DocumentHttpClient:
         if (
             request.expected_index_version is not None
             and data.index_version != request.expected_index_version
+        ):
+            raise UpstreamInvalidResponseError()
+        if (
+            self._expected_index is not None
+            and data.embedding_model_version != self._expected_index.model_version
         ):
             raise UpstreamInvalidResponseError()
         if len(data.candidates) > request.candidate_k:
