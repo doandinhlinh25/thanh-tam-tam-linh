@@ -219,7 +219,7 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     assert retrieval.started, "Retrieval did not start on loopback"
     port = retrieval.servers[0].sockets[0].getsockname()[1]
 
-    async def run() -> dict[str, object]:
+    async def run(*, kong=False) -> dict[str, object]:
         if live and live["url"] == f"http://127.0.0.1:{live['port']}":
             async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
                 ready = await client.get(f"http://127.0.0.1:{port}/health/ready")
@@ -241,13 +241,16 @@ def ask(upstreams, monkeypatch, tmp_path, request):
                 question="What should be checked in software testing lesson 1?",
                 answer="Check each requirement [1].",
             )
+        paths = [str(CHAT_SERVICE)]
+        if kong and os.getenv("CHAT_TEST_DEPS"):
+            paths.append(os.environ["CHAT_TEST_DEPS"])
         process = await asyncio.create_subprocess_exec(
             sys.executable,
-            str(DRIVER),
+            str(DRIVER.with_name("kong_chat_driver.py") if kong else DRIVER),
             json.dumps(config),
             # An empty folder, so a developer's .env for Chat cannot change the result.
             cwd=tmp_path,
-            env={**os.environ, "PYTHONPATH": str(CHAT_SERVICE), "PYTHONUTF8": "1"},
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(paths), "PYTHONUTF8": "1"},
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -358,6 +361,17 @@ async def test_live_document_cites_published_chunk(live_document, ask, upstreams
     assert citation["document_version"] == 1 and citation["document_name"] == "fixture.pdf"
     assert (citation["page_from"], citation["page_to"]) == (1, 1)
     assert citation["evidence_id"].startswith("ev1_")
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.skipif(os.getenv("DOCUMENT_KONG_IT") != "true", reason="requires isolated Kong TLS")
+async def test_live_document_kong_persists_citation(live_document, ask, upstreams):
+    assert await ask(kong=True) == {
+        "document": live_document["id"],
+        "chunk": live_document["chunk"],
+        "version": 1,
+        "index": live_document["index"],
+    }
     assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
 
 
