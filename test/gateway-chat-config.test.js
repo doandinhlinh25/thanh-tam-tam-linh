@@ -62,6 +62,12 @@ test('Chat transport probe is isolated and exercised by the Docker Gateway CI', 
   assert.equal(probe.build, undefined);
   assert.deepEqual(probe.profiles, ['test']);
   assert.deepEqual(probe.networks.edge.aliases, ['chat-service']);
+  assert.equal(probe.networks.edge.ipv4_address, '${GATEWAY_TEST_CHAT_PROBE_IP}');
+  const edgeAddresses = Object.values(fixture.services).filter((item) => item.networks?.edge)
+    .map((item) => item.networks.edge.ipv4_address);
+  assert.ok(edgeAddresses.every(Boolean), 'Every edge container needs an explicit IP before startup');
+  assert.equal(new Set(edgeAddresses).size, edgeAddresses.length, 'Edge service IPs must be distinct');
+  assert.match(read('scripts/gateway-auth.mjs'), /GATEWAY_TEST_CHAT_PROBE_IP: networkPrefix \+ "\.8"/);
   assert.deepEqual(Object.keys(probe.networks), ['edge']);
   assert.equal(probe.environment.GATEWAY_TEST_NODE, '1');
   assert.equal(probe.environment.GATEWAY_TEST_CONTROL_TOKEN, '${GATEWAY_TEST_CONTROL_TOKEN}');

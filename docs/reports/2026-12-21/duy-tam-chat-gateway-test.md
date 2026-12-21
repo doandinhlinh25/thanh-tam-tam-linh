@@ -31,3 +31,9 @@ Baseline 326689494be19aa10d7b006c3065d5d15cafb611; branch feat/duy-tam-chat-gate
 The private chat-route-probe is a transport fixture only. CI's real Kong phase checks route selection, mutation no-retry, HTTPS-only, OPTIONS and unchanged transport fields/statuses. It does not claim to test real Chat+Auth+Tenant+Mongo+Retrieval+LLM completion or revocation. Those require separate deployed dependency acceptance. Existing controller tests cover authorization logic separately. Docker/CI results remain required before declaring the Gateway feature runtime verified or merging. No push, PR, merge or deployment performed.
 
 Sanitized local logs are ignored under `.test-data/chat-gateway/`; do not commit them.
+
+
+## PR #85: Docker follow-up
+First real CI run 50831465892 on head 9837515 / merge candidate c5a2a170 failed at fixture startup before any phase: Docker reported `Address already in use`. A dynamically allocated Chat probe address occupied Kong's fixed slot. The follow-up reserves per-project `.8` for this test-only probe and checks that every edge service has a distinct explicit address. No production code, route or authorization change. The failed run's cleanup, secret scan and credential cleanup all PASS. CI rerun after the correction remains required; local tests cannot replace Docker evidence.
+
+Fixture correction verification: 23/23 targeted Gateway tests PASS; all root tests 62 PASS / 10 existing platform skips, zero failures. Independent reviewer approved the correction, no blocking finding; actual Docker CI rerun is still required. Latest main unchanged at add35b0.

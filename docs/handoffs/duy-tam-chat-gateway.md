@@ -25,3 +25,10 @@ Independent reviewer: /root/ci_merge_independent_review. APPROVE WITH CONDITIONS
 
 ## Delivery
 One local feature commit contains tightly coupled route configuration, tests/CI and docs. Final commit/parent/file list and checks recorded externally in ignored .test-data/chat-gateway/commit-evidence.json after commit. No push, PR, merge or deployment performed. Runtime/merge acceptance remains pending Docker/CI evidence.
+
+
+## Authorized PR / CI follow-up
+User subsequently authorized push, PR, review, CI fixes/conflicts and merge after checks. PR #85 targets main. Merged latest main add35b0 into this branch without conflict (two inherited Linh docs only); 18 Gateway tests passed before push.
+First real Docker Gateway run 50831465892 failed before its first phase: the dynamically addressed probe started before Kong and claimed Kong's fixed IP, producing Docker `Address already in use`. Cleanup/secret/credential cleanup all passed. Fix: reserve a distinct per-project .8 address for the private Chat probe and add a regression asserting explicit distinct edge addresses. Production routes/runtime are unchanged by this fix. Rerun checks and independent review required before push; real CI rerun required before merge.
+
+Fixture correction verification: 23/23 targeted Gateway tests PASS; all root tests 62 PASS / 10 existing platform skips, zero failures. Independent reviewer approved the correction, no blocking finding; actual Docker CI rerun is still required. Latest main unchanged at add35b0.

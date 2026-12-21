@@ -225,6 +225,7 @@ services:
     volumes: ['../../../test:/app/test:ro']
     networks:
       edge:
+        ipv4_address: ${GATEWAY_TEST_CHAT_PROBE_IP}
         aliases: [chat-service]
     profiles: [test]
     healthcheck:

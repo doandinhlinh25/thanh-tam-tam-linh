@@ -115,6 +115,7 @@ export async function runGatewayIntegration() {
     GATEWAY_TEST_AUTH_IP: networkPrefix + ".3", GATEWAY_TEST_OPA_IP: networkPrefix + ".4", GATEWAY_TEST_FAULT_IP: networkPrefix + ".5",
     GATEWAY_TEST_TENANT_IP: networkPrefix + ".6",
     GATEWAY_TEST_PROBE_IP: networkPrefix + ".7",
+    GATEWAY_TEST_CHAT_PROBE_IP: networkPrefix + ".8",
     GATEWAY_TEST_CONTROL_TOKEN: secret(),
     TENANT_MONGO_USERNAME: "tenant_" + id, TENANT_MONGO_PASSWORD: secret(),
     GATEWAY_TEST_CLIENT_IP: networkPrefix + ".10", GATEWAY_TEST_CLIENT2_IP: networkPrefix + ".11",
