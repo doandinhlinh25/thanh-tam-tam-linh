@@ -38,6 +38,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 class QwenReadyIT extends PdfExtractionFixture {
     private final String job = IngestionJobIds.forIdentity(id, 1);
 
+    QwenReadyIT() {
+        super(new org.bson.types.ObjectId().toHexString(), new org.bson.types.ObjectId().toHexString());
+    }
+
     private byte[] pdf(int pages, boolean scan) throws Exception {
         try (var pdf = new PDDocument(); var bytes = new ByteArrayOutputStream()) {
             var font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
@@ -117,6 +121,18 @@ class QwenReadyIT extends PdfExtractionFixture {
             }
             System.out.printf("READY pages=%d chunks=%d index=%s%n", pages, chunks.size(),
                     worker.profile().indexVersion());
+        });
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "DOCUMENT_CHAT_FLOW_IT", matches = "true")
+    void servesPublishedPdfToRetrieval() throws Exception {
+        extractPdf(pdf(1, false));
+        sandbox().run(context -> {
+            var worker = context.getBean(VersionedEmbeddingWorker.class);
+            new IndexPublication(mongo, worker).processNext(job);
+            assertEquals("READY", current().getString("indexStatus"));
+            DocumentFlowFixture.run(mongo, worker, current());
         });
     }
 

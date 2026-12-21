@@ -29,9 +29,18 @@ abstract class PdfExtractionFixture {
     static MongoTemplate mongo;
     static ChunkingService chunker;
     final String id = UUID.randomUUID().toString();
-    final String tenant = "tenant-" + id;
+    final String tenant;
     final String operation = "operation-" + id;
-    final ChunkSource source = new ChunkSource(tenant, "course", id, 1);
+    final ChunkSource source;
+
+    PdfExtractionFixture() {
+        this("tenant-" + UUID.randomUUID(), "course");
+    }
+
+    PdfExtractionFixture(String tenant, String course) {
+        this.tenant = tenant;
+        source = new ChunkSource(tenant, course, id, 1);
+    }
     CommittedChunkReader reader;
 
     @BeforeAll static void connect() {
@@ -56,7 +65,7 @@ abstract class PdfExtractionFixture {
         pages.initializeIndexes();
         String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf));
         String key = tenant + "/" + id + ".pdf";
-        Documents uploaded = documents.createIfAbsent(new Documents(id, tenant, "course", "user", id,
+        Documents uploaded = documents.createIfAbsent(new Documents(id, tenant, source.courseId(), "user", id,
                 "fixture.pdf", pdf.length, checksum, key, "COURSE", "UPLOADED", 1, null, null, null, null));
         documents.markQueued(uploaded);
         var reservations = new ExtractionReservationService(mongo, transactions);
