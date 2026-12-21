@@ -49,6 +49,7 @@ router.post(
 );
 router.post(
   "/quota/chat/consume",
+  (_req, res, next) => { res.set("Cache-Control", "no-store"); next(); },
   verifyService("CHAT_SERVICE_TOKEN"),
   verifyToken,
   internalValidate.consumeQuota,
