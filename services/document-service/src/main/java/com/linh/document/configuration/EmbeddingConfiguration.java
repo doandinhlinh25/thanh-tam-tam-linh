@@ -22,6 +22,12 @@ public class EmbeddingConfiguration {
             @Value("${document.embedding.index-version}") String index,
             @Value("${document.embedding.dimension}") int dimension,
             @Value("${document.embedding.batch-size}") int batch) {
+        boolean qwen = ChunkingServiceConfiguration.QWEN_MODEL.equals(model);
+        boolean reservedIndex = "qwen3e-0.6b-1024-v1".equals(index);
+        if (qwen != reservedIndex || (qwen && (dimension != 1024
+                || !ChunkingServiceConfiguration.QWEN_REVISION.equals(revision)))) {
+            throw new IllegalArgumentException("Incompatible Qwen index profile");
+        }
         return new EmbeddingProfile(model, revision, index, dimension, batch);
     }
 

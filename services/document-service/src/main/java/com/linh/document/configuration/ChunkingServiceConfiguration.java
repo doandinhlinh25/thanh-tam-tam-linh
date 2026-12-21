@@ -15,6 +15,8 @@ import org.springframework.context.annotation.Configuration;
 public class ChunkingServiceConfiguration {
     private static final String CL100K_MODEL = "text-embedding-3-small";
     private static final String CL100K_MODEL_REVISION = "unversioned-alias";
+    static final String QWEN_MODEL = "Qwen/Qwen3-Embedding-0.6B";
+    static final String QWEN_REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
     // Conservative input ceiling used in the OpenAI long-input cookbook.
     private static final int CL100K_MODEL_INPUT_CEILING = 8191;
     /**
@@ -43,8 +45,9 @@ public class ChunkingServiceConfiguration {
         ChunkingConfiguration settings = new ChunkingConfiguration(modelId, modelRevision, tokenizerVersion,
                 maxInputTokens, specialTokenOverhead, prefix, maxTokens, overlapTokens);
         ChunkTokenizer tokenizer;
-        if (Cl100kTokenizer.VERSION.equals(tokenizerVersion) && CL100K_MODEL.equals(modelId)
-                && CL100K_MODEL_REVISION.equals(modelRevision)
+        boolean legacy = CL100K_MODEL.equals(modelId) && CL100K_MODEL_REVISION.equals(modelRevision);
+        boolean qwen = QWEN_MODEL.equals(modelId) && QWEN_REVISION.equals(modelRevision) && prefix.isEmpty();
+        if (Cl100kTokenizer.VERSION.equals(tokenizerVersion) && (legacy || qwen)
                 && maxInputTokens <= CL100K_MODEL_INPUT_CEILING) {
             tokenizer = new Cl100kTokenizer();
         } else {
