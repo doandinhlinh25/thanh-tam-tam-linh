@@ -245,6 +245,16 @@ services:
         methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
+      - name: course-document-delete
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}$']
+        methods: [DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: course-document-deletion-status
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/deletion$']
+        methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
       - name: document-reprocess
         paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
         methods: [POST, OPTIONS]
