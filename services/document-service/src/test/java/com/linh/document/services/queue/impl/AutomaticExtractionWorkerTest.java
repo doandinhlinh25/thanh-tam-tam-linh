@@ -7,9 +7,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linh.document.configuration.ChunkingServiceConfiguration;
 import com.linh.document.configuration.EmbeddingConfiguration;
 import com.linh.document.constants.DocumentContract;
+import com.linh.document.controller.CourseDocumentDeletionController;
+import com.linh.document.dto.response.ApiResponse;
 import com.linh.document.entity.Documents;
+import com.linh.document.exception.DocumentException;
 import com.linh.document.repository.*;
 import com.linh.document.services.authorization.AuthorizedActor;
+import com.linh.document.services.authorization.ReportingAuthorizationGateway;
 import com.linh.document.services.business.*;
 import com.linh.document.services.storage.StoragePolicyGateway;
 import com.linh.document.services.storage.StorageQuotaService;
@@ -19,14 +23,22 @@ import com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl;
 import com.linh.document.utils.IngestionJobIds;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.font.*;
 import org.bson.Document;
@@ -41,6 +53,8 @@ import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -216,7 +230,9 @@ class AutomaticExtractionWorkerTest {
         var versions = new DocumentVersionService(mongo, operations, storage, true, true, true, 1048576);
         var purge = new DocumentVersionCleanup(mongo, operations, storage, true, true);
         var deletion = new CourseDocumentDeletion(mongo, operations);
-        var quota = new StorageQuotaService(mongo, tx, org.mockito.Mockito.mock(StoragePolicyGateway.class), false);
+        var policy = org.mockito.Mockito.mock(StoragePolicyGateway.class);
+        org.mockito.Mockito.when(policy.limit(tenant)).thenReturn(1_048_576L);
+        var quota = new StorageQuotaService(mongo, tx, policy, true);
         var cleanup = new CourseDeletionCleanup(mongo, operations, storage, quota, false);
         var search = new CourseVectorSearch(mongo, worker, (t, c, proof) ->
                 new AuthorizedActor(actor, t, c, java.time.Instant.now().plusSeconds(90), java.time.Instant.now()));
@@ -232,6 +248,15 @@ class AutomaticExtractionWorkerTest {
                 pdf.length, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf)),
                 controlKey, "COURSE", "UPLOADED", 1, null, null, null, null));
         queueAndWait(docs, redis, mongo, other);
+        // Both course documents are charged to the tenant's storage ledger, as a committed upload is.
+        mongo.insert(new Document("_id", "tenant:" + tenant).append("tenantId", tenant).append("initialized", true)
+                .append("usedBytes", 0L).append("reservedBytes", 0L).append("allocatedBytes", 0L)
+                .append("fileCount", 0L), StorageQuotaService.ACCOUNTS);
+        for (String charged : List.of(id, control)) {
+            quota.reserve(tenant, "course", charged, pdf.length);
+            quota.commit(tenant, "course", charged);
+        }
+        assertLedger(quota.summary(tenant), 2L * pdf.length, 2);
         versions.replace(tenant, course, id, actor, UUID.randomUUID().toString(), 1, "two.pdf", pdf(), () -> {});
         var current = docs.findByDocumentIdAndTenantId(id, tenant).orElseThrow();
         assertEquals(2, current.documentVersion());
@@ -251,22 +276,126 @@ class AutomaticExtractionWorkerTest {
         assertEquals(2, hits.size());
         assertTrue(hits.stream().anyMatch(hit -> hit.documentId().equals(id) && hit.documentVersion() == 2
                 && hit.pageFrom() == 1 && hit.pageTo() == 1));
-        var accepted = deletion.accept(tenant, course, id, actor);
-        assertEquals("DELETING", accepted.get("status"));
-        assertEquals(1, vectors.countDocuments(scope));
-        assertEquals(List.of(control), search.search(request, "fixture").candidates().stream()
-                .map(CourseVectorSearch.Candidate::documentId).toList());
-        await().atMost(Duration.ofSeconds(30)).until(() -> {
+        try (var tenantService = new TenantFixture(tenant, course)) {
+            var controller = new CourseDocumentDeletionController(deletion,
+                    new ReportingAuthorizationGateway(tenantService.url, TenantFixture.TOKEN));
+            // Tenant hides the course from a student and from another tenant's owner (404), and refuses
+            // an actor without membership in the selected tenant (403). Nothing is accepted.
+            assertEquals(HttpStatus.NOT_FOUND, denied(() -> controller.delete(course, id, browser(tenant, "student"))));
+            assertEquals(HttpStatus.NOT_FOUND, denied(() -> controller.progress(course, id, browser(tenant, "student"))));
+            assertEquals(HttpStatus.FORBIDDEN, denied(() -> controller.delete(course, id, browser(tenant, "outsider"))));
+            assertEquals(HttpStatus.NOT_FOUND,
+                    denied(() -> controller.delete(course, id, browser(tenantService.otherTenant, "outsider"))));
+            assertEquals(0, mongo.getCollection("course_document_deletions").countDocuments(new Document("documentId", id)));
+            assertEquals("COMPLETED", docs.findByDocumentIdAndTenantId(id, tenant).orElseThrow().status());
+            assertEquals(2, search.search(request, "fixture").candidates().size());
+
+            var response = controller.delete(course, id, browser(tenant, "lecturer"));
+            assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
+            var accepted = data(response);
+            assertEquals("DELETING", accepted.get("status"));
+            assertEquals(1, vectors.countDocuments(scope));
+            assertEquals(List.of(control), search.search(request, "fixture").candidates().stream()
+                    .map(CourseVectorSearch.Candidate::documentId).toList());
+            await().atMost(Duration.ofSeconds(30)).until(() -> {
+                cleanup.sweep();
+                return "DONE".equals(deletion.progress(tenant, course, id).get("cleanupStatus"));
+            });
+            // The refund happens once, when cleanup finishes; the control document stays charged.
+            var refunded = quota.summary(tenant);
+            assertLedger(refunded, pdf.length, 1);
+            var ledger = mongo.getCollection(StorageQuotaService.ENTRIES);
+            assertEquals("released", ledger.find(new Document("_id", "course:" + id)).first().getString("state"));
+            assertEquals("committed", ledger.find(new Document("_id", "course:" + control)).first().getString("state"));
+
+            var repeated = controller.delete(course, id, browser(tenant, "owner"));
+            assertEquals(HttpStatus.OK, repeated.getStatusCode());
+            assertEquals(accepted.get("deletionId"), data(repeated).get("deletionId"));
+            assertEquals("DELETED", data(repeated).get("status"));
             cleanup.sweep();
-            return "DONE".equals(deletion.progress(tenant, course, id).get("cleanupStatus"));
-        });
-        assertEquals(accepted.get("deletionId"), deletion.accept(tenant, course, id, actor).get("deletionId"));
+            cleanup.reconcile();
+            var after = quota.summary(tenant);
+            for (String field : List.of("usedBytes", "reservedBytes", "allocatedBytes", "fileCount"))
+                assertEquals(refunded.get(field), after.get(field), field);
+        }
         assertEquals(0, vectors.countDocuments(scope));
         assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
         assertFalse(storage.exists(current.storageKey()));
         assertTrue(storage.exists(controlKey));
         assertEquals(List.of(control), search.search(request, "fixture").candidates().stream()
                 .map(CourseVectorSearch.Candidate::documentId).toList());
+    }
+
+    private static void assertLedger(Map<String, Object> summary, long usedBytes, long files) {
+        assertEquals(usedBytes, ((Number) summary.get("usedBytes")).longValue());
+        assertEquals(0L, ((Number) summary.get("reservedBytes")).longValue());
+        assertEquals(usedBytes, ((Number) summary.get("allocatedBytes")).longValue());
+        assertEquals(files, ((Number) summary.get("fileCount")).longValue());
+    }
+
+    private MockHttpServletRequest browser(String tenantId, String account) {
+        var request = new MockHttpServletRequest("DELETE", "/api/v1/courses/" + course + "/documents/" + id);
+        request.addHeader("x-tenant-id", tenantId);
+        request.addHeader("cookie", "tokenAdmin=" + account);
+        request.addHeader("origin", TenantFixture.ORIGIN);
+        request.addHeader("x-csrf-token", TenantFixture.CSRF);
+        return request;
+    }
+
+    private static HttpStatus denied(org.junit.jupiter.api.function.Executable call) {
+        return assertThrows(DocumentException.class, call).status();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> data(org.springframework.http.ResponseEntity<?> response) {
+        return (Map<String, Object>) ((ApiResponse<?>) response.getBody()).data();
+    }
+
+    /**
+     * Tenant's real authorize route and course policy on loopback (src/test/node), with a disposable
+     * database on the sandbox MongoDB. Only the Auth identity behind each tokenAdmin cookie is synthetic.
+     */
+    private static final class TenantFixture implements AutoCloseable {
+        static final String TOKEN = "document-to-tenant-delete-fixture-token-0001";
+        static final String ORIGIN = "http://localhost:3000", CSRF = "delete-fixture-csrf";
+        final String url, otherTenant = new ObjectId().toHexString();
+        private final Process process;
+
+        TenantFixture(String tenant, String course) throws Exception {
+            var root = Path.of("..", "..").toAbsolutePath().normalize();
+            var script = root.resolve("services/document-service/src/test/node/tenant-delete-authorization.mts");
+            var accounts = Map.of("owner", new ObjectId().toHexString(), "lecturer", new ObjectId().toHexString(),
+                    "student", new ObjectId().toHexString(), "outsider", new ObjectId().toHexString());
+            var config = new ObjectMapper().writeValueAsString(Map.of(
+                    "mongoUri", System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI"),
+                    "database", "d03_tenant_" + UUID.randomUUID().toString().replace("-", ""),
+                    "documentToken", TOKEN, "origin", ORIGIN, "csrf", CSRF, "tenant", tenant,
+                    "otherTenant", otherTenant, "course", course, "accounts", accounts));
+            var command = new ProcessBuilder("node", "--import", "tsx", script.toString())
+                    .directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT);
+            command.environment().put("TENANT_FIXTURE_CONFIG", config); // JSON survives an env value intact
+            process = command.start();
+            var output = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+            String ready;
+            try {
+                ready = CompletableFuture.supplyAsync(() -> {
+                    try { return output.readLine(); }
+                    catch (IOException failure) { throw new UncheckedIOException(failure); }
+                }).get(90, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                process.destroyForcibly();
+                throw failure;
+            }
+            assertNotNull(ready, "Tenant fixture exited before listening");
+            url = "http://127.0.0.1:" + new ObjectMapper().readTree(ready).path("port").asInt()
+                    + "/internal/reporting/authorize";
+        }
+
+        @Override public void close() throws Exception {
+            process.getOutputStream().close(); // the fixture drops its database on stdin EOF
+            if (!process.waitFor(30, TimeUnit.SECONDS)) process.destroyForcibly().waitFor();
+            assertEquals(0, process.exitValue(), "Tenant fixture failed to clean up");
+        }
     }
 
     private void queueAndWait(DocumentsRepository docs, StringRedisTemplate redis, MongoTemplate mongo,
