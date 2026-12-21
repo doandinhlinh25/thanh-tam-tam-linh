@@ -9,6 +9,10 @@ import com.linh.document.configuration.EmbeddingConfiguration;
 import com.linh.document.constants.DocumentContract;
 import com.linh.document.entity.Documents;
 import com.linh.document.repository.*;
+import com.linh.document.services.authorization.AuthorizedActor;
+import com.linh.document.services.business.*;
+import com.linh.document.services.storage.StoragePolicyGateway;
+import com.linh.document.services.storage.StorageQuotaService;
 import com.linh.document.services.extraction.impl.*;
 import com.linh.document.services.storage.IDocumentObjectStore;
 import com.linh.document.services.storage.impl.S3DocumentObjectStoreImpl;
@@ -187,11 +191,85 @@ class AutomaticExtractionWorkerTest {
                         assertEquals(real ? "qwen3e-0.6b-1024-v1" : "test", status.indexVersion());
                         assertEquals(crash ? 2 : 1, mongo.getCollection("extraction_message_attempts")
                                 .find(new Document("_id", job)).first().getInteger("attemptCount"));
+                        if (real && "true".equals(System.getenv("DOCUMENT_CLEANUP_IT")))
+                            verifyCleanup(mongo, tx, storage, docs, redis, context.getBean(VersionedEmbeddingWorker.class), pdf);
                     });
         } finally {
             redisFactory.destroy();
             factory.destroy();
         }
+    }
+
+    private void verifyCleanup(MongoTemplate mongo, TransactionTemplate tx, IDocumentObjectStore storage,
+            DocumentsRepository docs, StringRedisTemplate redis, VersionedEmbeddingWorker worker, byte[] pdf) throws Exception {
+        String actor = new ObjectId().toHexString(), control = UUID.randomUUID().toString();
+        var operations = new DocumentOperationsService(mongo, tx, storage, true, true, true);
+        var versions = new DocumentVersionService(mongo, operations, storage, true, true, true, 1048576);
+        var purge = new DocumentVersionCleanup(mongo, operations, storage, true, true);
+        var deletion = new CourseDocumentDeletion(mongo, operations);
+        var quota = new StorageQuotaService(mongo, tx, org.mockito.Mockito.mock(StoragePolicyGateway.class), false);
+        var cleanup = new CourseDeletionCleanup(mongo, operations, storage, quota, false);
+        var search = new CourseVectorSearch(mongo, worker, (t, c, proof) ->
+                new AuthorizedActor(actor, t, c, java.time.Instant.now().plusSeconds(90), java.time.Instant.now()));
+        var request = new CourseVectorSearch.Request("cleanup", "course_only", tenant, course, actor,
+                "chat:ask", "Software testing lesson", 10, "qwen3e-0.6b-1024-v1");
+        var vectors = mongo.getCollection("document_chunk_vectors");
+        var scope = new Document("tenantId", tenant).append("courseId", course).append("documentId", id);
+        var old = new Document(scope).append("documentVersion", 1);
+        String oldKey = tenant + "/" + course + "/" + id + "/1.pdf";
+        String controlKey = tenant + "/" + course + "/" + control + "/1.pdf";
+        storage.put(controlKey, pdf);
+        var other = docs.createIfAbsent(new Documents(control, tenant, course, actor, control, "control.pdf",
+                pdf.length, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pdf)),
+                controlKey, "COURSE", "UPLOADED", 1, null, null, null, null));
+        queueAndWait(docs, redis, mongo, other);
+        versions.replace(tenant, course, id, actor, UUID.randomUUID().toString(), 1, "two.pdf", pdf(), () -> {});
+        var current = docs.findByDocumentIdAndTenantId(id, tenant).orElseThrow();
+        assertEquals(2, current.documentVersion());
+        queueAndWait(docs, redis, mongo, current);
+        assertEquals(2, vectors.countDocuments(scope));
+        assertEquals("PURGING", versions.purge(tenant, course, id, 1, 2, actor).get("state"));
+        await().atMost(Duration.ofSeconds(30)).until(() -> {
+            purge.sweep();
+            purge.sweepVectors();
+            return vectors.countDocuments(old) == 0;
+        });
+        assertFalse(storage.exists(oldKey));
+        assertTrue(storage.exists(current.storageKey()));
+        assertEquals(1, vectors.countDocuments(scope));
+        assertEquals(1, mongo.getCollection("document_versions").countDocuments(new Document(old).append("state", "PURGED")));
+        var hits = search.search(request, "fixture").candidates();
+        assertEquals(2, hits.size());
+        assertTrue(hits.stream().anyMatch(hit -> hit.documentId().equals(id) && hit.documentVersion() == 2
+                && hit.pageFrom() == 1 && hit.pageTo() == 1));
+        var accepted = deletion.accept(tenant, course, id, actor);
+        assertEquals("DELETING", accepted.get("status"));
+        assertEquals(1, vectors.countDocuments(scope));
+        assertEquals(List.of(control), search.search(request, "fixture").candidates().stream()
+                .map(CourseVectorSearch.Candidate::documentId).toList());
+        await().atMost(Duration.ofSeconds(30)).until(() -> {
+            cleanup.sweep();
+            return "DONE".equals(deletion.progress(tenant, course, id).get("cleanupStatus"));
+        });
+        assertEquals(accepted.get("deletionId"), deletion.accept(tenant, course, id, actor).get("deletionId"));
+        assertEquals(0, vectors.countDocuments(scope));
+        assertEquals(0, mongo.getCollection("extracted_pages").countDocuments(new Document("documentId", id)));
+        assertFalse(storage.exists(current.storageKey()));
+        assertTrue(storage.exists(controlKey));
+        assertEquals(List.of(control), search.search(request, "fixture").candidates().stream()
+                .map(CourseVectorSearch.Candidate::documentId).toList());
+    }
+
+    private void queueAndWait(DocumentsRepository docs, StringRedisTemplate redis, MongoTemplate mongo,
+            Documents doc) throws Exception {
+        docs.markQueued(doc);
+        var event = new ObjectMapper().writeValueAsString(Map.of("event", DocumentContract.INGEST_EVENT,
+                "eventVersion", 1, "tenantId", tenant, "courseId", course, "documentId", doc.documentId(),
+                "documentVersion", doc.documentVersion(), "jobId", IngestionJobIds.forDocument(doc)));
+        redis.<String, String>opsForStream().add(STREAM, Map.of("payload", event));
+        var ready = new Document("_id", doc.documentId()).append("documentVersion", doc.documentVersion())
+                .append("status", "COMPLETED").append("indexStatus", "READY");
+        await().atMost(Duration.ofSeconds(120)).until(() -> mongo.getCollection("documents").countDocuments(ready) == 1);
     }
 
     private byte[] pdf() throws Exception {
