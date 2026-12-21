@@ -4,6 +4,9 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionCleanup.java) linh_blob=b03e8fd789aed67e9d9187f1c38ade6cfd14f842 ;;
+    services/document-service/src/test/java/com/linh/document/services/business/DocumentVersionMongoTest.java) linh_blob=7fed9dcf4fa26c992be49e728271835afab7b70f ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchLoadIT.java) linh_blob=e618b28da75157ed2aa72cd4f92e34d2a7dbdfff ;;
     services/document-service/.env.example) linh_blob=2cdab04bc23708f3e48973806dcfd75f70d0682d ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=1d0dd9c1abcccade70a5f4344f6b97f2cdd604a5 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=cb2359b8ee13ebc7713fb115b522354b377c7eb1 ;;

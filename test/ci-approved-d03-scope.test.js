@@ -10,6 +10,9 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
   const script = readFileSync(gate, "utf8").replaceAll("\r\n", "\n");
   const workflow = readFileSync(".github/workflows/auth-features.yml", "utf8");
   const files = [
+    "services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionCleanup.java",
+    "services/document-service/src/test/java/com/linh/document/services/business/DocumentVersionMongoTest.java",
+    "services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchLoadIT.java",
     "services/document-service/src/main/java/com/linh/document/services/extraction/impl/CommittedChunkReader.java",
     "services/document-service/src/main/java/com/linh/document/services/extraction/impl/IndexPublication.java",
     "services/document-service/src/main/java/com/linh/document/repository/ExtractionMessageAuditRepository.java",
