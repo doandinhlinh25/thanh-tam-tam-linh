@@ -25,20 +25,21 @@ services:
 
   embedding-model:
     <<: *runtime
+    shm_size: 256m
     ports: ["127.0.0.1:8090:8000"]
     volumes: [weights:/models:ro]
     environment:
       <<: *identity
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
-      VLLM_CPU_KVCACHE_SPACE: "1"
       OMP_NUM_THREADS: "4"
     entrypoint: [/bin/sh, -ec]
     command:
       - |
         exec vllm serve "$$MODEL_ID" --runner pooling --revision "$$MODEL_REVISION" \
           --tokenizer-revision "$$MODEL_REVISION" --served-model-name "$$MODEL_ID@$$MODEL_REVISION" \
-          --host 0.0.0.0 --port 8000 --max-num-seqs 8 --enforce-eager
+          --host 0.0.0.0 --port 8000 --max-num-seqs 8 --enforce-eager \
+          --kv-cache-memory-bytes 134217728 --max-model-len 1024
 
 volumes:
   weights:

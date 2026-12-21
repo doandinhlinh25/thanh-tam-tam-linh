@@ -4,7 +4,7 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
-    infrastructure/sandbox/embedding.compose.yaml) linh_blob=417b32f96162f61a573893fc05990e6738fb7793 ;;
+    infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
     infrastructure/sandbox/qwen_smoke.py) linh_blob=8e86bee8e26b3ffa436c9ea30db381d32af84c97 ;;
     services/document-service/.env.example) linh_blob=4915472ae996b6c199ecdf6519ea42438825ade6 ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=aba2ad1ead36e7e4a1610fc1bb3c4c3f89a09f5d ;;
