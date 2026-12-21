@@ -10,6 +10,8 @@ test("Document and Retrieval scope rejects substituted blobs, modes and adjacent
   const script = readFileSync(gate, "utf8").replaceAll("\r\n", "\n");
   const workflow = readFileSync(".github/workflows/auth-features.yml", "utf8");
   const files = [
+    "services/retrieval-service/tests/e2e/kong_chat_driver.py",
+    "services/document-service/src/test/node/tenant-delete-authorization.mts",
     "infrastructure/sandbox/test_qwen_cpu_fixture.py",
     "infrastructure/sandbox/qwen_cpu_fixture.py",
     "services/document-service/src/test/java/com/linh/document/services/queue/impl/AutomaticExtractionWorkerTest.java",
