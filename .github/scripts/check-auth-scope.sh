@@ -4,7 +4,7 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
-    services/retrieval-service/tests/e2e/kong_chat_driver.py) linh_blob=eca8e0bc1c2e094e556009568257b7e15b9c9877 ;;
+    services/retrieval-service/tests/e2e/kong_chat_driver.py) linh_blob=089d9b719bbfbd875ed563af6199277437c97160 ;;
     services/document-service/src/test/node/tenant-delete-authorization.mts) linh_blob=45ca5a9724cfa6e940d9083799403dc5bdb96b14 ;;
     infrastructure/sandbox/test_qwen_cpu_fixture.py) linh_blob=f350f2d36b9867ed11ac8960a30c9bb399370300 ;;
     infrastructure/sandbox/qwen_cpu_fixture.py) linh_blob=1ae93b9ff5a05bef2c0a69c6a5b5f0a2c5e835e5 ;;
@@ -94,7 +94,7 @@ while IFS= read -r file; do
     services/retrieval-service/tests/contract/test_openapi_validation.py) linh_blob=ae23db0790cf7b8f2375509a09246fb5183613e1 ;;
     services/retrieval-service/tests/contract/test_retrieval_contract.py) linh_blob=c89c93cb7b4f342b3f05cf39ba1ba4f91d776163 ;;
     services/retrieval-service/tests/e2e/chat_driver.py) linh_blob=e37d02ec4e1f70993f065f1fdbbe345b3b2ba0f9 ;;
-    services/retrieval-service/tests/e2e/test_chat_retrieval_document_flow.py) linh_blob=45095e333f7392301f31c20de30c841984a4f560 ;;
+    services/retrieval-service/tests/e2e/test_chat_retrieval_document_flow.py) linh_blob=e5ccec53929e3a8277f565337e2ae4c59e4b529f ;;
     services/retrieval-service/tests/integration/test_reranked_search_flow.py) linh_blob=60b0c3e76415ed88e1a5708c8672ed52ca657663 ;;
     services/retrieval-service/tests/unit/test_document_client.py) linh_blob=5abfe52778b9253ebd0777e02d0466a383da9a0f ;;
     services/retrieval-service/tests/unit/test_schemas.py) linh_blob=8f2f8ae43a8fcd5fa38541abd234fb8027a1b7d0 ;;
