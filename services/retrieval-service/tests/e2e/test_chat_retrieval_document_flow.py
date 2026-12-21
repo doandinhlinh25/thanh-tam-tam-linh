@@ -3,7 +3,7 @@
 Real: Chat's pipeline and HTTP clients, and the whole Retrieval service under Uvicorn.
 Auth, Tenant and the LLM are synthetic. By default Document is a contract-checked stub.
 The live_document cases use a published PDF and the real Java HTTP controller from
-QwenReadyIT. Its capability snapshot is supplied by the fixture, not a production route.
+QwenReadyIT. Only the rotation test pins a pre-rotation capability snapshot.
 """
 
 import asyncio
@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from openapi_schema_validator import OAS30Validator
@@ -24,7 +25,7 @@ from app.clients.document_client import DocumentHttpClient
 from app.clients.document_provider import DocumentIndex
 from app.core.config import get_settings
 from app.core.errors import IndexVersionMismatchError
-from app.main import create_app
+from app.main import create_app, create_runtime_app
 from tests.contract.test_document_provider_contract import document_schema
 
 CHAT_SERVICE = Path(__file__).resolve().parents[3] / "chat-service"
@@ -190,11 +191,15 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
+    if live is None:
+        application = create_app(document_capability=upstreams.capability)
+    elif live["url"] == f"http://127.0.0.1:{live['rotatedPort']}":
+        application = create_app(document_index_probe=snapshot)
+    else:
+        application = create_runtime_app()
     retrieval = uvicorn.Server(
         uvicorn.Config(
-            create_app(document_index_probe=snapshot)
-            if live
-            else create_app(document_capability=upstreams.capability),
+            application,
             host="127.0.0.1",
             port=0,
             log_config=None,
@@ -215,6 +220,11 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     port = retrieval.servers[0].sockets[0].getsockname()[1]
 
     async def run() -> dict[str, object]:
+        if live and live["url"] == f"http://127.0.0.1:{live['port']}":
+            async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
+                ready = await client.get(f"http://127.0.0.1:{port}/health/ready")
+                assert ready.status_code == 200, ready.text
+                assert ready.json() == {"status": "ready"}
         config = {
             "auth_url": origin,
             "retrieval_url": f"http://127.0.0.1:{port}",
