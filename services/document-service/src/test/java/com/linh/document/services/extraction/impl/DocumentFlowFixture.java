@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.linh.document.controller.VectorSearchController;
 import com.linh.document.services.authorization.AuthorizedActor;
+import com.linh.document.services.authorization.IDelegatedCourseAuthorizationGateway;
+import com.linh.document.services.embedding.EmbeddingProfile;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +29,7 @@ final class DocumentFlowFixture {
     static void run(MongoTemplate mongo, VersionedEmbeddingWorker worker, Document doc) throws Exception {
         var checks = new AtomicInteger();
         var revocationChecks = new AtomicInteger();
-        var search = new CourseVectorSearch(mongo, worker, (tenant, course, proof) -> {
+        IDelegatedCourseAuthorizationGateway gateway = (tenant, course, proof) -> {
             assertEquals(doc.getString("tenantId"), tenant);
             assertEquals(doc.getString("courseId"), course);
             if (proof.equals("ad1_" + "B".repeat(43))) {
@@ -41,28 +43,46 @@ final class DocumentFlowFixture {
             }
             return new AuthorizedActor("507f1f77bcf86cd799439013", tenant, course,
                     Instant.now().plusSeconds(90), Instant.now());
-        }, "Instruct: Given a question, retrieve passages that answer the question\nQuery:");
-        var server = new TomcatServletWebServerFactory(0);
-        server.setAddress(InetAddress.getByName("127.0.0.1"));
-        try (var web = new AnnotationConfigServletWebServerApplicationContext()) {
-            web.register(WebConfig.class);
-            web.registerBean(TomcatServletWebServerFactory.class, () -> server);
-            web.registerBean("dispatcherServlet", DispatcherServlet.class, () -> new DispatcherServlet(web));
-            web.registerBean(VectorSearchController.class, () -> new VectorSearchController(search,
-                    "retrieval-to-document-service-token-0001"));
-            web.refresh();
+        };
+        String instruction = "Instruct: Given a question, retrieve passages that answer the question\nQuery:";
+        var search = new CourseVectorSearch(mongo, worker, gateway, instruction);
+        // Simulate an index rotation between a valid capability snapshot and the search.
+        var rotated = new VersionedEmbeddingWorker(worker.reader(), worker.store(), worker.provider(),
+                new EmbeddingProfile("next-model", "r2", "next-index", 1024, 1));
+        var rotatedSearch = new CourseVectorSearch(mongo, rotated, gateway, instruction);
+        try (var web = server(search); var next = server(rotatedSearch)) {
             var index = doc.get("activeVectorIndex", Document.class);
             var vector = mongo.getCollection(VersionedVectorStore.VECTORS).find(index).first();
             assertNotNull(vector);
             var data = new Document("port", web.getWebServer().getPort())
+                    .append("rotatedPort", next.getWebServer().getPort())
                     .append("tenant", doc.getString("tenantId")).append("course", doc.getString("courseId"))
                     .append("id", doc.getString("_id")).append("chunk", vector.getString("chunkId"))
                     .append("index", index.getString("indexVersion"))
                     .append("model", index.getString("model") + "@" + index.getString("revision"))
                     .append("dimension", vector.get("payload", Document.class).getInteger("dimension"));
             runChat(data);
-            assertEquals(5, checks.get(), "Two successful searches and one index conflict");
+            assertEquals(6, checks.get(), "Two successful searches and two index conflicts");
             assertEquals(2, revocationChecks.get(), "Deny on the second Document check");
+        }
+    }
+
+    private static AnnotationConfigServletWebServerApplicationContext server(CourseVectorSearch search)
+            throws Exception {
+        var server = new TomcatServletWebServerFactory(0);
+        server.setAddress(InetAddress.getByName("127.0.0.1"));
+        var web = new AnnotationConfigServletWebServerApplicationContext();
+        try {
+            web.register(WebConfig.class);
+            web.registerBean(TomcatServletWebServerFactory.class, () -> server);
+            web.registerBean("dispatcherServlet", DispatcherServlet.class, () -> new DispatcherServlet(web));
+            web.registerBean(VectorSearchController.class, () -> new VectorSearchController(search,
+                    "retrieval-to-document-service-token-0001"));
+            web.refresh();
+            return web;
+        } catch (RuntimeException | Error failure) {
+            web.close();
+            throw failure;
         }
     }
 

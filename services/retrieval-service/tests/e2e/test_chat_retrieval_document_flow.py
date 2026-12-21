@@ -150,13 +150,14 @@ def upstreams():
 
 
 @pytest.fixture
-def live_document(monkeypatch):
+def live_document(monkeypatch, request):
     raw = os.getenv("DOCUMENT_FLOW_FIXTURE")
     if not raw:
         pytest.skip("requires QwenReadyIT#servesPublishedPdfToRetrieval")
     fixture = json.loads(raw)
-    assert type(fixture["port"]) is int and 0 < fixture["port"] <= 65535
-    fixture["url"] = f"http://127.0.0.1:{fixture['port']}"
+    port = fixture[getattr(request, "param", "port")]
+    assert type(port) is int and 0 < port <= 65535
+    fixture["url"] = f"http://127.0.0.1:{port}"
     monkeypatch.setattr(sys.modules[__name__], "TENANT", fixture["tenant"])
     monkeypatch.setattr(sys.modules[__name__], "COURSE", fixture["course"])
     return fixture
@@ -361,6 +362,16 @@ async def test_live_document_denies_on_second_document_check(
 ):
     monkeypatch.setattr(sys.modules[__name__], "PROOF", "ad1_" + "B" * 43)
     assert await ask() == {"status": 403, "error_code": "COURSE_ACCESS_DENIED", "llm_calls": 0}
+    assert upstreams.calls == [AUTH, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.parametrize("live_document", ["rotatedPort"], indirect=True)
+async def test_live_document_rotated_after_probe_returns_503_to_chat(live_document, ask, upstreams):
+    assert await ask() == {
+        "status": 503,
+        "error_code": "RETRIEVAL_SERVICE_UNAVAILABLE",
+        "llm_calls": 0,
+    }
     assert upstreams.calls == [AUTH, TENANT_CHECK, REVOKE]
 
 
