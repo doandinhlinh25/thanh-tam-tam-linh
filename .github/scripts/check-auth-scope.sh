@@ -4,16 +4,24 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
-    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionCleanup.java) linh_blob=b03e8fd789aed67e9d9187f1c38ade6cfd14f842 ;;
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionCleanup.java) linh_blob=ba310b91da8cbe933d3083512ce1dffddeb769c3 ;;
     services/document-service/src/test/java/com/linh/document/services/business/DocumentVersionMongoTest.java) linh_blob=7fed9dcf4fa26c992be49e728271835afab7b70f ;;
     services/document-service/src/main/java/com/linh/document/controller/CourseDocumentDeletionController.java) linh_blob=d836665670b74bf9288191c03cefd87517319669 ;;
     services/document-service/src/main/java/com/linh/document/services/business/CourseDocumentDeletion.java) linh_blob=98025b5bf6a9d91c2f9820b1ba855d87d7d4ac2f ;;
     services/document-service/src/test/java/com/linh/document/controller/CourseDeletionHttpTest.java) linh_blob=80ea7adbc694bce70335fa7af21f047807bcd664 ;;
-    services/document-service/src/test/java/com/linh/document/services/business/CourseDeletionMongoTest.java) linh_blob=93558c6513d7cde08094f740ee836ec7594da396 ;;
+    services/document-service/src/test/java/com/linh/document/services/business/CourseDeletionMongoTest.java) linh_blob=e39069cebf203f103a581407fbd099e7e60830aa ;;
     services/document-service/src/main/java/com/linh/document/configuration/DocumentOperationsCors.java) linh_blob=67c540ba5b0ac4e032b5903f8622d87be5bddbf4 ;;
     services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java) linh_blob=685fe3cc3f9fae11cbf04acf9388e50220429e01 ;;
     services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) linh_blob=744253d21d5b2ab0cc9760dd208a3d1f10357563 ;;
-    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionService.java) linh_blob=fc69e3b807889a372591d156064e578c2b596811 ;;
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentVersionService.java) linh_blob=011a371eb44572da2b6751c06cfcd081734b366f ;;
+    services/document-service/src/main/java/com/linh/document/repository/DocumentsRepository.java) linh_blob=93c738b4797dc91badd266ec843ab7422acd19f4 ;;
+    services/document-service/src/main/java/com/linh/document/services/business/NotificationOutbox.java) linh_blob=fdb1ef8bbc85085cc6337481d24a123fed36d5fa ;;
+    services/document-service/src/main/java/com/linh/document/services/business/impl/UploadServiceImpl.java) linh_blob=aae95167e58fdeff353993e09626692ebde3ef48 ;;
+    services/document-service/src/main/java/com/linh/document/services/storage/IDocumentObjectStore.java) linh_blob=2320729e19358c3cc843cbe6732a0688b46f7aca ;;
+    services/document-service/src/main/java/com/linh/document/services/storage/StorageQuotaService.java) linh_blob=f912058518e3300da39b8df13bd9225b581df7aa ;;
+    services/document-service/src/main/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImpl.java) linh_blob=264a83b66a23ebe0d2b8160dcaaa537e20c66f26 ;;
+    services/document-service/src/test/java/com/linh/document/services/storage/impl/S3DocumentObjectStoreImplTest.java) linh_blob=68e499bd19a596ae70aaceb072cfe0689cec597f ;;
+    services/document-service/src/main/java/com/linh/document/services/business/CourseDeletionCleanup.java) linh_blob=8874189b86ce850be65521c820c646efe618e067 ;;
     services/document-service/.env.example) linh_blob=3642db2ed25dbe44350a7ea82fbfbf58de56f60d ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=1d0dd9c1abcccade70a5f4344f6b97f2cdd604a5 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=cb2359b8ee13ebc7713fb115b522354b377c7eb1 ;;
