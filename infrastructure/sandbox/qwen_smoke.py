@@ -1,0 +1,57 @@
+"""Validate and time the local D05 protocol with synthetic inputs only."""
+import json
+import math
+import statistics
+import time
+from http.client import HTTPConnection
+
+MODEL = "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+PREFIX = "Instruct: Given a question, retrieve passages that answer the question\nQuery: "
+
+
+def validate(result, count):
+    rows = result.get("data")
+    if result.get("model") != MODEL or not isinstance(rows, list) or len(rows) != count:
+        raise ValueError("Deployment or batch size mismatch")
+    seen = set()
+    for row in rows:
+        index, vector = row.get("index"), row.get("embedding")
+        if type(index) is not int or index not in range(count) or index in seen:
+            raise ValueError("Invalid response index")
+        seen.add(index)
+        if not isinstance(vector, list) or len(vector) != 1024 or not all(
+            type(x) in (float, int) and math.isfinite(x) for x in vector
+        ) or not any(vector):
+            raise ValueError("Invalid 1024-dimensional embedding")
+
+
+def measure(texts):
+    body = json.dumps(dict(model=MODEL, dimensions=1024, encoding_format="float", input=texts))
+    connection = HTTPConnection("127.0.0.1", 8090, timeout=30)
+    start = time.perf_counter()
+    try:
+        connection.request("POST", "/v1/embeddings", body, {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        raw = response.read(1048577)
+        if response.status != 200:
+            reason = "check dimensions support" if b"dimensions" in raw else "check deployment"
+            raise RuntimeError(f"HTTP {response.status}: {reason}. Stop before indexing.")
+        if len(raw) > 1048576:
+            raise ValueError("Unexpected response size")
+        validate(json.loads(raw), len(texts))
+        return (time.perf_counter() - start) * 1000
+    finally:
+        connection.close()
+
+
+if __name__ == "__main__":
+    print(f"model={MODEL} smoke_ms={measure([PREFIX + 'What is a test?']):.2f}")
+    for size in (1, 8):
+        samples = []
+        for i in range(20):
+            texts = ([PREFIX + f"What is requirement {i}?"] if size == 1 else
+                     [f"Section {i}.{j}. " + "Software testing checks requirements. " * 64
+                      for j in range(size)])
+            samples.append(measure(texts))
+        print(f"batch={size} n=20 median_ms={statistics.median(samples):.2f} "
+              f"p95_ms={sorted(samples)[18]:.2f} max_ms={max(samples):.2f}")
