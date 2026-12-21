@@ -5,8 +5,8 @@ while IFS= read -r file; do
   linh_blob=
   case "$file" in
     infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
-    infrastructure/sandbox/qwen_smoke.py) linh_blob=dbdfd2dfbca89d301679ef3546bca7d0ec4a1af1 ;;
-    services/document-service/.env.example) linh_blob=4915472ae996b6c199ecdf6519ea42438825ade6 ;;
+    infrastructure/sandbox/qwen_smoke.py) linh_blob=654243d1e12e89971ff55ca880926507869c8be6 ;;
+    services/document-service/.env.example) linh_blob=14a8edad285e7a6311d0c72d485c59f6b9f98f61 ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=5499921c670152de974d17af96657f2a5a2da802 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=e96693d8b1420d92c03121dcf992ee46580e0c87 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProvider.java) linh_blob=23741f219b8015699e09770b5bf902cceaf877a0 ;;
