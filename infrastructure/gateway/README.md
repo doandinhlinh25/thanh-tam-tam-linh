@@ -165,3 +165,18 @@ OPA-protected business routes retain their guards. Optional Chat/Document networ
 attachment: `infrastructure/operations/compose.yaml`. See
 [backend operations rollout and verification limits](../../docs/architecture/backend-operations-v1.md).
 These added routes have static checks; their Docker/Kong E2E is not yet verified.
+
+
+## Course document deletion (L04 Platform)
+
+The Document operations upstream now includes separate HTTPS routes for
+`DELETE /api/v1/courses/{courseId}/documents/{documentId}` and
+`GET /api/v1/courses/{courseId}/documents/{documentId}/deletion`, plus OPTIONS.
+Paths use the same schema-valid `~/…$` regex form as existing Kong routes; DELETE never matches the status suffix.
+The existing no-retry and unstripped-path upstream settings apply. Services keep
+responsibility for current session/Tenant ACL/Origin/CSRF checks.
+
+This is gateway wiring, not a Document deletion implementation. On baseline main
+the handlers/cleanup are still pending with the Document owner. See the
+[agreed decisions and owner handoff](../../docs/handoffs/2026-12-21-course-delete-platform.md).
+Static routing and native Tenant tests do not prove live Kong/S3/vector cleanup.

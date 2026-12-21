@@ -271,6 +271,39 @@ test("version purge reuses live course delete authority, Document caller and CSR
   assert.equal((await request(tenantUrl, endpoint, { ...body, courseId: ids.hidden }, lecturer, headers)).status, 404);
 });
 
+test("course deletion authorization preserves assigned lecturer, archived managers and live session guards", async () => {
+  const endpoint = "/internal/reporting/authorize";
+  const body = { tenantId: ids.tenant, courseId: ids.course, action: "document:delete" };
+  const headers = { Authorization: "Bearer " + docKey };
+  const sessions: Record<string, { cookie?: string; csrfToken?: string }> = { owner, student };
+  for (const role of ["admin", "lecturer"]) {
+    const login = await request(authUrl, "/api/v1/auth/login", { email: role + "@operations.example.com", password });
+    assert.equal(login.status, 200);
+    sessions[role] = { cookie: login.cookie, csrfToken: login.body.csrfToken };
+  }
+  for (const role of ["owner", "admin", "lecturer"]) assert.equal((await request(tenantUrl, endpoint, body, sessions[role], headers)).status, 200);
+  assert.equal((await request(tenantUrl, endpoint, body, student, headers)).status, 404);
+  assert.equal((await request(tenantUrl, endpoint, { ...body, courseId: ids.hidden }, sessions.lecturer, headers)).status, 404);
+  assert.equal((await request(tenantUrl, endpoint, { ...body, tenantId: new mongoose.Types.ObjectId().toString() }, owner, headers)).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, undefined, headers)).status, 401);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { Authorization: "Bearer " + chatKey })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { Authorization: "Bearer invalid" })).status, 401);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { ...headers, "X-CSRF-Token": "" })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { ...headers, Origin: "https://foreign.example" })).status, 403);
+  assert.equal((await request(tenantUrl, endpoint, body, owner, { ...headers, "x-actor-delegation": "ad1_" + "a".repeat(43) })).status, 403);
+  const course = { _id: new mongoose.Types.ObjectId(ids.course) };
+  await tenantDb.collection("courses").updateOne(course, { $set: { status: "archived" } });
+  try {
+    for (const role of ["owner", "admin"]) assert.equal((await request(tenantUrl, endpoint, body, sessions[role], headers)).status, 200);
+    assert.equal((await request(tenantUrl, endpoint, body, sessions.lecturer, headers)).status, 404);
+    assert.equal((await request(tenantUrl, endpoint, body, student, headers)).status, 404);
+  } finally { await tenantDb.collection("courses").updateOne(course, { $set: { status: "active" } }); }
+  const membership = { tenantId: new mongoose.Types.ObjectId(ids.tenant), userId: new mongoose.Types.ObjectId(ids.lecturer) };
+  await tenantDb.collection("tenant_memberships").updateOne(membership, { $set: { status: "revoked" } });
+  try { assert.equal((await request(tenantUrl, endpoint, body, sessions.lecturer, headers)).status, 403); }
+  finally { await tenantDb.collection("tenant_memberships").updateOne(membership, { $set: { status: "active" } }); }
+});
+
 test("AI usage reporting scope reuses live course rights and limits quota visibility to managers", async () => {
   const endpoint = "/internal/reporting/authorize";
   const payload = { tenantId: ids.tenant, action: "usage:read" };

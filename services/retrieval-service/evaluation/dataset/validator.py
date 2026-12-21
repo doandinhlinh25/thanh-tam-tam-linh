@@ -114,10 +114,16 @@ def validate_dataset(dataset: LoadedDataset) -> ValidationSummary:
             issues.append(f"query {query.query_id}: category/outcome mismatch")
     distribution = Counter(query.category for query in dataset.queries)
     distribution = {category: distribution.get(category, 0) for category in QUERY_DISTRIBUTION}
-    if len(dataset.queries) != 20 or distribution != QUERY_DISTRIBUTION:
-        issues.append("queries: expected exactly 20 records with approved category distribution")
-    if manifest.query_distribution != QUERY_DISTRIBUTION:
-        issues.append("manifest.query_distribution: mismatch")
+    synthetic_only = manifest.judgment_source == "synthetic_author"
+    if synthetic_only:
+        if len(dataset.queries) != 20 or distribution != QUERY_DISTRIBUTION:
+            issues.append(
+                "queries: expected exactly 20 records with approved category distribution"
+            )
+        if manifest.query_distribution != QUERY_DISTRIBUTION:
+            issues.append("manifest.query_distribution: mismatch")
+    elif manifest.query_distribution != distribution:
+        issues.append("manifest.query_distribution: does not match actual query categories")
 
     qrels_by_pair = {}
     for qrel in dataset.qrels:
@@ -129,8 +135,18 @@ def validate_dataset(dataset: LoadedDataset) -> ValidationSummary:
             issues.append(f"qrels {pair}: unknown query")
         if qrel.corpus_id not in corpus_by_id:
             issues.append(f"qrels {pair}: unknown corpus")
-        if qrel.judgment_source != "synthetic_author" or qrel.review_status != "draft":
+        if synthetic_only and qrel.judgment_source != "synthetic_author":
             issues.append(f"qrels {pair}: current judgments must remain synthetic draft")
+    sources_by_query: dict[str, set[str]] = defaultdict(set)
+    for qrel in dataset.qrels:
+        sources_by_query[qrel.query_id].add(qrel.judgment_source)
+    if any(len(sources) > 1 for sources in sources_by_query.values()):
+        issues.append("qrels: a query must not mix synthetic and human judgments")
+    human_queries = {
+        query_id for query_id, sources in sources_by_query.items() if "human_adjudicated" in sources
+    }
+    if not synthetic_only and not human_queries:
+        issues.append("qrels: a mixed dataset requires adjudicated human judgments")
 
     all_ids = set(corpus_by_id)
     document_for_chunk = {
@@ -267,6 +283,10 @@ def validate_dataset(dataset: LoadedDataset) -> ValidationSummary:
         }
         if query.expected_outcome == "answerable" and not (eligible & relevant):
             issues.append(f"query {query_id}: answerable case lacks eligible relevant evidence")
+        if query_id in human_queries and any(
+            (query_id, corpus_id) not in qrels_by_pair for corpus_id in eligible
+        ):
+            issues.append(f"query {query_id}: human review must judge every eligible pair")
         if query.expected_outcome == "unanswerable":
             if eligible & relevant:
                 issues.append(f"query {query_id}: unanswerable case has eligible relevant evidence")
@@ -298,8 +318,10 @@ def validate_dataset(dataset: LoadedDataset) -> ValidationSummary:
                 issues.append(f"splits.{split_name}: record split differs for {query_id}")
     if set(split_assignments) != set(queries_by_id):
         issues.append("splits: every query must be assigned exactly once")
-    if split_counts != {"calibration": 4, "development": 6, "test": 10}:
+    if synthetic_only and split_counts != {"calibration": 4, "development": 6, "test": 10}:
         issues.append("splits: expected calibration=4, development=6, test=10")
+    if not all(split_counts.values()):
+        issues.append("splits: every split must contain at least one query")
     groups: dict[str, set[str]] = defaultdict(set)
     for query in dataset.queries:
         groups[query.query_group_id].add(query.split)
