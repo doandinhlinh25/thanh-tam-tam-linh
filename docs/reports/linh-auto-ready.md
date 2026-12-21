@@ -35,3 +35,5 @@ Bộ hồi quy Java gồm `AutomaticExtractionWorkerTest`, `RedisExtractionWorke
 Chạy trên fixture dùng một lần. Lần đầu các index unique của Spring làm trùng khóa trong dữ liệu
 D03 cũ. Đã tách database từng ca worker. Khi dùng lại Mongo cho bộ search, index demo còn từ
 lần trước làm probe trả true. Chạy lại với database sạch đã qua. Không hạ điều kiện kiểm tra.
+
+Phần Kong, quyền xóa thật và hoàn quota được kiểm ở lượt sau: [linh-live-index-e2e](2026-12-22/linh-live-index-e2e.md).
