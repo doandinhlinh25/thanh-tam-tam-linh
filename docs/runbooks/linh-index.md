@@ -23,6 +23,53 @@ CommittedChunkReader. `cl100k_base` chỉ ước lượng chiều dài, cần đ
 `DOCUMENT_ACTOR_AUTH_URL` trỏ tới `/internal/authorization/actor-delegation` của Tenant.
 Ghép RETRIEVAL_SERVICE_TOKEN của Tenant với RETRIEVAL_TO_TENANT_TOKEN của Retrieval.
 
+### Sandbox CPU ít RAM
+
+Nếu vLLM không khởi động được, dùng Transformers từ cùng image để chạy một đầu vào mỗi lần.
+Chỉ dùng trên máy thử riêng với dữ liệu tổng hợp và Docker network tin cậy. Server thử nghiệm
+không xác thực, chỉ publish ra loopback của host. Không chạy đồng thời với vLLM trên cổng 8090.
+Cần image và volume `document-qwen3_weights` đã tải đúng revision như [hướng dẫn offline](../reports/2026-12-21/linh-v6-qwen3.md).
+Không dùng chung index thử nghiệm này với môi trường triển khai.
+
+Từ thư mục gốc trong PowerShell, chạy lệnh sau và chờ `/health` trả 200.
+
+```powershell
+$sandbox=(Resolve-Path infrastructure/sandbox).Path
+docker run --rm -d --name linh-ready-qwen-cpu `
+  --memory=1350m --memory-swap=1700m --cpus=2 -p 127.0.0.1:8090:8000 -v document-qwen3_weights:/models:ro `
+  --mount "type=bind,source=$sandbox/qwen_cpu_fixture.py,target=/sandbox/qwen_cpu_fixture.py,readonly" `
+  --mount "type=bind,source=$sandbox/qwen_smoke.py,target=/sandbox/qwen_smoke.py,readonly" `
+  -e QWEN_SANDBOX=1 -e HF_HOME=/models -e HF_HUB_OFFLINE=1 -e HF_HUB_DISABLE_TELEMETRY=1 `
+  -e OMP_NUM_THREADS=2 -e TOKENIZERS_PARALLELISM=false `
+  --entrypoint python3 vllm/vllm-openai-cpu:v0.35.0-x86_64 -B /sandbox/qwen_cpu_fixture.py
+curl.exe --fail http://127.0.0.1:8090/health
+python infrastructure/sandbox/qwen_smoke.py
+```
+
+Giới hạn 1.024 token, 16 KiB mỗi yêu cầu. Dùng `DOCUMENT_EMBEDDING_BATCH_SIZE=1` và
+`DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS=false`. Không dùng `--benchmark` vì phép đo đó gửi batch 8.
+Kiểm tra khởi động bằng `docker logs --tail 5 linh-ready-qwen-cpu`. Dừng bằng
+`docker stop linh-ready-qwen-cpu` sau khi chạy test. Không xóa volume chứa model.
+
+### Kiểm thử worker độc lập
+
+Dùng MongoDB replica set, MinIO và Redis AOF riêng trên loopback. Thiết lập
+`DOCUMENT_PAGES_TEST_MONGODB_URI` với DB `d03_pages_fixture` và `directConnection=true`,
+`P03_REDIS_PORT`, `D03_S3_TEST_ENDPOINT`, `D03_S3_TEST_ACCESS`, `D03_S3_TEST_SECRET`
+trong phiên thử nghiệm. Test tạo DB `d03_auto_*`, bucket và consumer group riêng,
+cần quyền tạo chúng. Hủy fixture dùng một lần khi xong. Không dùng dữ liệu của nhóm khác.
+
+```powershell
+$env:DOCUMENT_QWEN_IT='true'
+Set-Location services/document-service
+.\mvnw.cmd -q "-Dtest=AutomaticExtractionWorkerTest" test
+```
+
+Yêu cầu cả 4 ca chạy, không skip. Kiểm tra đường đi từ PDF tổng hợp trong MinIO,
+metadata và sự kiện Redis đến READY, PEL rỗng, vector 1.024 chiều và probe thật.
+Ca mất kết nối và giao sớm dùng embedding giả để tách lỗi recovery khỏi độ trễ model.
+Test không gọi API upload hay Kong.
+
 ### Bật worker tự động trên sandbox
 
 Chọn một group duy nhất cho pipeline và một consumer ổn định, riêng cho từng replica.
