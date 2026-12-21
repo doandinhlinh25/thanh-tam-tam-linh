@@ -17,24 +17,33 @@ Implemented:
 
 Not implemented, waiting on other owners:
 
-- Document has no vector-search endpoint, embeddings, or vector index yet (Document owner, Person 3). The wire format for `POST /internal/v1/documents/vector-search` is settled in `contracts/openapi/document.v1.yaml`; only the Document runtime is missing.
-- Default startup keeps search and readiness unavailable until Document supplies an approved capability check for its ACL-filtered index. URL and token configuration alone leaves readiness at 503. Liveness is independent.
 - Hybrid retrieval for Variant C. The Variant B reranker is wired but disabled by default, and Chat does not request it yet (see below).
-- Index-version consistency checks that depend on Document's `indexVersion`.
 - Human-labelled evaluation data. The current evaluation set is synthetic.
 
 The internal route must not be exposed by the public gateway. Swagger, ReDoc, and runtime OpenAPI routes are disabled in every environment; contracts/openapi/retrieval.v1.yaml is the single published contract source.
 
 ### Variant A integration
 
-With a trusted async `document_capability` supplied to `create_app`, a configured
+The production entry point supplies a live `document_index_probe`. With a configured
 Chat bearer, Tenant verifier and both `DOCUMENT_BASE_URL` and
 `RETRIEVAL_TO_DOCUMENT_TOKEN`, lifespan constructs and owns one Document HTTP
 client. Readiness and each authorized search require the probe to return true.
 Search charges the check to its existing Document phase. Startup failure and
 shutdown close owned clients. Explicitly injected providers remain caller-owned.
-The stock entry point has no probe. Document's upload health check cannot verify
-index readiness, model compatibility or ACL filtering.
+Set `CHAT_TO_RETRIEVAL_SERVICE_TOKEN`, `TENANT_BASE_URL`, `RETRIEVAL_TO_TENANT_TOKEN`
+and the Document settings above. Configure independent secrets through the runtime.
+`GET /internal/v1/documents/index-status` uses only the Document service bearer.
+The expected Qwen profile is configured with
+
+```dotenv
+RETRIEVAL_EXPECTED_INDEX_VERSION=qwen3e-0.6b-1024-v1
+RETRIEVAL_EXPECTED_EMBEDDING_MODEL_VERSION=Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+RETRIEVAL_EXPECTED_EMBEDDING_DIMENSION=1024
+```
+
+Both `aclBeforeTopK` and `ready` must be true. A mismatch, timeout or missing
+generation yields 503 on `/health/ready`. Keep B disabled. See the
+[operations guide](../../docs/runbooks/linh-index.md).
 
 Run `uv run --locked --no-sync pytest tests/integration/test_retrieval_app_flow.py -q`
 to exercise the configured clients against synthetic loopback servers, including
@@ -155,7 +164,7 @@ The service has a dedicated pyproject.toml and uv.lock. Tests use httpx AsyncCli
 
 The service-local orchestrator validates the complete normalized provider response, rejects provenance conflicts, preserves provider order, deduplicates by tenant/course/document/version/chunk identity, selects final K, and maps deterministic SHA-256 evidence IDs into the existing response DTO. It does not calculate embeddings or similarity, sort on provider score/rank, or apply thresholds. Details and provisional provider assumptions are in docs/dense-retrieval-variant-a.md.
 
-The route calls this orchestrator once a Document provider is configured. Until Document ships its vector-search capability, production search stays fail-closed.
+The route calls this orchestrator once a Document provider is configured. The live capability is checked before calling vector search.
 
 
 ## Container and infrastructure reference
