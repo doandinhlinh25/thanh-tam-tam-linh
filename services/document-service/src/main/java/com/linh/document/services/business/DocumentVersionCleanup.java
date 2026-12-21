@@ -153,20 +153,27 @@ public class DocumentVersionCleanup {
         return job;
     }
 
+    /** Both purge paths must hold their own lease in the same transaction as the batch. */
+    static long removeBatch(MongoTemplate mongo, Criteria scope, String collection) {
+        var batch = Query.query(scope).limit(128);
+        batch.fields().include("_id");
+        var ids = mongo.find(batch, Document.class, collection).stream().map(row -> row.get("_id")).toList();
+        if (ids.isEmpty()) return 0L;
+        return mongo.remove(Query.query(scope.and("_id").in(ids)), collection).getDeletedCount();
+    }
+
     long deleteVectorBatch(String jobId, String lease) {
         return transactions.retryTransaction(() -> {
             var job = leasedJob(jobId, lease);
             if ("DONE".equals(job.getString("state"))) return 0L;
-            var scope = Query.query(vectorScope(job)).limit(128);
-            scope.fields().include("_id");
-            var ids = mongo.find(scope, Document.class, VECTORS).stream().map(row -> row.get("_id")).toList();
-            if (ids.isEmpty()) return 0L;
+            long removed = removeBatch(mongo, vectorScope(job), VECTORS);
+            if (removed == 0) return 0L;
             // Write the lease row in this transaction to conflict with concurrent reclamation.
             var guard = Criteria.where("_id").is(jobId).and("vectorLeaseHash").is(hash(lease))
                     .and("vectorLeaseUntil").gt(new Date()).and("state").is("VECTOR_PENDING");
             if (mongo.updateFirst(Query.query(guard), new Update().inc("vectorBatches", 1), CLEANUP).getMatchedCount() != 1)
                 throw error(HttpStatus.CONFLICT, "CLEANUP_LEASE_INVALID", "Lease hết hạn");
-            return mongo.remove(Query.query(vectorScope(job).and("_id").in(ids)), VECTORS).getDeletedCount();
+            return removed;
         });
     }
 

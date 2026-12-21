@@ -186,6 +186,11 @@ public class DocumentVersionService {
             return duplicate;
         }
         try {
+            // S3 caps a version PUT at 60s. Do not start one on a nearly expired reservation.
+            if (!mongo.exists(Query.query(Criteria.where("_id").is(opId).and("claim").is(claim)
+                    .and("state").is("UPLOADING").and("leaseUntil").gt(Date.from(Instant.now().plusSeconds(60)))), OPERATIONS))
+                throw error(HttpStatus.CONFLICT, "VERSION_OPERATION_ABORTED", "Upload lease expired");
+            checkCurrent(root(tenant, course, id), expected);
             objects.put(op.getString("storageKey"), bytes);
             recheck.run();
             return operations.retryTransaction(() -> {
