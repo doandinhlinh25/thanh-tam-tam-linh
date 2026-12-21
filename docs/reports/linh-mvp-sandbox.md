@@ -38,8 +38,18 @@ Kết quả sau bổ sung cho [biên bản E1](linh-e1.md). Chưa nghiệm thu M
 | Xóa owner | 202 hai lần cùng deletionId, sau cleanup gọi lại 200 với cùng ID và DELETED. GET object có chữ ký trả 404 |
 | Quota | Tenant mới không có ghi đồng thời. Dùng initializeStorage từ scripts/storage-quota-migrate.mjs, dry-run rồi apply trước upload. Sau retry fileCount=1, allocatedBytes=603. Sau xóa và gọi lại cả hai bằng 0 |
 | Vector | 0 vector cho tài liệu xóa khi còn QUEUED. Không kết luận về purge hoặc tìm kiếm khi từng có evidence |
-| Lecturer, admin, student, tenant khác có tư cách thành viên riêng, course lưu trữ | Chưa chạy qua Kong. Ca người ngoài không đại diện cho toàn bộ các vai trò |
+| Lecturer được gán, tenant admin, owner sau khi archive | Mỗi người xóa một PDF riêng qua HTTP trực tiếp. Ba phản hồi 202, cả ba DELETED và quota cuối [fileCount, allocatedBytes] = [0, 0] |
+| Student đã ghi danh | 404. Tài liệu vẫn QUEUED, chưa có job xóa, quota không đổi |
+| Owner của tenant khác | 403. Tài liệu vẫn QUEUED, chưa có job xóa, quota không đổi |
 | G2 và G3 | Thiếu model thật, route Chat Q&A, xác minh trang citation, lỗi dependency và benchmark trên máy demo |
+
+Ma trận dùng tài khoản và tenant mới qua API, tạo membership, enrollment, assignment
+và chuyển trạng thái archive bằng model Mongoose trong database thử riêng.
+Upload và DELETE đều gọi HTTP, không sửa trạng thái Document trực tiếp.
+Lần đầu test dừng khi kỳ vọng 403 nhưng student nhận 404. Chạy lại trên tenant mới,
+kiểm thêm trạng thái tài liệu, job và quota. Giữ lại một fixture QUEUED từ lượt đầu,
+một PROCESSING chờ model và 5 DELETED có job DONE. Không coi 404 là bằng chứng
+phân quyền nếu không kiểm tra tác dụng phụ. Chưa chạy ma trận qua Kong.
 
 Hai lỗi cấu hình đã xử lý trong sandbox gồm thiếu DOCUMENT_CHUNKING_ENABLED khiến
 Spring không khởi động và thiếu DOCUMENT_REPORTING_AUTH_URL khiến DELETE trả 400.
