@@ -130,6 +130,9 @@ test("operations gateway exposes only intended HTTPS read/reprocess routes; work
 
 test("operational migrations are additive and privacy defaults are explicit", async () => {
   const { operationsIndexes } = await import("../scripts/operations-migrate.mjs");
+  assert.deepEqual(operationsIndexes.document.course_document_deletions.map((item) => item.key), [
+    { state: 1, nextAt: 1, claimUntil: 1 }, { state: 1, recheckAt: 1 }
+  ]);
   const retry = operationsIndexes.document.ingestion_attempts.find((item) => item.unique);
   assert.deepEqual(retry.partialFilterExpression, { manual: true });
   assert.deepEqual(Object.keys(retry.key), ["tenantId", "documentId", "requestedBy", "idempotencyKey"]);
