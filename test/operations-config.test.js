@@ -128,6 +128,21 @@ test("operations gateway exposes only intended HTTPS read/reprocess routes; work
   assert.equal(matches(`/api/v1/tenants/${tenant}/feedback`, "POST"), false);
 });
 
+test("course deletion and progress share a browser-only authorization contract", () => {
+  const spec = YAML.parse(readFileSync("contracts/openapi/document-operations.v1.yaml", "utf8"), { maxAliasCount: 1000 });
+  const path = "/api/v1/courses/{courseId}/documents/{documentId}";
+  assert.ok(spec.paths[path].get);
+  assert.deepEqual(Object.keys(spec.paths[path + "/deletion"]), ["get"]);
+  assert.ok(spec.paths[path].delete.responses["202"]);
+  for (const operation of [spec.paths[path].delete, spec.paths[path + "/deletion"].get]) {
+    assert.deepEqual(operation.security, [{ sessionCookie: [], csrf: [] }]);
+    assert.deepEqual(operation.parameters.filter((p) => p.required).map((p) => p.name),
+      ["courseId", "X-Tenant-Id", "documentId", "Origin"]);
+    assert.equal(operation.responses["200"].content["application/json"].schema.$ref,
+      "#/components/schemas/CourseDeletionResponse");
+  }
+});
+
 test("operational migrations are additive and privacy defaults are explicit", async () => {
   const { operationsIndexes } = await import("../scripts/operations-migrate.mjs");
   assert.deepEqual(operationsIndexes.document.course_document_deletions.map((item) => item.key), [
