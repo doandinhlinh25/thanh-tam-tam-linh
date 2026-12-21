@@ -24,7 +24,7 @@ import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Real MongoDB, PDFBox and D04 tokenizer. Only the object read is stubbed. */
-abstract class CommittedExtractionFixture {
+abstract class PdfExtractionFixture {
     static SimpleMongoClientDatabaseFactory factory;
     static MongoTemplate mongo;
     static ChunkingService chunker;
@@ -49,12 +49,7 @@ abstract class CommittedExtractionFixture {
         if (factory != null) factory.destroy();
     }
 
-    @BeforeEach void extract() throws Exception {
-        byte[] pdf;
-        try (var input = getClass().getResourceAsStream("/upload-r1.pdf")) {
-            assertNotNull(input);
-            pdf = input.readAllBytes();
-        }
+    void extractPdf(byte[] pdf) throws Exception {
         var transactions = new TransactionTemplate(new MongoTransactionManager(factory));
         var documents = new DocumentsRepository(mongo, transactions);
         var pages = new ExtractedPagesRepository(mongo);
@@ -77,6 +72,17 @@ abstract class CommittedExtractionFixture {
         assertTrue(processor.process(attempt));
     }
 
+}
+
+abstract class CommittedExtractionFixture extends PdfExtractionFixture {
+    @BeforeEach void extract() throws Exception {
+        byte[] pdf;
+        try (var input = getClass().getResourceAsStream("/upload-r1.pdf")) {
+            assertNotNull(input);
+            pdf = input.readAllBytes();
+        }
+        extractPdf(pdf);
+    }
 }
 
 class CommittedChunkReaderIntegrationTest extends CommittedExtractionFixture {
