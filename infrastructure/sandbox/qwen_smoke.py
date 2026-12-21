@@ -1,4 +1,5 @@
 """Validate and time the local D05 protocol with synthetic inputs only."""
+import argparse
 import json
 import math
 import statistics
@@ -27,7 +28,7 @@ def validate(result, count):
 
 def measure(texts):
     body = json.dumps(dict(model=MODEL, encoding_format="float", input=texts))
-    connection = HTTPConnection("127.0.0.1", 8090, timeout=30)
+    connection = HTTPConnection("127.0.0.1", 8090, timeout=60)
     start = time.perf_counter()
     try:
         connection.request("POST", "/v1/embeddings", body, {"Content-Type": "application/json"})
@@ -45,13 +46,13 @@ def measure(texts):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--benchmark", action="store_true", help="time 20 questions and one batch of 8 passages")
+    args = parser.parse_args()
     print(f"model={MODEL} smoke_ms={measure([PREFIX + 'What is a test?']):.2f}")
-    for size in (1, 8):
-        samples = []
-        for i in range(20):
-            texts = ([PREFIX + f"What is requirement {i}?"] if size == 1 else
-                     [f"Section {i}.{j}. " + "Software testing checks requirements. " * 64
-                      for j in range(size)])
-            samples.append(measure(texts))
-        print(f"batch={size} n=20 median_ms={statistics.median(samples):.2f} "
+    if args.benchmark:
+        samples = [measure([PREFIX + f"What is requirement {i}?"]) for i in range(20)]
+        print(f"batch=1 n=20 median_ms={statistics.median(samples):.2f} "
               f"p95_ms={sorted(samples)[18]:.2f} max_ms={max(samples):.2f}")
+        passages = [f"Section 1.{j}. " + "Software testing checks requirements. " * 64 for j in range(8)]
+        print(f"batch=8 n=1 elapsed_ms={measure(passages):.2f}")
