@@ -14,6 +14,7 @@ class OpenAiEmbeddingProviderTest {
     private HttpServer server;
     private OpenAiEmbeddingProvider provider;
     private volatile com.fasterxml.jackson.databind.JsonNode request;
+    private volatile boolean upgradeRequested;
     private volatile int status = 200;
     private final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     private volatile String body = """
@@ -24,6 +25,7 @@ class OpenAiEmbeddingProviderTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/embeddings", exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            upgradeRequested = exchange.getRequestHeaders().containsKey("Upgrade");
             request = new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
             exchange.sendResponseHeaders(status, 0);
             if (body.equals("stall")) {
@@ -47,6 +49,7 @@ class OpenAiEmbeddingProviderTest {
         String deployment = qwen.model() + "@" + qwen.revision();
         body = "{\"model\":\"" + deployment + "\",\"data\":[{\"index\":0,\"embedding\":[1,0]}]}";
         assertThrows(IllegalArgumentException.class, () -> provider.embed(qwen, List.of("test")));
+        assertFalse(upgradeRequested);
         assertFalse(request.has("dimensions"));
         assertEquals(deployment, request.path("model").asText());
         assertEquals("float", request.path("encoding_format").asText());

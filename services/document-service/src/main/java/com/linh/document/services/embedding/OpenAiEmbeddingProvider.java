@@ -31,7 +31,8 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
                 || timeout.compareTo(Duration.ofSeconds(60)) > 0) throw new IllegalArgumentException("Invalid limits");
         this.endpoint = URI.create("http://127.0.0.1:" + port + "/v1/embeddings");
         this.timeout = timeout;
-        this.client = HttpClient.newBuilder().connectTimeout(timeout)
+        // The loopback vLLM server rejects cleartext HTTP/2 upgrade requests.
+        this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
                 .followRedirects(HttpClient.Redirect.NEVER).proxy(HttpClient.Builder.NO_PROXY).build();
     }
 
