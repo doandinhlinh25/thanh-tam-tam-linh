@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -10,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.clients.document_client import DocumentHttpClient
+from app.clients.document_provider import QWEN_INDEX
 from app.clients.tenant_authorization import (
     TenantAuthorizationConfig,
     TenantAuthorizationHttpClient,
@@ -211,6 +213,8 @@ def upstreams(monkeypatch):
                     return
                 status = state["document_status"]
                 data = {} if state.get("invalid") else document_body([candidate()])
+                if "profile" in state:
+                    data["data"].update(state["profile"])
             else:
                 self.send_error(404)
                 return
@@ -237,6 +241,40 @@ def upstreams(monkeypatch):
         finally:
             server.shutdown()
             thread.join(timeout=2)
+
+
+async def test_qwen_probe_and_response_must_match_on_every_request(upstreams):
+    state, calls = upstreams
+    snapshot = QWEN_INDEX
+
+    async def probe():
+        return snapshot
+
+    state["profile"] = {
+        "indexVersion": QWEN_INDEX.index_version,
+        "embeddingModelVersion": QWEN_INDEX.model_version,
+    }
+    app = create_app(document_index_probe=probe)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
+            assert (await client.get("/health/ready")).status_code == 200
+            assert (await call(app)).status_code == 200
+            assert calls[1][2]["expectedIndexVersion"] == QWEN_INDEX.index_version
+            state["profile"]["embeddingModelVersion"] = "wrong@revision"
+            assert (await call(app)).status_code == 502
+            for snapshot in (
+                None,
+                True,
+                replace(QWEN_INDEX, ready=False),
+                replace(QWEN_INDEX, acl_before_top_k=False),
+                replace(QWEN_INDEX, dimension=512),
+                replace(QWEN_INDEX, model_version="wrong@revision"),
+                replace(QWEN_INDEX, index_version="stale"),
+            ):
+                calls.clear()
+                assert (await client.get("/health/ready")).status_code == 503
+                assert (await call(app)).status_code == 503
+                assert len(calls) == 1 and calls[0][0] == "/internal/authorization/actor-delegation"
 
 
 async def test_document_session_cookie_is_never_replayed(upstreams):
