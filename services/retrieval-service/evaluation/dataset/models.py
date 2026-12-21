@@ -52,8 +52,8 @@ class DatasetManifest(StrictModel):
     relevance_scale: list[StrictInt]
     binary_relevance_threshold: Literal[2]
     judgment_completeness: Literal["partial", "complete"]
-    human_review_status: Literal["pending"]
-    judgment_source: Literal["synthetic_author"]
+    human_review_status: Literal["pending", "partial"]
+    judgment_source: Literal["synthetic_author", "mixed"]
     files: dict[str, StrictStr]
     dataset_fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -76,6 +76,8 @@ class DatasetManifest(StrictModel):
             raise ValueError("counts must declare the five supported record collections")
         if set(self.query_distribution) != set(QUERY_DISTRIBUTION):
             raise ValueError("query_distribution must declare every supported category")
+        if (self.judgment_source == "synthetic_author") != (self.human_review_status == "pending"):
+            raise ValueError("pending review requires synthetic-only judgments and vice versa")
         return self
 
 
@@ -185,12 +187,22 @@ class QueryRecord(StrictModel):
 
 
 class QrelRecord(StrictModel):
+    """One relevance judgment for a query/corpus pair.
+
+    Synthetic-author judgments stay drafts without reviewer metadata. Human
+    judgments are recorded only after adjudication and carry the reviewer,
+    review date and hard-negative flag from the completed review sheet.
+    """
+
     query_id: StrictStr = Field(min_length=1)
     corpus_id: StrictStr = Field(min_length=1)
     relevance: StrictInt = Field(ge=0, le=3)
-    judgment_source: Literal["synthetic_author"]
-    review_status: Literal["draft"]
+    judgment_source: Literal["synthetic_author", "human_adjudicated"]
+    review_status: Literal["draft", "adjudicated"]
     rationale: StrictStr = Field(min_length=1)
+    hard_negative: StrictBool | None = None
+    reviewer: StrictStr | None = None
+    reviewed_on: StrictStr | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
     @field_validator("query_id", "corpus_id", "rationale")
     @classmethod
@@ -198,6 +210,21 @@ class QrelRecord(StrictModel):
         if not value.strip():
             raise ValueError("required qrel field must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def validate_review_metadata(self) -> QrelRecord:
+        human = (self.hard_negative, self.reviewer, self.reviewed_on)
+        if self.judgment_source == "synthetic_author":
+            if self.review_status != "draft" or any(value is not None for value in human):
+                raise ValueError("synthetic judgment must be a draft without review metadata")
+            return self
+        if self.review_status != "adjudicated" or any(value is None for value in human):
+            raise ValueError("human judgment requires adjudication and full review metadata")
+        if not self.reviewer.strip():
+            raise ValueError("reviewer must not be blank")
+        if self.hard_negative and self.relevance >= 2:
+            raise ValueError("hard negative cannot reach the binary relevance threshold")
+        return self
 
 
 class AuthorizationCase(StrictModel):

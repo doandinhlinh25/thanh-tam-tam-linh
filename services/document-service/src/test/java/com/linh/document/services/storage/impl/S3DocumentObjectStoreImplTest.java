@@ -28,6 +28,15 @@ class S3DocumentObjectStoreImplTest {
         org.mockito.Mockito.when(client.listObjectsV2(any(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.class)))
                 .thenReturn(software.amazon.awssdk.services.s3.model.ListObjectsV2Response.builder().build());
         assertEquals(true, store.removePrefix(prefix)); assertEquals(true, store.removePrefix(root + "1.pdf.processing/"));
+        org.mockito.Mockito.when(client.getBucketVersioning(org.mockito.ArgumentMatchers
+                .<java.util.function.Consumer<software.amazon.awssdk.services.s3.model.GetBucketVersioningRequest.Builder>>any()))
+                .thenReturn(software.amazon.awssdk.services.s3.model.GetBucketVersioningResponse.builder().build())
+                .thenReturn(software.amazon.awssdk.services.s3.model.GetBucketVersioningResponse.builder().status("Enabled").build());
+        assertEquals(true, store.removeCourseSources("a".repeat(24), "b".repeat(24), "doc-one"));
+        assertThrows(IllegalStateException.class, () ->
+                store.removeCourseSources("a".repeat(24), "b".repeat(24), "doc-one"));
+        assertThrows(IllegalArgumentException.class, () ->
+                store.removeCourseSources("a".repeat(24), "b".repeat(24), "../doc-one"));
         for (String unsafe : java.util.List.of("course-versions/v1/" + root, root, root + "1.pdf", prefix + "../"))
             assertThrows(IllegalArgumentException.class, () -> store.removePrefix(unsafe));
         store.put(prefix + "source.pdf", PDF);

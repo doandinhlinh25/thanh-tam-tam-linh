@@ -145,6 +145,14 @@ public class DocumentsRepository {
         for (int attempt = 0; attempt < 5; attempt++) {
             try {
                 return transactions.execute(status -> {
+                    var changed = mongo.updateFirst(new Query(Criteria.where("_id").is(document.documentId())
+                                    .and("tenantId").is(document.tenantId())
+                                    .and("documentVersion").is(document.documentVersion()).and("deletedAt").is(null)
+                                    .and("status").is(DocumentContract.UPLOADED)),
+                            new Update().set("status", DocumentContract.QUEUED)
+                                    .set("updatedAt", Instant.now()), Documents.class);
+                    if (changed.getMatchedCount() == 0)
+                        return findByDocumentIdAndTenantId(document.documentId(), document.tenantId()).orElseThrow();
                     mongo.upsert(new Query(Criteria.where("_id").is(IngestionJobIds.forDocument(document))),
                             new Update().setOnInsert("documentId", document.documentId())
                                     .setOnInsert("tenantId", document.tenantId())
@@ -155,11 +163,6 @@ public class DocumentsRepository {
                                     .and("tenantId").is(document.tenantId()).and("documentId").is(document.documentId())
                                     .and("documentVersion").is(document.documentVersion()).and("status").is(DocumentContract.UPLOADED)),
                             new Update().set("status", DocumentContract.QUEUED), JOBS);
-                    mongo.updateFirst(new Query(Criteria.where("_id").is(document.documentId())
-                                    .and("tenantId").is(document.tenantId())
-                                    .and("status").is(DocumentContract.UPLOADED)),
-                            new Update().set("status", DocumentContract.QUEUED)
-                                    .set("updatedAt", Instant.now()), Documents.class);
                     return findByDocumentIdAndTenantId(document.documentId(), document.tenantId()).orElseThrow();
                 });
             } catch (RuntimeException error) {

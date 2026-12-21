@@ -1,9 +1,9 @@
 """Chat -> Retrieval -> Document over loopback HTTP.
 
 Real: Chat's pipeline and HTTP clients, and the whole Retrieval service under Uvicorn.
-Simulated: Auth, Tenant, the LLM and Document. Document has no vector search yet, so its
-stub is held to ``contracts/openapi/document.v1.yaml`` in both directions. These tests do
-not show that Document enforces permissions or that search results are relevant.
+Auth, Tenant and the LLM are synthetic. By default Document is a contract-checked stub.
+The live_document cases use a published PDF and the real Java HTTP controller from
+QwenReadyIT. Its capability snapshot is supplied by the fixture, not a production route.
 """
 
 import asyncio
@@ -20,7 +20,10 @@ import pytest
 import uvicorn
 from openapi_schema_validator import OAS30Validator
 
+from app.clients.document_client import DocumentHttpClient
+from app.clients.document_provider import DocumentIndex
 from app.core.config import get_settings
+from app.core.errors import IndexVersionMismatchError
 from app.main import create_app
 from tests.contract.test_document_provider_contract import document_schema
 
@@ -147,24 +150,51 @@ def upstreams():
 
 
 @pytest.fixture
-def ask(upstreams, monkeypatch, tmp_path):
+def live_document(monkeypatch, request):
+    raw = os.getenv("DOCUMENT_FLOW_FIXTURE")
+    if not raw:
+        pytest.skip("requires QwenReadyIT#servesPublishedPdfToRetrieval")
+    fixture = json.loads(raw)
+    port = fixture[getattr(request, "param", "port")]
+    assert type(port) is int and 0 < port <= 65535
+    fixture["url"] = f"http://127.0.0.1:{port}"
+    monkeypatch.setattr(sys.modules[__name__], "TENANT", fixture["tenant"])
+    monkeypatch.setattr(sys.modules[__name__], "COURSE", fixture["course"])
+    return fixture
+
+
+@pytest.fixture
+def ask(upstreams, monkeypatch, tmp_path, request):
     """Start Retrieval against the simulated upstreams and ask one question through Chat."""
+    live = (
+        request.getfixturevalue("live_document")
+        if "live_document" in request.fixturenames
+        else None
+    )
+
+    async def snapshot():
+        return DocumentIndex(
+            live["index"], live["model"], live["dimension"], acl_before_top_k=True, ready=True
+        )
+
     server = serve_upstreams(upstreams)
     origin = f"http://127.0.0.1:{server.server_port}"
     environment = {
         "CHAT_TO_RETRIEVAL_SERVICE_TOKEN": CHAT_TOKEN,
         "TENANT_BASE_URL": origin,
         "RETRIEVAL_TO_TENANT_TOKEN": TENANT_TOKEN,
-        "DOCUMENT_BASE_URL": origin,
+        "DOCUMENT_BASE_URL": live["url"] if live else origin,
         "RETRIEVAL_TO_DOCUMENT_TOKEN": DOCUMENT_TOKEN,
-        "DOCUMENT_READ_TIMEOUT_SECONDS": "1",
+        "DOCUMENT_READ_TIMEOUT_SECONDS": "5" if live else "1",
     }
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
     retrieval = uvicorn.Server(
         uvicorn.Config(
-            create_app(document_capability=upstreams.capability),
+            create_app(document_index_probe=snapshot)
+            if live
+            else create_app(document_capability=upstreams.capability),
             host="127.0.0.1",
             port=0,
             log_config=None,
@@ -196,6 +226,11 @@ def ask(upstreams, monkeypatch, tmp_path):
             "question": "When is the course deadline?",
             "answer": "Course deadline is December 20 [1].",
         }
+        if live:
+            config.update(
+                question="What should be checked in software testing lesson 1?",
+                answer="Check each requirement [1].",
+            )
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             str(DRIVER),
@@ -300,3 +335,60 @@ async def test_missing_index_fails_closed_before_document_is_called(ask, upstrea
 
     assert result["status"] == 503 and result["llm_calls"] == 0
     assert DOCUMENT not in upstreams.calls
+
+
+async def test_live_document_cites_published_chunk(live_document, ask, upstreams):
+    result = await ask()
+    assert result["status"] == "answered"
+    assert result["index_version"] == live_document["index"]
+    assert result["llm_calls"] == 1
+    [citation] = result["citations"]
+    assert citation["document_id"] == live_document["id"]
+    assert citation["chunk_id"] == live_document["chunk"]
+    assert citation["document_version"] == 1 and citation["document_name"] == "fixture.pdf"
+    assert (citation["page_from"], citation["page_to"]) == (1, 1)
+    assert citation["evidence_id"].startswith("ev1_")
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+async def test_live_document_revoked_before_release(live_document, ask, upstreams):
+    upstreams.deny_tenant_check = 2
+    assert await ask() == {"status": 403, "error_code": "COURSE_ACCESS_DENIED", "llm_calls": 0}
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+async def test_live_document_denies_on_second_document_check(
+    live_document, ask, upstreams, monkeypatch
+):
+    monkeypatch.setattr(sys.modules[__name__], "PROOF", "ad1_" + "B" * 43)
+    assert await ask() == {"status": 403, "error_code": "COURSE_ACCESS_DENIED", "llm_calls": 0}
+    assert upstreams.calls == [AUTH, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.parametrize("live_document", ["rotatedPort"], indirect=True)
+async def test_live_document_rotated_after_probe_returns_503_to_chat(live_document, ask, upstreams):
+    assert await ask() == {
+        "status": 503,
+        "error_code": "RETRIEVAL_SERVICE_UNAVAILABLE",
+        "llm_calls": 0,
+    }
+    assert upstreams.calls == [AUTH, TENANT_CHECK, REVOKE]
+
+
+async def test_live_document_conflict_maps_to_503(live_document):
+    from tests.unit.test_document_client import (
+        actor_context,
+        invoke_search,
+        make_input,
+        make_settings,
+    )
+
+    settings = make_settings(
+        document_base_url=live_document["url"], retrieval_to_document_token=DOCUMENT_TOKEN
+    )
+    actor = actor_context(tenant_id=TENANT, course_id=COURSE, actor_user_id=ACTOR)
+    async with DocumentHttpClient(settings) as client:
+        with pytest.raises(IndexVersionMismatchError) as caught:
+            await invoke_search(client, make_input(expected_index_version="stale"), actor)
+    assert caught.value.status_code == 503
+    assert caught.value.error_code == "INDEX_VERSION_MISMATCH"

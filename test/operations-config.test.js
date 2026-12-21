@@ -128,8 +128,26 @@ test("operations gateway exposes only intended HTTPS read/reprocess routes; work
   assert.equal(matches(`/api/v1/tenants/${tenant}/feedback`, "POST"), false);
 });
 
+test("course deletion and progress share a browser-only authorization contract", () => {
+  const spec = YAML.parse(readFileSync("contracts/openapi/document-operations.v1.yaml", "utf8"), { maxAliasCount: 1000 });
+  const path = "/api/v1/courses/{courseId}/documents/{documentId}";
+  assert.ok(spec.paths[path].get);
+  assert.deepEqual(Object.keys(spec.paths[path + "/deletion"]), ["get"]);
+  assert.ok(spec.paths[path].delete.responses["202"]);
+  for (const operation of [spec.paths[path].delete, spec.paths[path + "/deletion"].get]) {
+    assert.deepEqual(operation.security, [{ sessionCookie: [], csrf: [] }]);
+    assert.deepEqual(operation.parameters.filter((p) => p.required).map((p) => p.name),
+      ["courseId", "X-Tenant-Id", "documentId", "Origin"]);
+    assert.equal(operation.responses["200"].content["application/json"].schema.$ref,
+      "#/components/schemas/CourseDeletionResponse");
+  }
+});
+
 test("operational migrations are additive and privacy defaults are explicit", async () => {
   const { operationsIndexes } = await import("../scripts/operations-migrate.mjs");
+  assert.deepEqual(operationsIndexes.document.course_document_deletions.map((item) => item.key), [
+    { state: 1, nextAt: 1, claimUntil: 1 }, { state: 1, recheckAt: 1 }
+  ]);
   const retry = operationsIndexes.document.ingestion_attempts.find((item) => item.unique);
   assert.deepEqual(retry.partialFilterExpression, { manual: true });
   assert.deepEqual(Object.keys(retry.key), ["tenantId", "documentId", "requestedBy", "idempotencyKey"]);
@@ -167,4 +185,32 @@ test("storage usage gateway is an exact HTTPS read route with no private policy 
   assert.ok(pattern.test(path));
   for (const invalid of ["/prefix" + path, path + "/extra", "/internal/storage/policy", path.replace("a".repeat(24), "wrong")])
     assert.equal(pattern.test(invalid), false);
+});
+
+
+test("course deletion has separate exact HTTPS delete and progress routes", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "document-operations-service");
+  const routes = service.routes.filter(r => ["course-document-delete", "course-document-deletion-status"].includes(r.name));
+  assert.equal(routes.length, 2);
+  assert.equal(service.host, "document-service"); assert.equal(service.port, 8080);
+  assert.equal(service.retries, 0); assert.equal(service.plugins, undefined);
+  for (const r of routes) {
+    assert.deepEqual(r.protocols, ["https"]); assert.equal(r.strip_path, false);
+    assert.equal(r.plugins, undefined); assert.ok(r.paths.every(p => p.startsWith("~/") && p.endsWith("$")));
+  }
+  const matches = (path, method) => routes.some(r => r.methods.includes(method) && r.paths.some(p => new RegExp("^" + p.slice(1)).test(path)));
+  const root = "/api/v1/courses/" + "a".repeat(24) + "/documents/doc-one";
+  assert.deepEqual(routes.find(r => r.name === "course-document-delete").methods, ["DELETE", "OPTIONS"]);
+  assert.deepEqual(routes.find(r => r.name === "course-document-deletion-status").methods, ["GET", "OPTIONS"]);
+  assert.ok(matches(root, "DELETE")); assert.ok(matches(root, "OPTIONS"));
+  assert.ok(matches(root + "/deletion", "GET")); assert.ok(matches(root + "/deletion", "OPTIONS"));
+  assert.equal(matches(root, "GET"), false); assert.equal(matches(root + "/deletion", "DELETE"), false);
+  for (const bad of ["/prefix" + root, root + "/", root + "/deletion/extra", root + "/processing", root + "/reprocess",
+    root + "/versions", root.replace("doc-one", "x".repeat(129)), root.replace("doc-one", "bad.pdf"),
+    root.replace("a".repeat(24), "invalid"), "/api/v1/courses/" + "a".repeat(24) + "/documents", "/internal/document-versions/cleanup/claim"])
+    for (const method of ["GET", "DELETE", "OPTIONS", "POST", "PUT", "PATCH"]) assert.equal(matches(bad, method), false, bad);
+  for (const method of ["POST", "PUT", "PATCH", "HEAD"]) {
+    assert.equal(matches(root, method), false); assert.equal(matches(root + "/deletion", method), false);
+  }
 });

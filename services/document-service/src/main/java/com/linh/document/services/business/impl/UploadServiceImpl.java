@@ -125,7 +125,8 @@ public class UploadServiceImpl implements IUploadService {
     }
 
     private Documents reuseExisting(Documents record, String checksum) {
-        if (!hasSameContent(record, checksum)) {
+        if ("DELETING".equals(record.status()) || "DELETED".equals(record.status())
+                || !hasSameContent(record, checksum)) {
             throw new DocumentException(HttpStatus.CONFLICT, KEY_CONFLICT_CODE, KEY_CONFLICT_MESSAGE);
         }
         if (storageQuota != null) storageQuota.commit(record.tenantId(), "course", record.documentId());

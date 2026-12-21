@@ -73,6 +73,17 @@ class Settings(BaseSettings):
     retrieval_tenant_phase_timeout_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
     retrieval_document_phase_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     retrieval_prerelease_reserve_seconds: float = Field(default=1.5, gt=0, allow_inf_nan=False)
+    # Index profile Retrieval accepts from the Document probe and search responses.
+    # Defaults match the pinned Qwen3 deployment; change them together with Document.
+    retrieval_expected_index_version: str = Field(
+        default="qwen3e-0.6b-1024-v1", min_length=1, max_length=128
+    )
+    retrieval_expected_embedding_model_version: str = Field(
+        default="Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+        min_length=1,
+        max_length=256,
+    )
+    retrieval_expected_embedding_dimension: int = Field(default=1024, ge=1, le=4096)
     document_base_url: str | None = None
     retrieval_to_document_token: SecretStr | None = None
 

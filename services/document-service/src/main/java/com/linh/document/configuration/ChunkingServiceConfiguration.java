@@ -4,6 +4,7 @@ import com.linh.document.services.chunking.ChunkingConfiguration;
 import com.linh.document.services.chunking.ChunkingService;
 import com.linh.document.services.chunking.ChunkTokenizer;
 import com.linh.document.services.chunking.Cl100kTokenizer;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -17,6 +18,7 @@ public class ChunkingServiceConfiguration {
     private static final String CL100K_MODEL_REVISION = "unversioned-alias";
     // Conservative input ceiling used in the OpenAI long-input cookbook.
     private static final int CL100K_MODEL_INPUT_CEILING = 8191;
+    private static final Pattern PINNED_REVISION = Pattern.compile("[0-9a-f]{40}");
     /**
      * Tạo chunker với encoding được chọn tường minh, không fallback.
      * @param modelId định danh model
@@ -43,8 +45,12 @@ public class ChunkingServiceConfiguration {
         ChunkingConfiguration settings = new ChunkingConfiguration(modelId, modelRevision, tokenizerVersion,
                 maxInputTokens, specialTokenOverhead, prefix, maxTokens, overlapTokens);
         ChunkTokenizer tokenizer;
-        if (Cl100kTokenizer.VERSION.equals(tokenizerVersion) && CL100K_MODEL.equals(modelId)
-                && CL100K_MODEL_REVISION.equals(modelRevision)
+        boolean legacy = CL100K_MODEL.equals(modelId) && CL100K_MODEL_REVISION.equals(modelRevision);
+        // A model pinned to a full commit hash may use cl100k as a length proxy. The model server's
+        // own input limit must still exceed max-input-tokens; see the Qwen sandbox runbook.
+        boolean pinnedProxy = !legacy && modelRevision != null && PINNED_REVISION.matcher(modelRevision).matches()
+                && prefix.isEmpty();
+        if (Cl100kTokenizer.VERSION.equals(tokenizerVersion) && (legacy || pinnedProxy)
                 && maxInputTokens <= CL100K_MODEL_INPUT_CEILING) {
             tokenizer = new Cl100kTokenizer();
         } else {

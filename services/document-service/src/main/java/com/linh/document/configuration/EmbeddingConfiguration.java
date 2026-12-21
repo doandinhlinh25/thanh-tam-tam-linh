@@ -21,8 +21,9 @@ public class EmbeddingConfiguration {
             @Value("${document.embedding.revision}") String revision,
             @Value("${document.embedding.index-version}") String index,
             @Value("${document.embedding.dimension}") int dimension,
-            @Value("${document.embedding.batch-size}") int batch) {
-        return new EmbeddingProfile(model, revision, index, dimension, batch);
+            @Value("${document.embedding.batch-size}") int batch,
+            @Value("${document.embedding.request-dimensions:true}") boolean requestDimensions) {
+        return new EmbeddingProfile(model, revision, index, dimension, batch, requestDimensions);
     }
 
     @Bean(destroyMethod = "close")

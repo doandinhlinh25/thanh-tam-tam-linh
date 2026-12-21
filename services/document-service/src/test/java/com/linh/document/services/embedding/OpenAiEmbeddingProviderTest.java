@@ -13,6 +13,8 @@ class OpenAiEmbeddingProviderTest {
     private final EmbeddingProfile profile = new EmbeddingProfile("demo", "v1", "index1", 2, 2);
     private HttpServer server;
     private OpenAiEmbeddingProvider provider;
+    private volatile com.fasterxml.jackson.databind.JsonNode request;
+    private volatile boolean upgradeRequested;
     private volatile int status = 200;
     private final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     private volatile String body = """
@@ -23,7 +25,8 @@ class OpenAiEmbeddingProviderTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/embeddings", exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.getRequestBody().readAllBytes();
+            upgradeRequested = exchange.getRequestHeaders().containsKey("Upgrade");
+            request = new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
             exchange.sendResponseHeaders(status, 0);
             if (body.equals("stall")) {
                 exchange.getResponseBody().write(32);
@@ -39,6 +42,28 @@ class OpenAiEmbeddingProviderTest {
     }
 
     @AfterEach void close() { release.countDown(); server.stop(0); provider.close(); }
+
+    @Test void nativeWidthProfileOmitsDimensionsAndStillChecksWidth() {
+        var nativeWidth = new EmbeddingProfile("Qwen/Qwen3-Embedding-0.6B",
+                "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3", "qwen3e-0.6b-1024-v1", 1024, 8, false);
+        String deployment = nativeWidth.model() + "@" + nativeWidth.revision();
+        body = "{\"model\":\"" + deployment + "\",\"data\":[{\"index\":0,\"embedding\":[1,0]}]}";
+        assertThrows(IllegalArgumentException.class, () -> provider.embed(nativeWidth, List.of("test")));
+        assertFalse(upgradeRequested);
+        assertFalse(request.has("dimensions"));
+        assertEquals(deployment, request.path("model").asText());
+        assertEquals("float", request.path("encoding_format").asText());
+        assertEquals("test", request.path("input").get(0).asText());
+        body = body.replace("[1,0]", "[1" + ",0".repeat(1023) + "]");
+        assertEquals(1024, provider.embed(nativeWidth, List.of("test")).getFirst().length);
+        status = 400;
+        for (var other : List.of(profile,
+                new EmbeddingProfile(nativeWidth.model(), nativeWidth.revision(), "other", 512, 8),
+                new EmbeddingProfile(nativeWidth.model(), nativeWidth.revision(), "other", 1024, 8, true))) {
+            assertThrows(IllegalArgumentException.class, () -> provider.embed(other, List.of("test")));
+            assertEquals(other.dimension(), request.path("dimensions").asInt());
+        }
+    }
 
     @Test void abortsOversizedChunkedBody() {
         body = " ".repeat(8_388_609);

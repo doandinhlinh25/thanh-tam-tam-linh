@@ -62,6 +62,25 @@ public class StorageQuotaService {
     }
     public void commit(String tenant, String scope, String id) { change(tenant, scope, id, false); }
     public void release(String tenant, String scope, String id) { change(tenant, scope, id, true); }
+    /** Inside the deletion transaction, after both source prefixes have been confirmed empty. */
+    public void releaseDeletedCourse(String tenant, String id) {
+        var entry = mongo.findById(key("course", id), Document.class, ENTRIES);
+        if (entry == null) return; // Uncharged legacy document.
+        if (!tenant.equals(entry.get("tenantId")) || !"course".equals(entry.get("scope"))
+                || !id.equals(entry.get("documentId"))) throw new IllegalStateException("Ledger identity mismatch");
+        String state = entry.getString("state");
+        if ("released".equals(state)) return;
+        if (!enabled || !Set.of("reserved", "committed").contains(state)
+                || !(entry.get("bytes") instanceof Long || entry.get("bytes") instanceof Integer))
+            throw new IllegalStateException("Ledger unavailable");
+        var row = account(tenant);
+        long bytes = ((Number) entry.get("bytes")).longValue();
+        String field = "reserved".equals(state) ? "reservedBytes" : "usedBytes";
+        if (bytes <= 0 || ((Number) row.get(field)).longValue() < bytes || ((Number) row.get("fileCount")).longValue() < 1)
+            throw new IllegalStateException("Ledger requires reconciliation");
+        release(tenant, "course", id);
+    }
+
     private void change(String tenant, String scope, String id, boolean release) {
         if (!enabled) return;
         tx(() -> {

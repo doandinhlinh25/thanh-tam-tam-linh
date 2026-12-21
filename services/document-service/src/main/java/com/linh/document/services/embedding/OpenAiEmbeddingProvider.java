@@ -31,7 +31,8 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
                 || timeout.compareTo(Duration.ofSeconds(60)) > 0) throw new IllegalArgumentException("Invalid limits");
         this.endpoint = URI.create("http://127.0.0.1:" + port + "/v1/embeddings");
         this.timeout = timeout;
-        this.client = HttpClient.newBuilder().connectTimeout(timeout)
+        // The loopback vLLM server rejects cleartext HTTP/2 upgrade requests.
+        this.client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout)
                 .followRedirects(HttpClient.Redirect.NEVER).proxy(HttpClient.Builder.NO_PROXY).build();
     }
 
@@ -40,8 +41,10 @@ public final class OpenAiEmbeddingProvider implements EmbeddingProvider, AutoClo
             throw new IllegalArgumentException("Invalid embedding batch");
         String deployment = profile.model() + "@" + profile.revision();
         try {
-            byte[] body = JSON.writeValueAsBytes(java.util.Map.of("input", texts, "model", deployment,
-                    "dimensions", profile.dimension(), "encoding_format", "float"));
+            var payload = JSON.createObjectNode().put("model", deployment).put("encoding_format", "float");
+            payload.set("input", JSON.valueToTree(texts));
+            if (profile.requestDimensions()) payload.put("dimensions", profile.dimension());
+            byte[] body = JSON.writeValueAsBytes(payload);
             HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
             var future = client.sendAsync(request, ignored -> new LimitedBody());

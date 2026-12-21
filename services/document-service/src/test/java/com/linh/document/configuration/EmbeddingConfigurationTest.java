@@ -10,6 +10,25 @@ class EmbeddingConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(EmbeddingConfiguration.class);
 
+    @Test void bindsProfileAndDimensionsRequestFlag() {
+        var config = new EmbeddingConfiguration();
+        String model = "Qwen/Qwen3-Embedding-0.6B";
+        String revision = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
+        var nativeWidth = config.embeddingProfile(model, revision, "qwen3e-0.6b-1024-v1", 1024, 1, false);
+        assertThat(nativeWidth.dimension()).isEqualTo(1024);
+        assertThat(nativeWidth.requestDimensions()).isFalse();
+        var reduced = config.embeddingProfile(model, revision, "qwen3e-0.6b-512-v1", 512, 1, true);
+        assertThat(reduced.dimension()).isEqualTo(512);
+        assertThat(reduced.requestDimensions()).isTrue();
+    }
+
+    @Test void requestsDimensionsByDefault() throws java.io.IOException {
+        var properties = new java.util.Properties();
+        try (var in = getClass().getResourceAsStream("/application.properties")) { properties.load(in); }
+        assertThat(properties.getProperty("document.embedding.request-dimensions"))
+                .isEqualTo("${DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS:true}");
+    }
+
     @Test void disabledByDefault() {
         runner.run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(VersionedEmbeddingWorker.class));
     }
