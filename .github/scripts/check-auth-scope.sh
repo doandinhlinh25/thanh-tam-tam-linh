@@ -392,9 +392,9 @@ while IFS= read -r file; do
         services/retrieval-service/evaluation/README.md) rrb_blob=6b441344c6df1b2c1756c52b7a60969d05401bde ;;
         services/retrieval-service/evaluation/reranking/__init__.py) rrb_blob=f00074fb287c2505b985ed6781c98acf33640265 ;;
         services/retrieval-service/evaluation/reranking/ab.py) rrb_blob=42d7a7009b23a80242f3bcbfa7e0d4210e0a7e76 ;;
-        services/retrieval-service/evaluation/reranking/cli.py) rrb_blob=548d35305b76f0b772faac2ac74fa1b7cce96298 ;;
+        services/retrieval-service/evaluation/reranking/cli.py) rrb_blob=d77f594845937ef68251738d81a6cc70181071b3 ;;
         services/retrieval-service/pyproject.toml) rrb_blob=81d84a2d981792c59d4b42db7506f150ae942b14 ;;
-        services/retrieval-service/tests/evaluation/test_reranking_ab.py) rrb_blob=14fcee19da33ebbee060199b65a149012d78a991 ;;
+        services/retrieval-service/tests/evaluation/test_reranking_ab.py) rrb_blob=d4e273404b015b84d0120a97b272d564a433f837 ;;
         services/retrieval-service/tests/unit/test_reranker.py) rrb_blob=d7ae6f655a43aa0fbb550af4432c6848e7def7e0 ;;
         services/retrieval-service/uv.lock) rrb_blob=27b755ce7db498f01ddeaf4b64f0a9ebdae6631b ;;
       esac
