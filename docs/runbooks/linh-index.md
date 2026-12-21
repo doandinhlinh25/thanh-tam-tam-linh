@@ -16,6 +16,18 @@ Cấu hình [Document](../../services/document-service/README.md) và
 Document và sidecar cùng network namespace vì provider gọi 127.0.0.1.
 Compose sandbox cơ bản không tự truyền các cờ này hay khởi chạy Kong và Retrieval.
 
+Trên sandbox đã xác nhận, bật cả `DOCUMENT_CHUNKING_ENABLED=true` và
+`DOCUMENT_EMBEDDING_ENABLED=true`. Thiếu chunking thì Spring không tạo được
+CommittedChunkReader. `cl100k_base` chỉ ước lượng chiều dài, cần đo lại bằng Qwen.
+Đặt `ACTOR_DELEGATION_ENABLED=true` ở Auth, Tenant và Document. Document dùng
+`DOCUMENT_ACTOR_AUTH_URL` trỏ tới `/internal/authorization/actor-delegation` của Tenant.
+Ghép RETRIEVAL_SERVICE_TOKEN của Tenant với RETRIEVAL_TO_TENANT_TOKEN của Retrieval.
+
+`RedisExtractionStreamListener` không tự khởi chạy. Cần đăng ký consumer, processor và
+SafeExtractionAcknowledger trong sandbox. Xem cách nối trong GatewayUploadExtractionIT.
+Khi chẩn đoán, tách bước upload (QUEUED), nhận event, trích trang (EXTRACTED/COMMITTED)
+và publish (READY). Redis có event không đảm bảo đã có consumer.
+
 1. Đặt service token qua secret store. Gọi GET nội bộ `/internal/v1/documents/index-status`
    với Authorization Bearer. Thiếu token phải trả 401. Chưa có generation thì ready=false.
 2. Upload PDF text qua API bằng actor có quyền, lưu documentId và version.
@@ -51,6 +63,14 @@ DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS=true, DOCUMENT_EMBEDDING_INDEX_VERSION=qwe
 reindex và đo lại cả chất lượng lẫn tốc độ.
 
 ## Xóa course document và purge
+
+Cấu hình DOCUMENT_REPORTING_AUTH_URL tới `/internal/reporting/authorize` của Tenant
+trước khi bật xóa. Thiếu URL có thể khiến yêu cầu hợp lệ trả 400.
+Để kiểm tra hoàn dung lượng, dừng ghi cho tenant thử và
+[khởi tạo sổ quota](../architecture/storage-quota-v1.md) trước khi upload.
+Đặt DOCUMENT_STORAGE_TENANT_URL bằng origin của Tenant, bật
+DOCUMENT_STORAGE_QUOTA_ENABLED sau khi khởi tạo. Kiểm tra usedBytes, reservedBytes,
+allocatedBytes và fileCount trước upload, sau retry và sau xóa.
 
 Chỉ dùng tài liệu thử có thể xóa. Cấp OPERATIONS_MIGRATION_URI cho đúng replica set sandbox.
 Chạy `node scripts/operations-migrate.mjs document --dry-run`, kiểm danh sách thiếu,
