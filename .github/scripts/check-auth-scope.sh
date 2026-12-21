@@ -6,6 +6,7 @@ while IFS= read -r file; do
   case "$file" in
     infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
     infrastructure/sandbox/qwen_smoke.py) linh_blob=654243d1e12e89971ff55ca880926507869c8be6 ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/QwenReadyIT.java) linh_blob=4b5cf06fd2a4992c434291c3f796f672ca6f1a8a ;;
     services/document-service/.env.example) linh_blob=14a8edad285e7a6311d0c72d485c59f6b9f98f61 ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=5499921c670152de974d17af96657f2a5a2da802 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=e96693d8b1420d92c03121dcf992ee46580e0c87 ;;
@@ -23,7 +24,7 @@ while IFS= read -r file; do
     services/document-service/src/main/resources/application.properties) linh_blob=b2da931db0322201fc930a86a9e04c3ec5d67a86 ;;
     services/document-service/src/test/java/com/linh/document/configuration/EmbeddingConfigurationTest.java) linh_blob=b44df45ee91826f76a732924b388dcbd98f91ec6 ;;
     services/document-service/src/test/java/com/linh/document/services/embedding/OpenAiEmbeddingProviderTest.java) linh_blob=2569289c60cc5048f564178a459c725d61ea49f4 ;;
-    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java) linh_blob=09b499deef3767c83e5b6c0127bba66e752fef91 ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CommittedChunkReaderIntegrationTest.java) linh_blob=3a79bed04157e8f7a9fb6c5f6798bb3eb2ef6880 ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/VersionedEmbeddingWorkerIntegrationTest.java) linh_blob=6e056ceaf862d8d3d2bb747ae5d9a56902b0b30f ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/VersionedVectorStoreIntegrationTest.java) linh_blob=f162c641750d14ce39c978d522e2b975ea1eb55c ;;
     services/document-service/src/test/java/com/linh/document/services/queue/impl/DurableUploadExtractionIntegrationTest.java) linh_blob=afc6217047bcc1c951d857b4edffed38c019baf7 ;;
