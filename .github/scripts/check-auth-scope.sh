@@ -4,8 +4,10 @@ while IFS= read -r file; do
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
+    services/retrieval-service/README.md) linh_blob=a51a3e17978c993a54c1931ed4adff0258074fa7 ;;
+    services/document-service/README.md) linh_blob=0cbccf5026c69b84797c718edba859c09311b44a ;;
     contracts/openapi/document.v1.yaml) linh_blob=ec27316d5a3793a487d32931e107660483f00f4c ;;
-    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchLoadIT.java) linh_blob=e618b28da75157ed2aa72cd4f92e34d2a7dbdfff ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchLoadIT.java) linh_blob=d025fa211d6ef1645f981126d4e2dd71041a8c1c ;;
     infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
     infrastructure/sandbox/qwen_smoke.py) linh_blob=9fb776f84437dfa633e85b81c446db39857332a9 ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/QwenReadyIT.java) linh_blob=44e376e53274d1a94eff72fbf56efc74995ffa8a ;;
