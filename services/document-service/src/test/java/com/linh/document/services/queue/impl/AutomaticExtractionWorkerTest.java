@@ -32,6 +32,7 @@ import org.apache.pdfbox.pdmodel.font.*;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.support.ResourcePropertySource;
 import org.springframework.data.mongodb.MongoTransactionManager;
@@ -79,17 +80,25 @@ class AutomaticExtractionWorkerTest {
             }
         });
         server.start();
-        try { exercise(server.getAddress().getPort(), false, crash); }
+        try { exercise(server.getAddress().getPort(), false, crash, false); }
         finally { server.stop(0); }
     }
 
     @Test
-    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "DOCUMENT_QWEN_IT", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "DOCUMENT_QWEN_IT", matches = "true")
     void automaticallyPublishesWithRealQwen() throws Exception {
-        exercise(8090, true, false);
+        exercise(8090, true, false, false);
     }
 
-    private void exercise(int port, boolean real, boolean crash) throws Exception {
+    /** Purge, deletion permissions and the one-time quota refund. Reported as skipped unless both flags are set. */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "DOCUMENT_QWEN_IT", matches = "true")
+    @EnabledIfEnvironmentVariable(named = "DOCUMENT_CLEANUP_IT", matches = "true")
+    void purgesAndDeletesWithRealQwen() throws Exception {
+        exercise(8090, true, false, true);
+    }
+
+    private void exercise(int port, boolean real, boolean crash, boolean cleanup) throws Exception {
         String uri = System.getenv("DOCUMENT_PAGES_TEST_MONGODB_URI");
         String redisPort = System.getenv("P03_REDIS_PORT"), endpoint = NativeMinioFixture.endpoint();
         Assumptions.assumeTrue(uri != null && redisPort != null && endpoint != null);
@@ -191,7 +200,7 @@ class AutomaticExtractionWorkerTest {
                         assertEquals(real ? "qwen3e-0.6b-1024-v1" : "test", status.indexVersion());
                         assertEquals(crash ? 2 : 1, mongo.getCollection("extraction_message_attempts")
                                 .find(new Document("_id", job)).first().getInteger("attemptCount"));
-                        if (real && "true".equals(System.getenv("DOCUMENT_CLEANUP_IT")))
+                        if (cleanup)
                             verifyCleanup(mongo, tx, storage, docs, redis, context.getBean(VersionedEmbeddingWorker.class), pdf);
                     });
         } finally {
