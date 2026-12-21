@@ -22,7 +22,26 @@ class CourseVectorSearchIntegrationTest extends CommittedExtractionFixture {
     private static final String TOKEN = "test-only-local-document-service-credential";
     private static final String PROOF = "ad1_" + "A".repeat(43);
     private final AtomicInteger checks = new AtomicInteger();
+    private static final String STATUS = "/internal/v1/documents/index-status";
+    private boolean offline;
     private boolean revoke;
+
+    @Test void probeRequiresServiceAndLivePublishedProfile() throws Exception {
+        var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(STATUS);
+        mvc.perform(get).andExpect(status().isUnauthorized());
+        get.header("Authorization", "Bearer " + TOKEN);
+        mvc.perform(get).andExpect(status().isOk()).andExpect(jsonPath("$.ready").value(true))
+                .andExpect(jsonPath("$.indexVersion").value("idx"))
+                .andExpect(jsonPath("$.embeddingModelVersion").value("demo@r1"))
+                .andExpect(jsonPath("$.dimension").value(2)).andExpect(jsonPath("$.aclBeforeTopK").value(true));
+        offline = true;
+        mvc.perform(get).andExpect(jsonPath("$.ready").value(false));
+        offline = false;
+        mongo.getCollection("documents").updateOne(new Document("_id", id),
+                new Document("$set", new Document("activeVectorIndex.indexVersion", "other")));
+        mvc.perform(get).andExpect(jsonPath("$.ready").value(false));
+        assertEquals(0, checks.get());
+    }
     private boolean delete;
     private MockMvc mvc;
     private Document request;
@@ -35,6 +54,7 @@ class CourseVectorSearchIntegrationTest extends CommittedExtractionFixture {
         store.initializeIndexes();
         worker = new VersionedEmbeddingWorker(reader, store,
                 (profile, texts) -> {
+                    if (offline) throw new IllegalStateException();
                     inputs.addAll(texts);
                     return List.of(texts.getFirst().equals("question") ? new double[]{1, 0} : new double[]{0, 1});
                 },

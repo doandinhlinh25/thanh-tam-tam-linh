@@ -3,7 +3,7 @@ import time
 from datetime import UTC, datetime
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.clients.document_httpx_factory import create_document_httpx_client
 from app.core.config import Settings, get_settings
@@ -32,6 +32,19 @@ from .document_schemas import (
     DocumentSearchSuccessEnvelope,
 )
 
+
+class _IndexStatus(BaseModel):
+    """Strict wire profile returned by Document."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    indexVersion: str
+    embeddingModelVersion: str
+    dimension: int
+    aclBeforeTopK: bool
+    ready: bool
+
+
+_INDEX_STATUS_PATH = "/internal/v1/documents/index-status"
 _DOCUMENT_SEARCH_PATH = "/internal/v1/documents/vector-search"
 
 
@@ -71,6 +84,31 @@ class DocumentHttpClient:
             self._client = client
         else:
             self._client = create_document_httpx_client(resolved_settings, transport=transport)
+
+    async def index_status(self) -> DocumentIndex:
+        """Fetch a fresh bounded snapshot without forwarding any actor context."""
+        headers = {
+            "Authorization": f"Bearer {self._token.get_secret_value()}",
+            "Accept-Encoding": "identity",
+        }
+        async with asyncio.timeout(self._settings.document_total_timeout_seconds):
+            async with self._client.stream(
+                "GET", _INDEX_STATUS_PATH, headers=headers, timeout=self._timeout,
+                follow_redirects=False,
+            ) as response:
+                if response.status_code != httpx.codes.OK or (
+                    response.headers.get("content-type", "").partition(";")[0].strip().lower()
+                    != "application/json"
+                ):
+                    raise RetrievalUnavailableError()
+                self._validate_identity_encoding(response)
+                profile = _IndexStatus.model_validate_json(
+                    await self._read_bounded_response(response)
+                )
+                return DocumentIndex(
+                    profile.indexVersion, profile.embeddingModelVersion, profile.dimension,
+                    profile.aclBeforeTopK, profile.ready,
+                )
 
     async def search(
         self,
