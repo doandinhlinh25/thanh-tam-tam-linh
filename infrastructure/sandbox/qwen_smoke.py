@@ -26,10 +26,9 @@ def validate(result, count):
             raise ValueError("Invalid 1024-dimensional embedding")
 
 
-def measure(texts):
+def embed(texts):
     body = json.dumps(dict(model=MODEL, encoding_format="float", input=texts))
     connection = HTTPConnection("127.0.0.1", 8090, timeout=60)
-    start = time.perf_counter()
     try:
         connection.request("POST", "/v1/embeddings", body, {"Content-Type": "application/json"})
         response = connection.getresponse()
@@ -39,10 +38,17 @@ def measure(texts):
             raise RuntimeError(f"HTTP {response.status}: {reason}. Stop before indexing.")
         if len(raw) > 1048576:
             raise ValueError("Unexpected response size")
-        validate(json.loads(raw), len(texts))
-        return (time.perf_counter() - start) * 1000
+        result = json.loads(raw)
+        validate(result, len(texts))
+        return [row["embedding"] for row in sorted(result["data"], key=lambda row: row["index"])]
     finally:
         connection.close()
+
+
+def measure(texts):
+    start = time.perf_counter()
+    embed(texts)
+    return (time.perf_counter() - start) * 1000
 
 
 if __name__ == "__main__":
