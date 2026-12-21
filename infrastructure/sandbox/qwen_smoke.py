@@ -26,7 +26,7 @@ def validate(result, count):
 
 
 def measure(texts):
-    body = json.dumps(dict(model=MODEL, dimensions=1024, encoding_format="float", input=texts))
+    body = json.dumps(dict(model=MODEL, encoding_format="float", input=texts))
     connection = HTTPConnection("127.0.0.1", 8090, timeout=30)
     start = time.perf_counter()
     try:
