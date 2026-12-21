@@ -1,4 +1,8 @@
-"""Opt-in local Kong TLS -> Chat API with isolated Mongo, synthetic auth and generation."""
+"""Opt-in local Kong TLS -> Chat API with isolated Mongo, synthetic auth and generation.
+
+With CHAT_FLOW_REAL_LLM=true the answer comes from the LLM configured in Chat's own .env
+instead of the synthetic one, and CHAT_FLOW_REAL_LLM_REPORT names a file for the answer.
+"""
 
 import asyncio
 import contextlib
@@ -9,10 +13,12 @@ import ssl
 import sys
 import uuid
 from datetime import UTC
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 import uvicorn
+from app.ai.llm.providers.openai_provider import OpenAIProvider
 from app.ai.retrieval.client import RetrievalClient
 from app.core.logging import logger as chat_logger
 from app.dependencies import get_course_chat_context, get_delegation_issue_context, get_uow
@@ -25,8 +31,26 @@ from chat_driver import SyntheticLLM
 from pymongo import AsyncMongoClient
 from scripts.mongodb_migrate import ensure_indexes
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.main import app
+
+REAL_LLM = os.getenv("CHAT_FLOW_REAL_LLM") == "true"
+
+
+class CountingLLM:
+    """The LLM from Chat's .env, counted like the synthetic one."""
+
+    def __init__(self) -> None:
+        env = Path(
+            os.environ.get("CHAT_FLOW_CHAT_ENV", Path(__file__).parents[3] / "chat-service/.env")
+        )
+        self.provider = OpenAIProvider(Settings(_env_file=env))
+        self.calls = 0
+
+    async def generate(self, request):
+        self.calls += 1
+        return await self.provider.generate(request)
+
 
 # Chat logs to the stdout it saw at import; stdout carries only the JSON result here.
 for handler in chat_logger.handlers:
@@ -50,7 +74,7 @@ async def run(config):
     retrieval = RetrievalClient(
         base_url=config["retrieval_url"], service_token=config["retrieval_token"]
     )
-    llm = SyntheticLLM(config["answer"])
+    llm = CountingLLM() if REAL_LLM else SyntheticLLM(config["answer"])
     app.state.settings = get_settings()
     app.state.auth_actor_delegation_client = auth
     app.state.retrieval_client = retrieval
@@ -81,7 +105,9 @@ async def run(config):
         # Pin only the disposable gateway's certificates, issued for Kong rather than loopback.
         tls = ssl.create_default_context(cadata=os.environ["KONG_TEST_CERTS"])
         tls.check_hostname = False
-        async with httpx.AsyncClient(verify=tls, trust_env=False, timeout=30) as http:
+        async with httpx.AsyncClient(
+            verify=tls, trust_env=False, timeout=90 if REAL_LLM else 30
+        ) as http:
             response = await http.post(
                 f"https://127.0.0.1:18443/api/v1/courses/{course}/chat",
                 json={"question": config["question"]},
@@ -98,6 +124,12 @@ async def run(config):
         assert body["status"] == "answered" and llm.calls == 1
         message = await uow.messages.get_by_id(body["message_id"], tenant, actor)
         [stored] = message.citations
+        if REAL_LLM and os.getenv("CHAT_FLOW_REAL_LLM_REPORT"):
+            report = {"question": config["question"], "answer": body.get("answer")}
+            report["citations"] = body["citations"]
+            Path(os.environ["CHAT_FLOW_REAL_LLM_REPORT"]).write_text(
+                json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         [public] = body["citations"]
         assert public["chunk_id"] == stored.evidence_id
         assert public["document_id"] == stored.document_id

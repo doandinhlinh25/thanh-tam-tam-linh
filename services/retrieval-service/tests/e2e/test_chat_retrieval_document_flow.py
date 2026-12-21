@@ -255,7 +255,10 @@ def ask(upstreams, monkeypatch, tmp_path, request):
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            output, errors = await asyncio.wait_for(process.communicate(), timeout=40)
+            output, errors = await asyncio.wait_for(
+                process.communicate(),
+                timeout=120 if os.getenv("CHAT_FLOW_REAL_LLM") == "true" else 40,
+            )
         except TimeoutError:
             process.kill()
             await process.wait()
