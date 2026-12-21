@@ -1,0 +1,125 @@
+"""Opt-in local Kong TLS -> Chat API with isolated Mongo, synthetic auth and generation."""
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import ssl
+import sys
+import uuid
+from datetime import UTC
+from urllib.parse import urlsplit
+
+import httpx
+import uvicorn
+from app.ai.retrieval.client import RetrievalClient
+from app.core.logging import logger as chat_logger
+from app.dependencies import get_course_chat_context, get_delegation_issue_context, get_uow
+from app.domain.value_objects.tenant_context import TenantContext
+from app.integrations.auth_actor_delegation.client import AuthActorDelegationClient
+from app.integrations.auth_actor_delegation.context import DelegationIssueContext
+from app.integrations.database.unit_of_work import UnitOfWork
+from bson.codec_options import CodecOptions
+from chat_driver import SyntheticLLM
+from pymongo import AsyncMongoClient
+from scripts.mongodb_migrate import ensure_indexes
+
+from app.core.config import get_settings
+from app.main import app
+
+# Chat logs to the stdout it saw at import; stdout carries only the JSON result here.
+for handler in chat_logger.handlers:
+    if isinstance(handler, logging.StreamHandler):
+        handler.setStream(sys.stderr)
+
+
+async def run(config):
+    uri = os.environ["DOCUMENT_PAGES_TEST_MONGODB_URI"]
+    assert urlsplit(uri).hostname == "127.0.0.1" and urlsplit(uri).path == "/d03_pages_fixture"
+    client = AsyncMongoClient(uri, serverSelectionTimeoutMS=5000)
+    database = client.get_database(
+        f"tt_chat_test_{uuid.uuid4().hex}", codec_options=CodecOptions(tz_aware=True, tzinfo=UTC)
+    )
+    await ensure_indexes(database)
+    uow = UnitOfWork(client, database)
+    tenant, course, actor, request_id = (
+        config[key] for key in ("tenant", "course", "actor", "request_id")
+    )
+    auth = AuthActorDelegationClient(config["auth_url"], "synthetic-chat-to-auth-token")
+    retrieval = RetrievalClient(
+        base_url=config["retrieval_url"], service_token=config["retrieval_token"]
+    )
+    llm = SyntheticLLM(config["answer"])
+    app.state.settings = get_settings()
+    app.state.auth_actor_delegation_client = auth
+    app.state.retrieval_client = retrieval
+    app.state.llm_provider = llm
+
+    def context(course_id: str):
+        assert course_id == course
+        return TenantContext(tenant, actor, course, request_id)
+
+    app.dependency_overrides[get_course_chat_context] = context
+    app.dependency_overrides[get_delegation_issue_context] = lambda: DelegationIssueContext(
+        tenant, course, actor, request_id, "tokenAdmin=synthetic-session", "synthetic-csrf"
+    )
+    app.dependency_overrides[get_uow] = lambda: uow
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app, host="127.0.0.1", port=18286, lifespan="off", access_log=False, log_config=None
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        async with asyncio.timeout(8):
+            while not server.started:
+                if task.done():
+                    await task
+                    raise RuntimeError("Chat failed to start")
+                await asyncio.sleep(0.05)
+        # Pin only the disposable gateway's certificates, issued for Kong rather than loopback.
+        tls = ssl.create_default_context(cadata=os.environ["KONG_TEST_CERTS"])
+        tls.check_hostname = False
+        async with httpx.AsyncClient(verify=tls, trust_env=False, timeout=30) as http:
+            response = await http.post(
+                f"https://127.0.0.1:18443/api/v1/courses/{course}/chat",
+                json={"question": config["question"]},
+                headers={
+                    "X-Tenant-Id": tenant,
+                    "Cookie": "tokenAdmin=synthetic-session",
+                    "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": "synthetic-csrf",
+                },
+            )
+        assert "kong/" in response.headers["via"].lower()
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["status"] == "answered" and llm.calls == 1
+        message = await uow.messages.get_by_id(body["message_id"], tenant, actor)
+        [stored] = message.citations
+        [public] = body["citations"]
+        assert public["chunk_id"] == stored.evidence_id
+        assert public["document_id"] == stored.document_id
+        assert public["page_from"] == stored.page_from == 1
+        assert message.retrieval_provenance.pipeline_variant == "A"
+        return {
+            "document": stored.document_id,
+            "chunk": stored.chunk_id,
+            "version": stored.document_version,
+            "index": message.retrieval_provenance.index_version,
+        }
+    finally:
+        server.should_exit = True
+        await task
+        await retrieval.close()
+        await auth.close()
+        await uow.close()
+        await client.drop_database(database.name)
+        await client.close()
+
+
+if __name__ == "__main__":
+    with contextlib.redirect_stdout(sys.stderr):
+        result = asyncio.run(run(json.loads(sys.argv[1])))
+    print(json.dumps(result))

@@ -31,7 +31,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
-/** Opt-in recovery of this consumer's pending source messages without acknowledgement. */
+/** Only recover this consumer's deliveries. Recovery alone has no ACK capability. */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @ConditionalOnProperty(name = "document.extraction.pending-recovery.enabled", havingValue = "true")
@@ -53,6 +53,13 @@ class PendingExtractionRecovery {
     private final long minIdleMs;
     private String cursor;
     private String scanEnd;
+    private SafeExtractionAcknowledger acknowledger;
+
+    Consumer consumer() { return consumer; }
+
+    synchronized void enableAcknowledgements(SafeExtractionAcknowledger ack) {
+        this.acknowledger = ack;
+    }
 
     PendingExtractionRecovery(StringRedisTemplate redis, MongoTemplate mongo, RedisExtractionWorker worker, DocumentExtractionProcessor processor,
             @Value("${document.extraction.pending-recovery.group:}") String group,
@@ -108,12 +115,15 @@ class PendingExtractionRecovery {
                 try {
                     records = redis.<String, String>opsForStream().read(consumer, StreamReadOptions.empty().count(1),
                             StreamOffset.create(DocumentContract.INGEST_STREAM, ReadOffset.from(previousId(cursor))));
-                    if (records != null && records.size() == 1 && cursor.equals(records.get(0).getId().getValue())
-                            && eligible(records.get(0))) {
+                    if (records != null && records.size() == 1 && cursor.equals(records.get(0).getId().getValue())) {
+                        var record = records.get(0);
+                        if (acknowledger != null && (acknowledger.acknowledgeCommitted(record, group)
+                                || acknowledger.acknowledgeTerminal(record, group))) continue;
+                        if (!eligible(record)) continue;
                         // A fresh owner gives each retry a distinct reservation identity. The reservation service
                         // atomically checks the lease, retry deadline, fencing and attempt budget.
-                        new RedisExtractionStreamListener(worker, processor, group, consumer.getName() + ":" + UUID.randomUUID())
-                                .onMessage(records.get(0));
+                        new RedisExtractionStreamListener(worker, processor, group,
+                                consumer.getName() + ":" + UUID.randomUUID(), acknowledger).onMessage(record);
                     }
                 } catch (RuntimeException error) {
                     LOGGER.warn("Pending extraction requires reconciliation: {}", error.getClass().getSimpleName());
@@ -180,13 +190,36 @@ class PendingExtractionRecovery {
                 return mongo.getCollection(DocumentsRepository.INGESTION_INTENTS).find(new Document(identity)
                         .append("retryPublicationId", attempt).append("retryPublicationState", "CONFIRMED")).first() != null;
             }
+            if (acknowledger != null && "RETRY_WAIT".equals(ledger.getString("state"))) {
+                // A storage retry retains PROCESSING projections. Only the recorded source may resume it.
+                String reservation = ledger.getString("reservationId");
+                Object fence = ledger.get("fencingToken");
+                if (reservation == null || fence == null || !source.equals(ledger.get("reservationSource"))
+                        || !reservation.equals(ledger.get("retryFailureReservationId"))
+                        || !fence.equals(ledger.get("retryFailureFencingToken"))
+                        || !"FENCED".equals(ledger.get("commitPhase"))) return false;
+                var retry = new Document("_id", source).append("tenantId", tenant).append("documentId", document)
+                        .append("documentVersion", version).append("jobId", job).append("decision", "OBSERVED")
+                        .append("retryDecision.outcome", "RETRY_WAIT").append("retryDecision.reservationId", reservation)
+                        .append("retryDecision.fencingToken", fence);
+                // The reservation transaction rechecks nextEligibleAt against Mongo server time.
+                return mongo.getCollection("extraction_message_audit").find(retry).first() != null;
+            }
             Document unresolved = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)
                     .append("tenantId", tenant).append("documentId", document).append("documentVersion", version)
                     .append("jobId", job).append("decision", "OBSERVED")
                     .append("classification", new Document("$in", List.of("DOCUMENT_MISSING", "FUTURE_DOCUMENT_VERSION",
                             "DOCUMENT_DELETING", "DOCUMENT_STATE_UNKNOWN", "DOCUMENT_PRESENT")))).first();
-            if (unresolved == null) return false;
-            if ("DOCUMENT_PRESENT".equals(unresolved.getString("classification"))) {
+            if (unresolved == null) {
+                // XREADGROUP can succeed before the first audit write. Never replace an unrelated decision.
+                if (acknowledger == null || !"REGISTERED".equals(ledger.getString("state"))) return false;
+                var prior = mongo.getCollection("extraction_message_audit").find(new Document("_id", source)).first();
+                if (prior != null && (!"OBSERVED".equals(prior.get("decision")) || prior.get("classification") != null
+                        || !tenant.equals(prior.get("tenantId")) || !document.equals(prior.get("documentId"))
+                        || !job.equals(prior.get("jobId")) || !Integer.valueOf(version).equals(prior.get("documentVersion"))))
+                    return false;
+            }
+            if (unresolved == null || "DOCUMENT_PRESENT".equals(unresolved.getString("classification"))) {
                 // Initial publication can arrive before markQueued. Retry only after both projections are queued.
                 Document queued = new Document("tenantId", tenant).append("documentVersion", version).append("status", "QUEUED");
                 return mongo.getCollection(DocumentsRepository.DOCUMENTS).find(new Document(queued).append("_id", document)).first() != null
