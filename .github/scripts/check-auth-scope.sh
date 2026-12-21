@@ -5,9 +5,11 @@ while IFS= read -r file; do
   linh_blob=
   case "$file" in
     infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
-    infrastructure/sandbox/qwen_smoke.py) linh_blob=654243d1e12e89971ff55ca880926507869c8be6 ;;
+    infrastructure/sandbox/qwen_smoke.py) linh_blob=9fb776f84437dfa633e85b81c446db39857332a9 ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/QwenReadyIT.java) linh_blob=cbebb7cbd91dfef981fe7897d012c8cff0c512cf ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/DocumentFlowFixture.java) linh_blob=07877591c2c0547587367eac22936d14c810dd12 ;;
+    infrastructure/sandbox/qwen_eval.py) linh_blob=0d019f44c5cb8dbdb0193b87486cb8b7f10b4855 ;;
+    infrastructure/sandbox/test_qwen_eval.py) linh_blob=7d039d958594e2cc87092461ba5daa229babbd96 ;;
     services/document-service/.env.example) linh_blob=14a8edad285e7a6311d0c72d485c59f6b9f98f61 ;;
     services/document-service/src/main/java/com/linh/document/configuration/EmbeddingConfiguration.java) linh_blob=5499921c670152de974d17af96657f2a5a2da802 ;;
     services/document-service/src/main/java/com/linh/document/services/embedding/EmbeddingProfile.java) linh_blob=e96693d8b1420d92c03121dcf992ee46580e0c87 ;;
