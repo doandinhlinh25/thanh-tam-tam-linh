@@ -130,6 +130,25 @@ public class S3DocumentObjectStoreImpl implements IDocumentObjectStore {
                 && !prefix.matches("course-versions/v1/[a-f0-9]{24}/[a-f0-9]{24}/[A-Za-z0-9_-]{1,128}/vop-[a-f0-9]{64}/")
                 && !prefix.matches("[a-f0-9]{24}/[a-f0-9]{24}/[A-Za-z0-9_-]{1,128}/[1-9][0-9]{0,9}\\.pdf\\.processing/"))
             throw new IllegalArgumentException("Invalid private document cleanup prefix");
+        return removeListedBatch(prefix);
+    }
+
+    @Override public boolean removeCourseSources(String tenant, String course, String document) {
+        if (!tenant.matches("[a-f0-9]{24}") || !course.matches("[a-f0-9]{24}")
+                || !document.matches("[A-Za-z0-9_-]{1,128}"))
+            throw new IllegalArgumentException("Invalid course document identity");
+        // DeleteObjects without version IDs only creates markers on versioned buckets.
+        var versioning = client.getBucketVersioning(request -> request.bucket(bucket)
+                .overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(10))));
+        if (versioning.statusAsString() != null)
+            throw new IllegalStateException("Versioned storage requires explicit version cleanup");
+        String root = tenant + "/" + course + "/" + document + "/";
+        boolean originalsGone = removeListedBatch(root);
+        boolean versionsGone = removeListedBatch("course-versions/v1/" + root);
+        return originalsGone && versionsGone;
+    }
+
+    private boolean removeListedBatch(String prefix) {
         try {
             var result = client.listObjectsV2(software.amazon.awssdk.services.s3.model.ListObjectsV2Request.builder()
                     .bucket(bucket).prefix(prefix).maxKeys(1000).overrideConfiguration(c -> c.apiCallTimeout(java.time.Duration.ofSeconds(60))).build());

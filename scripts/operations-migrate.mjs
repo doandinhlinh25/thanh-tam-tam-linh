@@ -5,6 +5,10 @@ import { resolve } from "node:path";
 /** Additive indexes only. Legacy consent/progress is never invented or backfilled true. */
 export const operationsIndexes = {
   document: {
+    course_document_deletions: [
+      { key: { state: 1, nextAt: 1, claimUntil: 1 }, name: "course_deletion_dispatch" },
+      { key: { state: 1, recheckAt: 1 }, name: "course_deletion_reconcile" }
+    ],
     document_versions: [{ key: { tenantId: 1, courseId: 1, documentId: 1, documentVersion: -1 }, unique: true, name: "version_history" }],
     document_version_cleanup: [
       { key: { state: 1, nextAt: 1, claimUntil: 1 }, name: "version_cleanup_dispatch" },

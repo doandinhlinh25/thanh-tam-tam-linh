@@ -164,6 +164,11 @@ public class DocumentVersionService {
             var old = mongo.findById(opId, Document.class, OPERATIONS);
             if (old != null) return old;
             var row = root(tenant, course, id); checkCurrent(row, expected);
+            // Serialize new S3 reservations with deletion of the parent document.
+            var parent = Criteria.where("_id").is(id).and("tenantId").is(tenant).and("courseId").is(course)
+                    .and("documentVersion").is(expected).and("deletedAt").is(null);
+            if (mongo.updateFirst(Query.query(parent), new Update().inc("versionFence", 1), "documents")
+                    .getMatchedCount() != 1) throw error(HttpStatus.CONFLICT, "VERSION_CONFLICT", "Stale document");
             Date now = new Date();
             var value = new Document("_id", opId).append("tenantId", tenant).append("courseId", course).append("documentId", id)
                     .append("actorId", actor).append("kind", kind).append("selection", selection).append("expectedVersion", expected)
@@ -181,6 +186,11 @@ public class DocumentVersionService {
             return duplicate;
         }
         try {
+            // S3 caps a version PUT at 60s. Do not start one on a nearly expired reservation.
+            if (!mongo.exists(Query.query(Criteria.where("_id").is(opId).and("claim").is(claim)
+                    .and("state").is("UPLOADING").and("leaseUntil").gt(Date.from(Instant.now().plusSeconds(60)))), OPERATIONS))
+                throw error(HttpStatus.CONFLICT, "VERSION_OPERATION_ABORTED", "Upload lease expired");
+            checkCurrent(root(tenant, course, id), expected);
             objects.put(op.getString("storageKey"), bytes);
             recheck.run();
             return operations.retryTransaction(() -> {
