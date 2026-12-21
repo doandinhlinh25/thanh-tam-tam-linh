@@ -1,0 +1,873 @@
+{
+  "schema_version": "rerank-ab-report-v1",
+  "dataset": {
+    "id": "synthetic-se",
+    "version": "0.2.0",
+    "fingerprint": "64de87496d43dafe847e9d5038ca43a222e3ca71cbd41ddaee6cf8a0b323de5a"
+  },
+  "config": {
+    "split": "test",
+    "seed": 42,
+    "candidate_k": 20,
+    "final_k": 8,
+    "a_source_profile": "seeded_eligible",
+    "reranker_version": "rerank-b-baseline-v1",
+    "model_id": "BAAI/bge-reranker-v2-m3",
+    "model_revision": null
+  },
+  "means": {
+    "A": {
+      "recall_at_k": 0.6666666666666666,
+      "precision_at_k": 0.109375,
+      "reciprocal_rank_at_k": 0.24375,
+      "ndcg_at_k": 0.3878018029475563,
+      "hit_at_k": 0.5
+    },
+    "B": {
+      "recall_at_k": 0.9583333333333333,
+      "precision_at_k": 0.140625,
+      "reciprocal_rank_at_k": 0.609375,
+      "ndcg_at_k": 0.8510757841811785,
+      "hit_at_k": 0.75
+    }
+  },
+  "rerank_latency_ms": {
+    "p50": 2192.7978999956395,
+    "p95": 6616.037899999355,
+    "max": 6616.037899999355
+  },
+  "queries": [
+    {
+      "query_id": "q-004",
+      "category": "multi_evidence",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a1-arch-05",
+        "c-a1-arch-02",
+        "c-a1-design-04",
+        "c-a1-arch-01",
+        "c-a1-arch-04",
+        "c-a1-design-01",
+        "c-a1-design-02",
+        "c-a1-arch-03",
+        "c-a1-design-03",
+        "c-a1-design-05"
+      ],
+      "a_final_ids": [
+        "c-a1-arch-05",
+        "c-a1-arch-02",
+        "c-a1-design-04",
+        "c-a1-arch-01",
+        "c-a1-arch-04",
+        "c-a1-design-01",
+        "c-a1-design-02",
+        "c-a1-arch-03"
+      ],
+      "b_final_ids": [
+        "c-a1-design-02",
+        "c-a1-design-01",
+        "c-a1-arch-03",
+        "c-a1-arch-04",
+        "c-a1-design-05",
+        "c-a1-arch-02",
+        "c-a1-arch-05",
+        "c-a1-design-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 0.16666666666666666,
+        "ndcg_at_k": 0.4050501650064441,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9845143292854158,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 6616.037899999355
+    },
+    {
+      "query_id": "q-005",
+      "category": "definition_factual",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a1-arch-04",
+        "c-a1-arch-02",
+        "c-a1-design-02",
+        "c-a1-arch-01",
+        "c-a1-design-05",
+        "c-a1-design-01",
+        "c-a1-design-04",
+        "c-a1-arch-05",
+        "c-a1-design-03",
+        "c-a1-arch-03"
+      ],
+      "a_final_ids": [
+        "c-a1-arch-04",
+        "c-a1-arch-02",
+        "c-a1-design-02",
+        "c-a1-arch-01",
+        "c-a1-design-05",
+        "c-a1-design-01",
+        "c-a1-design-04",
+        "c-a1-arch-05"
+      ],
+      "b_final_ids": [
+        "c-a1-design-05",
+        "c-a1-arch-03",
+        "c-a1-design-02",
+        "c-a1-arch-05",
+        "c-a1-arch-04",
+        "c-a1-design-01",
+        "c-a1-arch-02",
+        "c-a1-arch-01"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 0.2,
+        "ndcg_at_k": 0.39620788358227,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9737576937588317,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2373.0068000004394
+    },
+    {
+      "query_id": "q-009",
+      "category": "scenario_application",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a2-req-02",
+        "c-a2-process-03",
+        "c-a2-req-01",
+        "c-a2-req-04",
+        "c-a2-process-04",
+        "c-a2-req-03",
+        "c-a2-process-02",
+        "c-a2-req-05",
+        "c-a2-process-01",
+        "c-a2-process-05"
+      ],
+      "a_final_ids": [
+        "c-a2-req-02",
+        "c-a2-process-03",
+        "c-a2-req-01",
+        "c-a2-req-04",
+        "c-a2-process-04",
+        "c-a2-req-03",
+        "c-a2-process-02",
+        "c-a2-req-05"
+      ],
+      "b_final_ids": [
+        "c-a2-process-03",
+        "c-a2-process-04",
+        "c-a2-process-01",
+        "c-a2-process-02",
+        "c-a2-req-03",
+        "c-a2-req-05",
+        "c-a2-req-04",
+        "c-a2-process-05"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 0.5,
+        "ndcg_at_k": 0.6077574819118444,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9049495058460971,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2469.4908000019495
+    },
+    {
+      "query_id": "q-010",
+      "category": "unanswerable",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a2-process-02",
+        "c-a2-process-05",
+        "c-a2-req-01",
+        "c-a2-req-02",
+        "c-a2-req-05",
+        "c-a2-req-03",
+        "c-a2-req-04",
+        "c-a2-process-03",
+        "c-a2-process-01",
+        "c-a2-process-04"
+      ],
+      "a_final_ids": [
+        "c-a2-process-02",
+        "c-a2-process-05",
+        "c-a2-req-01",
+        "c-a2-req-02",
+        "c-a2-req-05",
+        "c-a2-req-03",
+        "c-a2-req-04",
+        "c-a2-process-03"
+      ],
+      "b_final_ids": [
+        "c-a2-process-04",
+        "c-a2-process-01",
+        "c-a2-process-05",
+        "c-a2-process-02",
+        "c-a2-req-03",
+        "c-a2-req-04",
+        "c-a2-process-03",
+        "c-a2-req-05"
+      ],
+      "a_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "rerank_latency_ms": 2265.7413000051747
+    },
+    {
+      "query_id": "q-012",
+      "category": "semantic_paraphrase",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b1-quality-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-quality-03",
+        "c-b1-quality-01",
+        "c-b1-test-03",
+        "c-b1-test-02"
+      ],
+      "a_final_ids": [
+        "c-b1-quality-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-quality-03",
+        "c-b1-quality-01"
+      ],
+      "b_final_ids": [
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-test-03",
+        "c-b1-test-01",
+        "c-b1-quality-05",
+        "c-b1-test-04"
+      ],
+      "a_metrics": {
+        "recall_at_k": 0.0,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 0.05323232387329983,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9067344504824865,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2471.828599998844
+    },
+    {
+      "query_id": "q-014",
+      "category": "scenario_application",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b1-quality-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-03",
+        "c-b1-quality-01",
+        "c-b1-test-03",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-test-04",
+        "c-b1-test-02"
+      ],
+      "a_final_ids": [
+        "c-b1-quality-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-03",
+        "c-b1-quality-01",
+        "c-b1-test-03",
+        "c-b1-quality-05",
+        "c-b1-quality-02"
+      ],
+      "b_final_ids": [
+        "c-b1-quality-03",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-quality-04",
+        "c-b1-test-01",
+        "c-b1-quality-02",
+        "c-b1-test-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 0.5,
+        "ndcg_at_k": 0.5579661541520481,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 0.5,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.7984848580994974,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 1848.528599999554
+    },
+    {
+      "query_id": "q-015",
+      "category": "mixed_language",
+      "language": "mixed",
+      "candidate_ids": [
+        "c-b1-test-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-test-01"
+      ],
+      "a_final_ids": [
+        "c-b1-test-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-quality-03"
+      ],
+      "b_final_ids": [
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-test-02"
+      ],
+      "a_metrics": {
+        "recall_at_k": 0.0,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 0.04380891212982876,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9576867567649415,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 1660.8959000004688
+    },
+    {
+      "query_id": "q-018",
+      "category": "comparison",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b2-ai-04",
+        "c-b2-ai-03",
+        "c-b2-debt-01",
+        "c-b2-ai-01",
+        "c-b2-debt-03",
+        "c-b2-ai-05",
+        "c-b2-ai-02",
+        "c-b2-debt-02",
+        "c-b2-debt-05",
+        "c-b2-debt-04"
+      ],
+      "a_final_ids": [
+        "c-b2-ai-04",
+        "c-b2-ai-03",
+        "c-b2-debt-01",
+        "c-b2-ai-01",
+        "c-b2-debt-03",
+        "c-b2-ai-05",
+        "c-b2-ai-02",
+        "c-b2-debt-02"
+      ],
+      "b_final_ids": [
+        "c-b2-debt-04",
+        "c-b2-debt-05",
+        "c-b2-debt-01",
+        "c-b2-ai-02",
+        "c-b2-ai-01",
+        "c-b2-debt-02",
+        "c-b2-ai-04",
+        "c-b2-debt-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 0.0,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 0.0,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 1.0,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 1843.4223999938695
+    },
+    {
+      "query_id": "q-019",
+      "category": "multi_evidence",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b2-debt-05",
+        "c-b2-ai-04",
+        "c-b2-ai-02",
+        "c-b2-ai-03",
+        "c-b2-debt-01",
+        "c-b2-ai-01",
+        "c-b2-debt-02",
+        "c-b2-ai-05",
+        "c-b2-debt-04",
+        "c-b2-debt-03"
+      ],
+      "a_final_ids": [
+        "c-b2-debt-05",
+        "c-b2-ai-04",
+        "c-b2-ai-02",
+        "c-b2-ai-03",
+        "c-b2-debt-01",
+        "c-b2-ai-01",
+        "c-b2-debt-02",
+        "c-b2-ai-05"
+      ],
+      "b_final_ids": [
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-05",
+        "c-b2-debt-04",
+        "c-b2-ai-04",
+        "c-b2-debt-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.375,
+        "reciprocal_rank_at_k": 0.3333333333333333,
+        "ndcg_at_k": 0.6062746857592555,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.375,
+        "reciprocal_rank_at_k": 0.5,
+        "ndcg_at_k": 0.7148976658290878,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2192.7978999956395
+    },
+    {
+      "query_id": "q-020",
+      "category": "unanswerable",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b2-debt-04",
+        "c-b2-ai-05",
+        "c-b2-debt-05",
+        "c-b2-debt-03",
+        "c-b2-ai-01",
+        "c-b2-debt-01",
+        "c-b2-ai-03",
+        "c-b2-debt-02",
+        "c-b2-ai-04",
+        "c-b2-ai-02"
+      ],
+      "a_final_ids": [
+        "c-b2-debt-04",
+        "c-b2-ai-05",
+        "c-b2-debt-05",
+        "c-b2-debt-03",
+        "c-b2-ai-01",
+        "c-b2-debt-01",
+        "c-b2-ai-03",
+        "c-b2-debt-02"
+      ],
+      "b_final_ids": [
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-debt-05",
+        "c-b2-ai-01",
+        "c-b2-ai-04",
+        "c-b2-debt-04",
+        "c-b2-debt-02",
+        "c-b2-ai-05"
+      ],
+      "a_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "rerank_latency_ms": 1993.7607999963802
+    },
+    {
+      "query_id": "vi-009",
+      "category": "scenario_application",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a2-process-03",
+        "c-a2-req-05",
+        "c-a2-process-02",
+        "c-a2-process-05",
+        "c-a2-req-03",
+        "c-a2-req-02",
+        "c-a2-req-01",
+        "c-a2-process-04",
+        "c-a2-req-04",
+        "c-a2-process-01"
+      ],
+      "a_final_ids": [
+        "c-a2-process-03",
+        "c-a2-req-05",
+        "c-a2-process-02",
+        "c-a2-process-05",
+        "c-a2-req-03",
+        "c-a2-req-02",
+        "c-a2-req-01",
+        "c-a2-process-04"
+      ],
+      "b_final_ids": [
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-process-04",
+        "c-a2-process-03",
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-req-05",
+        "c-a2-req-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9128502984487531,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 0.25,
+        "ndcg_at_k": 0.6010163832324856,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2224.1752999980235
+    },
+    {
+      "query_id": "vi-010",
+      "category": "unanswerable",
+      "language": "vi",
+      "candidate_ids": [
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-req-01",
+        "c-a2-process-02",
+        "c-a2-req-05",
+        "c-a2-process-03",
+        "c-a2-req-02",
+        "c-a2-process-01",
+        "c-a2-req-03",
+        "c-a2-process-04"
+      ],
+      "a_final_ids": [
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-req-01",
+        "c-a2-process-02",
+        "c-a2-req-05",
+        "c-a2-process-03",
+        "c-a2-req-02",
+        "c-a2-process-01"
+      ],
+      "b_final_ids": [
+        "c-a2-process-04",
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-req-04",
+        "c-a2-process-05",
+        "c-a2-process-03",
+        "c-a2-req-03",
+        "c-a2-req-02"
+      ],
+      "a_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 0.0,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 1.0,
+        "hit_at_k": 0.0
+      },
+      "rerank_latency_ms": 2043.3362999974634
+    },
+    {
+      "query_id": "vi-012",
+      "category": "semantic_paraphrase",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-02",
+        "c-b1-quality-04",
+        "c-b1-test-04",
+        "c-b1-quality-02",
+        "c-b1-quality-03"
+      ],
+      "a_final_ids": [
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-02",
+        "c-b1-quality-04",
+        "c-b1-test-04"
+      ],
+      "b_final_ids": [
+        "c-b1-quality-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-test-03"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 0.2,
+        "ndcg_at_k": 0.5379912326791615,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.25,
+        "reciprocal_rank_at_k": 0.5,
+        "ndcg_at_k": 0.6526062951203677,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2376.6163000036613
+    },
+    {
+      "query_id": "vi-015",
+      "category": "mixed_language",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-test-04",
+        "c-b1-quality-04"
+      ],
+      "a_final_ids": [
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-02",
+        "c-b1-test-05"
+      ],
+      "b_final_ids": [
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-test-04"
+      ],
+      "a_metrics": {
+        "recall_at_k": 0.0,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": 0.06552281519378265,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 0.5,
+        "ndcg_at_k": 0.6254435063924523,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2476.5445000011823
+    },
+    {
+      "query_id": "vi-018",
+      "category": "comparison",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b2-debt-04",
+        "c-b2-ai-01",
+        "c-b2-ai-04",
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-02",
+        "c-b2-debt-01",
+        "c-b2-debt-03",
+        "c-b2-debt-05"
+      ],
+      "a_final_ids": [
+        "c-b2-debt-04",
+        "c-b2-ai-01",
+        "c-b2-ai-04",
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-02",
+        "c-b2-debt-01"
+      ],
+      "b_final_ids": [
+        "c-b2-debt-04",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-ai-05",
+        "c-b2-ai-02",
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-debt-05"
+      ],
+      "a_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.8547614855815439,
+        "hit_at_k": 1.0
+      },
+      "b_metrics": {
+        "recall_at_k": 1.0,
+        "precision_at_k": 0.125,
+        "reciprocal_rank_at_k": 1.0,
+        "ndcg_at_k": 0.9438937495436558,
+        "hit_at_k": 1.0
+      },
+      "rerank_latency_ms": 2024.8013000018545
+    },
+    {
+      "query_id": "vi-020",
+      "category": "unanswerable",
+      "language": "vi",
+      "candidate_ids": [
+        "c-b2-debt-01",
+        "c-b2-ai-04",
+        "c-b2-debt-03",
+        "c-b2-ai-01",
+        "c-b2-ai-05",
+        "c-b2-debt-02",
+        "c-b2-ai-03",
+        "c-b2-debt-04",
+        "c-b2-ai-02",
+        "c-b2-debt-05"
+      ],
+      "a_final_ids": [
+        "c-b2-debt-01",
+        "c-b2-ai-04",
+        "c-b2-debt-03",
+        "c-b2-ai-01",
+        "c-b2-ai-05",
+        "c-b2-debt-02",
+        "c-b2-ai-03",
+        "c-b2-debt-04"
+      ],
+      "b_final_ids": [
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-04",
+        "c-b2-ai-01",
+        "c-b2-debt-04",
+        "c-b2-debt-02",
+        "c-b2-debt-05",
+        "c-b2-ai-05"
+      ],
+      "a_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "b_metrics": {
+        "recall_at_k": null,
+        "precision_at_k": 0.0,
+        "reciprocal_rank_at_k": 0.0,
+        "ndcg_at_k": null,
+        "hit_at_k": 0.0
+      },
+      "rerank_latency_ms": 1919.6523999999044
+    }
+  ]
+}
