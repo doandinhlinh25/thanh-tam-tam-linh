@@ -18,12 +18,12 @@ Khi chạy offline, chỉ khởi động service sau. Không chạy cả profile
 docker compose -f $compose up -d --pull never embedding-model
 docker compose -f $compose logs --tail 40 embedding-model
 curl.exe --fail http://127.0.0.1:8090/health
-python infrastructure/sandbox/qwen_smoke.py
+python infrastructure/sandbox/qwen_smoke.py --benchmark
 docker compose -f $compose restart embedding-model
 # Chờ health trả 200 rồi chạy lại smoke trước khi bật Document.
 ```
 
-Smoke kiểm tra tên deployment, thứ tự theo index, số phần tử và 1024 chiều hữu hạn, loại vector không. Nếu server từ chối `dimensions`, dừng trước bước index để xử lý tương thích D05. Sau một request khởi động, đo 20 request câu hỏi và 20 batch 8 đoạn. Không dùng số đo tìm kiếm MongoDB thay cho độ trễ nhúng.
+Smoke kiểm tra tên deployment, thứ tự theo index, số phần tử và 1024 chiều hữu hạn, loại vector không. Bỏ `--benchmark` để chỉ kiểm tra một request. Với cờ này, sau một request khởi động, đo 20 câu hỏi và một batch 8 đoạn. Không dùng số đo tìm kiếm MongoDB thay cho độ trễ nhúng.
 
 ### Giới hạn của cấu hình CPU thử nghiệm
 
@@ -60,10 +60,53 @@ Dùng tạm CourseVectorSearchLoadIT từ commit `6946eb9` của v5, đổi duy 
 | 1.000 | 350,67 | 636,80 |
 | 5.000 | 1.566,26 | 2.019,43 |
 
-## Kết quả B2 và điểm dừng
+## Lỗi B2 ban đầu tại 669adb9
 
 Commit `228fa2e` từ `59679d8` điều chỉnh bộ nhớ trong Compose cùng hai pin CI phụ thuộc trực tiếp. Compose config và Auth scope PASS. Khởi động bằng cache chỉ đọc với `--pull never`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` thành công. `GET /health` trả 200. Hai lần POST tới `/v1/embeddings` với `dimensions=1024`, `encoding_format=float` và deployment đã ghim đều trả HTTP 400. Server báo `does not support Matryoshka embeddings; dimensions must be unset (received dimensions=1024)`.
 
-Đã dừng sidecar và giữ cache. Chưa có kết quả vector thật, chưa đo p95 câu hỏi hay batch 8, chưa kiểm tra restart thành công, chưa chạy C hoặc nghiệm thu B. Không bật cờ. Bước tiếp theo là sửa D05 và smoke để bỏ trường dimensions riêng cho profile Qwen gốc 1024 chiều, vẫn xác minh tên model, số chiều, số lượng và giá trị trả về. Giữ kiểm tra chặt các profile khác, không tự thử lại bỏ tham số khi gặp HTTP 400 bất kỳ.
+Lần thử ban đầu dừng tại đây. Lần chạy tiếp theo đã khắc phục lỗi bằng cách chỉ bỏ trường dimensions cho profile Qwen gốc đã ghim. Không tự thử lại bỏ tham số khi gặp HTTP 400 bất kỳ.
 
-Dataset và q-013 chờ Tam. Contract xóa course và hoàn quota chờ Duy Tâm. Probe index chờ Linh và Tam. Kong Q&A chờ Người 2 và 4. Đánh giá tiếng Việt chờ index thật và nhãn độc lập. Không thay đổi dữ liệu hoặc nhánh cleanup v5.
+## Chạy lại với Qwen thật
+
+Các commit trên cùng nhánh theo thứ tự cha → con. Xem file thay đổi bằng `git show --name-only <SHA>`.
+
+- `669adb9 → 301e197 → 8c5c6f6` sửa profile, provider và smoke, cập nhật pin. 17 test cấu hình và HTTP qua. Tên deployment và vector 1024 chiều đã được xác minh bằng model thật. Sau lần khởi động offline, request đầu mất 24,41 giây. p95 của 20 câu hỏi tiếp theo là 658,71 ms. Batch 8 vượt timeout 30 giây.
+- `8c5c6f6 → 9777264 → 514da59` điều chỉnh mẫu CPU thành batch 1, timeout 60 giây và ghim thay đổi. Smoke có benchmark qua. Request đầu lượt này 944,14 ms khi model đã nóng. 20 câu hỏi có p50 458,78 ms, p95 527,25 ms và tối đa 734,07 ms. Một batch 8 đoạn mất 33,65 giây. Đây là số đo CPU cục bộ, chưa đo trên máy demo.
+- `514da59 → cf9ebc1 → e0190aa` dùng HTTP/1.1 ở client loopback và cập nhật pin. Trước khi sửa, cả ba PDF văn bản đều bị lỗi 400 do vLLM từ chối nâng cấp h2c. Sau sửa, ba PDF đều READY và test HTTP xác nhận request không yêu cầu nâng cấp.
+
+## C. PDF → READY với Document và vLLM thật
+
+`e0190aa → 5f58b1e → 50a1f1a` thêm QwenReadyIT, tái sử dụng fixture trích xuất và ghim hai file test. Cả hai cờ chunking và embedding chỉ bật trong Spring context của test. Mẫu CPU cần nạp rõ `DOCUMENT_EMBEDDING_BATCH_SIZE=1` và `DOCUMENT_EMBEDDING_TIMEOUT_MS=60000`. Nếu thiếu hai biến này, application.properties vẫn mặc định batch 8 và 10 giây.
+
+Thử trên MongoDB 8 replica set tạm, PDFBox, D04, D05, vLLM offline và IndexPublication thật. PDF được tạo trong bộ nhớ. Test mô phỏng kho đối tượng, gọi trực tiếp worker và dùng lại job để kiểm tra tính lặp an toàn. Chưa kiểm thử đường upload qua S3, Redis giao lại sự kiện, corpus synthetic-se hay Chat E2E.
+
+| PDF | Kết quả | Chunk | Vector |
+| --- | --- | ---: | ---: |
+| 1 trang | READY | 1 | 1 |
+| 2 trang | READY | 1 | 1 |
+| 3 trang | READY | 2 | 2 |
+| Ảnh không có lớp chữ | Ledger FAILED, PDF_NO_TEXT | 0 | 0 |
+
+Mỗi PDF có chữ đều đạt COMPLETED, activeVectorIndex khớp toàn bộ generation, bao gồm model, revision và `qwen3e-0.6b-1024-v1`. Test đối chiếu nội dung, phạm vi trang và chuẩn L2 của từng vector 1024 chiều. Xử lý lại job không tạo vector trùng. Với PDF ảnh, đã kiểm tra mã ngoại lệ PDF_TEXT_NOT_FOUND và trạng thái ledger, chưa kiểm tra trạng thái qua API.
+
+Chạy từ thư mục gốc sau khi health và smoke qua. Dùng riêng một MongoDB tạm, đợi replica set có primary trước khi chạy Maven.
+
+```powershell
+docker run --rm -d --name linh-v6-ready -p 127.0.0.1:27166:27017 mongo:8.0 --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB 0.25
+docker exec linh-v6-ready mongosh --quiet --eval 'rs.initiate()'
+docker exec linh-v6-ready mongosh --quiet --eval 'db.hello().isWritablePrimary'
+Set-Location services/document-service
+$env:DOCUMENT_PAGES_TEST_MONGODB_URI='mongodb://127.0.0.1:27166/d03_pages_fixture?directConnection=true'
+$env:DOCUMENT_QWEN_IT='true'
+.\mvnw.cmd -q "-Dtest=EmbeddingConfigurationTest,ChunkingServiceConfigurationTest,CourseVectorSearchIntegrationTest,VersionedEmbeddingWorkerIntegrationTest,IndexPublicationIntegrationTest,OpenAiEmbeddingProviderTest,CommittedChunkReaderIntegrationTest,PdfBoxTextExtractorTest,QwenReadyIT" test
+$env:DOCUMENT_QWEN_OUTAGE_IT='true'
+.\mvnw.cmd -q "-Dtest=QwenReadyIT#resumesAfterModelOutageAndWorkerRestart" test
+```
+
+Trong terminal thứ hai tại gốc repo, chỉ thao tác trên sidecar thử nghiệm riêng. Khi thấy `QWEN_STOP_NOW`, chạy `docker compose -f infrastructure/sandbox/embedding.compose.yaml stop embedding-model`. Khi thấy `QWEN_START_NOW`, chạy `docker compose -f infrastructure/sandbox/embedding.compose.yaml up -d --pull never embedding-model`. Mỗi lần chờ tối đa 5 phút. Sau test dừng sidecar và chạy `docker stop linh-v6-ready` để xóa fixture tạm.
+
+Đã tắt container sau vector thứ nhất. Test rút ngắn thời gian chờ bằng cách đưa publishAfter về quá khứ cho job thử nghiệm. Sau 8 lượt, tài liệu nhận INDEXING_FAILED, không có activeVectorIndex. Reprocess trả PROCESSING. Worker mới trong Spring context mới dùng lại bản trích xuất đã commit, đạt READY khi container trở lại và giữ đúng 2 vector sau khi gọi lại job. Không khởi động lại toàn bộ JVM.
+
+Hồi quy Java 51 PASS, 1 SKIP là ca mất model đã chạy riêng và PASS trong 144,2 giây. Tổng 52 ca riêng biệt qua. Auth scope PASS, Node 6 PASS và 10 SKIP trên Windows. Chưa nghiệm thu trên main.
+
+Dataset và q-013 chờ Tam. Contract xóa course và hoàn quota chờ Duy Tâm. Probe index chờ Linh và Tam. Kong Q&A chờ Người 2 và 4. Đánh giá tiếng Việt chờ corpus được duyệt và nhãn độc lập. Không thay đổi dữ liệu hoặc nhánh cleanup v5.
