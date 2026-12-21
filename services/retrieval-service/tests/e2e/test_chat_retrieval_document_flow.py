@@ -400,6 +400,18 @@ async def test_live_document_kong_llm_failure_is_an_error_not_a_refusal(
     assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
 
 
+@pytest.mark.skipif(
+    os.getenv("DOCUMENT_DELETED_FLOW_IT") != "true", reason="requires QwenReadyIT deletion step"
+)
+async def test_deleted_document_is_refused_not_cited(live_document, ask, upstreams):
+    # QwenReadyIT marked the only published document DELETING just before this question.
+    result = await ask()
+
+    assert result["status"] == "insufficient_evidence"
+    assert result["citations"] == [] and result["llm_calls"] == 0
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
 async def test_live_document_revoked_before_release(live_document, ask, upstreams):
     upstreams.deny_tenant_check = 2
     assert await ask() == {"status": 403, "error_code": "COURSE_ACCESS_DENIED", "llm_calls": 0}
