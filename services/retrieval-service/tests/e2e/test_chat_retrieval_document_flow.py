@@ -219,7 +219,7 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     assert retrieval.started, "Retrieval did not start on loopback"
     port = retrieval.servers[0].sockets[0].getsockname()[1]
 
-    async def run(*, kong=False) -> dict[str, object]:
+    async def run(*, kong=False, llm_fault=None) -> dict[str, object]:
         if live and live["url"] == f"http://127.0.0.1:{live['port']}":
             async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
                 ready = await client.get(f"http://127.0.0.1:{port}/health/ready")
@@ -241,6 +241,8 @@ def ask(upstreams, monkeypatch, tmp_path, request):
                 question="What should be checked in software testing lesson 1?",
                 answer="Check each requirement [1].",
             )
+        if llm_fault:
+            config["llm_fault"] = llm_fault
         paths = [str(CHAT_SERVICE)]
         if kong and os.getenv("CHAT_TEST_DEPS"):
             paths.append(os.environ["CHAT_TEST_DEPS"])
@@ -374,6 +376,26 @@ async def test_live_document_kong_persists_citation(live_document, ask, upstream
         "chunk": live_document["chunk"],
         "version": 1,
         "index": live_document["index"],
+    }
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.skipif(
+    os.getenv("DOCUMENT_KONG_FAULT_IT") != "true", reason="requires isolated Kong TLS"
+)
+@pytest.mark.parametrize(
+    "fault,status,code",
+    [("timeout", 504, "LLM_UPSTREAM_TIMEOUT"), ("rate_limited", 503, "LLM_PROVIDER_RATE_LIMITED")],
+)
+async def test_live_document_kong_llm_failure_is_an_error_not_a_refusal(
+    live_document, ask, upstreams, fault, status, code
+):
+    # Chat's real provider against a stalled or rate-limited stub, through Kong.
+    assert await ask(kong=True, llm_fault=fault) == {
+        "status": status,
+        "error_code": code,
+        "llm_calls": 1,
+        "assistant_messages": 0,
     }
     assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
 

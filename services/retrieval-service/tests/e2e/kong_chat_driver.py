@@ -2,6 +2,8 @@
 
 With CHAT_FLOW_REAL_LLM=true the answer comes from the LLM configured in Chat's own .env
 instead of the synthetic one, and CHAT_FLOW_REAL_LLM_REPORT names a file for the answer.
+A config "llm_fault" of "timeout" or "rate_limited" points Chat's real OpenAI-compatible
+provider at a loopback stub that stalls or answers 429, and returns what Kong relayed.
 """
 
 import asyncio
@@ -11,8 +13,11 @@ import logging
 import os
 import ssl
 import sys
+import threading
+import time
 import uuid
 from datetime import UTC
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,6 +57,51 @@ class CountingLLM:
         return await self.provider.generate(request)
 
 
+class FaultyLLM:
+    """Chat's real provider against a loopback stub that stalls or rate-limits."""
+
+    def __init__(self, fault: str) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                if fault == "timeout":
+                    time.sleep(3)
+                    return
+                body = b'{"error":{"message":"rate limited","code":429}}'
+                self.send_response(429)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Retry-After", "30")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        assert fault in ("timeout", "rate_limited")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        settings = Settings(
+            _env_file=None,
+            LLM_BASE_URL=f"http://127.0.0.1:{self.server.server_port}/v1",
+            LLM_MODEL="stub-model",
+            LLM_API_KEY="stub-key",
+            LLM_TIMEOUT_SECONDS=1.0,
+            LLM_MAX_RETRIES=0,
+        )
+        self.provider = OpenAIProvider(settings)
+        self.calls = 0
+
+    async def generate(self, request):
+        self.calls += 1
+        return await self.provider.generate(request)
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
 # Chat logs to the stdout it saw at import; stdout carries only the JSON result here.
 for handler in chat_logger.handlers:
     if isinstance(handler, logging.StreamHandler):
@@ -74,7 +124,11 @@ async def run(config):
     retrieval = RetrievalClient(
         base_url=config["retrieval_url"], service_token=config["retrieval_token"]
     )
-    llm = CountingLLM() if REAL_LLM else SyntheticLLM(config["answer"])
+    fault = config.get("llm_fault")
+    if fault:
+        llm = FaultyLLM(fault)
+    else:
+        llm = CountingLLM() if REAL_LLM else SyntheticLLM(config["answer"])
     app.state.settings = get_settings()
     app.state.auth_actor_delegation_client = auth
     app.state.retrieval_client = retrieval
@@ -119,6 +173,16 @@ async def run(config):
                 },
             )
         assert "kong/" in response.headers["via"].lower()
+        if fault:
+            error = response.json().get("error") or {}
+            return {
+                "status": response.status_code,
+                "error_code": error.get("code") or error.get("errorCode"),
+                "llm_calls": llm.calls,
+                "assistant_messages": await database["messages"].count_documents(
+                    {"role": "assistant"}
+                ),
+            }
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["status"] == "answered" and llm.calls == 1
@@ -146,6 +210,8 @@ async def run(config):
         await task
         await retrieval.close()
         await auth.close()
+        if fault:
+            llm.close()
         await uow.close()
         await client.drop_database(database.name)
         await client.close()

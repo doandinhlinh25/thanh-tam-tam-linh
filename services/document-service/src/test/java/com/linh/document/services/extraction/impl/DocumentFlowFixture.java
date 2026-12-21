@@ -62,7 +62,8 @@ final class DocumentFlowFixture {
                     .append("model", index.getString("model") + "@" + index.getString("revision"))
                     .append("dimension", vector.get("payload", Document.class).getInteger("dimension"));
             runChat(data);
-            int expected = "true".equals(System.getenv("DOCUMENT_KONG_IT")) ? 8 : 6;
+            int expected = ("true".equals(System.getenv("DOCUMENT_KONG_IT")) ? 8 : 6)
+                    + ("true".equals(System.getenv("DOCUMENT_KONG_FAULT_IT")) ? 4 : 0);
             assertEquals(expected, checks.get(), "Two checks per successful search plus two index conflicts");
             assertEquals(2, revocationChecks.get(), "Deny on the second Document check");
         }
