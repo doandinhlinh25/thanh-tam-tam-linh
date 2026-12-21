@@ -199,6 +199,20 @@ def upstreams(monkeypatch):
         def log_message(self, *args):
             pass
 
+        def do_GET(self):
+            """Serve only the authenticated service profile."""
+            if (
+                self.path != "/internal/v1/documents/index-status"
+                or self.headers.get("Authorization") != f"Bearer {DOCUMENT_TOKEN}"
+                or "X-Actor-Delegation" in self.headers
+            ):
+                self.send_error(401)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(state["snapshot"]).encode())
+
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((self.path, self.headers, body))
@@ -241,6 +255,34 @@ def upstreams(monkeypatch):
         finally:
             server.shutdown()
             thread.join(timeout=2)
+
+
+async def test_runtime_index_status(upstreams):
+    """Reject unavailable, malformed and stale profiles on the production path."""
+    from app.main import create_runtime_app
+
+    state, _ = upstreams
+    profile = {
+        "indexVersion": QWEN_INDEX.index_version,
+        "embeddingModelVersion": QWEN_INDEX.model_version,
+        "dimension": QWEN_INDEX.dimension,
+        "aclBeforeTopK": True,
+        "ready": True,
+    }
+    state["snapshot"] = profile
+    app = create_runtime_app()
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
+            assert (await client.get("/health/ready")).status_code == 200
+            for change in (
+                {"ready": False},
+                {"indexVersion": "stale"},
+                {"dimension": "1024"},
+                {"aclBeforeTopK": False},
+                {"embeddingModelVersion": "wrong"},
+            ):
+                state["snapshot"] = profile | change
+                assert (await client.get("/health/ready")).status_code == 503
 
 
 async def test_qwen_probe_and_response_must_match_on_every_request(upstreams):

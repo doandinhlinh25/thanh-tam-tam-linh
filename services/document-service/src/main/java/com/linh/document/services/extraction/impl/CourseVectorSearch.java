@@ -72,10 +72,43 @@ public final class CourseVectorSearch {
             throw new DocumentException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Access denied");
     }
 
-    private Document eligible(Request request) {
+    private static final String PROBE_INPUT = "index readiness";
+    private static final int SINGLE_INPUT = 1;
+
+    /** Service-wide profile without tenant, document or vector content. */
+    public record IndexStatus(String indexVersion, String embeddingModelVersion, int dimension,
+            boolean aclBeforeTopK, boolean ready) { }
+
+    /** Check a published generation and validate a live embedding against its configured width. */
+    public IndexStatus indexStatus() {
         var profile = worker.profile();
-        return new Document("tenantId", request.tenantId()).append("courseId", request.courseId())
-                .append("accessScope", "COURSE").append("status", "COMPLETED").append("indexStatus", "READY")
+        return new IndexStatus(profile.indexVersion(), profile.model() + "@" + profile.revision(),
+                profile.dimension(), true, validGeneration(profile));
+    }
+
+    private boolean validGeneration(EmbeddingProfile profile) {
+        try {
+            var generation = publishedProfile()
+                    .append("activeGeneration", new Document("$regex", ".+"))
+                    .append("$expr", new Document("$eq", List.of("$activeGeneration", "$activeVectorIndex.operationId")));
+            if (mongo.getCollection(DocumentsRepository.DOCUMENTS).find(generation)
+                    .projection(new Document("_id", 1)).first() == null) return false;
+            var vectors = worker.provider().embed(profile, List.of(PROBE_INPUT));
+            if (vectors.size() != SINGLE_INPUT) return false;
+            profile.normalize(vectors.getFirst());
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private Document eligible(Request request) {
+        return publishedProfile().append("tenantId", request.tenantId()).append("courseId", request.courseId());
+    }
+
+    private Document publishedProfile() {
+        var profile = worker.profile();
+        return new Document("accessScope", "COURSE").append("status", "COMPLETED").append("indexStatus", "READY")
                 .append("activeVectorIndex.model", profile.model()).append("activeVectorIndex.revision", profile.revision())
                 .append("activeVectorIndex.indexVersion", profile.indexVersion());
     }

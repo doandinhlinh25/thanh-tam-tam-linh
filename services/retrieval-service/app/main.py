@@ -112,6 +112,7 @@ def create_app(
             owned.append(("reranker", close_reranker))
 
         def release_resources() -> list[CleanupResource]:
+            _application.state.document_client = None
             _application.state.runtime_configured = False
             _application.state.retrieval_service = initial_service
             _application.state.actor_context_verifier = initial_verifier
@@ -173,6 +174,7 @@ def create_app(
                     expected_index=expected_index if document_index_probe is not None else None,
                 )
                 owned.append(("Document client", document.aclose))
+                _application.state.document_client = document
                 _application.state.retrieval_service = RetrievalService(
                     document, metrics, active_reranker
                 )
@@ -379,4 +381,14 @@ def create_app(
     return application
 
 
-app = create_app()
+def create_runtime_app() -> FastAPI:
+    """Bind the live probe to the same lifespan and HTTP pool as vector search."""
+
+    async def probe():
+        return await application.state.document_client.index_status()
+
+    application = create_app(document_index_probe=probe)
+    return application
+
+
+app = create_runtime_app()

@@ -1,0 +1,68 @@
+# Document và Retrieval trên sandbox
+
+## Khởi động và kiểm tra
+
+Chạy từ gốc repo trên máy CPU đủ RAM và có quyền tải model. Dùng một project riêng.
+Không chạy lại Compose trên stack đang có dữ liệu của nhóm khác.
+
+```sh
+docker compose -f infrastructure/sandbox/embedding.compose.yaml --profile embedding up --exit-code-from embedding-download embedding-download
+docker compose -f infrastructure/sandbox/embedding.compose.yaml --profile embedding up -d embedding-model
+python infrastructure/sandbox/qwen_smoke.py --benchmark
+```
+
+Cấu hình [Document](../../services/document-service/README.md) và
+[Retrieval](../../services/retrieval-service/README.md). Nếu dùng container, bảo đảm
+Document và sidecar cùng network namespace vì provider gọi 127.0.0.1.
+Compose sandbox cơ bản không tự truyền các cờ này hay khởi chạy Kong và Retrieval.
+
+1. Đặt service token qua secret store. Gọi GET nội bộ `/internal/v1/documents/index-status`
+   với Authorization Bearer. Thiếu token phải trả 401. Chưa có generation thì ready=false.
+2. Upload PDF text qua API bằng actor có quyền, lưu documentId và version.
+   Kiểm tra job Redis giao lại cùng event. Đối chiếu COMPLETED/READY, activeGeneration
+   bằng activeVectorIndex.operationId, model, revision và indexVersion. Đếm
+   document_chunk_vectors theo tenantId, courseId, documentId, documentVersion,
+   operationId và profile. Số chunkId duy nhất phải bằng chunkCount và tổng số vector.
+   Đối chiếu pageFrom/pageTo với PDF và đếm token trên chính đầu vào gửi đi bằng
+   tokenizer cùng revision, không truncate, tối đa 1024 kể cả token đặc biệt.
+3. Kiểm tra /health/ready trả 200. Đổi riêng RETRIEVAL_EXPECTED_INDEX_VERSION và
+   khởi động lại Retrieval, chờ 503. Khôi phục, kiểm 200. Dừng riêng model thử nghiệm,
+   kiểm 503 rồi khôi phục 200. Không mở probe qua Kong.
+
+## Đổi profile và rollback
+
+Ghi lại profile và generation cũ. Đặt indexVersion mới cho mọi thay đổi revision,
+chiều hay tiền xử lý. Giữ nguyên kho cũ trong lúc dựng index song song trên sandbox
+riêng từ các PDF được phép. Worker chỉ nhận attempt EXTRACTED, COMMITTED,
+D03_REGISTERED chưa publish hoặc PENDING tới hạn. Đổi env không tự reindex
+các attempt đã publish. Dùng luồng upload mới trên bản thử nghiệm, đối chiếu lại
+ID, ACL và citation. Chưa có lệnh chuyển hàng loạt giữ nguyên ID được xác nhận.
+Không chỉnh tay trạng thái Mongo. Chỉ chuyển traffic sau khi xác nhận đủ tài liệu
+và kiểm lại E1, D, G2. Nếu sai, trả traffic về stack/profile cũ và giữ dữ liệu mới
+để điều tra. Tắt DOCUMENT_EMBEDDING_ENABLED nếu cần ngừng phục vụ.
+
+Đo CourseVectorSearchLoadIT trên replica set riêng, đặt DOCUMENT_PAGES_TEST_MONGODB_URI
+đến 127.0.0.1 và DB d03_pages_fixture. Trong services/document-service chạy
+`./mvnw -Dtest=CourseVectorSearchLoadIT -Dload.dimension=1024 test`.
+Nếu p95 toàn pha Document trên máy demo vượt 5 s, thử vLLM với
+`--hf-overrides '{"is_matryoshka": true}'`, DOCUMENT_EMBEDDING_DIMENSION=512,
+DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS=true, DOCUMENT_EMBEDDING_INDEX_VERSION=qwen3e-0.6b-512-v1.
+Đồng bộ RETRIEVAL_EXPECTED_EMBEDDING_DIMENSION và RETRIEVAL_EXPECTED_INDEX_VERSION,
+reindex và đo lại cả chất lượng lẫn tốc độ.
+
+## Xóa course document và purge
+
+Chỉ dùng tài liệu thử có thể xóa. Cấp OPERATIONS_MIGRATION_URI cho đúng replica set sandbox.
+Chạy `node scripts/operations-migrate.mjs document --dry-run`, kiểm danh sách thiếu,
+chạy lại với `--apply` rồi `--dry-run`. Dừng nếu missing khác [] hoặc GetBucketVersioning
+có Status, kể cả Suspended. Bật DOCUMENT_COURSE_DELETION_ENABLED trên stack đã xác nhận.
+Kiểm ma trận [D](../reports/linh-e1.md) qua Kong. Ghi quota trước và sau, theo dõi
+đến trạng thái kết thúc, gọi lại cùng yêu cầu và xác nhận cùng deletionId, quota chỉ hoàn một lần. Kiểm tất cả generation của tài liệu
+không còn vector và không có evidence. Duy trì tài liệu đối chứng để phân biệt
+kết quả rỗng với lỗi 503.
+
+Chỉ bật DOCUMENT_VERSION_VECTOR_CLEANUP_READY cùng worker DOCUMENT_VERSION_CLEANUP_ENABLED
+và token riêng khi xác nhận có xử lý vector. Purge một version thử, kiểm 0 vector
+của version đó và version hiện tại vẫn tìm thấy. Tắt cờ khi gặp lỗi, đối soát job
+đang chạy, giữ hàng đợi và dữ liệu. Tắt cờ không khôi phục object đã xóa.
+Giữ NOTIFICATION_EVENTS_ENABLED=false tới khi chủ Notification duyệt document.deleted.

@@ -103,6 +103,29 @@ paths:
           $ref: '#/components/responses/Failure'
         '404':
           $ref: '#/components/responses/Failure'
+  /internal/v1/documents/index-status:
+    get:
+      operationId: getDocumentIndexStatus
+      summary: Check published COURSE generation and embedding availability
+      security:
+        - retrievalServiceBearer: []
+      responses:
+        '200':
+          description: Live profile. Missing generation or unavailable model yields ready=false.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [indexVersion, embeddingModelVersion, dimension, aclBeforeTopK, ready]
+                properties:
+                  indexVersion: {type: string, minLength: 1}
+                  embeddingModelVersion: {type: string, description: 'model@revision'}
+                  dimension: {type: integer, minimum: 1}
+                  aclBeforeTopK: {type: boolean}
+                  ready: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Failure'
   /internal/v1/documents/vector-search:
     post:
       operationId: searchDocumentVectors

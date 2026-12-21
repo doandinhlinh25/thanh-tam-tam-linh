@@ -34,12 +34,27 @@ public final class VectorSearchController {
         this.token = token;
     }
 
+    private static final int MIN_TOKEN_LENGTH = 32;
+    private static final String INDEX_STATUS = "/internal/v1/documents/index-status";
+
+    private boolean validService(HttpHeaders headers) {
+        String auth = headers.getFirst(HttpHeaders.AUTHORIZATION);
+        return !token.isBlank() && token.length() >= MIN_TOKEN_LENGTH && auth != null
+                && headers.get(HttpHeaders.AUTHORIZATION).size() == 1
+                && MessageDigest.isEqual(("Bearer " + token).getBytes(StandardCharsets.UTF_8),
+                        auth.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Return only aggregate readiness to the authenticated Retrieval service. */
+    @GetMapping(INDEX_STATUS)
+    public ResponseEntity<?> indexStatus(@RequestHeader HttpHeaders headers) {
+        if (!validService(headers)) return failure(401, "SERVICE_CREDENTIAL_INVALID");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(search.indexStatus());
+    }
+
     @PostMapping(value = "/internal/v1/documents/vector-search", consumes = "application/json")
     public ResponseEntity<?> search(@RequestHeader HttpHeaders headers, HttpServletRequest http) {
-        String auth = headers.getFirst(HttpHeaders.AUTHORIZATION);
-        if (token.isBlank() || token.length() < 32 || auth == null || headers.get(HttpHeaders.AUTHORIZATION).size() != 1
-                || !MessageDigest.isEqual(("Bearer " + token).getBytes(StandardCharsets.UTF_8),
-                        auth.getBytes(StandardCharsets.UTF_8))) return failure(401, "SERVICE_CREDENTIAL_INVALID");
+        if (!validService(headers)) return failure(401, "SERVICE_CREDENTIAL_INVALID");
         String proof = headers.getFirst("X-Actor-Delegation");
         if (proof == null || !proof.matches("ad1_[A-Za-z0-9_-]{43}") || headers.get("X-Actor-Delegation").size() != 1)
             return failure(403, "ACCESS_DENIED");

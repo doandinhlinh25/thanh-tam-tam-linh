@@ -113,3 +113,16 @@ rollout flags default false. Purge completion requires the external vector owner
 the private claim/ack contract does not implement a vector store. Apply additive
 indexes and verify worker/search fences before enabling. See
 [version contract, recovery and rollout](../../docs/architecture/document-versions-v1.md).
+
+## Qwen and Retrieval readiness
+
+Use the pinned model, revision and index from `.env.example` with
+`DOCUMENT_EMBEDDING_ENABLED=true`, `DOCUMENT_EMBEDDING_DIMENSION=1024`,
+`DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS=false` and `DOCUMENT_EMBEDDING_LOCAL_PORT=8090`.
+The model must listen on loopback in Document's network namespace.
+Enable `ACTOR_DELEGATION_ENABLED`, configure `DOCUMENT_ACTOR_AUTH_URL` and share
+a dedicated `RETRIEVAL_TO_DOCUMENT_TOKEN` (at least 32 characters) with Retrieval.
+Keep the endpoint internal. The status check sends a short inference request for
+each probe when a matching active COURSE generation exists. A green response
+does not attest to the completeness of every document. Check each upload separately.
+See [index, deletion and rollback procedures](../../docs/runbooks/linh-index.md).

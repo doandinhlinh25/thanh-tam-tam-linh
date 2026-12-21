@@ -117,3 +117,22 @@ Kèm `fixture-ids.json`, `db-snapshots-before-after.json`, output pytest của R
 ## 6. Tự động hóa (việc tiếp theo)
 
 Kịch bản này có thể viết thành script Node theo mẫu `scripts/sandbox-fixtures.mjs` và `scripts/sandbox-upload-e2e.mjs`, nhận base URL của Gateway staging từ biến môi trường và ghi `results.tsv`. Chưa thêm vào PR này vì file ngoài `docs/` phải được thêm vào danh sách cho phép của `.github/scripts/check-auth-scope.sh`, cần duyệt riêng.
+
+## G2 · Document → Retrieval → Chat
+
+Chạy trên sandbox riêng sau E1, D, C và sau khi Kong có route Q&A. Ghi SHA, profile,
+tenant/course giả lập, request ID, thời gian, mã HTTP và kết quả kiểm DB đã ẩn định danh.
+Dùng hai tenant, hai course của cùng tenant và chuỗi đánh dấu riêng trên từng trang.
+
+| Ca | Thao tác và tiêu chí Go |
+|---|---|
+| PDF text | Upload qua API, chờ READY, hỏi qua Kong, kiểm document/version và số trang theo PDF. Xóa, hỏi trong hội thoại mới, không có evidence cũ. Giữ một tài liệu đối chứng READY để probe còn xanh. |
+| PDF scan | Upload bản chỉ có ảnh, kiểm lỗi có cấu trúc, không có chunk tìm kiếm được. |
+| ACL | Hỏi cùng chuỗi từ course khác rồi tenant khác. Kiểm cả nội dung, metadata, citation và lịch sử không lộ dữ liệu. |
+| Redis | Ngắt khi đang giao job, phục hồi và giao lại cùng event. Chỉ một generation được công bố, không nhân đôi chunk hay quota. |
+| Mongo | Ngắt trước publish và khi search. Không công bố kết quả dở dang, readiness 503. Phục hồi rồi đối soát version. |
+| Model | Ngắt giữa batch, kiểm staging chưa được công bố, readiness 503. Khởi động lại đúng revision, kiểm READY và citation. |
+
+Khôi phục từng dependency trước ca tiếp theo. Dừng phát hành khi có dữ liệu trái quyền,
+sai trang, hoàn quota lặp, lỗi bị diễn giải thành câu trả lời hoặc thiếu bằng chứng.
+Xem [quy trình vận hành](../linh-index.md).

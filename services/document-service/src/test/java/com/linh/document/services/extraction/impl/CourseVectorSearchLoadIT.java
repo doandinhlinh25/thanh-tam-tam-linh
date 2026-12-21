@@ -16,8 +16,13 @@ import org.junit.jupiter.api.Test;
 
 /** Opt-in serial scan benchmark on disposable MongoDB. Inference and Tenant are fixed fixtures. */
 class CourseVectorSearchLoadIT extends CommittedExtractionFixture {
+    private static final String DIMENSION_PROPERTY = "load.dimension";
+    private static final int DEFAULT_DIMENSION = 384;
+    private static final int BATCH_SIZE = 8;
+
     @Test void measurePublishedCourse() {
-        var profile = new EmbeddingProfile("synthetic", "v1", "load", 384, 8);
+        var profile = new EmbeddingProfile("synthetic", "v1", "load",
+                Integer.getInteger(DIMENSION_PROPERTY, DEFAULT_DIMENSION), BATCH_SIZE);
         var store = new VersionedVectorStore(mongo);
         store.initializeIndexes();
         var random = new Random(20261221L);
@@ -60,8 +65,8 @@ class CourseVectorSearchLoadIT extends CommittedExtractionFixture {
                     assertEquals(id + "-1-0", result.candidates().getFirst().chunkId());
                 }
                 Arrays.sort(elapsed);
-                System.out.printf(Locale.ROOT, "SCAN vectors=%d n=30 p50_ms=%.2f p95_ms=%.2f%n",
-                        d * 100, elapsed[14] / 1e6, elapsed[28] / 1e6);
+                System.out.printf(Locale.ROOT, "SCAN dimension=%d vectors=%d n=30 p50_ms=%.2f p95_ms=%.2f%n",
+                        profile.dimension(), d * 100, elapsed[14] / 1e6, elapsed[28] / 1e6);
             }
         } finally {
             documents.deleteMany(new Document("tenantId", tenant).append("activeVectorIndex.indexVersion", "load"));
