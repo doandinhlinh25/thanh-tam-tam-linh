@@ -13,6 +13,9 @@ public class DocumentOperationsCors implements WebMvcConfigurer {
         this.origins = java.util.Arrays.stream(origins.split(",")).map(String::trim).filter(value -> !value.isEmpty() && !value.equals("*")).toArray(String[]::new);
     }
     @Override public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/v1/courses/*/documents/*").allowedOrigins(origins).allowCredentials(true)
+                .allowedMethods("GET", "HEAD", "DELETE", "OPTIONS")
+                .allowedHeaders("Content-Type", "X-Tenant-Id", "X-CSRF-Token", "Idempotency-Key");
         for (String path : new String[]{"/api/v1/tenants/*/documents", "/api/v1/courses/*/documents", "/api/v1/courses/*/documents/**"})
             registry.addMapping(path).allowedOrigins(origins).allowCredentials(true).allowedMethods("GET", "HEAD", "POST", "OPTIONS")
                     .allowedHeaders("Content-Type", "X-Tenant-Id", "X-CSRF-Token", "Idempotency-Key");

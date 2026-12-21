@@ -75,7 +75,8 @@ public class DocumentOperationsService {
 
     public Document document(String tenantId, String courseId, String documentId) {
         requireEnabled();
-        var row = mongo.findOne(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("courseId").is(courseId)), Document.class, "documents");
+        var row = mongo.findOne(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("courseId").is(courseId)
+                .and("deletedAt").is(null)), Document.class, "documents");
         if (row == null) throw error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "Không tìm thấy tài liệu");
         return row;
     }
@@ -84,7 +85,7 @@ public class DocumentOperationsService {
         requireEnabled();
         if (q.length() > 100 || page < 1 || page > 10000 || size < 1 || size > 100 || (from != null && to != null && !from.isBefore(to)))
             throw error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Query không hợp lệ");
-        Criteria criteria = Criteria.where("tenantId").is(tenantId).and("courseId").in(courses);
+        Criteria criteria = Criteria.where("tenantId").is(tenantId).and("courseId").in(courses).and("deletedAt").is(null);
         if (!q.isBlank()) criteria.and("fileName").regex(Pattern.quote(q.strip()), "i");
         if (status != null) {
             List<String> states = switch (status) {
