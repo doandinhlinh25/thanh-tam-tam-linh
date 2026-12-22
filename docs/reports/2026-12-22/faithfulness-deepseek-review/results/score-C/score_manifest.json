@@ -1,0 +1,19 @@
+{
+  "answered": 21,
+  "cases": 34,
+  "faithfulness_status": "measured",
+  "generated_at": "2026-12-22T14:10:35.842292+00:00",
+  "git_sha": "74facb9781e822b4f10226ca13be34f1829d9ccb",
+  "label_source": "human",
+  "labelled_answers": 21,
+  "labels_sha256": "d0ecff1592ec4cbbb9d5ae58b54f11a18770d930197756be45d67b861448f48a",
+  "models": [
+    "deepseek-v4.1-flash-free",
+    "scripted-llm"
+  ],
+  "observations_sha256": "c718fc4987168747382a70d49f8722f4b2830e0669894d947a93153ab07b166e",
+  "schema": "chat-eval-score-v1",
+  "variants": [
+    "C"
+  ]
+}
