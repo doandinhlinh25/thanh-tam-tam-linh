@@ -19,9 +19,9 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
   const runtimeDisabled = !chatRuntime.enabled || chatRuntime.limit === null || chatRuntime.remaining === null;
 
   return (
-    <section className="ai-usage-quota-section" aria-label="Hạn mức AI hiện tại của tổ chức">
+    <section className="ai-usage-quota-section" aria-label="Hạn mức AI ngày UTC hiện tại của tổ chức">
       <p className="muted-copy ai-usage-quota-disclaimer">
-        Hạn mức dưới đây áp dụng toàn tổ chức. Bộ đếm Chat runtime tính theo ngày UTC <strong>{quota.day}</strong> (đặt lại lúc {formatInstant(quota.resetAt)}); hạn mức của tổ chức ghi rõ ngày áp dụng riêng. Cả hai độc lập với bộ lọc ngày/môn học/model của báo cáo. Hai sổ hạn mức hoạt động tách biệt — không cộng hoặc trừ gộp với nhau.
+        Hạn mức dưới đây áp dụng toàn tổ chức cho ngày UTC <strong>{quota.day}</strong> (đặt lại lúc {formatInstant(quota.resetAt)}), độc lập với bộ lọc ngày/môn học/model của báo cáo. Hai sổ hạn mức hoạt động tách biệt — không cộng hoặc trừ gộp với nhau.
       </p>
       <div className="ai-usage-quota-grid">
         <SectionCard title="Chat runtime quota">
@@ -48,14 +48,14 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
 
         <SectionCard title="Tenant reservation quota">
           <p className="ai-usage-ledger-tag">
-            Nguồn: <code>{tenantReservations?.source ?? "tenant.chat_quota_daily"}</code>
+            Nguồn: <code>{tenantReservations?.source ?? "tenant.daily_usage"}</code>
           </p>
           {tenantReservations === null ? (
             <p className="muted-copy">Chưa có dữ liệu hạn mức đặt chỗ cho tổ chức này.</p>
           ) : (
             <dl className="live-metrics">
               <div>
-                <dt>{tenantReservations.source === "tenant.chat_quota_daily" ? "Ngày áp dụng (giờ Việt Nam)" : "Ngày áp dụng (UTC)"}</dt>
+                <dt>Ngày áp dụng (UTC)</dt>
                 <dd>{tenantReservations.day}</dd>
               </div>
               <div>
@@ -70,12 +70,6 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
                 <dt>Còn lại</dt>
                 <dd>{formatNumber(tenantReservations.remaining)}</dd>
               </div>
-              {tenantReservations.source === "tenant.chat_quota_daily" && (
-                <div>
-                  <dt>Đặt lại lúc</dt>
-                  <dd>{formatInstant(tenantReservations.resetAt)}</dd>
-                </div>
-              )}
               <div>
                 <dt>Cập nhật lúc</dt>
                 <dd>{formatInstant(tenantReservations.asOf)}</dd>

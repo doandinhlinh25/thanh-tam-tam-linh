@@ -35,27 +35,14 @@ export interface ChatRuntimeQuota {
   source: "chat.model_usage";
 }
 
-interface TenantReservationCounters {
+export interface TenantReservationQuota {
   day: string;
   limit: number;
   consumed: number;
   remaining: number;
+  source: "tenant.daily_usage";
   asOf: string;
 }
-
-/** Older Tenant builds: counted per UTC day. */
-export interface LegacyTenantReservationQuota extends TenantReservationCounters {
-  source: "tenant.daily_usage";
-}
-
-/** Tenant quota v1: the allowance Chat enforces, counted per Vietnam day. */
-export interface TenantChatQuota extends TenantReservationCounters {
-  source: "tenant.chat_quota_daily";
-  timezone: "Asia/Ho_Chi_Minh";
-  resetAt: string;
-}
-
-export type TenantReservationQuota = LegacyTenantReservationQuota | TenantChatQuota;
 
 export interface AiUsageQuota {
   scope: "tenant";

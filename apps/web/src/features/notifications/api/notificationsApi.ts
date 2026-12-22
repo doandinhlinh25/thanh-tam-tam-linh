@@ -13,6 +13,7 @@ const NOTIFICATION_ID_RE = /^[a-f0-9]{64}$/;
 const NOTIFICATION_TYPES: readonly NotificationType[] = [
   "document.completed",
   "document.failed",
+  "document.deleted",
   "tenant.invitation",
 ];
 

@@ -83,6 +83,28 @@ after(async () => {
   await notificationConnection.close(); await mongoose.disconnect(); await mongo.stop();
 });
 
+test("document deletion is course-scoped, idempotent and visible only while authorized", async () => {
+  const deletion = event("document:del-fixture", "document.deleted");
+  assert.throws(() => eventRequest(deletion, "tenant"));
+  assert.throws(() => eventRequest({ ...deletion, courseId: null }, "document"));
+  sourceItems = [deletion];
+  await service.drain("document");
+  await service.drain("document");
+  const result = await api();
+  assert.equal(result.status, 200);
+  const items = (await result.json()).data.items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].type, deletion.kind);
+  assert.equal(items[0].message, "Tài liệu đã được xóa");
+  actor = OTHER;
+  assert.deepEqual((await (await api()).json()).data.items, []);
+  actor = USER;
+  await mongoose.connection.collection("course_enrollments").updateOne(
+    { userId: new mongoose.Types.ObjectId(USER) }, { $set: { status: "removed" } }
+  );
+  assert.deepEqual((await (await api()).json()).data.items, []);
+});
+
 test("outbox replay after ack failure creates one durable alert and preserves read state", async () => {
   sourceItems = [event()]; ackFails = true;
   await assert.rejects(() => service.drain("document"));

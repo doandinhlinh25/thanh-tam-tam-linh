@@ -90,9 +90,7 @@ describe("AiUsagePage (PR-FE-6)", () => {
     expect(screen.getByText("Không giới hạn (đã tắt)")).toBeInTheDocument();
     expect(screen.getByText("Không áp dụng")).toBeInTheDocument();
     expect(screen.getByText("chat.model_usage")).toBeInTheDocument();
-    expect(screen.getByText("tenant.chat_quota_daily")).toBeInTheDocument();
-    expect(screen.getByText("Ngày áp dụng (giờ Việt Nam)")).toBeInTheDocument();
-    expect(screen.getByText("Đặt lại lúc")).toBeInTheDocument();
+    expect(screen.getByText("tenant.daily_usage")).toBeInTheDocument();
     expect(screen.getAllByText("4.180")).toHaveLength(2);
 
     expect(usageMock).toHaveBeenCalledTimes(1);

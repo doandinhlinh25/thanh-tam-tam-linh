@@ -84,17 +84,15 @@ function decodeChatRuntime(v: unknown): ChatRuntimeQuota {
 function decodeTenantReservations(v: unknown): TenantReservationQuota | null {
   if (v === null) return null;
   const o = object(v);
-  const source = text(o.source);
-  const counters = {
+  if (text(o.source) !== "tenant.daily_usage") throw invalid();
+  return {
     day: utcDay(o.day),
     limit: count(o.limit),
     consumed: count(o.consumed),
     remaining: count(o.remaining),
+    source: "tenant.daily_usage",
     asOf: instant(o.asOf),
   };
-  if (source === "tenant.daily_usage") return { ...counters, source };
-  if (source !== "tenant.chat_quota_daily" || text(o.timezone) !== "Asia/Ho_Chi_Minh") throw invalid();
-  return { ...counters, source, timezone: "Asia/Ho_Chi_Minh", resetAt: instant(o.resetAt) };
 }
 
 function decodeQuota(v: unknown): AiUsageQuota | null {

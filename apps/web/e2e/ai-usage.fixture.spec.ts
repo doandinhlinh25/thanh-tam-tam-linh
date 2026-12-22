@@ -44,7 +44,7 @@ function makeReport(overrides: Record<string, unknown> = {}) {
       day: "2026-12-20",
       resetAt: "2026-12-21T00:00:00Z",
       chatRuntime: { enabled: false, limit: null, used: 15, remaining: null, source: "chat.model_usage" },
-      tenantReservations: { day: "2026-12-20", limit: 0, consumed: 0, remaining: 0, source: "tenant.chat_quota_daily", timezone: "Asia/Ho_Chi_Minh", resetAt: "2026-12-20T17:00:00Z", asOf: "2026-12-20T06:00:00Z" },
+      tenantReservations: { day: "2026-12-20", limit: 0, consumed: 0, remaining: 0, source: "tenant.daily_usage", asOf: "2026-12-20T06:00:00Z" },
       perCourseOrModelLimits: false,
       historicalLimitSnapshots: false,
     },

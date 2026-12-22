@@ -21,7 +21,6 @@ export const ACTION_LABELS: Record<ActivityAction, string> = {
   "tenant:status": "Đổi trạng thái tổ chức",
   "tenant:delete": "Xóa tổ chức",
   "tenant:settings:update": "Cập nhật cài đặt tổ chức",
-  "tenant:quota:update": "Cập nhật hạn mức tổ chức",
   "course:create": "Tạo môn học",
   "course:update": "Cập nhật môn học",
   "course:delete": "Xóa môn học",

@@ -10,6 +10,7 @@ export interface NotificationConfig {
 }
 const messages: Record<string, string> = {
   "document.completed": "Tài liệu đã xử lý xong",
+  "document.deleted": "Tài liệu đã được xóa",
   "document.failed": "Xử lý tài liệu thất bại",
   "tenant.invitation": "Bạn có lời mời tham gia tenant"
 };
