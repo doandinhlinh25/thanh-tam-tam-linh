@@ -1842,14 +1842,13 @@ body:has(.real-auth-page) { min-width: 0; }
 .live-side-logout .auth-submit:hover:not(:disabled) { background: #fff4f5; border-color: #f0d5d8; color: #9f3f49; transform: none; }
 .live-side-backdrop { display: none; }
 .live-column { display: flex; flex-direction: column; min-width: 0; min-height: 100vh; margin-left: 252px; }
-.live-topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 28px; background: rgba(255,255,255,.95); border-bottom: 1px solid #e6e9f2; backdrop-filter: blur(10px); }
+.live-topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 16px; background: rgba(255,255,255,.95); border-bottom: 1px solid #e6e9f2; backdrop-filter: blur(10px); }
 .live-topbar .live-breadcrumb { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; white-space: nowrap; }
 .live-breadcrumb-parent { overflow: hidden; color: var(--muted); font-weight: 500; text-overflow: ellipsis; }
 .live-breadcrumb strong { color: #1d2744; }
-.live-shell .live-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 26px 28px 48px; }
+.live-shell .live-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; width: 100%; max-width: none; margin: 0; padding: 16px 16px 32px; }
 .live-shell .live-main > * { min-width: 0; }
 .live-shell .live-main > p { margin: 0; }
-.live-shell .live-account-main { max-width: 820px; }
 .live-shell .page-heading { align-items: center; flex-wrap: wrap; }
 .live-shell .page-heading h1, .live-shell .notif-page-header h1 { font-size: 24px; letter-spacing: -.02em; }
 .live-shell .page-description { font-size: 13px; }
@@ -1882,7 +1881,7 @@ body:has(.real-auth-page) { min-width: 0; }
   .live-side-backdrop { display: block; position: fixed; inset: 0; z-index: 35; border: 0; background: rgba(19,25,44,.36); }
   .live-topbar { padding: 0 14px; }
   .live-breadcrumb-parent, .live-topbar .live-breadcrumb svg { display: none; }
-  .live-shell .live-main { padding: 18px 14px 40px; }
+  .live-shell .live-main { padding: 12px 12px 32px; }
 }
 .live-shell .ai-usage-quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
 .live-shell .ai-usage-quota-section { display: grid; gap: 10px; }
