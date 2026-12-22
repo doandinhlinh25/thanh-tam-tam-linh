@@ -1,5 +1,6 @@
 """Wire models matching the Tenant authorization OpenAPI contract."""
 
+from datetime import UTC, date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -8,8 +9,10 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 ObjectId = Annotated[str, StringConstraints(pattern=r"^[a-fA-F0-9]{24}$")]
@@ -138,14 +141,71 @@ class ChatQuotaConsumeRequest(BaseModel):
     request_id: UUIDv4String = Field(alias="requestId")
 
 
+QuotaCounter = Annotated[StrictInt, Field(ge=0, le=9007199254740991)]
+
+
 class ChatQuotaConsumeSuccess(BaseModel):
-    """Flattened success response returned by Tenant's quota controller."""
+    """Validated acceptance snapshot, with minimal legacy receipt replay support."""
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     code: Literal["success"]
     consumed: StrictBool
     request_id: UUIDv4String = Field(alias="requestId")
+    date: str | None = None
+    timezone: Literal["Asia/Ho_Chi_Minh"] | None = None
+    reset_at: str | None = Field(default=None, alias="resetAt")
+    limit: QuotaCounter | None = None
+    used: QuotaCounter | None = None
+    remaining: QuotaCounter | None = None
+    user_limit: QuotaCounter | None = Field(default=None, alias="userLimit")
+    user_used: QuotaCounter | None = Field(default=None, alias="userUsed")
+    user_remaining: QuotaCounter | None = Field(default=None, alias="userRemaining")
+
+    @model_validator(mode="after")
+    def validate_snapshot(self) -> "ChatQuotaConsumeSuccess":
+        fields = (
+            "date",
+            "timezone",
+            "reset_at",
+            "limit",
+            "used",
+            "remaining",
+            "user_limit",
+            "user_used",
+            "user_remaining",
+        )
+        # Only old replay receipts may omit the entire snapshot, never acceptance.
+        if not self.consumed and not self.model_fields_set.intersection(fields):
+            return self
+        if any(getattr(self, key) is None for key in fields):
+            raise ValueError("Quota snapshot is incomplete")
+        day = date.fromisoformat(self.date)
+        if day.isoformat() != self.date:
+            raise ValueError("Quota day is not canonical")
+        reset = datetime.fromisoformat(self.reset_at)
+        try:
+            expected = datetime.combine(
+                day + timedelta(days=1),
+                datetime.min.time(),
+                tzinfo=timezone(timedelta(hours=7)),
+            )
+            if reset.tzinfo is None or reset.astimezone(UTC) != expected.astimezone(
+                UTC
+            ):
+                raise ValueError("Quota reset is not Vietnam midnight")
+        except OverflowError:
+            raise ValueError("Quota timestamp is outside the supported range") from None
+        if (
+            self.used > self.limit
+            or self.remaining != self.limit - self.used
+            or self.user_used > self.user_limit
+            or self.user_remaining != self.user_limit - self.user_used
+            or self.user_used > self.used
+            or (self.consumed and (self.used < 1 or self.user_used < 1))
+        ):
+            raise ValueError("Quota counters are inconsistent")
+        return self
 
 
 class FailureEnvelope(BaseModel):

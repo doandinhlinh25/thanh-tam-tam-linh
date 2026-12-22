@@ -66,6 +66,20 @@ describe("NotificationBell & NotificationsInboxPanel", () => {
     expect(listSpy).not.toHaveBeenCalled();
   });
 
+  it("shows the deletion notification without linking to removed content", async () => {
+    const user = userEvent.setup();
+    const message = "Tài liệu đã được xóa";
+    vi.spyOn(notificationsApi, "list").mockResolvedValue({
+      items: [makeNotification({ type: "document.deleted", message })],
+      nextCursor: null,
+    });
+    renderBell();
+    await user.click(await screen.findByRole("button", { name: /Thông báo, 1 tin chưa đọc/i }));
+    expect(await screen.findByText("Đã xóa tài liệu")).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: message })).not.toBeInTheDocument();
+  });
+
   it("opens accessible drawer, renders XSS message as plain text, supports Escape focus return (AC-08, AC-09)", async () => {
     const user = userEvent.setup();
     const xssMessage = '<img src=x onerror="alert(1)"> Lời mời tổ chức';

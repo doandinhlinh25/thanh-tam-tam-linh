@@ -29,7 +29,8 @@ paths:
         Only course-bound records in the live scope are included (not private or
         deleted/unreadable courses). Ledger records remain counted after history
         deletion; reports never join to or disclose conversations.
-        Remaining quota is current UTC day and tenant-wide, independent of query
+        Chat analytics/runtime counters use UTC. Tenant v1 reservations use Vietnam day
+        and their own timezone/resetAt; legacy Tenant reporting uses UTC. Each is tenant-wide, independent of query
         dates/course/model. It is returned only to owner/admin. Lecturers receive
         quota:null, without a tenant-wide count. No per-course/model limit or
         historical limit snapshot exists. Chat runtime quota and Tenant explicit
@@ -136,5 +137,7 @@ components:
         limit: {$ref: '#/components/schemas/Counter'}
         consumed: {$ref: '#/components/schemas/Counter'}
         remaining: {$ref: '#/components/schemas/Counter'}
-        source: {type: string, enum: [tenant.daily_usage]}
+        source: {type: string, enum: [tenant.daily_usage, tenant.chat_quota_daily]}
+        timezone: {type: string, enum: [Asia/Ho_Chi_Minh], description: Present for the Tenant v1 admission ledger}
+        resetAt: {type: string, format: date-time, description: Next Vietnam midnight for the admission ledger}
         asOf: {type: string, format: date-time}

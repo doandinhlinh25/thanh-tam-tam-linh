@@ -145,7 +145,10 @@ class TenantAuthorizationClient:
             quota=True,
         )
         try:
-            return ChatQuotaConsumeSuccess.model_validate(response.json())
+            result = ChatQuotaConsumeSuccess.model_validate(response.json())
+            if result.request_id.lower() != request.request_id.lower():
+                raise ValueError("Quota receipt belongs to another operation")
+            return result
         except (ValueError, ValidationError, TypeError):
             raise invalid_dependency_response() from None
 

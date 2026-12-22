@@ -1,5 +1,7 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
+import { migrateChatQuota } from "../services/tenant-service/helpers/quota-migration.helper";
+import { quotaDay } from "../services/tenant-service/helpers/quota-period.helper";
 import { createServer } from "node:http";
 import { spawn, ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -96,6 +98,7 @@ before(async () => {
   await tenantDb.collection("lecturer_assignments").insertOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), courseId: new mongoose.Types.ObjectId(ids.course), userId: new mongoose.Types.ObjectId(ids.lecturer) });
   authUrl = await service("auth-service", mongo.getUri("operations_auth"), {});
   const documentUrl = await bind(docServer), chatUrl = await bind(chatServer);
+  await migrateChatQuota(tenantDb.db!, { apply: true, writersStopped: true });
   tenantUrl = await service("tenant-service", mongo.getUri("operations_tenant"), { AUTH_SERVICE_URL: authUrl, DOCUMENT_SERVICE_URL: documentUrl, CHAT_SERVICE_URL: chatUrl, ACTIVITY_AUDIT_ENABLED: "true" });
   for (const role of ["owner", "student"]) {
     const signed = await request(authUrl, "/api/v1/auth/login", { email: role + "@operations.example.com", password });
@@ -310,12 +313,14 @@ test("AI usage reporting scope reuses live course rights and limits quota visibi
   const headers = { Authorization: "Bearer " + chatKey };
   const date = new Date().toISOString().slice(0, 10);
   await tenantDb.collection("daily_usage").updateOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), date }, { $set: { chatCount: 7 } }, { upsert: true });
+  await tenantDb.collection("chat_quota_daily").updateOne({ tenantId: new mongoose.Types.ObjectId(ids.tenant), date: quotaDay(new Date()).date, userId: null }, { $set: { chatCount: 7 } }, { upsert: true });
   const manager = await request(tenantUrl, endpoint, payload, owner, headers);
   assert.equal(manager.status, 200);
-  assert.equal(manager.body.data.quota.source, "tenant.daily_usage");
+  assert.equal(manager.body.data.quota.source, "tenant.chat_quota_daily");
   assert.equal(manager.body.data.quota.limit, 100); // same effective default as existing QuotaService
   assert.equal(manager.body.data.quota.consumed, 7);
-  assert.equal(manager.body.data.quota.day, date);
+  assert.equal(manager.body.data.quota.day, quotaDay(new Date()).date);
+  assert.equal(manager.body.data.quota.timezone, "Asia/Ho_Chi_Minh");
   assert.equal(manager.body.data.quota.remaining, Math.max(0, manager.body.data.quota.limit - 7));
   await tenantDb.collection("tenants").updateOne({ _id: new mongoose.Types.ObjectId(ids.tenant) }, { $set: { "quota.maxDailyChats": 42 } });
   const changedLimit = await request(tenantUrl, endpoint, payload, owner, headers);

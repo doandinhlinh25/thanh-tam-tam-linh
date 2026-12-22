@@ -39,6 +39,16 @@ uvicorn app.main:app --reload --port 8000
 
 Chat Service uses its own MongoDB database (`tt_chat_db`). Local development requires a MongoDB replica set because conversation/message/citation and delete operations use multi-document transactions. Configure `MONGODB_URI` and `MONGODB_DATABASE` through environment variables; production credentials must come from deployment secrets. For repository integration tests on Windows with Docker Desktop, run `docker compose -f tests/integration/mongo-replica-set.compose.yaml up -d --wait`, then initialize the member with `docker compose -f tests/integration/mongo-replica-set.compose.yaml exec mongo mongosh --port 27018 --quiet --file /tmp/mongo-init.js`. Set `MONGODB_TEST_URI=mongodb://localhost:27018/?replicaSet=rs0` for pytest; the fixture verifies that the host connection sees a writable `rs0` primary.
 
+## Conversation and course answers
+
+Course Chat returns one of three statuses:
+
+- `answered`: the answer uses course evidence and has at least one valid citation.
+- `conversational`: small talk such as greetings, thanks or "who are you". The LLM writes it with the `chat.md` prompt, in a separate call that receives no course evidence. It has no citations.
+- `insufficient_evidence`: the question needs knowledge that the course documents do not support.
+
+Obvious social messages skip retrieval. Any other message goes through retrieval first; the conversation call runs only when there is no evidence, or when the first answer is uncited or a refusal. The conversation prompt returns `KNOWLEDGE` for anything that needs facts, and Chat then keeps the refusal. Evaluation runs with `conversation_enabled=False`, so its metrics do not cover this path.
+
 ## Idempotency, usage, and source authority
 
 `Idempotency-Key` is an optional UUIDv4 and is separate from `X-Request-Id`. Legacy callers without the key have no cross-request deduplication guarantee. Configure `CHAT_IDEMPOTENCY_HMAC_KEY_RING` as a JSON object mapping retained key versions to independently generated secrets of at least 32 characters, and set `CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION` to one version in that object. Keep old versions available until their operation records are eligible for deletion under an approved retention policy. Keyed calls fail closed if the ring is absent or malformed.
