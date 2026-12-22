@@ -398,10 +398,12 @@ class ChatService:
 
                 async def persist_usage(facts: dict[str, Any]) -> None:
                     nonlocal usage_has_been_recorded
+                    # Tokens summed over two models have no single price.
+                    priced = not facts["mixed_models"]
                     cost = estimate_cost(
                         facts["model"],
-                        facts["input_tokens"],
-                        facts["output_tokens"],
+                        facts["input_tokens"] if priced else None,
+                        facts["output_tokens"] if priced else None,
                         billing_tier=self.billing_tier,
                     )
                     await usage_repo.save(

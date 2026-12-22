@@ -117,6 +117,9 @@ async def test_reconciliation_report_is_read_only_and_never_exposes_content(mong
 class PricedInferencePipeline:
     """Reports provider usage through the pipeline callbacks, then refuses."""
 
+    def __init__(self, mixed_models=False):
+        self.mixed_models = mixed_models
+
     async def run(self, *, inference_started=None, usage_recorded=None, **_kwargs):
         await inference_started()
         await usage_recorded(
@@ -127,6 +130,7 @@ class PricedInferencePipeline:
                 "total_tokens": 5_200,
                 "usage_status": "known",
                 "provider_outcome": "success",
+                "mixed_models": self.mixed_models,
             }
         )
         return PipelineResult(
@@ -163,3 +167,26 @@ async def test_inference_usage_records_priced_cost(mongo_uow, tier, status):
     assert rows[0]["costEstimate"] == pytest.approx(0.00244)
     assert rows[0]["currency"] == "USD"
     assert rows[0]["pricingVersion"] == "pricing-2026-12-18"
+
+
+@pytest.mark.asyncio
+async def test_usage_split_between_main_and_backup_model_has_no_cost(mongo_uow):
+    service = ChatService(
+        pipeline=PricedInferencePipeline(mixed_models=True),
+        uow=mongo_uow,
+        idempotency_key_ring={"v1": "test-idempotency-secret-" + "x" * 32},
+    )
+
+    await service.answer_question(
+        TenantContext("t-cost-mixed", "u1", "course-1", "correlation-mixed"),
+        "Question",
+        idempotency_key=str(uuid4()),
+    )
+
+    row = await mongo_uow.database["inference_usage"].find_one(
+        {"tenantId": "t-cost-mixed"}
+    )
+    assert row["model"] == "models/gemini-2.5-flash"
+    assert row["totalTokens"] == 5_200
+    assert row["costStatus"] == "unknown"
+    assert row["costEstimate"] is None
