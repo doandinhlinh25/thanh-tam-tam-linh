@@ -1,4 +1,5 @@
-import type { ChatCitation } from "../api/courseChatApi.types";
+import type { AnswerFeedback, ChatCitation } from "../api/courseChatApi.types";
+import { FeedbackBar } from "./FeedbackBar";
 
 export interface ThreadMessage {
   key: string;
@@ -36,7 +37,11 @@ export function CitationList({ citations }: { citations: ChatCitation[] }) {
 }
 
 /** Model text is untrusted: it is rendered as plain text with line breaks only. */
-export function MessageBubble({ message }: { message: ThreadMessage }) {
+export function MessageBubble({ message, feedback, onRate }: {
+  message: ThreadMessage;
+  feedback?: AnswerFeedback;
+  onRate: (messageId: string, feedback: AnswerFeedback) => Promise<void>;
+}) {
   if (message.role === "user") {
     return <article className="chat-msg chat-msg-user" aria-label="Câu hỏi của bạn"><p>{message.content}</p></article>;
   }
@@ -46,6 +51,7 @@ export function MessageBubble({ message }: { message: ThreadMessage }) {
       {refused && <p className="chat-msg-flag">Chưa đủ thông tin trong tài liệu môn học</p>}
       <p>{message.content}</p>
       {message.citations.length > 0 && <CitationList citations={message.citations} />}
+      <FeedbackBar value={feedback} canReportSource={message.citations.length > 0} onRate={next => onRate(message.key, next)} />
     </article>
   );
 }

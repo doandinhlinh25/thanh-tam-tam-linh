@@ -52,6 +52,14 @@ export interface ConversationDetail {
   nextCursor: string | null;
 }
 
+export type Rating = "positive" | "negative";
+
+export interface AnswerFeedback {
+  rating: Rating;
+  /** Only with a negative rating; flags the answer's sources for lecturer review. */
+  wrongSource?: boolean;
+}
+
 export interface AskInput {
   tenantId: string;
   courseId: string;
@@ -67,4 +75,5 @@ export interface CourseChatApi {
   conversations(tenantId: string, courseId: string, cursor?: string, signal?: AbortSignal): Promise<ConversationPage>;
   conversation(tenantId: string, conversationId: string, signal?: AbortSignal): Promise<ConversationDetail>;
   deleteConversation(tenantId: string, conversationId: string, csrfToken: string, signal?: AbortSignal): Promise<void>;
+  sendFeedback(tenantId: string, messageId: string, feedback: AnswerFeedback, csrfToken: string, signal?: AbortSignal): Promise<void>;
 }

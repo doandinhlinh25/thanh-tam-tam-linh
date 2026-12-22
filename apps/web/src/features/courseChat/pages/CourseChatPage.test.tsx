@@ -39,6 +39,7 @@ function makeApi(overrides: Partial<CourseChatApi> = {}): CourseChatApi {
     conversations: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     conversation: vi.fn(),
     deleteConversation: vi.fn().mockResolvedValue(undefined),
+    sendFeedback: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -235,5 +236,28 @@ describe("CourseChatPage", () => {
     await user.click(screen.getByRole("button", { name: "Xóa" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Không xóa được cuộc trò chuyện");
     expect(screen.getByRole("button", { name: "Xóa cuộc trò chuyện: Giới thiệu" })).toBeInTheDocument();
+  });
+
+  it("rates an answer and can then report its sources as wrong", async () => {
+    const api = makeApi();
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Câu một{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    expect(screen.queryByRole("button", { name: "Nguồn trích dẫn sai" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Chưa tốt" }));
+    await user.click(await screen.findByRole("button", { name: "Nguồn trích dẫn sai" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nguồn trích dẫn sai" })).toHaveAttribute("aria-pressed", "true"));
+    expect(api.sendFeedback).toHaveBeenLastCalledWith(tenant.id, "msg-a1", { rating: "negative", wrongSource: true }, "csrf-token-test");
+  });
+
+  it("does not mark a rating that failed to send", async () => {
+    const api = makeApi({ sendFeedback: vi.fn().mockRejectedValue(new WorkspaceError("http", 503)) });
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Câu một{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    await user.click(screen.getByRole("button", { name: "Hữu ích" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa gửi được đánh giá");
+    expect(screen.getByRole("button", { name: "Hữu ích" })).toHaveAttribute("aria-pressed", "false");
   });
 });

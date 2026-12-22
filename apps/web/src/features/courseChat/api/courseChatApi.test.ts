@@ -90,6 +90,26 @@ describe("courseChatApi.deleteConversation", () => {
   });
 });
 
+describe("courseChatApi.sendFeedback", () => {
+  const result = (rating: string) => json(shared({ feedback_id: "fb-1", message_id: "msg-a1", rating, created_at: "2026-12-22T03:00:00Z" }));
+
+  it("posts a rating, adding the wrong_source reason only to a negative one", async () => {
+    const good = setup(result("positive"));
+    await good.api.sendFeedback(tenantId, "msg-a1", { rating: "positive", wrongSource: true }, "csrf-1");
+    expect(new URL(String(good.fetcher.mock.calls[0][0])).pathname).toBe("/api/v1/messages/msg-a1/feedback");
+    expect(JSON.parse(String(good.fetcher.mock.calls[0][1]?.body))).toEqual({ rating: "positive" });
+    expect(good.fetcher.mock.calls[0][1]?.headers).toMatchObject({ "X-Tenant-Id": tenantId, "X-CSRF-Token": "csrf-1" });
+
+    const bad = setup(result("negative"));
+    await bad.api.sendFeedback(tenantId, "msg-a1", { rating: "negative", wrongSource: true }, "csrf-1");
+    expect(JSON.parse(String(bad.fetcher.mock.calls[0][1]?.body))).toEqual({ rating: "negative", reason: "wrong_source" });
+  });
+
+  it("rejects a reply that does not match what was sent", async () => {
+    await expect(setup(result("negative")).api.sendFeedback(tenantId, "msg-a1", { rating: "positive" }, "csrf-1")).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+});
+
 describe("courseChatApi history", () => {
   it("lists the caller's course conversations and drops other courses", async () => {
     const other = { ...summary("conv_other"), course_id: "507f1f77bcf86cd799439099" };

@@ -10,7 +10,7 @@ import { ApiError } from "../../../shared/api/apiError";
 import { Button, EmptyState, LoadingSkeleton, SelectField } from "../../../shared/ui/Primitives";
 import { Icon } from "../../../shared/ui/Icon";
 import { courseChatApi as defaultApi, MAX_QUESTION_LENGTH } from "../api/courseChatApi";
-import type { ConversationSummary, CourseChatApi } from "../api/courseChatApi.types";
+import type { AnswerFeedback, ConversationSummary, CourseChatApi } from "../api/courseChatApi.types";
 import { describeChatError, describeDeleteError } from "../model/chatErrors";
 import { chatStore, type ChatView } from "../model/chatStore";
 import { uuidV4 } from "../model/uuid";
@@ -43,7 +43,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
   });
   const courseList = coursesOverride ?? courses.data?.courses;
   const owner = useMemo(() => ({ userId, tenantId: tenant.id }), [userId, tenant.id]);
-  const { courseId, activeId, thread: local, draft, pending, failure } = useSyncExternalStore(chatStore.subscribe, () => chatStore.get(owner));
+  const { courseId, activeId, thread: local, draft, ratings, pending, failure } = useSyncExternalStore(chatStore.subscribe, () => chatStore.get(owner));
   const update = (patch: Partial<ChatView>) => chatStore.update(owner, patch);
   useEffect(() => {
     if (!courseList) return;
@@ -119,6 +119,16 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     await queryClient.invalidateQueries({ queryKey: historyKey(userId, tenant.id, courseId) });
     setDoomed(null);
     setRemoving(false);
+  }
+
+  async function rate(messageId: string, feedback: AnswerFeedback) {
+    try {
+      await session.withCsrf(userId, csrfToken => api.sendFeedback(tenant.id, messageId, feedback, csrfToken));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) void session.revalidate();
+      throw error;
+    }
+    chatStore.update(owner, { ratings: { ...chatStore.get(owner).ratings, [messageId]: feedback } });
   }
 
   const cooling = failure?.retryAt !== undefined && failure.retryAt > now;
@@ -211,7 +221,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
             : messages.length === 0 && !pending ? (activeId
               ? <EmptyState title="Chưa có tin nhắn" description="Cuộc trò chuyện này chưa có tin nhắn nào. Bạn có thể đặt câu hỏi để tiếp tục." />
               : <EmptyState title="Bắt đầu cuộc trò chuyện" description="Đặt câu hỏi về nội dung tài liệu của môn học, ví dụ: “Chương 1 giới thiệu những gì?”" />)
-            : messages.map(message => <MessageBubble key={message.key} message={message} />)}
+            : messages.map(message => <MessageBubble key={message.key} message={message} feedback={ratings[message.key]} onRate={rate} />)}
           {pending && (
             <div className="chat-msg chat-msg-ai chat-msg-pending" role="status">
               <span className="chat-dots" aria-hidden="true"><i /><i /><i /></span>

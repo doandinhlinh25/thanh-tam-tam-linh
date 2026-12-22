@@ -1,3 +1,4 @@
+import type { AnswerFeedback } from "../api/courseChatApi.types";
 import type { ThreadMessage } from "../components/ChatMessages";
 import type { ChatErrorView } from "./chatErrors";
 
@@ -10,6 +11,8 @@ export interface ChatView {
   activeId: string | null;
   thread: { conversationId: string | null; messages: ThreadMessage[] };
   draft: string;
+  /** Ratings sent from this browser session; the history API does not return them. */
+  ratings: Record<string, AnswerFeedback>;
   pending: { question: string; key: string; startedAt: number } | null;
   failure: (ChatErrorView & { question: string; key: string }) | null;
 }
@@ -37,7 +40,7 @@ function restore(key: string): ChatView {
       if (typeof saved.conversationId === "string" && CONVERSATION_ID.test(saved.conversationId)) activeId = saved.conversationId;
     }
   } catch { /* Storage is a convenience; a blocked or corrupt entry only means a fresh chat. */ }
-  return { courseId, activeId, thread: { conversationId: null, messages: [] }, draft: "", pending: null, failure: null };
+  return { courseId, activeId, thread: { conversationId: null, messages: [] }, draft: "", ratings: {}, pending: null, failure: null };
 }
 
 function persist(key: string, view: ChatView) {

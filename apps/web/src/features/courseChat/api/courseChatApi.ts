@@ -11,6 +11,7 @@ import {
   WorkspaceError,
 } from "../../workspace/api/workspaceRequest";
 import type {
+  AnswerFeedback,
   AnswerStatus,
   ChatAnswer,
   ChatCitation,
@@ -196,6 +197,22 @@ export function createCourseChatApi(options: HttpOptions = {}): CourseChatApi {
       }, options);
       const data = object(await readWorkspaceResponse(response, "shared", signal));
       if (data.deleted !== true || data.conversation_id !== id) throw invalid();
+    },
+
+    async sendFeedback(tenantId, messageId, feedback: AnswerFeedback, csrf, signal) {
+      const id = opaqueId(messageId);
+      const { rating, wrongSource } = feedback;
+      if (rating !== "positive" && rating !== "negative") throw validation();
+      // The service upserts, so sending again replaces the caller's earlier rating.
+      const response = await sendHttp(`/api/v1/messages/${encodeURIComponent(id)}/feedback`, {
+        method: "POST",
+        cache: "no-store",
+        signal,
+        headers: { "Content-Type": "application/json", "X-Tenant-Id": tenant(tenantId), "X-CSRF-Token": csrfToken(csrf) },
+        body: JSON.stringify(wrongSource && rating === "negative" ? { rating, reason: "wrong_source" } : { rating }),
+      }, options);
+      const data = object(await readWorkspaceResponse(response, "shared", signal));
+      if (data.message_id !== id || data.rating !== rating) throw invalid();
     },
   };
 }
