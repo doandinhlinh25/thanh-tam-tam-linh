@@ -1,0 +1,146 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import { AuthSessionProvider } from "../../auth/model/AuthSessionProvider";
+import { WorkspaceError } from "../../workspace/api/workspaceRequest";
+import { account } from "../../../test/authFixtures";
+import { course, tenant } from "../../../test/workspaceFixtures";
+import { conversationId } from "../../../test/courseChatFixtures";
+import type { ChatAnswer, CourseChatApi } from "../api/courseChatApi.types";
+import CourseChatPage from "./CourseChatPage";
+
+type SessionAuthApi = NonNullable<ComponentProps<typeof AuthSessionProvider>["api"]>;
+
+const authApi = (): SessionAuthApi => ({
+  getMe: vi.fn().mockResolvedValue(account),
+  getCsrf: vi.fn().mockResolvedValue("csrf-token-test"),
+  login: vi.fn(),
+  completeMfaLogin: vi.fn(),
+  logout: vi.fn().mockResolvedValue(undefined),
+  register: vi.fn(),
+});
+
+const answer: ChatAnswer = {
+  conversationId,
+  messageId: "msg-a1",
+  status: "answered",
+  answer: "Chương 1 giới thiệu khoa học máy tính. [1]",
+  citations: [{ citationId: "c1", documentId: "d1", documentName: "CS101-Chuong-1.pdf", pageFrom: 2, pageTo: 3, snippet: "Đoạn trích chương 1.", sourceType: "official" }],
+  latencyMs: 900,
+};
+
+function makeApi(overrides: Partial<CourseChatApi> = {}): CourseChatApi {
+  return {
+    ask: vi.fn().mockResolvedValue(answer),
+    conversations: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+    conversation: vi.fn(),
+    ...overrides,
+  };
+}
+
+async function renderPage(api: CourseChatApi) {
+  const auth = authApi();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <MemoryRouter initialEntries={["/workspace/assistant"]}>
+        <AuthSessionProvider api={auth} enabled>
+          <CourseChatPage userId={account.id} tenant={{ ...tenant, role: "student" }} api={api} coursesOverride={[course]} />
+        </AuthSessionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(auth.getCsrf).toHaveBeenCalled());
+  return { user: userEvent.setup() };
+}
+
+describe("CourseChatPage", () => {
+  it("asks a question in the only course and shows the answer with its sources", async () => {
+    const api = makeApi();
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Chương 1 nói gì?{Enter}");
+
+    const reply = await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    expect(reply).toHaveTextContent("Chương 1 giới thiệu khoa học máy tính.");
+    expect(within(reply).getByText("CS101-Chuong-1.pdf")).toBeInTheDocument();
+    expect(within(reply).getByText("trang 2–3")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Câu hỏi của bạn" })).toHaveTextContent("Chương 1 nói gì?");
+    expect(screen.getByLabelText("Câu hỏi")).toHaveValue("");
+    expect(api.ask).toHaveBeenCalledWith(expect.objectContaining({ courseId: course.id, tenantId: tenant.id, question: "Chương 1 nói gì?", csrfToken: "csrf-token-test" }), expect.anything());
+  });
+
+  it("continues the same conversation on the next question", async () => {
+    const api = makeApi();
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Câu một{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    await user.type(screen.getByLabelText("Câu hỏi"), "Câu hai{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.ask).mock.calls[0][0].conversationId).toBeUndefined();
+    expect(vi.mocked(api.ask).mock.calls[1][0].conversationId).toBe(conversationId);
+  });
+
+  it("marks an insufficient-evidence refusal without sources", async () => {
+    const api = makeApi({ ask: vi.fn().mockResolvedValue({ ...answer, status: "insufficient_evidence", answer: "Chưa đủ thông tin.", citations: [] }) });
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Thời tiết hôm nay?{Enter}");
+    const reply = await screen.findByRole("article", { name: "Trợ lý chưa đủ thông tin" });
+    expect(within(reply).queryByRole("region", { name: "Nguồn trích dẫn" })).toBeNull();
+  });
+
+  it("keeps the draft after a failure and resends with the same idempotency key", async () => {
+    const ask = vi.fn()
+      .mockRejectedValueOnce(new WorkspaceError("http", 504))
+      .mockResolvedValueOnce(answer);
+    const api = makeApi({ ask });
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Chương 1 nói gì?{Enter}");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("phản hồi quá lâu");
+    expect(screen.getByLabelText("Câu hỏi")).toHaveValue("Chương 1 nói gì?");
+    expect(screen.queryByRole("article", { name: "Câu hỏi của bạn" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Gửi lại" }));
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    expect(ask.mock.calls[1][0].idempotencyKey).toBe(ask.mock.calls[0][0].idempotencyKey);
+  });
+
+  it("waits for Retry-After before allowing another question", async () => {
+    const api = makeApi({ ask: vi.fn().mockRejectedValue(new WorkspaceError("api", 429, "RATE_LIMITED", Date.now() + 60_000)) });
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "Câu hỏi{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("hết lượt hỏi");
+    expect(screen.getByRole("button", { name: /Gửi lại sau \d+s/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+  });
+
+  it("blocks empty and over-long questions", async () => {
+    const api = makeApi();
+    const { user } = await renderPage(api);
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+    await user.click(screen.getByLabelText("Câu hỏi"));
+    await user.paste("a".repeat(4001));
+    expect(screen.getByText("4001/4000")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
+    expect(api.ask).not.toHaveBeenCalled();
+  });
+
+  it("opens a past conversation from the history list", async () => {
+    const api = makeApi({
+      conversations: vi.fn().mockResolvedValue({ items: [{ conversationId, courseId: course.id, title: "Giới thiệu", createdAt: "2026-12-22T03:00:00Z", updatedAt: "2026-12-22T03:05:00Z", lastMessageAt: "2026-12-22T03:05:00Z" }], nextCursor: null }),
+      conversation: vi.fn().mockResolvedValue({
+        conversationId, courseId: course.id, title: "Giới thiệu", nextCursor: null,
+        messages: [
+          { messageId: "u1", role: "user", content: "Câu cũ", status: null, citations: [], createdAt: "2026-12-22T03:00:00Z" },
+          { messageId: "a1", role: "assistant", content: "Trả lời cũ", status: "answered", citations: answer.citations, createdAt: "2026-12-22T03:00:30Z" },
+        ],
+      }),
+    });
+    const { user } = await renderPage(api);
+    await user.click(await screen.findByRole("button", { name: /Giới thiệu/ }));
+    expect(await screen.findByText("Trả lời cũ")).toBeInTheDocument();
+    expect(api.conversation).toHaveBeenCalledWith(tenant.id, conversationId, expect.anything());
+  });
+});
