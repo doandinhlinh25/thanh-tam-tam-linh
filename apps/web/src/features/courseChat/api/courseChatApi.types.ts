@@ -1,0 +1,69 @@
+/** Shapes from contracts/openapi/chat.yaml (course_only Chat), decoded to camelCase. */
+
+export type AnswerStatus = "answered" | "insufficient_evidence";
+
+export interface ChatCitation {
+  citationId: string;
+  documentId: string;
+  documentName: string;
+  pageFrom: number;
+  pageTo: number;
+  snippet: string;
+  sourceType: "official" | "personal";
+}
+
+export interface ChatAnswer {
+  conversationId: string;
+  messageId: string;
+  status: AnswerStatus;
+  answer: string;
+  citations: ChatCitation[];
+  latencyMs: number;
+}
+
+export interface ConversationSummary {
+  conversationId: string;
+  courseId: string | null;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt: string | null;
+}
+
+export interface ConversationPage {
+  items: ConversationSummary[];
+  nextCursor: string | null;
+}
+
+export interface ChatMessage {
+  messageId: string;
+  role: "user" | "assistant";
+  content: string;
+  status: AnswerStatus | null;
+  citations: ChatCitation[];
+  createdAt: string;
+}
+
+export interface ConversationDetail {
+  conversationId: string;
+  courseId: string | null;
+  title: string | null;
+  messages: ChatMessage[];
+  nextCursor: string | null;
+}
+
+export interface AskInput {
+  tenantId: string;
+  courseId: string;
+  question: string;
+  conversationId?: string;
+  /** UUIDv4 kept for one question so a resend can never create a second answer. */
+  idempotencyKey: string;
+  csrfToken: string;
+}
+
+export interface CourseChatApi {
+  ask(input: AskInput, signal?: AbortSignal): Promise<ChatAnswer>;
+  conversations(tenantId: string, courseId: string, cursor?: string, signal?: AbortSignal): Promise<ConversationPage>;
+  conversation(tenantId: string, conversationId: string, signal?: AbortSignal): Promise<ConversationDetail>;
+}
