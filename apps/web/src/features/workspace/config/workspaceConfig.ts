@@ -23,3 +23,8 @@ export const activityAuditEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED
 export const conversationLibraryPath = "/workspace/conversations";
 export const conversationLibraryEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   import.meta.env.VITE_CONVERSATION_LIBRARY_ENABLED === "true";
+
+/** Course Q&A over official course materials (Chat course_only via Kong). */
+export const courseChatPath = "/workspace/assistant";
+export const courseChatEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
+  import.meta.env.VITE_COURSE_CHAT_ENABLED === "true";

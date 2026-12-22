@@ -12,6 +12,8 @@ import {
   aiUsagePath,
   conversationLibraryEnabled,
   conversationLibraryPath,
+  courseChatEnabled,
+  courseChatPath,
   personalEnabled,
   personalPath,
   workspaceEnabled,
@@ -46,6 +48,7 @@ function navGroups(role?: TenantSummary["role"]): { title: string; items: NavIte
   const learn: NavItem[] = [];
   const manage: NavItem[] = [];
   if (workspaceEnabled() && staff) learn.push({ path: "/workspace/dashboard", label: "Tổng quan", icon: "overview" });
+  if (role && courseChatEnabled()) learn.push({ path: courseChatPath, label: "Hỏi đáp AI", icon: "sparkles" });
   if (workspaceEnabled()) learn.push(role ? { path: "/workspace/documents", label: "Tài liệu", icon: "file" } : { path: "/workspace", label: "Không gian tài liệu", icon: "file" });
   if (role && personalEnabled()) learn.push({ path: personalPath, label: "Tài liệu cá nhân", icon: "course" });
   if (role && conversationLibraryEnabled()) learn.push({ path: conversationLibraryPath, label: "Lịch sử hội thoại", icon: "feedback" });

@@ -21,6 +21,8 @@ import {
   aiUsagePath,
   conversationLibraryEnabled,
   conversationLibraryPath,
+  courseChatEnabled,
+  courseChatPath,
   personalEnabled,
   personalPath,
   workspaceEnabled,
@@ -36,6 +38,7 @@ const PersonalDocumentsPage = lazy(() => import("../../personalDocuments/pages/P
 const AiUsagePage = lazy(() => import("../../aiUsage/pages/AiUsagePage"));
 const ActivityAuditPage = lazy(() => import("../../activityAudit/pages/ActivityAuditPage"));
 const ConversationLibraryPage = lazy(() => import("../../conversationLibrary/pages/ConversationLibraryPage"));
+const CourseChatPage = lazy(() => import("../../courseChat/pages/CourseChatPage"));
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -44,18 +47,19 @@ export function WorkspacePage() {
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const conversations = pathname === conversationLibraryPath;
+  const assistant = pathname === courseChatPath;
   const [memory, remember] = useState<LibraryMemory>();
   const switchingAccount = useClearTenantOnAccountChange(state.phase === "authenticated" ? state.account?.id : undefined);
   useLayoutEffect(() => {
     // Revalidation temporarily unmounts protected pages. Never carry a draft across owners or routes.
     if (!personal || (state.phase !== "checking" && state.account?.id !== memory?.userId)) remember(undefined);
   }, [personal, state.phase, state.account?.id, memory]);
-  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : conversations ? !conversationLibraryEnabled() : !workspaceEnabled()) {
+  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : conversations ? !conversationLibraryEnabled() : assistant ? !courseChatEnabled() : !workspaceEnabled()) {
     return (
       <main className="real-auth-page">
         <section className="real-auth-card">
-          <h1>{aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : "Không gian tài liệu"}</h1>
-          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : conversations ? "Thư viện hội thoại chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
+          <h1>{aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : assistant ? "Hỏi đáp AI" : "Không gian tài liệu"}</h1>
+          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : conversations ? "Thư viện hội thoại chưa được bật." : assistant ? "Hỏi đáp AI chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
           <Link to="/account">Về tài khoản</Link>
         </section>
       </main>
@@ -81,6 +85,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const conversations = pathname === conversationLibraryPath;
+  const assistant = pathname === courseChatPath;
   const [page, setPage] = useState(memory?.tenantPage ?? 1);
   const tenantId = tenantFromSearchParams(searchParams);
   const [notice, setNotice] = useState("");
@@ -101,6 +106,8 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
         ? "Nhật ký hoạt động"
         : conversations
           ? "Lịch sử hội thoại"
+          : assistant
+            ? "Hỏi đáp AI"
           : pathname === "/workspace/dashboard"
             ? "Tổng quan"
             : "Tài liệu";
@@ -115,7 +122,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
     {notice && <p role="alert">{notice}</p>}
     {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} page={page}
       memory={memory} remember={remember} onDenied={message => { select(""); setNotice(message); void tenants.refetch(); }} />
-      : tenants.data?.tenants.length ? <EmptyState title="Chọn tổ chức" description={personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : conversations ? "Chọn tổ chức để mở lịch sử hội thoại." : "Chọn tổ chức để xem tài liệu và báo cáo."} />
+      : tenants.data?.tenants.length ? <EmptyState title="Chọn tổ chức" description={personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : conversations ? "Chọn tổ chức để mở lịch sử hội thoại." : assistant ? "Chọn tổ chức để bắt đầu hỏi đáp." : "Chọn tổ chức để xem tài liệu và báo cáo."} />
       : tenants.isSuccess ? <EmptyState title="Chưa có tổ chức" description="Tài khoản của bạn chưa thuộc tổ chức nào. Hãy liên hệ quản trị viên để được thêm vào." /> : null}
   </LiveShell>;
 }
@@ -129,6 +136,7 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const conversations = pathname === conversationLibraryPath;
+  const assistant = pathname === courseChatPath;
   return <>
     {personal ? <Suspense fallback={<LoadingSkeleton label="Đang mở thư viện…" lines={3} />}>
       <PersonalDocumentsPage userId={userId} tenant={tenant} tenantPage={page} memory={memory} remember={remember} onDenied={onDenied} />
@@ -138,6 +146,8 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
       <ActivityAuditPage userId={userId} tenant={tenant} />
     </Suspense> : conversations ? <Suspense fallback={<LoadingSkeleton label="Đang mở lịch sử hội thoại…" lines={3} />}>
       <ConversationLibraryPage userId={userId} tenant={tenant} />
+    </Suspense> : assistant ? <Suspense fallback={<LoadingSkeleton label="Đang mở hỏi đáp…" lines={3} />}>
+      <CourseChatPage userId={userId} tenant={tenant} />
     </Suspense> : <CourseWorkspace tenant={tenant} userId={userId} />}
   </>;
 }
