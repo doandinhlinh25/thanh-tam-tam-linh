@@ -129,7 +129,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
         services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=1087ecbadb889bcb101fc9589bd9741b5fc0d2de ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
-        services/chat-service/app/ai/pipeline.py) p04_blob=97e2a56b05726e61d72822020ba10f58fc885274 ;;
+        services/chat-service/app/ai/pipeline.py) p04_blob=455035a1b2fc5af7f65cf9d99f80626b6325bc07 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=869e568d4f6ab03f643bce6748593b8c3c97f612 ;;
         services/chat-service/app/api/controllers/chat_controller.py) p04_blob=36eb8cd368930f1409fb185980d272e01f2c66c8 ;;
@@ -459,7 +459,7 @@ while IFS= read -r file; do
         services/chat-service/tests/unit/test_llm_invalid_response_retry.py) conv_blob=be510646dccee951b156beefdfcfa18e7aedb2c7 ;;
         services/chat-service/app/ai/conversational.py) conv_blob=a6af019eb610e10392cbce2cf0f3b7757a9d3002 ;;
         services/chat-service/app/ai/prompts/versions/v1/chat.md) conv_blob=2fb34dc82426236bd7639e0b28afdf0ccb6fb62e ;;
-        services/chat-service/tests/unit/test_conversational.py) conv_blob=885d24c7c435a752072641c13b99f007309a3a50 ;;
+        services/chat-service/tests/unit/test_conversational.py) conv_blob=5e1870c6a31d4a90aedb786acfe7a6f0517e573c ;;
         test/chat-contract.test.js) conv_blob=2a75d20923500aafde6c8c3ec018a6f98b0d4a50 ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $conv_blob 0"$'\t'"$file" ]] ||
