@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Notification inbox and source outbox
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Backend inbox; no SSE, websocket, push/SMS or frontend wiring. Owner identity
     comes from Auth through Tenant, never an input userId. Feature flags default
@@ -72,7 +72,9 @@ paths:
         Tenant-only endpoint. Notification's dedicated Tenant bearer credential
         plus forwarded tokenAdmin cookie; optional X-CSRF-Token is verified by
         existing Tenant middleware. course:read reuses CourseService. Pending
-        invitation recipient binding permits access before membership. Any other
+        invitation recipient binding permits access before membership.
+        document.deleted reuses current tenant/course policy; no live document row
+        is required to authorize an already owner-bound historical notification. Any other
         owner is denied by Notification's database scope before this call.
       security: [{serviceCredential: [], sessionCookie: []}]
       requestBody:
@@ -109,6 +111,8 @@ paths:
         no browser cookie. Returns oldest 10 unsent outbox events; duplicates are
         expected across pollers. Notification inserts with majority write concern
         and acknowledges only afterwards. Disabled event source returns no items.
+        Deletion events are ingested/acknowledged regardless of public deletion
+        visibility, so they never block later valid processing events.
       security: [{serviceCredential: []}]
       requestBody:
         required: true
@@ -193,3 +197,16 @@ components:
         createdAt: {type: string, format: date-time}
         read: {type: boolean}
         readAt: {type: string, format: date-time, nullable: true}
+
+# Existing clients reject unknown kinds. Visibility is an operator rollout switch,
+# not a request parameter and not an authorization bypass.
+x-document-deleted-visibility:
+  environmentVariable: NOTIFICATION_DOCUMENT_DELETED_ENABLED
+  default: false
+  description: |
+    Worker ingestion and durable ack always accept document.deleted from Document.
+    Public list/detail/read-state expose this kind only when enabled; disabled
+    detail/mutations return404 and list excludes the kind before pagination.
+    Enable only after clients support this canonical kind. Cursor binds visibility;
+    legacy four-field cursors are accepted only while visibility is disabled.
+    Changing the mode invalidates incompatible cursors with400; restart pagination.

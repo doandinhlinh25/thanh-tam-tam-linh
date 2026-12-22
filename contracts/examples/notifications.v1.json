@@ -1,7 +1,67 @@
 {
-  "list": {"method": "GET", "path": "/api/v1/notifications?unreadOnly=true&limit=20", "cookie": "tokenAdmin=<browser-session>"},
-  "markRead": {"method": "PATCH", "path": "/api/v1/notifications/<64-character-inbox-id>", "cookie": "tokenAdmin=<browser-session>", "headers": {"Origin": "https://approved-web-origin.example", "X-CSRF-Token": "<session-csrf>"}, "body": {"read": true}},
-  "documentEvent": {"id": "document:77777777-7777-4777-8777-777777777777", "kind": "document.completed", "recipientUserId": "aaaaaaaaaaaaaaaaaaaaaaaa", "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb", "courseId": "cccccccccccccccccccccccc", "resourceId": "88888888-8888-4888-8888-888888888888", "occurredAt": "2026-12-15T08:00:00.000Z"},
-  "invitationEvent": {"id": "invitation:eeeeeeeeeeeeeeeeeeeeeeee", "kind": "tenant.invitation", "recipientUserId": "aaaaaaaaaaaaaaaaaaaaaaaa", "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb", "courseId": null, "resourceId": "eeeeeeeeeeeeeeeeeeeeeeee", "occurredAt": "2026-12-15T08:00:00.000Z"},
-  "tenantContext": {"method": "POST", "path": "/internal/notifications/context", "authorization": "Bearer <notification-to-tenant-service-token>", "cookie": "tokenAdmin=<browser-session>", "body": {"resources": []}}
+  "list": {
+    "method": "GET",
+    "path": "/api/v1/notifications?unreadOnly=true&limit=20",
+    "cookie": "tokenAdmin=<browser-session>"
+  },
+  "markRead": {
+    "method": "PATCH",
+    "path": "/api/v1/notifications/<64-character-inbox-id>",
+    "cookie": "tokenAdmin=<browser-session>",
+    "headers": {
+      "Origin": "https://approved-web-origin.example",
+      "X-CSRF-Token": "<session-csrf>"
+    },
+    "body": {
+      "read": true
+    }
+  },
+  "documentEvent": {
+    "id": "document:77777777-7777-4777-8777-777777777777",
+    "kind": "document.completed",
+    "recipientUserId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "courseId": "cccccccccccccccccccccccc",
+    "resourceId": "88888888-8888-4888-8888-888888888888",
+    "occurredAt": "2026-12-15T08:00:00.000Z"
+  },
+  "invitationEvent": {
+    "id": "invitation:eeeeeeeeeeeeeeeeeeeeeeee",
+    "kind": "tenant.invitation",
+    "recipientUserId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "courseId": null,
+    "resourceId": "eeeeeeeeeeeeeeeeeeeeeeee",
+    "occurredAt": "2026-12-15T08:00:00.000Z"
+  },
+  "tenantContext": {
+    "method": "POST",
+    "path": "/internal/notifications/context",
+    "authorization": "Bearer <notification-to-tenant-service-token>",
+    "cookie": "tokenAdmin=<browser-session>",
+    "body": {
+      "resources": []
+    }
+  },
+  "deletedDocumentEvent": {
+    "id": "document:delete-77777777-7777-4777-8777-777777777777",
+    "kind": "document.deleted",
+    "recipientUserId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "courseId": "cccccccccccccccccccccccc",
+    "resourceId": "88888888-8888-4888-8888-888888888888",
+    "occurredAt": "2026-12-15T08:00:00.000Z"
+  },
+  "deletedDocumentNotification": {
+    "id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "type": "document.deleted",
+    "message": "Tài liệu đã được xóa",
+    "tenantId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "courseId": "cccccccccccccccccccccccc",
+    "resourceId": "88888888-8888-4888-8888-888888888888",
+    "occurredAt": "2026-12-15T08:00:00.000Z",
+    "createdAt": "2026-12-15T08:00:00.000Z",
+    "read": false,
+    "readAt": null
+  }
 }

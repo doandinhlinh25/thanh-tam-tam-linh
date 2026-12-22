@@ -36,7 +36,7 @@ export function notificationRouter(service: NotificationService) {
     const limit = request.query.limit === undefined ? 20 : Number(request.query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50 || (request.query.unreadOnly !== undefined && !["true", "false"].includes(request.query.unreadOnly as string))) throw new HttpError(400, "VALIDATION_FAILED", "Query không hợp lệ");
     const actor = await service.context(cookie);
-    const page = await service.repository.list(actor.userId, request.query.unreadOnly === "true", limit, request.query.cursor as string | undefined);
+    const page = await service.repository.list(actor.userId, request.query.unreadOnly === "true", limit, request.query.cursor as string | undefined, service.config.documentDeletedEnabled);
     const allowed = await service.authorize(actor.userId, cookie, page.rows);
     response.json(success({ items: page.rows.filter((row) => allowed.includes(row._id as any)).map(notificationView), nextCursor: page.nextCursor }));
   });
