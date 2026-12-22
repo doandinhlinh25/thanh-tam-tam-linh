@@ -149,7 +149,7 @@ def _retry_after_seconds(header: str | None, body: dict) -> int | None:
             seconds = int(header.strip())
         except (ValueError, AttributeError):
             seconds = -1
-        if seconds >= 1:
+        if 1 <= seconds <= 86400:
             return seconds
     reset_at = body.get("resetAt")
     if isinstance(reset_at, str):
@@ -159,7 +159,8 @@ def _retry_after_seconds(header: str | None, body: dict) -> int | None:
             return None
         if reset.tzinfo is not None:
             remaining = (reset - datetime.now(UTC)).total_seconds()
-            return max(1, math.ceil(remaining))
+            if remaining <= 86400:
+                return max(1, math.ceil(remaining))
     return None
 
 
@@ -175,13 +176,22 @@ def map_quota_failure(
         the shared authorization mapping handle every other failure.
     """
     reason = _quota_reason(body)
+    if status_code == 400 and reason == "VALIDATION_FAILED":
+        return validation_error()
+    if status_code == 403 and reason == "ACCESS_DENIED":
+        return course_access_denied()
+    if status_code == 404 and reason == "QUOTA_CONTEXT_NOT_FOUND":
+        return ChatAuthorizationError(404, "TENANT_NOT_FOUND", "Tenant không khả dụng.")
     if status_code == 429 and reason in {TENANT_QUOTA_EXCEEDED, USER_QUOTA_EXCEEDED}:
         if reason == USER_QUOTA_EXCEEDED:
             exc = QuotaExceededException("Bạn đã dùng hết lượt chat hôm nay.")
             exc.error_code = "CHAT_USER_QUOTA_EXCEEDED"
         else:
             exc = QuotaExceededException("Tenant chat quota exceeded.")
-        exc.retry_after_seconds = _retry_after_seconds(retry_after, body)
+        seconds = _retry_after_seconds(retry_after, body)
+        if seconds is None:
+            return invalid_dependency_response()
+        exc.retry_after_seconds = seconds
         return exc
     if status_code == 409 and reason == QUOTA_IDEMPOTENCY_CONFLICT:
         # Chat generates operation UUIDs server-side and only reuses one for the

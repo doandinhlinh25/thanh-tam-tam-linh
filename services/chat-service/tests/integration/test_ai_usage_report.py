@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -407,3 +407,43 @@ async def test_malformed_array_scope_is_excluded_from_aggregates(reporting, fiel
     response = await client.get(ROOT, params={**DATES, "groupBy": "model"})
     assert response.status_code == 200
     assert response.json()["data"]["totals"]["requestCount"] == 1
+
+
+@pytest.mark.asyncio
+async def test_tenant_admission_quota_uses_vietnam_window_without_enabling_local_counter(
+    reporting,
+):
+    client, state, _, _, app = reporting
+    # Synthetic 18:00 UTC boundary: Vietnam is already in the next day.
+    at = datetime.now(UTC).replace(hour=18, minute=0, second=0, microsecond=0)
+    zone = timezone(timedelta(hours=7))
+    day = at.astimezone(zone).date()
+    reset = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=zone)
+    state.wire_overrides["quota"] = {
+        "day": day.isoformat(),
+        "limit": 100,
+        "consumed": 8,
+        "remaining": 92,
+        "source": "tenant.chat_quota_daily",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "resetAt": reset.astimezone(UTC).isoformat(),
+        "asOf": at.isoformat(),
+    }
+    app.state.settings.CHAT_TENANT_DAILY_REQUEST_LIMIT = 0
+    result = await client.get(ROOT, params=DATES)
+    assert result.status_code == 200, result.text
+    quota = result.json()["data"]["quota"]
+    assert quota["tenantReservations"]["day"] == day.isoformat()
+    assert quota["tenantReservations"]["remaining"] == 92
+    assert quota["tenantReservations"]["timezone"] == "Asia/Ho_Chi_Minh"
+    assert quota["chatRuntime"]["enabled"] is False
+    state.wire_overrides["quota"]["resetAt"] = at.isoformat()
+    rejected = await client.get(ROOT, params=DATES)
+    assert rejected.status_code == 502
+    state.wire_overrides["quota"].update(
+        day="0001-01-01",
+        asOf="0001-01-01T00:00:00+07:00",
+        resetAt="0001-01-01T17:00:00Z",
+    )
+    ancient = await client.get(ROOT, params=DATES)
+    assert ancient.status_code == 502

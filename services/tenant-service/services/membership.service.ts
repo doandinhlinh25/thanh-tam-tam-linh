@@ -9,6 +9,7 @@ import { sendMail } from "../helpers/mail.helper";
 import { ServiceError } from "../helpers/error.helper";
 import { withTenant, recordActivity } from "../helpers/tenant.helper";
 import { enqueueInvitationNotification } from "../helpers/notification-outbox.helper";
+import { effectiveQuota } from "../configs/quota-policy.config";
 
 export class MembershipService {
   static async resendInvitation(tenantId: string, invitationId: string, actorId: string) {
@@ -80,8 +81,10 @@ export class MembershipService {
           deleted: false,
           status: "active"
         }).session(session);
-        if (count >= tenant.quota.maxUsers)
-          throw new ServiceError("Tenant đã đạt quota thành viên!", 409);
+        const pending = await TenantInvitation.countDocuments({ tenantId: data.tenantId, status: "pending", expiresAt: { $gt: new Date() } }).session(session);
+        const limit = effectiveQuota(tenant).maxUsers;
+        if (count + pending >= limit)
+          throw new ServiceError("Tenant đã đạt quota thành viên!", 409, "QUOTA_USERS_EXCEEDED", { limit, used: count + pending });
         return TenantMembership.findOneAndUpdate(
           { tenantId: data.tenantId, userId: data.userId },
           {
@@ -255,8 +258,9 @@ export class MembershipService {
           status: "active",
           deleted: false
         }).session(session);
-        if (activeMembers + pending >= tenant.quota.maxUsers)
-          throw new ServiceError("Quá nhiều lời mời đang chờ!", 409);
+        const limit = effectiveQuota(tenant).maxUsers;
+        if (activeMembers + pending >= limit)
+          throw new ServiceError("Quá nhiều lời mời đang chờ!", 409, "QUOTA_USERS_EXCEEDED", { limit, used: activeMembers + pending });
         const [record] = await TenantInvitation.create(
           [
             {
@@ -379,8 +383,10 @@ export class MembershipService {
         status: "active",
         deleted: false
       }).session(session);
-      if (count >= tenant.quota.maxUsers)
-        throw new ServiceError("Tenant đã đạt quota thành viên!", 409);
+      const pending = await TenantInvitation.countDocuments({ tenantId: tenant._id, status: "pending", expiresAt: { $gt: new Date() } }).session(session);
+      const limit = effectiveQuota(tenant).maxUsers;
+      if (count + pending >= limit)
+        throw new ServiceError("Tenant đã đạt quota thành viên!", 409, "QUOTA_USERS_EXCEEDED", { limit, used: count + pending });
       await TenantMembership.findOneAndUpdate(
         { tenantId: tenant._id, userId },
         {

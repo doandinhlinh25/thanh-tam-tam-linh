@@ -217,7 +217,15 @@ class UsageReportService:
 def quota_view(scope, used, today, limit):
     if scope["role"] not in MANAGERS:
         return None
-    if scope["quota"]["day"] != today.date().isoformat():
+    snapshot = scope["quota"]
+    # The report/Chat analytics day stays UTC; Tenant reservations carry their own
+    # Vietnam day/reset. Compare UTC asOf to avoid mixing stale reporting days.
+    snapshot_day = (
+        datetime.fromisoformat(snapshot["asOf"]).astimezone(UTC).date().isoformat()
+        if snapshot["source"] == "tenant.chat_quota_daily"
+        else snapshot["day"]
+    )
+    if snapshot_day != today.date().isoformat():
         raise UsageReportError(409, "SCOPE_CHANGED", "Quota day changed; retry report")
     if type(limit) is not int or not 0 <= limit <= MAX_COUNTER:
         raise UsageReportError(

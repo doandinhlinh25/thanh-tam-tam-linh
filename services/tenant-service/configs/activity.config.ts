@@ -1,4 +1,5 @@
 export const activityActions = [
+  "tenant:quota:update",
   "tenant_write", "tenant:create", "tenant:update", "tenant:status", "tenant:delete", "tenant:settings:update", "course:create", "course:update", "course:delete",
   "course:lecturer:assign", "course:lecturer:remove", "course:student:enroll", "course:student:unenroll",
   "member:add", "member:role:update", "member:revoke", "invitation:create", "invitation:resend:requested", "invitation:revoke", "invitation:accept"

@@ -118,7 +118,11 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_keys(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            return {k.upper(): v for k, v in data.items()}
+            normalized = {k.upper(): v for k, v in data.items()}
+            environment = str(normalized.get("APP_ENV", "development")).strip().lower()
+            if environment in {"production", "prod", "staging"}:
+                normalized.setdefault("CHAT_QUOTA_SOURCE", "tenant")
+            return normalized
         return data
 
     def __getattr__(self, name: str) -> Any:
@@ -255,6 +259,18 @@ class Settings(BaseSettings):
                 or origin == "null"
             ):
                 raise ValueError("CORS_ORIGINS entries must be exact HTTP(S) Origins")
+
+    @model_validator(mode="after")
+    def single_quota_authority(self) -> "Settings":
+        """Tenant is the sole deployed allowance authority; never fall back locally."""
+        if (
+            self.APP_ENV.strip().lower() in {"production", "prod", "staging"}
+            and self.CHAT_QUOTA_SOURCE != "tenant"
+        ):
+            raise ValueError("Deployed Chat requires CHAT_QUOTA_SOURCE=tenant")
+        if self.CHAT_QUOTA_SOURCE == "tenant" and self.CHAT_TENANT_DAILY_REQUEST_LIMIT:
+            raise ValueError("Tenant quota requires CHAT_TENANT_DAILY_REQUEST_LIMIT=0")
+        return self
 
     def is_ready(self) -> bool:
         """Cho biết cấu hình thiết yếu đã được cung cấp hay chưa."""

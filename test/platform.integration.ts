@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import argon2 from "argon2";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import { migrateChatQuota } from "../services/tenant-service/helpers/quota-migration.helper";
 
 const jwt = createRequire(resolve("services/auth-service/package.json"))("jsonwebtoken");
 const jwtSecret = "test-jwt-signing-secret-with-at-least-32-characters";
@@ -189,6 +190,7 @@ before(
     });
     authDb = await mongoose.createConnection(mongo.getUri("auth_test")).asPromise();
     tenantDb = await mongoose.createConnection(mongo.getUri("tenant_test")).asPromise();
+    await migrateChatQuota(tenantDb.db!, { apply: true, writersStopped: true });
     const hash = await argon2.hash(password, { type: argon2.argon2id });
     for (const name of ["admin", "owner", "lecturer", "student", "outsider", "extra"]) {
       users[name] = {
@@ -1102,7 +1104,7 @@ test("Quota: concurrent requests respect limit; retries are idempotent and bound
     2,
     JSON.stringify(results.map((item) => item.body))
   );
-  assert.equal(results.filter((item) => item.status === 409).length, 6);
+  assert.equal(results.filter((item) => item.status === 429 && item.body.reasonCode === "QUOTA_TENANT_DAILY_CHAT_EXCEEDED").length, 6);
   const successfulId = ids[results.findIndex((item) => item.status === 200)];
   const replay = await consume(successfulId);
   assert.equal(replay.status, 200);
