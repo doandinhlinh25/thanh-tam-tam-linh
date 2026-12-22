@@ -1,0 +1,61 @@
+reviewer,graded_on,source,query_id,corpus_id,document_id,page,grade,hard_negative,rationale,v0.2_grade,v0.2_hard_negative
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-process-01,doc-a2-process,1,1,false,Trang 1. Đoạn về phát triển lặp có liên quan nhưng chưa giải thích cách tổ chức thử nghiệm sớm cho giả định rủi ro.,1,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-process-02,doc-a2-process,2,0,false,Trang 2. Đoạn về quy trình tuần tự không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-process-03,doc-a2-process,3,3,false,Trang 3. Ưu tiên bất định có tác động lớn và thử sớm để giảm rủi ro.,3,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-process-04,doc-a2-process,4,0,true,Trang 4. Đoạn về lịch và mốc công việc không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-process-05,doc-a2-process,5,0,false,Trang 5. Đoạn về vòng đời phát hành không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-req-01,doc-a2-requirements,1,0,false,Trang 1. Đoạn về yêu cầu chức năng không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-req-02,doc-a2-requirements,2,0,false,Trang 2. Đoạn về thuộc tính chất lượng không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-req-03,doc-a2-requirements,3,0,false,Trang 3. Đoạn về truy vết yêu cầu không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-req-04,doc-a2-requirements,4,0,false,Trang 4. Đoạn về thu thập yêu cầu không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-009,c-a2-req-05,doc-a2-requirements,5,0,false,Trang 5. Đoạn về tiêu chí nghiệm thu không cung cấp cách tổ chức thử nghiệm sớm cho giả định rủi ro.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-quality-01,doc-b1-quality,1,0,false,Trang 1. Đoạn về chất lượng mã không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-quality-02,doc-b1-quality,2,0,false,Trang 2. Đoạn về nợ kỹ thuật không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-quality-03,doc-b1-quality,3,0,false,Trang 3. Đoạn về test thiếu ổn định không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-quality-04,doc-b1-quality,4,0,false,Trang 4. Đoạn về mutation testing không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-quality-05,doc-b1-quality,5,0,false,Trang 5. Đoạn về review mã không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-test-01,doc-b1-testing,1,0,true,Trang 1. Đoạn về unit test không cung cấp kiểm thử giao tiếp giữa thành phần.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-test-02,doc-b1-testing,2,3,false,Trang 2. Integration test kiểm tra tương tác qua biên giữa các thành phần.,3,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-test-03,doc-b1-testing,3,0,false,Trang 3. Đoạn về test double không cung cấp kiểm thử giao tiếp giữa thành phần.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-test-04,doc-b1-testing,4,0,false,Trang 4. Đoạn về cách ly tenant không cung cấp kiểm thử giao tiếp giữa thành phần.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-012,c-b1-test-05,doc-b1-testing,5,1,false,Trang 5. Đoạn về tháp kiểm thử có liên quan nhưng chưa giải thích kiểm thử giao tiếp giữa thành phần.,2,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-quality-01,doc-b1-quality,1,0,false,Trang 1. Đoạn về chất lượng mã không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-quality-02,doc-b1-quality,2,0,false,Trang 2. Đoạn về nợ kỹ thuật không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-quality-03,doc-b1-quality,3,0,false,Trang 3. Đoạn về test thiếu ổn định không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-quality-04,doc-b1-quality,4,3,false,Trang 4. Mutation testing chủ động đổi hành vi và kiểm tra test có phát hiện được không.,3,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-quality-05,doc-b1-quality,5,0,false,Trang 5. Đoạn về review mã không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-test-01,doc-b1-testing,1,0,false,Trang 1. Đoạn về unit test không cung cấp khả năng phát hiện thay đổi sai trong mã.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-test-02,doc-b1-testing,2,0,false,Trang 2. Đoạn về integration test không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-test-03,doc-b1-testing,3,0,false,Trang 3. Đoạn về test double không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-test-04,doc-b1-testing,4,0,false,Trang 4. Đoạn về cách ly tenant không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-015,c-b1-test-05,doc-b1-testing,5,0,true,Trang 5. Đoạn về tháp kiểm thử không cung cấp khả năng phát hiện thay đổi sai trong mã.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-ai-01,doc-b2-ai,1,0,false,Trang 1. Đoạn về hỗ trợ lập trình không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-ai-02,doc-b2-ai,2,0,false,Trang 2. Đoạn về kiểm tra mã sinh tự động không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-ai-03,doc-b2-ai,3,0,false,Trang 3. Đoạn về test mã AI không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-ai-04,doc-b2-ai,4,0,false,Trang 4. Đoạn về bối cảnh prompt không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-ai-05,doc-b2-ai,5,0,false,Trang 5. Đoạn về trách nhiệm đội ngũ không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-debt-01,doc-b2-debt,1,0,true,Trang 1. Đoạn về định nghĩa nợ kỹ thuật không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-debt-02,doc-b2-debt,2,0,false,Trang 2. Đoạn về gốc và lãi của nợ không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-debt-03,doc-b2-debt,3,1,false,Trang 3. Đoạn về chi phí bảo trì có liên quan nhưng chưa giải thích rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-debt-04,doc-b2-debt,4,3,false,"Trang 4. Refactor giữ hành vi bên ngoài, viết lại mở rộng rủi ro chuyển đổi.",3,false
+AI,2026-12-21,synthetic-se-v0.2,vi-018,c-b2-debt-05,doc-b2-debt,5,0,false,Trang 5. Đoạn về ưu tiên trả nợ không cung cấp rủi ro đổi hành vi khi viết lại so với tái cấu trúc.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-ai-01,doc-b2-ai,1,0,false,Trang 1. Đoạn về hỗ trợ lập trình không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-ai-02,doc-b2-ai,2,0,false,Trang 2. Đoạn về kiểm tra mã sinh tự động không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-ai-03,doc-b2-ai,3,0,true,Trang 3. Đoạn về test mã AI không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-ai-04,doc-b2-ai,4,0,false,Trang 4. Đoạn về bối cảnh prompt không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-ai-05,doc-b2-ai,5,0,false,Trang 5. Đoạn về trách nhiệm đội ngũ không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-debt-01,doc-b2-debt,1,0,false,Trang 1. Đoạn về định nghĩa nợ kỹ thuật không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-debt-02,doc-b2-debt,2,0,false,Trang 2. Đoạn về gốc và lãi của nợ không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-debt-03,doc-b2-debt,3,0,false,Trang 3. Đoạn về chi phí bảo trì không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-debt-04,doc-b2-debt,4,0,false,Trang 4. Đoạn về refactor và viết lại không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-020,c-b2-debt-05,doc-b2-debt,5,0,false,Trang 5. Đoạn về ưu tiên trả nợ không cung cấp tỷ lệ recall và precision thực nghiệm.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-process-01,doc-a2-process,1,0,false,Trang 1. Đoạn về phát triển lặp không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-process-02,doc-a2-process,2,0,false,Trang 2. Đoạn về quy trình tuần tự không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-process-03,doc-a2-process,3,0,false,Trang 3. Đoạn về lập kế hoạch theo rủi ro không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-process-04,doc-a2-process,4,0,true,Trang 4. Đoạn về lịch và mốc công việc không cung cấp số tuần của dự án cụ thể.,1,true
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-process-05,doc-a2-process,5,0,false,Trang 5. Đoạn về vòng đời phát hành không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-req-01,doc-a2-requirements,1,0,false,Trang 1. Đoạn về yêu cầu chức năng không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-req-02,doc-a2-requirements,2,0,false,Trang 2. Đoạn về thuộc tính chất lượng không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-req-03,doc-a2-requirements,3,0,false,Trang 3. Đoạn về truy vết yêu cầu không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-req-04,doc-a2-requirements,4,0,false,Trang 4. Đoạn về thu thập yêu cầu không cung cấp số tuần của dự án cụ thể.,0,false
+AI,2026-12-21,synthetic-se-v0.2,vi-010,c-a2-req-05,doc-a2-requirements,5,0,false,Trang 5. Đoạn về tiêu chí nghiệm thu không cung cấp số tuần của dự án cụ thể.,0,false
