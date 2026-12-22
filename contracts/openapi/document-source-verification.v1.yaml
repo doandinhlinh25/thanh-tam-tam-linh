@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: Document current exact-source verification
+  version: 1.0.0
+  description: Internal Chat-to-Document contract; no public Gateway route or browser cookies.
+paths:
+  /internal/v1/documents/verify-sources:
+    post:
+      summary: Verify all exact sources after inference and before answer release
+      description: |
+        Dedicated CHAT_TO_DOCUMENT_SERVICE_TOKEN plus a fresh Auth actor delegation.
+        Document checks live Tenant course authorization twice and reads current
+        published source state in snapshots before and after the second check.
+        Every source must remain COURSE, COMPLETED, READY at the supplied version,
+        chunk, pages, index and text SHA256. No embeddings or search are performed.
+        This is a point-in-time decision, not a transaction with final HTTP delivery.
+        Never cache allow responses. No text, browser cookie or CSRF token crosses this boundary.
+      security: [{serviceCredential: [], actorDelegation: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Request'}
+      responses:
+        '200':
+          description: No-store success; exact request identity and ordered sources echoed, allowed must be true
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [successful, data, error]
+                properties:
+                  successful: {type: boolean, enum: [true]}
+                  error: {nullable: true, enum: [null]}
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [requestId, tenantId, courseId, actorUserId, action, sources, allowed]
+                    properties:
+                      requestId: {$ref: '#/components/schemas/Request/properties/requestId'}
+                      tenantId: {$ref: '#/components/schemas/Request/properties/tenantId'}
+                      courseId: {$ref: '#/components/schemas/Request/properties/courseId'}
+                      actorUserId: {$ref: '#/components/schemas/Request/properties/actorUserId'}
+                      action: {$ref: '#/components/schemas/Request/properties/action'}
+                      sources: {$ref: '#/components/schemas/Request/properties/sources'}
+                      allowed: {type: boolean, enum: [true]}
+        '400': {description: VALIDATION_FAILED; malformed/unknown/duplicate fields, oversized body or incomplete identity}
+        '401': {description: SERVICE_CREDENTIAL_INVALID; service credential differs from actor denial}
+        '403': {description: SOURCE_ACCESS_DENIED; stale/deleted/private source or revoked/invalid actor proof; no per-source existence disclosure}
+        '503': {description: FINAL_AUTHORITY_UNAVAILABLE; dependency/credential-to-Tenant failures; never grant access}
+components:
+  securitySchemes:
+    serviceCredential: {type: http, scheme: bearer, description: Dedicated Chat-to-Document secret at least 32 characters; distinct from Chat-to-Auth/Tenant and Retrieval credentials}
+    actorDelegation: {type: apiKey, in: header, name: X-Actor-Delegation, description: Opaque ad1_ reference; issue-use-revoke after inference}
+  schemas:
+    Request:
+      type: object
+      additionalProperties: false
+      required: [requestId, tenantId, courseId, actorUserId, action, sources]
+      properties:
+        requestId: {type: string, minLength: 1, maxLength: 128}
+        tenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
+        courseId: {type: string, pattern: '^[a-f0-9]{24}$'}
+        actorUserId: {type: string, pattern: '^[a-f0-9]{24}$'}
+        action: {type: string, enum: ['chat:ask']}
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: {$ref: '#/components/schemas/Source'}
+    Source:
+      type: object
+      additionalProperties: false
+      required: [documentId, documentVersion, evidenceId, chunkId, pageFrom, pageTo, indexVersion, textSha256]
+      properties:
+        documentId: {type: string, minLength: 1, maxLength: 128}
+        documentVersion: {type: integer, minimum: 1, maximum: 2147483647}
+        evidenceId: {type: string, pattern: '^ev1_[a-f0-9]{64}$', description: Existing Retrieval evidence-id-v1; Chat validates binding to request and exact tuple}
+        chunkId: {type: string, minLength: 1, maxLength: 256}
+        pageFrom: {type: integer, minimum: 1, maximum: 2147483647}
+        pageTo: {type: integer, minimum: 1, maximum: 2147483647, description: Must be greater than or equal to pageFrom}
+        indexVersion: {type: string, minLength: 1, maxLength: 256}
+        textSha256: {type: string, pattern: '^[a-f0-9]{64}$', description: SHA256 over the exact UTF8 source text exposed to the LLM; never raw text}

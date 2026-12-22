@@ -51,11 +51,15 @@ async def bounded_revoke(
 
 
 async def owned_bounded_revoke(
-    client: object, reference: OpaqueActorDelegation
+    client: object, reference: OpaqueActorDelegation, *, deadline: float | None = None
 ) -> asyncio.CancelledError | None:
     """Own revoke independently from parent cancellation, but keep one deadline."""
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + DELEGATION_REVOKE_TIMEOUT_SECONDS
+    deadline = (
+        min(deadline, loop.time() + DELEGATION_REVOKE_TIMEOUT_SECONDS)
+        if deadline is not None
+        else loop.time() + DELEGATION_REVOKE_TIMEOUT_SECONDS
+    )
     cleanup_task = asyncio.create_task(
         bounded_revoke(client, reference, deadline=deadline),
         name="chat-actor-delegation-revoke",
@@ -85,8 +89,15 @@ async def run_with_delegation(
     context: DelegationIssueContext,
     auth_client: object,
     operation: Callable[[OpaqueActorDelegation], Awaitable[T]],
+    *,
+    deadline: float | None = None,
+    operation_deadline: float | None = None,
 ) -> T:
-    reference, expiry = await auth_client.issue(context)
+    if operation_deadline is None:
+        reference, expiry = await auth_client.issue(context)
+    else:
+        async with asyncio.timeout_at(operation_deadline):
+            reference, expiry = await auth_client.issue(context)
     primary_error: BaseException | None = None
     result: T | None = None
     try:
@@ -98,7 +109,11 @@ async def run_with_delegation(
         # Yield once after receiving the opaque reference so caller cancellation
         # is observed before Retrieval can produce a side effect.
         await asyncio.sleep(0)
-        result = await operation(reference)
+        if operation_deadline is None:
+            result = await operation(reference)
+        else:
+            async with asyncio.timeout_at(operation_deadline):
+                result = await operation(reference)
     except asyncio.CancelledError as exc:
         primary_error = exc
         current_task = asyncio.current_task()
@@ -111,7 +126,12 @@ async def run_with_delegation(
     cleanup_cancellation: asyncio.CancelledError | None = None
     cleanup_error: Exception | None = None
     try:
-        cleanup_cancellation = await owned_bounded_revoke(auth_client, reference)
+        if deadline is None:
+            cleanup_cancellation = await owned_bounded_revoke(auth_client, reference)
+        else:
+            cleanup_cancellation = await owned_bounded_revoke(
+                auth_client, reference, deadline=deadline
+            )
     except Exception as exc:  # noqa: BLE001 - preserve primary failure, sanitize cleanup.
         cleanup_error = exc
 
