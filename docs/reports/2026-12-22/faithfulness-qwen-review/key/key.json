@@ -1,0 +1,318 @@
+{
+ "observations_sha256": {
+  "A": "f9ff6d5dc4542aef332b0725728a82b534998b69b184f520e11acbd187d0e648",
+  "B": "0555c8a361af0f2cc52bed637f8112d2eef847969b3b85c6bc28c4cee5d003dd",
+  "C": "4b5be804142f6eb8bbf0c9fc3b45481f5ab770befefe907d570e275bc8ad12f7"
+ },
+ "excluded": [
+  "B:hc-02"
+ ],
+ "answers": {
+  "ans-01": {
+   "case_id": "q-009",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-02": {
+   "case_id": "q-014",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-03": {
+   "case_id": "q-009",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-04": {
+   "case_id": "q-005",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-05": {
+   "case_id": "q-007",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-06": {
+   "case_id": "q-019",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-07": {
+   "case_id": "hc-05",
+   "variants": [
+    "A",
+    "B",
+    "C"
+   ]
+  },
+  "ans-08": {
+   "case_id": "hc-03",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-09": {
+   "case_id": "q-005",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-10": {
+   "case_id": "q-017",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-11": {
+   "case_id": "q-003",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-12": {
+   "case_id": "q-016",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-13": {
+   "case_id": "q-016",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-14": {
+   "case_id": "hc-03",
+   "variants": [
+    "A",
+    "B"
+   ]
+  },
+  "ans-15": {
+   "case_id": "q-006",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-16": {
+   "case_id": "q-019",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-17": {
+   "case_id": "q-015",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-18": {
+   "case_id": "q-002",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-19": {
+   "case_id": "q-013",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-20": {
+   "case_id": "q-004",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-21": {
+   "case_id": "q-014",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-22": {
+   "case_id": "q-007",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-23": {
+   "case_id": "q-011",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-24": {
+   "case_id": "q-008",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-25": {
+   "case_id": "q-011",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-26": {
+   "case_id": "q-012",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-27": {
+   "case_id": "q-006",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-28": {
+   "case_id": "q-001",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-29": {
+   "case_id": "hc-04",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-30": {
+   "case_id": "q-008",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-31": {
+   "case_id": "q-018",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-32": {
+   "case_id": "hc-04",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-33": {
+   "case_id": "q-019",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-34": {
+   "case_id": "q-004",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-35": {
+   "case_id": "q-017",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-36": {
+   "case_id": "q-014",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-37": {
+   "case_id": "q-007",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-38": {
+   "case_id": "q-002",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-39": {
+   "case_id": "q-001",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-40": {
+   "case_id": "q-008",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-41": {
+   "case_id": "q-002",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-42": {
+   "case_id": "q-013",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-43": {
+   "case_id": "q-018",
+   "variants": [
+    "B",
+    "C"
+   ]
+  },
+  "ans-44": {
+   "case_id": "q-012",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-45": {
+   "case_id": "q-003",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-46": {
+   "case_id": "q-013",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-47": {
+   "case_id": "q-001",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-48": {
+   "case_id": "q-003",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-49": {
+   "case_id": "q-012",
+   "variants": [
+    "B"
+   ]
+  }
+ }
+}

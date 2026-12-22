@@ -6,6 +6,14 @@ This report compares the three retrieval variants at the answer level: the
 same 34 cases of `synthetic-chat` v0.1.1 go through Chat's real pipeline and a
 real LLM, and only the order of the evidence differs.
 
+**Read this first.** In this dataset A is not a real search result. Each case
+has a fixed pool of passages, and A shows them in a seeded pseudo-random order
+(`seeded_order`). B and C rerank that same pool. So the table below shows that
+both rerankers recover from a poor order; it does not show that B or C beats
+real dense retrieval. On real Qwen dense retrieval A scored highest (nDCG@8
+0.877, against B 0.839 and C 0.853; see `abc-reconciliation.md`), so A stays
+the default variant.
+
 ## Setup
 
 | Item | Value |
@@ -13,7 +21,7 @@ real LLM, and only the order of the evidence differs.
 | Dataset | `synthetic-chat` v0.1.1, fingerprint `47ebbbdf…5ee14b`, split `all`, seed 42 |
 | LLM | `qwen/qwen3.8-27b` on Groq, temperature 0.1, `LLM_MAX_OUTPUT_TOKENS=1024`, prompt v1 |
 | Pipeline | `candidate_k=20`, `final_k=8`, code at `ed16ed7` |
-| A | Chat's own order (dense candidates, no reranker) |
+| A | Seeded pseudo-random order of the case's pool (no reranker, not real retrieval) |
 | B | `bge-reranker-v2-m3@953dc6f6f85a`, scores from Retrieval's `score_pairs` |
 | C | `bge-c-projection-v1-6b38d222c67b0395` (Linh's checkpoint, SHA-256 `6b38d222…4c55`) |
 | Pacing | 4 requests per minute; no call was rate limited in any run |
@@ -58,27 +66,30 @@ cases and are all expected.
 ## Cases that differ
 
 - **q-004** (multi-evidence) and **q-015** (mixed language): A refused with
-  insufficient evidence; B and C answered with supporting citations. With A's
-  order the passages that support the answer did not reach the prompt's top 8.
+  insufficient evidence; B and C answered with supporting citations. A's
+  seeded order left the supporting passages outside the prompt's top 8.
 - **hc-02** (near term, different definition): the question asks for the
   Dependency Inversion Principle and the corpus only has Dependency Injection.
   A and C refused. Under B the model wrote a refusal ("the passages do not
   contain…") but still cited `[1]`, so the pipeline recorded it as answered.
-  This is a pipeline weakness more than a reranker one: a reply that refuses in
-  words but carries a citation should be treated as a refusal. It is left for a
-  follow-up.
+  This is a pipeline weakness, not a reranker one. The parser knew the
+  apology prefix "xin lỗi" but not "Tôi xin lỗi", so the refusal with a cited
+  explanation passed as an answer. The same PR fixes this
+  (`app/ai/answer_parser.py`, test `tests/unit/test_cited_refusal.py`).
+  Re-parsing every saved Qwen answer with the fixed parser changes only this
+  one: B would match 34/34. No answer was re-generated for this check.
 
 ## What this supports
 
-- On this dataset C matches every expected outcome, B misses one, and A misses
-  two. Both rerankers remove A's two false refusals.
+- On this dataset C matches every expected outcome, B misses one (34/34 with
+  the parser fix), and A misses two. Both rerankers recover A's two false
+  refusals, which come from A's seeded order rather than from real retrieval.
 - The sample is small (34 cases, 10 in `test`) and synthetic. One case is the
-  whole difference between B and C, so this is not evidence that C is better
-  than B in general. It is consistent with Linh's retrieval-stage numbers on
-  the human-labelled queries (C above B).
-- Faithfulness is not measured: there are no human labels for these answers
-  yet. The 56-claim grading pack from the Nemotron run does not apply to the
-  Qwen answers.
+  whole difference between B and C, and the parser fix removes it, so this is
+  not evidence that C is better than B.
+- Faithfulness is not measured yet. A new blind grading pack for these
+  answers is in `faithfulness-qwen-review/` (131 claims from 49 distinct
+  answers, variant hidden). It replaces the 56-claim Nemotron pack.
 - These numbers replace the Nemotron A run for the A/B/C comparison, because
   the model changed. The earlier B/C attempts with Nemotron were rate limited
   by OpenRouter and were discarded.
