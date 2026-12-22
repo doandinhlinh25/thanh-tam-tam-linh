@@ -53,7 +53,7 @@ Obvious social messages skip retrieval. Any other message goes through retrieval
 
 In an existing conversation, one extra LLM call (`rewrite.md`) turns a message such as "giải thích kỹ hơn đi" into a standalone question, using the last three question/answer pairs. Retrieval and the answer prompt use the rewritten question; the stored history keeps the student's own words. Earlier answers reach the rewrite call only and are never evidence, so the answer still needs a citation from the documents retrieved for this turn.
 
-The original message is used unchanged if the rewrite fails, is unusable or takes over 20 seconds. The first question of a conversation, obvious social messages and messages over 1000 characters skip the call, and evaluation passes no history. The rewrite's tokens count toward the operation's usage, except when retrieval or the first answer call then fails: the operation keeps its previous failure state and those tokens are not recorded.
+The original message is used unchanged if the rewrite fails, is unusable or takes over 30 seconds. The first question of a conversation, obvious social messages and messages over 1000 characters skip the call, and evaluation passes no history. The rewrite's tokens count toward the operation's usage, except when retrieval or the first answer call then fails: the operation keeps its previous failure state and those tokens are not recorded.
 
 ## Unusable LLM responses
 

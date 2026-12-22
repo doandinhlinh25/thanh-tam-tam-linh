@@ -16,7 +16,7 @@ HISTORY_MESSAGES = 6
 _MAX_MESSAGE_LENGTH = 600
 # A longer message is taken to carry its own topic, so it is not rewritten.
 MAX_QUESTION_LENGTH = 1000
-REWRITE_TIMEOUT_SECONDS = 20.0
+REWRITE_TIMEOUT_SECONDS = 30.0
 
 _CITATION = re.compile(r"\s*[\[【［]\d+[\]】］]")
 _QUOTES = "\"'“”`"
