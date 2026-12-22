@@ -685,3 +685,33 @@ async def test_openai_provider_does_not_turn_partial_usage_into_zero(provider_se
     assert result.prompt_tokens == 10
     assert result.completion_tokens is None
     assert result.total_tokens is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cap", "requested", "sent"), [(512, 2048, 512), (4096, 64, 64)]
+)
+async def test_llm_request_max_tokens_follows_configured_cap(cap, requested, sent):
+    settings = Settings(
+        llm_base_url="https://api.openai.test/v1",
+        llm_model="test-gpt-model",
+        llm_api_key="test-api-key",
+        llm_max_output_tokens=cap,
+    )
+    provider = OpenAIProvider(settings)
+    mock_resp = httpx.Response(
+        status_code=200,
+        json={
+            "model": "test-gpt-model",
+            "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+        },
+        request=httpx.Request("POST", "https://api.openai.test/v1/chat/completions"),
+    )
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        mock_post.return_value = mock_resp
+        await provider.generate(
+            LLMRequest(
+                messages=[LLMMessage(role="user", content="Hi")], max_tokens=requested
+            )
+        )
+    assert mock_post.call_args.kwargs["json"]["max_tokens"] == sent
