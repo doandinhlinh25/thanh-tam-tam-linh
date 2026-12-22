@@ -3,6 +3,7 @@
 import asyncio
 import time
 
+from app.ai.llm.fallback import FallbackProvider
 from app.ai.pipeline import AIPipeline
 from app.domain.value_objects.tenant_context import TenantContext
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
@@ -56,9 +57,13 @@ class LiveEvaluationRuntime:
     ):
         self.ready()
         capture = CapturingRetrieval(self.state.retrieval_client)
+        provider = self.state.llm_provider
+        if isinstance(provider, FallbackProvider):
+            # Results from two models would not be comparable.
+            provider = provider.primary
         pipeline = AIPipeline(
             retrieval_client=capture,
-            llm_provider=self.state.llm_provider,
+            llm_provider=provider,
             auth_delegation_client=self.state.auth_actor_delegation_client,
         )
         started = time.perf_counter()

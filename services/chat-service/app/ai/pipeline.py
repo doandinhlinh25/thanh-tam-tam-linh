@@ -86,7 +86,9 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
     """Usage facts for one inference operation, summed over its LLM calls.
 
     A count is kept only when every call reported it, so a partial sum is never
-    presented as the operation's real usage.
+    presented as the operation's real usage. ``model`` is the last call's, so pass
+    the call that produced the answer last. ``mixed_models`` means that a backup
+    model handled only some of the calls.
     """
     if not responses:
         # Every call failed, so the provider reported nothing.
@@ -97,6 +99,7 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
             "total_tokens": None,
             "usage_status": "unknown",
             "provider_outcome": "unknown",
+            "mixed_models": False,
         }
     per_call = [_token_counts(response) for response in responses]
     combined = []
@@ -118,6 +121,7 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
             "known" if present == 3 else "partial" if present else "not_returned"
         ),
         "provider_outcome": "success",
+        "mixed_models": len({getattr(r, "model", None) for r in responses}) > 1,
     }
 
 
@@ -359,7 +363,7 @@ class AIPipeline:
                 )
             except Exception:
                 if responses and usage_recorded is not None:
-                    await usage_recorded(_combined_usage([*responses, *chat_responses]))
+                    await usage_recorded(_combined_usage([*chat_responses, *responses]))
                 raise
             finally:
                 metrics.observe_step("llm", time.perf_counter() - llm_started)
@@ -384,7 +388,7 @@ class AIPipeline:
             if parsed is not None:
                 break
         if usage_recorded is not None:
-            await usage_recorded(_combined_usage([*responses, *chat_responses]))
+            await usage_recorded(_combined_usage([*chat_responses, *responses]))
         if self.require_final_authority:
             verifier = self.final_authority_verifier
             if verifier is None or delegation_context is None:

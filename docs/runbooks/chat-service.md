@@ -17,7 +17,7 @@ Source requirements: `docs/architecture/document.pdf` §25 (Definition of Done) 
 | `TENANT_SERVICE_URL`, `AUTH_SERVICE_URL`, `RETRIEVAL_SERVICE_URL`, `CHAT_SERVICE_TOKEN`, `CHAT_TO_RETRIEVAL_SERVICE_TOKEN` | Upstream dependencies. These are validated at startup. |
 | `LLM_*` | Provider settings. `/health/ready` requires these. |
 
-The default LLM is `deepseek-v4.1-flash-free` through the 100milionseek relay (`LLM_BASE_URL=https://100milionseek.top/v1`), chosen on 2026-12-22. The relay is a third-party service, not DeepSeek itself, so send it synthetic or public course data only. Calls take about 13 s and the relay sometimes answers `503` when overloaded, which reaches users as `LLM_UNAVAILABLE`; keep `LLM_TIMEOUT_SECONDS=120` and `LLM_MAX_OUTPUT_TOKENS=1024`. The model is not in the price table, so usage is stored with `costStatus=unpriced`.
+The default LLM is `deepseek-v4.1-flash-free` through the 100milionseek relay (`LLM_BASE_URL=https://100milionseek.top/v1`), chosen on 2026-12-22. The relay is a third-party service, not DeepSeek itself, so send it synthetic or public course data only. Calls take about 13 s and the relay sometimes answers `503` when overloaded, which reaches users as `LLM_UNAVAILABLE`; unless a backup model is set with `LLM_FALLBACK_*` (see the Chat README); keep `LLM_TIMEOUT_SECONDS=120` and `LLM_MAX_OUTPUT_TOKENS=1024`. The model is not in the price table, so usage is stored with `costStatus=unpriced`.
 
 Secrets come from the secret store. Never commit real values; `.env.example` holds placeholders only.
 
