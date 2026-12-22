@@ -127,6 +127,59 @@ tenant, upload READY hoặc Chat có citation.
   document 6 không đổi. Auth, Tenant, Document, Retrieval và Chat đều ready 200.
   Sửa nằm ở commit `00f4213` trên nhánh thử, chưa tích hợp `main`.
 
+## Bổ sung tài liệu cá nhân và probe
+
+- Bật thư viện cá nhân ở stack thử, giữ worker cá nhân tắt. Sinh viên A và B
+  upload mỗi người một PDF qua Kong, cả hai nhận 202. Sinh viên A liệt kê và
+  đọc metadata tài liệu của mình được 200, danh sách không có tài liệu B.
+  A gọi detail, content, processing và DELETE tài liệu B đều nhận 404, không
+  nhận byte PDF. Số document cá nhân, outbox, cleanup, document course, job,
+  object S3 và độ dài stream Redis không thay đổi ở từng ca bị từ chối.
+- Retrieval với `indexVersion` cố ý sai trả readiness 503. Khi dừng sidecar
+  Qwen, Retrieval cũng trả 503, rồi về 200 sau khi khởi động lại sidecar.
+- Lặp DB-02 bằng cách đổi credential và tạo lại container Mongo để ép kết nối
+  mới. Chat vẫn live 200, ready 503 với `mongodb=fail`; request Chat qua Kong
+  trả 500 `INTERNAL_SERVER_ERROR`. Sau cập nhật credential, Chat ready 200.
+  Auth, Tenant, Document và Retrieval đều ready 200 sau khôi phục. Việc tạo lại
+  Mongo gây gián đoạn ngắn nên không chứng minh ba dịch vụ kia luôn ready trong
+  lúc thử. Không đưa request 500 hoặc endpoint chưa qua đầy đủ G3 thành Go.
+
+## Kết quả LLM thật và bàn giao
+
+- Chat thử đã chuyển từ LLM giả lập sang Qwen2.5-0.5B-Instruct chạy CPU,
+  revision `7ae557604adf67be50417f59c2c2f167def9a775`. Checksum trọng số
+  khớp nguồn. Một lời gọi trực tiếp thành công. Đây là model nhỏ dùng để thử
+  tích hợp, chưa phải model demo đã được nghiệm thu.
+- Lượt Chat đầu gặp 504 do Retrieval timeout khi lạnh. Lượt tiếp theo nhận
+  evidence và gọi LLM thật nhưng trả `insufficient_evidence`, 0 citation sau
+  40,271 giây. PDF mới có câu trả lời rõ ràng vẫn trả `conversational`,
+  0 citation sau 20,011 giây. Chưa đạt tiêu chí Chat trích đúng trang với LLM thật.
+- Stack thử dùng mã nguồn `31ac1a539e6d35df92e0a4119590750bffebb399`,
+  không đại diện cho `main` sau các PR #100–#105. Các thay đổi Chat gần đây
+  gồm cơ chế model dự phòng và xử lý câu hỏi tiếp nối; cần build lại và chạy
+  lại các ca trên baseline mới trước khi kết luận.
+
+### Việc người nhận cần làm
+
+1. Xác nhận revision triển khai và SHA image S3; chạy lại trên staging được
+   quản lý. Kiểm tra DB-02 bằng cách ngắt riêng kết nối Chat để chứng minh
+   Auth, Tenant và Document liên tục ready khi thu hồi credential.
+2. Điều tra Redis pending của sự kiện phát lại. Giữ nguyên bản ghi pending;
+   xác minh nguồn và trạng thái commit bền vững trước khi xử lý, không ACK
+   thủ công. Kiểm tra cả giao lại cùng message ID và không tạo vector trùng.
+3. Chọn LLM được cấp quyền cho staging, chạy lại câu hỏi có evidence và kiểm
+   citation trang; hoàn thành ma trận hai tenant và các lỗi phụ thuộc trong
+   `docs/runbooks/go-no-go/03-e2e-two-tenants.md`. Kiểm quota và notification
+   sau xóa khi các chủ dịch vụ duyệt cấu hình.
+4. Thiết lập backup có giám sát, lưu ngoài máy và lịch sử trước diễn tập;
+   phối hợp snapshot Mongo/S3, đo RTO từ lúc bắt đầu đến khi ứng dụng đọc
+   được dữ liệu. Đối chiếu với backup Tenant cùng thời điểm và chạy lại R1–R6.
+
+Stack, volume, bản restore và lịch `LinhStagingMongoBackup20261222` được giữ
+trên máy thử để người quản lý kiểm tra. Credential và dữ liệu riêng nằm ngoài
+Git trong `.cache/linh-staging-20261222`; liên hệ người quản lý máy để cấp
+quyền qua cơ chế bí mật. Không đưa credential hay bản backup vào PR.
+
 ## Quyết định
 
 G1, G2 và G3 đều **No-Go**. Stack là cục bộ, DB-02 còn thiếu xác nhận dịch vụ
