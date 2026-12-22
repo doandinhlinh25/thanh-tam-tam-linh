@@ -74,6 +74,13 @@ server {
             proxy_send_timeout 15s;
             access_log off;
         }
+        # Course Q&A waits for retrieval and the LLM (Kong read_timeout 90s). Questions stay out of the access log.
+        location ~ "^/api/v1/courses/[a-f0-9]{24}/chat$" {
+            proxy_pass ${GATEWAY_UPSTREAM};
+            client_max_body_size 64k;
+            proxy_read_timeout 95s;
+            access_log off;
+        }
     }
     location / { try_files $uri $uri/ /index.html; }
 }
