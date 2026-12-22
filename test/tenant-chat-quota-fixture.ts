@@ -22,10 +22,16 @@ const ids = { tenant: "a".repeat(24), user: "b".repeat(24), course: "c".repeat(2
   secondUser: "d".repeat(24), outsider: "e".repeat(24), otherTenant: "f".repeat(24),
   otherCourse: "1".repeat(24), alternateCourse: "2".repeat(24) };
 const credential = "synthetic-tenant-chat-quota-service-token";
-const output = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
+// Reserve stdout for RPC. mongodb-memory-server writes cold-download progress
+// to stdout; route diagnostics to stderr before starting the replica set.
+const controlWrite = process.stdout.write.bind(process.stdout);
+process.stdout.write = process.stderr.write.bind(process.stderr);
+const output = (value: unknown) => controlWrite(JSON.stringify(value) + "\n");
 
 async function main() {
   if (process.env.TENANT_CHAT_QUOTA_TEST_FIXTURE !== "1") throw new Error("Isolated test flag required");
+  // This also guards against accidentally mixing library logs into the RPC stream.
+  console.info("Starting isolated Tenant/Chat quota fixture");
   let revokedSession = false;
   process.env.CHAT_SERVICE_TOKEN = credential;
   const replica = await MongoMemoryReplSet.create({ binary: { version: "7.0.24" },

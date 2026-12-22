@@ -16,8 +16,8 @@ while IFS= read -r file; do
     services/chat-service/tests/integration/test_ai_usage_report.py) quota_chat_blobs="36284fd6cd910d70c62bdc64e52178061b7e4e0d 5a9bfcb84168f1dff6c800748dee604971d69b75" ;;
     services/chat-service/tests/unit/test_tenant_authorization_client.py) quota_chat_blobs="76fa5500cb27c0fcfec8a68ed5877af6037f2170 48431382f87dc7ba406ab36292d6c3d8949dc5e9" ;;
     services/chat-service/tests/unit/test_tenant_quota_consume.py) quota_chat_blobs="091d0b8d4357778a77322142d5c4c6bd6da85579 2ec146ff736d76b5695ea616fa9104c41deb6076" ;;
-    services/chat-service/tests/integration/test_tenant_chat_quota_http.py) quota_chat_blobs="f966199c85aba1ae1815f4cfb1e32e2712afdf7e" ;;
-    test/tenant-chat-quota-fixture.ts) quota_chat_blobs="9df48167c0d48d7e307491e022af5a0a3c4f1e34" ;;
+    services/chat-service/tests/integration/test_tenant_chat_quota_http.py) quota_chat_blobs="f966199c85aba1ae1815f4cfb1e32e2712afdf7e 9439aeb9492c058279dcd20e666e6bd74b85264d" ;;
+    test/tenant-chat-quota-fixture.ts) quota_chat_blobs="9df48167c0d48d7e307491e022af5a0a3c4f1e34 7ec1fee804b0b32676d34d5f41efbe47ead2458a" ;;
     test/operations.integration.ts) quota_chat_blobs="7ec6961bd7bb57b165cce076bc0507f621c451a2 3f03e4da6bc586407a8dc6c18cd94b000f9f419f" ;;
   esac
   if [[ -n "$quota_chat_blobs" ]]; then

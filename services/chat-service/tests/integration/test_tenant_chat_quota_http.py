@@ -41,7 +41,8 @@ class TenantFixture:
         node = shutil.which("node")
         if node is None or not (root / "node_modules/tsx").exists():
             pytest.fail("Tenant/Chat HTTP integration requires Node 22 and root npm ci")
-        self.stderr = (directory / "tenant-fixture.stderr").open("w", encoding="utf-8")
+        self.log_path = directory / "tenant-fixture.stderr"
+        self.stderr = self.log_path.open("w", encoding="utf-8")
         self.process = subprocess.Popen(
             [node, "--import", "tsx", "test/tenant-chat-quota-fixture.ts"],
             cwd=root,
@@ -110,6 +111,12 @@ def tenant_server(tmp_path_factory):
         yield fixture
     finally:
         fixture.close()
+
+
+def test_fixture_keeps_startup_diagnostics_out_of_json_control_stream(tenant_server):
+    log = tenant_server.log_path.read_text(encoding="utf-8")
+    assert "Starting isolated Tenant/Chat quota fixture" in log
+    assert tenant_server.info["credential"] not in log
 
 
 @pytest_asyncio.fixture
