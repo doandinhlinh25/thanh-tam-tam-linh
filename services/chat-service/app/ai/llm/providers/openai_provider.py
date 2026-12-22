@@ -114,6 +114,17 @@ class OpenAIProvider(BaseLLMProvider):
                 return raw
         return ""
 
+    def _capped_max_tokens(self, requested: int) -> int:
+        """Never ask the upstream for more output than LLM_MAX_OUTPUT_TOKENS allows.
+
+        Free tiers count the requested ``max_tokens`` against a tokens-per-minute
+        budget, so the pipeline's 2048 default must follow the configured cap.
+        """
+        configured = getattr(self.settings, "LLM_MAX_OUTPUT_TOKENS", None)
+        if isinstance(configured, int) and configured > 0:
+            return min(requested, configured)
+        return requested
+
     async def generate(
         self, request: GenerateRequest | LLMRequest
     ) -> ProviderResult | LLMResponse:
@@ -128,7 +139,7 @@ class OpenAIProvider(BaseLLMProvider):
                     }
                     for m in request.messages
                 ],
-                "max_tokens": request.max_tokens,
+                "max_tokens": self._capped_max_tokens(request.max_tokens),
                 "temperature": request.temperature,
             }
             if getattr(request, "output_format", "text") == "json_object":

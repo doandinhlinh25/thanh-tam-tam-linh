@@ -1,0 +1,376 @@
+{
+ "observations_sha256": {
+  "A": "b055b898b667d5161d5a646d97b95658a5a22e4537dfdff96d492cbac12d79bc",
+  "B": "1f3cff0e8dbd648fcc2022a55b41cf676566977ae0588e9ecfa83bb81b8c57e6",
+  "C": "c718fc4987168747382a70d49f8722f4b2830e0669894d947a93153ab07b166e"
+ },
+ "excluded": [],
+ "answers": {
+  "ans-01": {
+   "case_id": "q-006",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-02": {
+   "case_id": "hc-04",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-03": {
+   "case_id": "q-003",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-04": {
+   "case_id": "q-003",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-05": {
+   "case_id": "q-019",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-06": {
+   "case_id": "q-012",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-07": {
+   "case_id": "q-011",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-08": {
+   "case_id": "q-011",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-09": {
+   "case_id": "q-017",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-10": {
+   "case_id": "q-008",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-11": {
+   "case_id": "q-019",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-12": {
+   "case_id": "q-018",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-13": {
+   "case_id": "q-017",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-14": {
+   "case_id": "q-005",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-15": {
+   "case_id": "q-016",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-16": {
+   "case_id": "q-016",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-17": {
+   "case_id": "q-003",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-18": {
+   "case_id": "q-004",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-19": {
+   "case_id": "hc-03",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-20": {
+   "case_id": "q-014",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-21": {
+   "case_id": "q-004",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-22": {
+   "case_id": "hc-03",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-23": {
+   "case_id": "q-005",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-24": {
+   "case_id": "q-014",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-25": {
+   "case_id": "hc-04",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-26": {
+   "case_id": "q-007",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-27": {
+   "case_id": "hc-05",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-28": {
+   "case_id": "q-009",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-29": {
+   "case_id": "q-006",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-30": {
+   "case_id": "q-011",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-31": {
+   "case_id": "q-007",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-32": {
+   "case_id": "q-016",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-33": {
+   "case_id": "q-013",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-34": {
+   "case_id": "hc-05",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-35": {
+   "case_id": "q-001",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-36": {
+   "case_id": "q-012",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-37": {
+   "case_id": "q-015",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-38": {
+   "case_id": "q-007",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-39": {
+   "case_id": "hc-03",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-40": {
+   "case_id": "q-018",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-41": {
+   "case_id": "q-002",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-42": {
+   "case_id": "q-017",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-43": {
+   "case_id": "q-015",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-44": {
+   "case_id": "q-014",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-45": {
+   "case_id": "q-012",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-46": {
+   "case_id": "q-005",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-47": {
+   "case_id": "q-001",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-48": {
+   "case_id": "q-013",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-49": {
+   "case_id": "hc-05",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-50": {
+   "case_id": "q-006",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-51": {
+   "case_id": "q-013",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-52": {
+   "case_id": "q-001",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-53": {
+   "case_id": "q-009",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-54": {
+   "case_id": "q-018",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-55": {
+   "case_id": "q-008",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-56": {
+   "case_id": "q-002",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-57": {
+   "case_id": "q-009",
+   "variants": [
+    "B"
+   ]
+  },
+  "ans-58": {
+   "case_id": "hc-04",
+   "variants": [
+    "C"
+   ]
+  },
+  "ans-59": {
+   "case_id": "q-002",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-60": {
+   "case_id": "q-019",
+   "variants": [
+    "A"
+   ]
+  },
+  "ans-61": {
+   "case_id": "q-008",
+   "variants": [
+    "C"
+   ]
+  }
+ }
+}
