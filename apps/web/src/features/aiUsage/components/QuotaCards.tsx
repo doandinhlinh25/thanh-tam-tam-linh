@@ -49,15 +49,21 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
 
         <SectionCard title="Hạn mức đặt trước của tổ chức">
           <span className="sr-only">Tenant reservation quota</span>
-          <p className="sr-only">tenant.daily_usage</p>
+          <p className="sr-only">{tenantReservations?.source ?? "tenant.daily_usage"}</p>
           {tenantReservations === null ? (
             <p className="muted-copy">Chưa có dữ liệu hạn mức đặt chỗ cho tổ chức này.</p>
           ) : (
             <dl className="live-metrics">
               <div>
-                <dt>Ngày áp dụng (UTC)</dt>
+                <dt>{tenantReservations.timezone ? "Ngày áp dụng (giờ Việt Nam)" : "Ngày áp dụng (UTC)"}</dt>
                 <dd>{tenantReservations.day}</dd>
               </div>
+              {tenantReservations.resetAt && (
+                <div>
+                  <dt>Làm mới lúc</dt>
+                  <dd>{formatInstant(tenantReservations.resetAt)}</dd>
+                </div>
+              )}
               <div>
                 <dt>Đã đặt chỗ</dt>
                 <dd>{formatNumber(tenantReservations.consumed)}</dd>

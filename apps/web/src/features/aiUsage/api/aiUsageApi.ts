@@ -84,14 +84,23 @@ function decodeChatRuntime(v: unknown): ChatRuntimeQuota {
 function decodeTenantReservations(v: unknown): TenantReservationQuota | null {
   if (v === null) return null;
   const o = object(v);
-  if (text(o.source) !== "tenant.daily_usage") throw invalid();
-  return {
+  const source = text(o.source);
+  const base = {
     day: utcDay(o.day),
     limit: count(o.limit),
     consumed: count(o.consumed),
     remaining: count(o.remaining),
-    source: "tenant.daily_usage",
     asOf: instant(o.asOf),
+  };
+  if (source === "tenant.daily_usage") return { ...base, source };
+  // Tenant quota v1 (#94) counts per Vietnam day and carries its own reset time.
+  if (source !== "tenant.chat_quota_daily") throw invalid();
+  if (o.timezone !== undefined && o.timezone !== "Asia/Ho_Chi_Minh") throw invalid();
+  return {
+    ...base,
+    source,
+    timezone: "Asia/Ho_Chi_Minh",
+    ...(o.resetAt === undefined || o.resetAt === null ? {} : { resetAt: instant(o.resetAt) }),
   };
 }
 

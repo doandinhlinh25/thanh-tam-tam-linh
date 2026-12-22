@@ -40,7 +40,11 @@ export interface TenantReservationQuota {
   limit: number;
   consumed: number;
   remaining: number;
-  source: "tenant.daily_usage";
+  /** tenant.daily_usage: legacy UTC ledger. tenant.chat_quota_daily: Tenant quota v1, counted per Vietnam day. */
+  source: "tenant.daily_usage" | "tenant.chat_quota_daily";
+  /** Present for tenant.chat_quota_daily only. */
+  timezone?: "Asia/Ho_Chi_Minh";
+  resetAt?: string;
   asOf: string;
 }
 
