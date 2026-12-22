@@ -10,6 +10,13 @@ const STATE_META: Record<DocumentVersion["state"], { label: string; className: s
   PURGED: { label: "Đã xóa vĩnh viễn", className: "doc-versions-badge doc-versions-badge--purged" },
 };
 
+export const PROCESSING_LABELS: Record<string, string> = {
+  QUEUED: "Chờ xử lý",
+  PROCESSING: "Đang xử lý",
+  COMPLETED: "Hoàn tất",
+  FAILED: "Thất bại",
+};
+
 export interface PendingConfirmation {
   kind: "restore" | "purge";
   version: DocumentVersion;
@@ -139,7 +146,7 @@ export function VersionHistoryTable({
                   <td>
                     <span className={badge.className}>{badge.label}</span>
                   </td>
-                  <td>{item.status ?? "—"}</td>
+                  <td>{item.status ? PROCESSING_LABELS[item.status] ?? item.status : "—"}</td>
                   <td>{formatInstant(item.createdAt)}</td>
                   <td>
                     <div className="doc-versions-actions">

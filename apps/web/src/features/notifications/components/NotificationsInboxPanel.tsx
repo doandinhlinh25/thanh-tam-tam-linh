@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "../../../shared/ui/Icon";
+import { pathWithTenant } from "../../workspace/model/tenantScope";
 import type { NotificationType } from "../api/notificationsApi.types";
 import {
   useNotificationsInbox,
@@ -264,17 +265,9 @@ export function NotificationsInboxPanel({
                     ) : (
                       <dl className="notif-detail-grid">
                         <dt>Loại</dt>
-                        <dd>{item.type}</dd>
-                        <dt>Mã tài nguyên</dt>
+                        <dd>{meta.label}</dd>
+                        <dt>Mã tham chiếu</dt>
                         <dd className="notif-mono">{item.resourceId}</dd>
-                        <dt>Mã tổ chức</dt>
-                        <dd className="notif-mono">{item.tenantId}</dd>
-                        {item.courseId && (
-                          <>
-                            <dt>Mã môn học</dt>
-                            <dd className="notif-mono">{item.courseId}</dd>
-                          </>
-                        )}
                         <dt>Thời điểm phát sinh</dt>
                         <dd>{formatNotificationTime(item.occurredAt)}</dd>
                         <dt>Trạng thái đọc</dt>
@@ -284,6 +277,11 @@ export function NotificationsInboxPanel({
                             : "Chưa đọc"}
                         </dd>
                       </dl>
+                    )}
+                    {!isDetailLoading && item.type !== "tenant.invitation" && (
+                      <Link className="notif-detail-link" to={pathWithTenant("/workspace/documents", item.tenantId)}>
+                        Mở danh sách tài liệu
+                      </Link>
                     )}
                   </div>
                 )}

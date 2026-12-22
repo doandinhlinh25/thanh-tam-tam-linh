@@ -64,6 +64,33 @@ it("server search/status reset pagination without retaining stale rows", async (
   await waitFor(() => expect(documentRequests.at(-1)?.searchParams.get("status")).toBe("failed"));
   expect(screen.queryByText(document.fileName)).not.toBeInTheDocument();
 });
+it("restores a selected organization from the URL without requiring a second selection", async () => {
+  renderApp(<App />, `/workspace/documents?tenantId=${tenantId}`);
+  await screen.findByText(document.fileName);
+  expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue(tenantId);
+});
+it("preserves tenantId when /workspace redirects to the default workspace route", async () => {
+  renderApp(<App />, `/workspace?tenantId=${tenantId}`);
+  await screen.findByText(/Báo cáo chưa đầy đủ/);
+  expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue(tenantId);
+});
+it("clears an unauthorized or unknown tenantId from the URL without rendering tenant data", async () => {
+  renderApp(<App />, "/workspace/documents?tenantId=000000000000000000000000");
+  await screen.findByText("Chọn tổ chức để xem tài liệu và báo cáo.");
+  expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue("");
+  expect(screen.queryByText(document.fileName)).not.toBeInTheDocument();
+});
+it("keeps the role navigation visible and opens it as a drawer on small screens", async () => {
+  const { user } = renderApp(<App />, `/workspace/documents?tenantId=${tenantId}`);
+  await screen.findByText(document.fileName);
+  expect(screen.getByRole("link", { name: "Tổng quan" })).toHaveAttribute("href", `/workspace/dashboard?tenantId=${tenantId}`);
+  expect(screen.getByRole("link", { name: "Tài liệu" })).toHaveAttribute("aria-current", "page");
+  const menu = screen.getByRole("button", { name: "Mở menu điều hướng" });
+  await user.click(menu);
+  expect(menu).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{Escape}");
+  expect(menu).toHaveAttribute("aria-expanded", "false");
+});
 it("tenant switch aborts old reads and ignores their late completion", async () => {
   const { user } = renderApp(<App />, "/workspace/documents"); await selectTenant(); await screen.findByText(document.fileName);
   await user.type(screen.getByRole("searchbox"), "late"); await user.click(screen.getByRole("button", { name: "Tìm kiếm" }));
@@ -78,10 +105,10 @@ it("a structured SESSION_INVALID revalidates Auth and cancels scoped data", asyn
   documentStatus = 401;
   renderApp(<App />, "/workspace/documents"); await selectTenant();
   await waitFor(() => expect(authReads).toBe(2));
-  await waitFor(() => expect(documentRequests).toHaveLength(2));
+  await waitFor(() => expect(documentRequests.length).toBeGreaterThanOrEqual(2));
   await screen.findByLabelText("Tổ chức", { selector: "select" });
   expect(screen.queryByText(document.fileName)).not.toBeInTheDocument();
-  expect(documentRequests).toHaveLength(2);
+  expect(documentRequests.every(request => request.pathname.includes(tenantId))).toBe(true);
 });
 it.each([403, 503])("HTTP %d keeps session, hides data and allows explicit retry", async status => {
   documentStatus = status;

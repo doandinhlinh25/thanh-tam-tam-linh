@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { Icon, type IconName } from "../../../shared/ui/Icon";
+import { pathWithTenant } from "../../workspace/model/tenantScope";
+import { activityAuditPath, aiUsagePath, conversationLibraryPath, personalPath } from "../../workspace/config/workspaceConfig";
 import { Button, EmptyState, PageHeading, SectionCard, StatCard, StatusBadge } from "../../../shared/ui/Primitives";
 import { statusLabels } from "../../../shared/domain/documentStatus";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
@@ -6,11 +10,26 @@ import type { DocumentReference, Scope } from "../../workspace/api/workspaceApi.
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatInstant, readOptions, workspaceKey } from "../../workspace/model/readQueries";
 
+const shortcuts: { path: string; label: string; hint: string; icon: IconName }[] = [
+  { path: "/workspace/documents", label: "Tài liệu môn học", hint: "Tải lên và theo dõi xử lý", icon: "file" },
+  { path: "/admin/evaluation", label: "Đánh giá AI", hint: "Chạy bộ câu hỏi kiểm thử", icon: "sparkles" },
+  { path: aiUsagePath, label: "Báo cáo AI", hint: "Lượt dùng và hạn mức", icon: "trend" },
+  { path: activityAuditPath, label: "Nhật ký hoạt động", hint: "Ai đã thay đổi gì", icon: "clock" },
+  { path: conversationLibraryPath, label: "Lịch sử hội thoại", hint: "Xem lại câu hỏi đã đặt", icon: "feedback" },
+  { path: personalPath, label: "Tài liệu cá nhân", hint: "Tệp chỉ mình bạn thấy", icon: "course" },
+];
+
 export function LiveOverviewPage({ scope, onOpen }: { scope: Scope; onOpen: (document: DocumentReference) => void }) {
   const query = useQuery({ ...readOptions, queryKey: workspaceKey(scope, "dashboard"), queryFn: ({ signal }) => workspaceApi.dashboard(scope, signal) });
   const data = query.data;
   return <div className="page-stack">
     <PageHeading title="Tổng quan" description="Hoạt động trong phạm vi tổ chức và môn học đã chọn." action={<Button icon="refresh" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới báo cáo</Button>} />
+    <nav className="live-shortcuts" aria-label="Truy cập nhanh">
+      {shortcuts.map(item => <Link key={item.path} to={pathWithTenant(item.path, scope.tenantId)}>
+        <span className="live-shortcut-icon"><Icon name={item.icon} size={20} /></span>
+        <span><strong>{item.label}</strong><small>{item.hint}</small></span>
+      </Link>)}
+    </nav>
     {query.isError ? <ReadError error={query.error} onRetry={() => void query.refetch()} /> : !data ? <p role="status">Đang tải báo cáo…</p> : <>
       <p className="muted-copy">Cập nhật lúc {formatInstant(data.asOf)}</p>
       {data.partial && <p className="live-notice" role="status">Báo cáo chưa đầy đủ. Một số nguồn dữ liệu tạm thời chưa khả dụng.</p>}

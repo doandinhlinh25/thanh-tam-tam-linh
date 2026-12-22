@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { CourseSummary, TenantSummary } from "../../workspace/api/workspaceApi.types";
-import { workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { readOptions } from "../../workspace/model/readQueries";
 import {
@@ -32,6 +31,12 @@ import { EvaluationHistoryCard } from "../components/EvaluationHistoryCard";
 import { EvaluationRunPanel } from "../components/EvaluationRunPanel";
 import { EvaluationSetModal } from "../components/EvaluationSetModal";
 import { mapEvaluationError } from "../model/evaluationHelpers";
+import {
+  tenantFromSearchParams,
+  useClearTenantOnAccountChange,
+  useSyncTenantParam,
+} from "../../workspace/model/tenantScope";
+import { LiveShell } from "../../../shared/layout/LiveShell";
 
 const EMPTY_COURSES: CourseSummary[] = [];
 
@@ -44,6 +49,7 @@ const evalKey = (userId: string, tenantId: string, ...parts: unknown[]) => [
 
 export function LiveEvaluationPage() {
   const { state, session } = useAuthSession();
+  const switchingAccount = useClearTenantOnAccountChange(state.phase === "authenticated" ? state.account?.id : undefined);
   if (["anonymous", "unavailable", "mfa", "factor-pending", "login-pending"].includes(state.phase)) {
     return <Navigate to="/login" replace />;
   }
@@ -59,7 +65,7 @@ export function LiveEvaluationPage() {
       </main>
     );
   }
-  if (state.phase !== "authenticated" || !state.account) {
+  if (state.phase !== "authenticated" || !state.account || switchingAccount) {
     return (
       <main className="real-auth-page">
         <p role="status">{state.phase === "logout-pending" ? "Đang đăng xuất…" : "Đang kiểm tra phiên…"}</p>
@@ -71,82 +77,65 @@ export function LiveEvaluationPage() {
 
 function AuthenticatedEvaluation({ userId, name }: { userId: string; name: string }) {
   const { state, session } = useAuthSession();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tenantPage, setTenantPage] = useState(1);
-  const [tenantId, setTenantId] = useState("");
+  const tenantId = tenantFromSearchParams(searchParams);
   const tenants = useQuery({
     ...readOptions,
     queryKey: ["workspace", userId, "tenants", tenantPage],
     queryFn: ({ signal }) => workspaceApi.tenants(tenantPage, signal),
   });
   const tenant = tenants.data?.tenants.find((item) => item.id === tenantId);
+  const selectTenant = useCallback(
+    (id: string, replace = false) => {
+      if (id === tenantId) return;
+      setSearchParams(id ? { tenantId: id } : {}, { replace });
+    },
+    [tenantId, setSearchParams],
+  );
+  useSyncTenantParam(tenantId, tenant, tenants, selectTenant);
+
+  const scope = (
+    <section className="live-side-scope" aria-label="Chọn tổ chức đánh giá">
+      <label htmlFor="eval-tenant">Tổ chức</label>
+      {tenants.isError ? (
+        <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} />
+      ) : tenants.isPending ? (
+        <p role="status">Đang tải tổ chức…</p>
+      ) : tenants.data.tenants.length === 0 ? (
+        <p className="muted-copy">Không có tổ chức nào</p>
+      ) : (
+        <SelectField id="eval-tenant" value={tenantId} onChange={(event) => selectTenant(event.target.value)}>
+          <option value="">Chọn tổ chức</option>
+          {tenants.data.tenants.map((item) => (
+            <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>
+          ))}
+        </SelectField>
+      )}
+      {tenants.isSuccess && tenants.data.pagination.totalPages > 1 && (
+        <Pagination
+          page={tenantPage}
+          pageSize={tenants.data.pagination.limit}
+          total={tenants.data.pagination.total}
+          onPageChange={(next) => {
+            selectTenant("");
+            setTenantPage(next);
+          }}
+        />
+      )}
+    </section>
+  );
 
   return (
-    <div className="live-workspace">
-      <a className="skip-link" href="#eval-main">
-        Đến nội dung chính
-      </a>
-      <header className="live-header">
-        <Link className="real-auth-brand" to="/account">
-          Minh Tâm
-        </Link>
-        <span>{name}</span>
-        {workspaceEnabled() && <Link to="/workspace">Không gian tài liệu</Link>}
-        <Link to="/account">Tài khoản</Link>
-        <RetryAction retryAt={state.retryAt} onRetry={session.logout}>
-          Đăng xuất
-        </RetryAction>
-      </header>
-      <main id="eval-main" className="live-main">
-        {state.message && <p role="alert">{state.message}</p>}
-        <section className="panel live-scope" aria-label="Chọn tổ chức đánh giá">
-          <label htmlFor="eval-tenant">Tổ chức</label>
-          {tenants.isError ? (
-            <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} />
-          ) : tenants.isPending ? (
-            <p role="status">Đang tải tổ chức…</p>
-          ) : (
-            <>
-              {tenants.data.tenants.length === 0 ? (
-                <EmptyState
-                  title="Chưa có tổ chức"
-                  description="Tài khoản chưa có tổ chức khả dụng trong trang này."
-                />
-              ) : (
-                <SelectField
-                  id="eval-tenant"
-                  value={tenantId}
-                  onChange={(event) => setTenantId(event.target.value)}
-                >
-                  <option value="">Chọn tổ chức</option>
-                  {tenants.data.tenants.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code} · {item.name}
-                    </option>
-                  ))}
-                </SelectField>
-              )}
-              {tenants.data.pagination.totalPages > 1 && (
-                <Pagination
-                  page={tenantPage}
-                  pageSize={tenants.data.pagination.limit}
-                  total={tenants.data.pagination.total}
-                  onPageChange={(next) => {
-                    setTenantId("");
-                    setTenantPage(next);
-                  }}
-                />
-              )}
-            </>
-          )}
-        </section>
-
-        {tenant && !tenants.isError ? (
-          <TenantEvaluation key={tenant.id} tenant={tenant} userId={userId} />
-        ) : (
-          <p className="muted-copy">Chọn tổ chức để quản lý bộ đánh giá AI và chạy kiểm thử theo môn học.</p>
-        )}
-      </main>
-    </div>
+    <LiveShell name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
+      sectionLabel="Đánh giá AI" scope={scope} retryAt={state.retryAt} onLogout={session.logout} mainId="eval-main">
+      {state.message && <p role="alert">{state.message}</p>}
+      {tenant && !tenants.isError ? (
+        <TenantEvaluation key={tenant.id} tenant={tenant} userId={userId} />
+      ) : (
+        <p className="muted-copy">Chọn tổ chức để quản lý bộ đánh giá AI và chạy kiểm thử theo môn học.</p>
+      )}
+    </LiveShell>
   );
 }
 
@@ -398,7 +387,7 @@ function TenantEvaluation({ tenant, userId }: { tenant: TenantSummary; userId: s
         </SectionCard>
       ) : (
         <>
-          <section className="panel live-scope" aria-label="Lọc theo môn học">
+          <section className="live-toolbar" aria-label="Lọc theo môn học">
             <label htmlFor="eval-course">Môn học</label>
             {coursesQuery.isError ? (
               <ReadError error={coursesQuery.error} onRetry={() => void coursesQuery.refetch()} />

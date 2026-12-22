@@ -33,16 +33,19 @@ export default function PersonalDocumentsPage({ userId, tenant, tenantPage, memo
   const [api] = useState(() => createPersonalApi(tenant.id, {}, error => {
     if (error.errorCode === "CSRF_INVALID") { session.revalidate(); return; }
     remember(undefined);
-    if (error.status === 401) session.revalidate();
+    if (error.status === 401) {
+      onDenied("Phiên đăng nhập đã được kiểm tra lại. Hãy chọn tổ chức để tiếp tục.");
+      session.revalidate();
+    }
     else if (error.errorCode === "FEATURE_DISABLED") setClosed(true);
     else onDenied("Không còn quyền truy cập thư viện. Hãy chọn lại tổ chức.");
   }));
   if (closed) return <p role="alert">Thư viện cá nhân đang đóng. Vui lòng thử lại sau.</p>;
   const saved = memory?.tenantId === tenant.id && memory.userId === userId ? memory : newLibrary(userId, tenant.id, tenantPage);
-  return <Library api={api} saved={saved} remember={remember} tenant={tenant} />;
+  return <Library api={api} saved={saved} remember={remember} tenant={tenant} onDenied={onDenied} />;
 }
 
-function Library({ api, saved, remember, tenant }: Pick<Props, "remember" | "tenant"> & {
+function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "remember" | "tenant" | "onDenied"> & {
   api: ReturnType<typeof createPersonalApi>; saved: LibraryMemory;
 }) {
   const { session } = useAuthSession();
@@ -131,7 +134,7 @@ function Library({ api, saved, remember, tenant }: Pick<Props, "remember" | "ten
         <p className="page-description">Chỉ bạn xem được các tệp này trong tổ chức đã chọn.</p></div>
       <Button icon="refresh" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới danh sách</Button>
     </div>
-    <UploadForm api={api} memory={memory} onAccepted={uploaded} update={draft => setMemory(current => ({ ...current, draft }))} />
+    <UploadForm api={api} memory={memory} onAccepted={uploaded} onDenied={onDenied} update={draft => setMemory(current => ({ ...current, draft }))} />
     {accepted && <div className="personal-notice"><p role="status">{"Đã lưu bản gốc · " + accepted.fileName}</p>
       <Button onClick={() => setSelected(accepted.id)}>Mở tệp vừa tải</Button></div>}
     {notice && <p className="live-notice" role="alert">{notice}</p>}

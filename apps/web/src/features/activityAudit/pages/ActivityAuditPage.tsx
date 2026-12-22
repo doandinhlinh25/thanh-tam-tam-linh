@@ -194,7 +194,7 @@ export default function ActivityAuditPage({ userId, tenant }: ActivityAuditPageP
     <div className="page-stack activity-page">
       <PageHeading
         title="Nhật ký hoạt động"
-        description={`Lịch sử thao tác đã cam kết của tổ chức ${tenant.code} · ${tenant.name} (chỉ dành cho Chủ sở hữu / Quản trị viên).`}
+        description={`Lịch sử thao tác đã cam kết của ${tenant.name} (chỉ dành cho Chủ sở hữu / Quản trị viên).`}
         action={
           <div className="activity-heading-actions">
             <Button
@@ -248,11 +248,13 @@ export default function ActivityAuditPage({ userId, tenant }: ActivityAuditPageP
         <>
           <section className="activity-coverage" aria-label="Phạm vi dữ liệu nhật ký">
             <p>
-              <strong>Phạm vi nhật ký:</strong> Nguồn <code>{data.coverage.sources.join(", ")}</code> (các thao tác DB tổ chức đã cam kết; không gồm lượt thất bại, nhật ký Auth/Document/Chat hay trạng thái gửi email). Khung thời gian đang xem: <strong>{formatInstant(data.window.from)}</strong> → <strong>{formatInstant(data.window.to)}</strong>.
+              <strong>Phạm vi nhật ký:</strong> Các thao tác quản trị đã được ghi nhận trong tổ chức; không bao gồm thao tác thất bại, nhật ký đăng nhập, xử lý tài liệu, hội thoại hoặc gửi email. Khung thời gian đang xem: <strong>{formatInstant(data.window.from)}</strong> → <strong>{formatInstant(data.window.to)}</strong>. <span className="sr-only">Phạm vi nguồn nội bộ: {data.coverage.sources.join(", ")}</span>
             </p>
           </section>
 
           <ActivityTable
+              currentUserId={userId}
+              courses={coursesQuery.data?.courses}
             items={data.items}
             total={data.total}
             page={data.page}

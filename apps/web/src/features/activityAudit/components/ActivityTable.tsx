@@ -13,9 +13,25 @@ interface ActivityTableProps {
   totalPages: number;
   onPageChange: (page: number) => void;
   onSelectEvent: (eventId: string, trigger: HTMLButtonElement) => void;
+  currentUserId?: string;
+  courses?: { id: string; code: string; name: string }[];
 }
 
-export function ActivityTable({ items, total, page, pageSize, totalPages, onPageChange, onSelectEvent }: ActivityTableProps) {
+const RESOURCE_LABELS: Record<string, string> = {
+  course: "Môn học",
+  member: "Thành viên",
+  tenant: "Tổ chức",
+  document: "Tài liệu",
+  invitation: "Lời mời",
+};
+
+export function ActivityTable({ items, total, page, pageSize, totalPages, onPageChange, onSelectEvent, currentUserId, courses = [] }: ActivityTableProps) {
+  const courseCell = (id: string) => {
+    const course = courses.find(entry => entry.id === id);
+    return course
+      ? <span title={id}>{course.code} · {course.name}</span>
+      : <code className="activity-id" title={id}>{id}</code>;
+  };
   const outOfRange = items.length === 0 && total > 0 && page > 1;
 
   return (
@@ -41,9 +57,9 @@ export function ActivityTable({ items, total, page, pageSize, totalPages, onPage
                 <tr>
                   <th scope="col">Thời gian</th>
                   <th scope="col">Hành động</th>
-                  <th scope="col">Actor ID</th>
+                  <th scope="col">Người thực hiện</th>
                   <th scope="col">Tài nguyên</th>
-                  <th scope="col">Course ID</th>
+                  <th scope="col">Môn học</th>
                   <th scope="col">Phiên bản</th>
                   <th scope="col">Thao tác</th>
                 </tr>
@@ -56,19 +72,18 @@ export function ActivityTable({ items, total, page, pageSize, totalPages, onPage
                       <td className="nowrap">{formatInstant(item.createdAt)}</td>
                       <td>
                         <div className="activity-action-cell">
-                          <code>{item.action}</code>
-                          {label && <small>{label}</small>}
+                           <span>{label ?? "Hoạt động khác"}<span className="sr-only">{item.action}</span></span>
                         </div>
                       </td>
-                      <td><code className="activity-id">{item.userId}</code></td>
+                      <td>{item.userId === currentUserId ? <span title={item.userId}>Bạn</span> : <code className="activity-id" title={item.userId}>{item.userId}</code>}</td>
                       <td>
                         {item.resourceType ? (
-                          <span>{item.resourceType}{item.resourceId ? ` · ${item.resourceId}` : ""}</span>
+                          <span>{RESOURCE_LABELS[item.resourceType] ?? item.resourceType}</span>
                         ) : (
                           <span className="muted-copy">—</span>
                         )}
                       </td>
-                      <td>{item.courseId ? <code className="activity-id">{item.courseId}</code> : <span className="muted-copy">—</span>}</td>
+                      <td>{item.courseId ? courseCell(item.courseId) : <span className="muted-copy">—</span>}</td>
                       <td><span className="activity-version-badge">v{item.version}</span></td>
                       <td>
                         <Button

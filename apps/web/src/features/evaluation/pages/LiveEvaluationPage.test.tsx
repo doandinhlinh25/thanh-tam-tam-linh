@@ -495,4 +495,31 @@ describe("LiveEvaluationPage", () => {
       expect(advanceIndexes).toEqual([0, 1]);
     });
   });
+
+  it("restores organization from URL tenantId and does not auto-select when total tenants exceed 1", async () => {
+    vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
+    vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
+    const base = makeAuthTenantsCourses("student");
+    const multiTotalTenants = shared({
+      ...tenantPage([{ ...tenant, id: EVAL_TENANT_ID, role: "student" }]),
+      pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/me")) return json(base.me);
+      if (url.endsWith("/api/v1/auth/csrf")) return json(base.csrf);
+      if (url.includes("/api/v1/tenants?")) return json(multiTotalTenants);
+      return json({ successful: false, data: null, error: { errorCode: "ACCESS_DENIED", errorMessage: "Denied", fieldErrors: {} } }, 403);
+    });
+
+    const view = renderApp(<App />, "/admin/evaluation");
+    const select = await screen.findByLabelText("Tổ chức");
+    expect(select).toHaveValue("");
+    view.unmount();
+
+    renderApp(<App />, `/admin/evaluation?tenantId=${EVAL_TENANT_ID}`);
+    expect(await screen.findByText(/Tài khoản sinh viên không có quyền quản lý hoặc chạy Đánh giá AI/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Tổ chức")).toHaveValue(EVAL_TENANT_ID);
+  });
 });

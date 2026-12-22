@@ -2,6 +2,7 @@ import { Button } from "../../../shared/ui/Primitives";
 import { formatBytes, formatInstant } from "../../workspace/model/readQueries";
 import type { DocumentVersion } from "../api/documentVersionsApi.types";
 import type { VersionErrorPresentation } from "../model/validation";
+import { PROCESSING_LABELS } from "./VersionHistoryTable";
 import { VersionErrorBanner } from "./VersionErrorBanner";
 
 interface VersionDetailPanelProps {
@@ -75,7 +76,7 @@ export function VersionDetailPanel({
             </div>
             <div>
               <dt>Trạng thái xử lý</dt>
-              <dd>{detail.status ?? "Chưa có dữ liệu"}</dd>
+              <dd>{detail.status ? PROCESSING_LABELS[detail.status] ?? detail.status : "Chưa có dữ liệu"}</dd>
             </div>
             <div>
               <dt>Số trang / Chunks</dt>

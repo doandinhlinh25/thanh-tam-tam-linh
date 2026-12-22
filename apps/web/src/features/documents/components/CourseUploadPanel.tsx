@@ -139,7 +139,7 @@ export function CourseUploadPanel({
       <div className="live-upload-header">
         <h2>Tải lên tài liệu PDF khóa học</h2>
         <p id="course-upload-hint" className="muted-copy">
-          Chỉ chấp nhận tệp PDF có lớp văn bản (định dạng %PDF-), tối đa 10 MB. Tệp sau khi tiếp nhận sẽ ở trạng thái QUEUED để xử lý nền.
+          Chỉ chấp nhận tệp PDF có lớp văn bản, tối đa 10 MB. Tệp sau khi tiếp nhận sẽ chuyển sang "Chờ xử lý".
         </p>
       </div>
       <form className="live-upload-form" onSubmit={handleSubmit} noValidate>

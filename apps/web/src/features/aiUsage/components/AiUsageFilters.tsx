@@ -38,10 +38,12 @@ export function AiUsageFilters({
     onApply();
   }
 
+  const hasAdvancedActive = Boolean(draft.model || validation.modelError);
+
   return (
     <form className="panel ai-usage-filters" onSubmit={handleSubmit} noValidate aria-label="Bộ lọc báo cáo tiêu thụ AI">
       <div className="ai-usage-presets" role="group" aria-label="Chọn nhanh khoảng ngày UTC">
-        <span className="ai-usage-preset-label">Chọn nhanh (UTC):</span>
+        <span className="ai-usage-preset-label">Chọn nhanh:</span>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(7)}>7 ngày qua</Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(30)}>30 ngày qua</Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(90)}>90 ngày qua</Button>
@@ -49,7 +51,7 @@ export function AiUsageFilters({
 
       <div className="ai-usage-filter-grid">
         <div className="ai-usage-field">
-          <label htmlFor="ai-usage-from">Từ ngày (UTC, gồm ngày này)</label>
+          <label htmlFor="ai-usage-from">Từ ngày (UTC)</label>
           <input
             id="ai-usage-from"
             type="date"
@@ -61,7 +63,7 @@ export function AiUsageFilters({
         </div>
 
         <div className="ai-usage-field">
-          <label htmlFor="ai-usage-to">Đến ngày (UTC, không gồm ngày này)</label>
+          <label htmlFor="ai-usage-to">Đến ngày (UTC)</label>
           <input
             id="ai-usage-to"
             type="date"
@@ -97,25 +99,6 @@ export function AiUsageFilters({
         </div>
 
         <div className="ai-usage-field">
-          <label htmlFor="ai-usage-model">Model (khớp chính xác hoa/thường)</label>
-          <input
-            id="ai-usage-model"
-            type="text"
-            value={draft.model}
-            placeholder="Ví dụ: gpt-4o-mini"
-            maxLength={128}
-            aria-invalid={Boolean(validation.modelError)}
-            aria-describedby={validation.modelError ? "ai-usage-model-error" : "ai-usage-model-hint"}
-            onChange={e => onChange({ ...draft, model: e.target.value })}
-          />
-          {validation.modelError ? (
-            <small id="ai-usage-model-error" role="alert" className="ai-usage-field-error">{validation.modelError}</small>
-          ) : (
-            <small id="ai-usage-model-hint">Để trống để xem mọi model; không có khoảng trắng đầu/cuối.</small>
-          )}
-        </div>
-
-        <div className="ai-usage-field">
           <label htmlFor="ai-usage-groupby">Nhóm theo</label>
           <SelectField
             id="ai-usage-groupby"
@@ -129,18 +112,42 @@ export function AiUsageFilters({
           </SelectField>
         </div>
 
-        <div className="ai-usage-field">
-          <label htmlFor="ai-usage-pagesize">Số dòng mỗi trang</label>
-          <SelectField
-            id="ai-usage-pagesize"
-            value={String(draft.pageSize)}
-            onChange={e => onChange({ ...draft, pageSize: Number(e.target.value) })}
-          >
-            {PAGE_SIZE_OPTIONS.map(size => (
-              <option key={size} value={size}>{size} dòng</option>
-            ))}
-          </SelectField>
-        </div>
+        <details className="activity-advanced-filters" open={hasAdvancedActive || undefined}>
+          <summary>Bộ lọc nâng cao</summary>
+          <div className="ai-usage-filter-grid">
+            <div className="ai-usage-field">
+              <label htmlFor="ai-usage-model">Model AI</label>
+              <input
+                id="ai-usage-model"
+                type="text"
+                value={draft.model}
+                placeholder="Ví dụ: gpt-4o-mini"
+                maxLength={128}
+                aria-invalid={Boolean(validation.modelError)}
+                aria-describedby={validation.modelError ? "ai-usage-model-error" : "ai-usage-model-hint"}
+                onChange={e => onChange({ ...draft, model: e.target.value })}
+              />
+              {validation.modelError ? (
+                <small id="ai-usage-model-error" role="alert" className="ai-usage-field-error">{validation.modelError}</small>
+              ) : (
+                <small id="ai-usage-model-hint">Để trống để xem mọi model; phân biệt chữ hoa/thường.</small>
+              )}
+            </div>
+
+            <div className="ai-usage-field">
+              <label htmlFor="ai-usage-pagesize">Số dòng mỗi trang</label>
+              <SelectField
+                id="ai-usage-pagesize"
+                value={String(draft.pageSize)}
+                onChange={e => onChange({ ...draft, pageSize: Number(e.target.value) })}
+              >
+                {PAGE_SIZE_OPTIONS.map(size => (
+                  <option key={size} value={size}>{size} dòng</option>
+                ))}
+              </SelectField>
+            </div>
+          </div>
+        </details>
       </div>
 
       {validation.dateError ? (

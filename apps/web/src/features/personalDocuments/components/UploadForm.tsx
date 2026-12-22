@@ -15,6 +15,7 @@ interface Props {
   api: PersonalApi;
   memory: LibraryMemory;
   update: (draft: Draft) => void;
+  onDenied: (message: string) => void;
   onAccepted: (doc: PersonalDocument) => void;
 }
 const unknownOutcome = "Chưa xác nhận được kết quả. Kiểm tra danh sách hoặc thử lại cùng lượt tải.";
@@ -38,7 +39,7 @@ function failedDraft(attempt: Draft, error: unknown): Draft {
   return { ...attempt, message: unknownOutcome };
 }
 
-export function UploadForm({ api, memory, update, onAccepted }: Props) {
+export function UploadForm({ api, memory, update, onDenied, onAccepted }: Props) {
   const { session } = useAuthSession();
   const { draft, userId } = memory;
   const { file, label, message, key } = draft;
@@ -65,7 +66,10 @@ export function UploadForm({ api, memory, update, onAccepted }: Props) {
       const doc = await session.withCsrf(userId, csrf => api.upload({ file, courseId: label?.id, key: attempt.key }, csrf, controller.signal));
       if (!controller.signal.aborted) onAccepted(doc);
     } catch (error) {
-      if (!controller.signal.aborted) update(failedDraft(attempt, error));
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.status === 401) onDenied("Phiên đăng nhập đã được kiểm tra lại. Hãy chọn tổ chức để tiếp tục.");
+        else update(failedDraft(attempt, error));
+      }
     } finally {
       request.current = null;
       if (!controller.signal.aborted) setPending(false);
