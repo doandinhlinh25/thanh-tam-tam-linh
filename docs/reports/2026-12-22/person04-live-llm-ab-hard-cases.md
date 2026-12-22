@@ -23,6 +23,8 @@ Nemotron là model có suy luận. Với `max_tokens=16` model dùng hết token
 
 ## 3. A/B reranker trên synthetic-se v0.2
 
+> **Đính chính (2026-12-22):** A trong bảng dưới là thứ tự tổng hợp `seeded_eligible`, không phải Qwen dense search, nên không được hiểu là "B hơn A". Với A là dense thật, nDCG@8 là A 0,877, B 0,839, C 0,853. Xem [đối chiếu A/B/C](abc-reconciliation.md).
+
 CLI `evaluation.reranking.cli` trước đây luôn đòi fingerprint của v0.1 nên từ chối v0.2. Commit `b52015f` thêm `--expected-dataset-fingerprint`, mặc định vẫn là v0.1.
 
 Lệnh: split `test`, seed 42, candidate_k 20, final_k 8, `BAAI/bge-reranker-v2-m3` trên CPU, dataset fingerprint `64de8749…`. Báo cáo đầy đủ ở [reranker-ab-synthetic-se-v0.2-test](reranker-ab-synthetic-se-v0.2-test/report.md).

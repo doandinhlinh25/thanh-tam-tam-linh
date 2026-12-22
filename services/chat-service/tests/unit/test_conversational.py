@@ -237,6 +237,7 @@ async def test_knowledge_outside_the_documents_is_still_refused(found):
     assert result.result_state == "insufficient_evidence"
     assert result.answer == RefusalPolicy.get_refusal()
     assert result.metadata["llm_called"] is True
+    assert result.metadata["llm_attempts"] == len(steps)
     assert len(events) == 2
 
 

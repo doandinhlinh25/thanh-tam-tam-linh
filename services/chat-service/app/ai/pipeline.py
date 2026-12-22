@@ -296,6 +296,7 @@ class AIPipeline:
                         reply, chat_responses, started, provenance
                     )
                 common["llm_called"] = True
+                common["llm_attempts"] = len(chat_responses)
             return PipelineResult(
                 "insufficient_evidence",
                 RefusalPolicy.get_refusal("insufficient_evidence"),
@@ -419,7 +420,7 @@ class AIPipeline:
             **common,
             "latency_ms": int((time.perf_counter() - started) * 1000),
             "llm_called": True,
-            "llm_attempts": len(responses),
+            "llm_attempts": len(responses) + len(chat_responses),
             "llm_model": model,
             "model": model,
             "prompt_version": "v1",
