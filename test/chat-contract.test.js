@@ -22,7 +22,8 @@ test("Chat contract exposes chat, history, feedback and privacy routes", () => {
 });
 
 test("Chat result distinguishes evidence-backed answers from refusals", () => {
-  assert.ok(CHAT_SPEC.includes("enum: [answered, insufficient_evidence]"));
+  assert.ok(CHAT_SPEC.includes("enum: [answered, insufficient_evidence, conversational]"));
+  assert.ok(CHAT_SPEC.includes("ConversationalChatEnvelope"));
   assert.ok(CHAT_SPEC.includes("minItems: 1"));
   assert.ok(CHAT_SPEC.includes("maxItems: 0"));
   assert.ok(CHAT_SPEC.includes("citation_id"));

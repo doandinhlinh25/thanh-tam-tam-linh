@@ -1,6 +1,7 @@
 """Canonical, fail-closed Retrieval-to-answer pipeline."""
 
 import asyncio
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -11,6 +12,11 @@ from app.ai.answer_parser import ParsedAnswer, parse_answer
 from app.ai.answer_validator import AnswerValidator
 from app.ai.citation_validator import CitationValidator
 from app.ai.context_builder import ContextBuilder
+from app.ai.conversational import (
+    CONVERSATIONAL,
+    accepted_reply,
+    conversational_reply,
+)
 from app.ai.evidence_gate import EvidenceGate
 from app.ai.llm.base import BaseLLMProvider
 from app.ai.llm.factory import LLMFactory
@@ -33,6 +39,7 @@ from app.observability import metrics
 from app.services.errors import (
     FinalAuthorityDeniedError,
     FinalAuthorityUnavailableError,
+    LLMServiceError,
 )
 
 CITATION_RETRY_INSTRUCTION = (
@@ -41,6 +48,9 @@ CITATION_RETRY_INSTRUCTION = (
     "đến {count}, chỉ dùng thông tin trong Context. Nếu không đủ căn cứ, hãy từ "
     "chối lịch sự và không kèm trích dẫn."
 )
+
+
+_CITATION_BRACKET = re.compile(r"[\[【［]")
 
 
 def _raw_text(response: Any) -> str:
@@ -72,6 +82,16 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
     A count is kept only when every call reported it, so a partial sum is never
     presented as the operation's real usage.
     """
+    if not responses:
+        # Every call failed, so the provider reported nothing.
+        return {
+            "model": None,
+            "input_tokens": None,
+            "output_tokens": None,
+            "total_tokens": None,
+            "usage_status": "unknown",
+            "provider_outcome": "unknown",
+        }
     per_call = [_token_counts(response) for response in responses]
     combined = []
     for position in range(3):
@@ -144,12 +164,15 @@ class AIPipeline:
         auth_delegation_client: Any | None = None,
         final_authority_verifier: FinalAuthorityVerifier | None = None,
         require_final_authority: bool = False,
+        conversation_enabled: bool = False,
     ):
         self._owns_retrieval_client = retrieval_client is None
         self.retrieval_client = retrieval_client or RetrievalClient()
         self.auth_delegation_client = auth_delegation_client
         self.final_authority_verifier = final_authority_verifier
         self.require_final_authority = require_final_authority
+        # Off for evaluation, which measures cited answers and refusals only.
+        self.conversation_enabled = conversation_enabled
         self.evidence_gate = evidence_gate or EvidenceGate(
             min_confidence=min_confidence
         )
@@ -185,6 +208,15 @@ class AIPipeline:
                     "latency_ms": int((time.perf_counter() - started) * 1000),
                 },
             )
+        social = conversational_reply(user_query) if self.conversation_enabled else None
+        if social is not None:
+            if inference_started is not None:
+                await inference_started()
+            chat_responses: list[Any] = []
+            reply = await self._converse(user_query, chat_responses)
+            if usage_recorded is not None:
+                await usage_recorded(_combined_usage(chat_responses))
+            return self._conversational_result(reply or social, chat_responses, started)
         if self.auth_delegation_client is None or delegation_context is None:
             raise ActorDelegationException("Actor delegation is unavailable.")
         tenant_id = (
@@ -251,7 +283,19 @@ class AIPipeline:
             "llm_model": None,
             "prompt_version": None,
         }
+        chat_responses = []
         if not candidates:
+            if self.conversation_enabled:
+                if inference_started is not None:
+                    await inference_started()
+                reply = await self._converse(user_query, chat_responses)
+                if usage_recorded is not None:
+                    await usage_recorded(_combined_usage(chat_responses))
+                if reply is not None:
+                    return self._conversational_result(
+                        reply, chat_responses, started, provenance
+                    )
+                common["llm_called"] = True
             return PipelineResult(
                 "insufficient_evidence",
                 RefusalPolicy.get_refusal("insufficient_evidence"),
@@ -297,16 +341,32 @@ class AIPipeline:
                 )
             except Exception:
                 if responses and usage_recorded is not None:
-                    await usage_recorded(_combined_usage(responses))
+                    await usage_recorded(_combined_usage([*responses, *chat_responses]))
                 raise
             finally:
                 metrics.observe_step("llm", time.perf_counter() - llm_started)
             responses.append(response)
             parsed = self._checked_answer(_raw_text(response), candidates)
+            if (
+                self.conversation_enabled
+                and attempt == 0
+                and (parsed is None or parsed.semantic_refusal)
+                and not _CITATION_BRACKET.search(_raw_text(response))
+            ):
+                # An uncited answer or a refusal may just be small talk.
+                reply = await self._converse(user_query, chat_responses)
+                if reply is not None:
+                    all_responses = [*responses, *chat_responses]
+                    if usage_recorded is not None:
+                        await usage_recorded(_combined_usage(all_responses))
+                    # No source is exposed, so there is no authority to re-verify.
+                    return self._conversational_result(
+                        reply, all_responses, started, provenance
+                    )
             if parsed is not None:
                 break
         if usage_recorded is not None:
-            await usage_recorded(_combined_usage(responses))
+            await usage_recorded(_combined_usage([*responses, *chat_responses]))
         if self.require_final_authority:
             verifier = self.final_authority_verifier
             if verifier is None or delegation_context is None:
@@ -397,6 +457,55 @@ class AIPipeline:
                 "candidates_count": len(candidates),
             },
             provenance,
+        )
+
+    async def _converse(self, user_query: str, responses: list[Any]) -> str | None:
+        """Ask the LLM for a conversational reply, without any course evidence.
+
+        ``None`` means the message needs knowledge or the call failed; the caller
+        then keeps its evidence-based outcome.
+        """
+        llm_started = time.perf_counter()
+        try:
+            response = await self.llm_provider.generate(
+                LLMRequest(
+                    messages=[
+                        LLMMessage(role="system", content=load_prompt("v1", "chat")),
+                        LLMMessage(role="user", content=user_query),
+                    ],
+                    temperature=0.5,
+                )
+            )
+        except LLMServiceError:
+            return None
+        finally:
+            metrics.observe_step("llm", time.perf_counter() - llm_started)
+        responses.append(response)
+        return accepted_reply(_raw_text(response))
+
+    @staticmethod
+    def _conversational_result(
+        reply: str,
+        responses: list[Any],
+        started: float,
+        provenance: RetrievalProvenance | None = None,
+    ) -> PipelineResult:
+        usage = _combined_usage(responses)
+        return PipelineResult(
+            CONVERSATIONAL,
+            reply,
+            metadata={
+                "reason": "conversation",
+                "llm_called": bool(responses),
+                "llm_attempts": len(responses),
+                "llm_model": usage["model"],
+                "prompt_version": "v1" if responses else None,
+                "prompt_tokens": usage["input_tokens"],
+                "completion_tokens": usage["output_tokens"],
+                "total_tokens": usage["total_tokens"],
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+            },
+            retrieval_provenance=provenance,
         )
 
     def _checked_answer(self, raw: str, candidates: list[Any]) -> ParsedAnswer | None:

@@ -729,8 +729,11 @@ components:
       description: Knowledge source scope used by a conversation.
     ChatStatus:
       type: string
-      enum: [answered, insufficient_evidence]
+      enum: [answered, insufficient_evidence, conversational]
       description: |
+        conversational is a reply to small talk (greetings, thanks, "who are you").
+        It is written without course evidence and never has citations. Questions that
+        need knowledge are answered with citations or get insufficient_evidence.
         Technical failures are represented by an HTTP error and ApiFailureResponse,
         never by a successful response with status error.
     PipelineVariant:
@@ -781,6 +784,7 @@ components:
       oneOf:
         - $ref: '#/components/schemas/AnsweredChatEnvelope'
         - $ref: '#/components/schemas/InsufficientEvidenceChatEnvelope'
+        - $ref: '#/components/schemas/ConversationalChatEnvelope'
     AnsweredChatEnvelope:
       allOf:
         - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
@@ -795,6 +799,13 @@ components:
           properties:
             data:
               $ref: '#/components/schemas/InsufficientEvidenceChatResult'
+    ConversationalChatEnvelope:
+      allOf:
+        - $ref: './common.yaml#/components/schemas/ApiSuccessResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ConversationalChatResult'
     AnsweredChatResult:
       type: object
       required: [request_id, conversation_id, message_id, status, source_scope, answer, citations, pipeline]
@@ -848,6 +859,32 @@ components:
             $ref: '#/components/schemas/ChatCitation'
         pipeline:
           $ref: '#/components/schemas/PipelineMetadata'
+    ConversationalChatResult:
+      type: object
+      required: [request_id, conversation_id, message_id, status, source_scope, answer, citations, pipeline]
+      properties:
+        request_id:
+          type: string
+        conversation_id:
+          type: string
+        message_id:
+          type: string
+        status:
+          type: string
+          enum: [conversational]
+        source_scope:
+          $ref: '#/components/schemas/SourceScope'
+        answer:
+          type: string
+          minLength: 1
+          description: Small-talk reply; must not assert course facts.
+        citations:
+          type: array
+          maxItems: 0
+          items:
+            $ref: '#/components/schemas/ChatCitation'
+        pipeline:
+          $ref: '#/components/schemas/ConversationalPipelineMetadata'
     ChatCitation:
       type: object
       required: [citation_id, evidence_id, source_type, document_id, document_name, page_from, page_to, snippet]
@@ -896,6 +933,26 @@ components:
           type: string
           nullable: true
           description: Null when evidence gating rejects the question before generation.
+        latency_ms:
+          type: integer
+          minimum: 0
+    ConversationalPipelineMetadata:
+      type: object
+      description: No source is used for a conversational reply.
+      required: [reason, llm_called, latency_ms]
+      properties:
+        reason:
+          type: string
+          enum: [conversation]
+        llm_called:
+          type: boolean
+          description: False when the LLM was unavailable and a fixed greeting was returned.
+        llm_model:
+          type: string
+          nullable: true
+        prompt_version:
+          type: string
+          nullable: true
         latency_ms:
           type: integer
           minimum: 0
@@ -967,7 +1024,7 @@ components:
         status:
           type: string
           nullable: true
-          enum: [answered, insufficient_evidence]
+          enum: [answered, insufficient_evidence, conversational]
         citations:
           type: array
           items:

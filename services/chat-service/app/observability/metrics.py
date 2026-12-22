@@ -17,6 +17,7 @@ from prometheus_client import Counter, Histogram
 REQUEST_STATUSES = frozenset(
     {
         "answered",
+        "conversational",
         "insufficient_evidence",
         "client_error",
         "quota_exceeded",
