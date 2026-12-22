@@ -68,7 +68,18 @@ Giá trị không xác định (mẫu số bằng 0) là `null` kèm lý do, kh�
 
 ## Variant B và C
 
-Runner có sẵn `VariantConfig` và `RerankerPort`. Khi chưa có reranker, B và C ghi `not_run (reranker unavailable)`; **không bao giờ** dùng kết quả của A thay thế. Khi Người 3 giao reranker theo [retrieval-evidence.yaml](../../../../contracts/openapi/retrieval-evidence.yaml), chỉ cần thêm một adapter cài `RerankerPort.rerank()` và truyền vào `run_evaluation(..., reranker=...)`. Giữ nguyên dataset, seed, model và prompt để so sánh công bằng; không tuyên bố C tốt hơn B nếu số liệu không chứng minh.
+Runner có sẵn `VariantConfig` và `RerankerPort`. Khi chưa có reranker, B và C ghi `not_run (reranker unavailable)`; **không bao giờ** dùng kết quả của A thay thế. Giữ nguyên dataset, seed, model và prompt để so sánh công bằng; không tuyên bố C tốt hơn B nếu số liệu không chứng minh.
+
+Model BGE nằm trong môi trường của Retrieval, nên B và C chạy theo ba bước. Chat xuất đúng các cặp câu hỏi và đoạn trong pool tổng hợp. Retrieval chấm mỗi cặp một lần bằng cả B (BGE gốc) và C (projection đã tinh chỉnh). Chat phát lại điểm đó qua `ScoreTableReranker`, hoà điểm thì xếp theo corpus id như Retrieval.
+
+```powershell
+uv run python -m app.evaluation.cli export-pairs --output C:\path\pairs.json
+# trong môi trường C của Retrieval (xem docs/runbooks/linh-c.md):
+python -m evaluation.reranking.score_pairs C:\path\pairs.json $BASE $HEAD_C $SHA256 C:\path\scores.json
+uv run python -m app.evaluation.cli run --variant C --mode llm --split all --reranker-scores C:\path\scores.json --output C:\path\new-dir
+```
+
+File điểm ghi fingerprint của dataset; điểm của dataset khác hoặc thiếu cặp nào thì Chat dừng thay vì đoán.
 
 ## Kiểm thử
 
