@@ -1,6 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Tenant/Chat integration: exact reviewed regular-file snapshots only.
+  quota_chat_blobs=
+  case "$file" in
+    .github/workflows/chat-service.yml) quota_chat_blobs="4202fc661c779f71a2da6806d6d113d383e013bd e213c82b1121296d1c7cea36cebbbe3caece447e" ;;
+    contracts/openapi/tenant-chat-quota.v1.yaml) quota_chat_blobs="bef783f383716309481000d028fc0ee9a940b69c 2110ad4db4e0a68a47d409c04af1a1bfb8e5fbd2 e5db0c1ec0ae1484eb8f52347a84c0b7b5dffe26" ;;
+    services/chat-service/.env.example) quota_chat_blobs="9ce96f050561ba67b283fb09b7d883ce535f4d60 88aea722c2f912e52ac7a0d29863bda58c712447" ;;
+    services/chat-service/app/core/config.py) quota_chat_blobs="3fa52d143ad51bf9459384505ecea3d0603b2784 1baad67f0930f7641868c8480cf4d41bb83379df" ;;
+    services/chat-service/app/integrations/tenant_authorization/client.py) quota_chat_blobs="4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ec71aac80341aa97ceab5fd8676f579e0f1eb5ba" ;;
+    services/chat-service/app/integrations/tenant_authorization/errors.py) quota_chat_blobs="80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 7c0462825c1056da510d667791bf28fb402f8c0f" ;;
+    services/chat-service/app/integrations/tenant_authorization/schemas.py) quota_chat_blobs="7347985f91f8b7500d467e9e5338559f5547d054 884a8ac0db45e9e27a16ea83e41b2effab654237" ;;
+    services/chat-service/app/services/ai_usage_report.py) quota_chat_blobs="09a4b6f2cc6972c66762e9ac58248aba17772b98 ef68de2533c3b9afedc883c348643af5dccfb35d" ;;
+    services/chat-service/app/services/ai_usage_scope.py) quota_chat_blobs="bae7d5c3cdc24ac933e339810cf872f6ef5d893d bfc999cbe10172ede80e3c79f86978d22806ee49" ;;
+    services/chat-service/tests/integration/test_ai_usage_report.py) quota_chat_blobs="36284fd6cd910d70c62bdc64e52178061b7e4e0d 5a9bfcb84168f1dff6c800748dee604971d69b75" ;;
+    services/chat-service/tests/unit/test_tenant_authorization_client.py) quota_chat_blobs="76fa5500cb27c0fcfec8a68ed5877af6037f2170 48431382f87dc7ba406ab36292d6c3d8949dc5e9" ;;
+    services/chat-service/tests/unit/test_tenant_quota_consume.py) quota_chat_blobs="091d0b8d4357778a77322142d5c4c6bd6da85579 2ec146ff736d76b5695ea616fa9104c41deb6076" ;;
+    services/chat-service/tests/integration/test_tenant_chat_quota_http.py) quota_chat_blobs="f966199c85aba1ae1815f4cfb1e32e2712afdf7e 9439aeb9492c058279dcd20e666e6bd74b85264d" ;;
+    test/tenant-chat-quota-fixture.ts) quota_chat_blobs="9df48167c0d48d7e307491e022af5a0a3c4f1e34 7ec1fee804b0b32676d34d5f41efbe47ead2458a" ;;
+    test/operations.integration.ts) quota_chat_blobs="7ec6961bd7bb57b165cce076bc0507f621c451a2 3f03e4da6bc586407a8dc6c18cd94b000f9f419f" ;;
+  esac
+  if [[ -n "$quota_chat_blobs" ]]; then
+    quota_chat_index="$(git ls-files --stage -- "$file" 2>/dev/null)"
+    quota_chat_approved=false
+    for quota_chat_blob in $quota_chat_blobs; do
+      if [[ "$quota_chat_index" == "100644 $quota_chat_blob 0"$'	'"$file" ]]; then
+        quota_chat_approved=true
+      fi
+    done
+    if [[ "$quota_chat_approved" != true ]] || ! git diff --quiet -- "$file"; then
+      echo "Unreviewed Tenant/Chat integration content: $file"; exit 1
+    fi
+    continue
+  fi
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in
@@ -20,7 +52,7 @@ while IFS= read -r file; do
     services/document-service/src/main/java/com/linh/document/services/queue/impl/PendingExtractionRecovery.java) linh_blob=b3106383ef7910bb512ebe18ecede7d44cecb532 ;;
     services/document-service/src/main/java/com/linh/document/services/queue/impl/AutomaticExtractionWorker.java) linh_blob=bd8c2a4fe5e0fb61b7050e6812c322572c31b63d ;;
     services/retrieval-service/README.md) linh_blob=06a0261613b8af3927e729bb43a388845702f50c ;;
-    services/document-service/README.md) linh_blob=0cbccf5026c69b84797c718edba859c09311b44a ;;
+    services/document-service/README.md) linh_blob=abb24ecf92680688b114c44ec288cdabeb8740c3 ;;
     contracts/openapi/document.v1.yaml) linh_blob=ec27316d5a3793a487d32931e107660483f00f4c ;;
     services/document-service/src/test/java/com/linh/document/services/extraction/impl/CourseVectorSearchLoadIT.java) linh_blob=d025fa211d6ef1645f981126d4e2dd71041a8c1c ;;
     infrastructure/sandbox/embedding.compose.yaml) linh_blob=5d1b37c39511149f20a7fef244fdfd216f0970b6 ;;
@@ -121,7 +153,7 @@ while IFS= read -r file; do
       case "$file" in
         .github/workflows/chat-service.yml) p04_blob=4202fc661c779f71a2da6806d6d113d383e013bd ;;
         .github/workflows/retrieval-service.yml) p04_blob=32e47ee6a22b188bfe20edae03029b64ef458245 ;;
-        contracts/openapi/tenant-chat-quota.v1.yaml) p04_blob=bef783f383716309481000d028fc0ee9a940b69c ;;
+        contracts/openapi/tenant-chat-quota.v1.yaml) p04_blob=2110ad4db4e0a68a47d409c04af1a1bfb8e5fbd2 ;;
         services/chat-service/app/ai/answer_validator.py) p04_blob=2efd35b1e2c38dfc9333839be9f7b979e4bf442e ;;
         services/chat-service/app/ai/llm/base.py) p04_blob=c84d8b5918c696df16479bea2058b51f3f6a96ce ;;
         services/chat-service/app/ai/llm/errors.py) p04_blob=73a632476c3a9e5610a75b7f2c754f7ca1fb2acd ;;
@@ -326,11 +358,11 @@ while IFS= read -r file; do
         apps/web/src/features/evaluation/pages/LiveEvaluationPage.test.tsx) fe01_blobs="4e45b597f15480de3da24cb3fa0837f339bdf82f" ;;
         apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) fe01_blobs="ac008673206bf13d86fbd75c0304f5741a6ced6d" ;;
         apps/web/src/features/notifications/api/notificationsApi.test.ts) fe01_blobs="d04d3364bc4b1f9775e4faa48075553720b7c9cc" ;;
-        apps/web/src/features/notifications/api/notificationsApi.ts) fe01_blobs="fa42e267aca2da6debd1611537527192c2beed69" ;;
-        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe01_blobs="0bed99e4db4ff0894ed709ec2b6bb0421ea022f1" ;;
-        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe01_blobs="e77f579816c5ac5b88dd184be666823b3d7d7bcb" ;;
+        apps/web/src/features/notifications/api/notificationsApi.ts) fe01_blobs="fa42e267aca2da6debd1611537527192c2beed69 e831b94030f9b0e076cf4419cceaa8f81cb5e9f4" ;;
+        apps/web/src/features/notifications/api/notificationsApi.types.ts) fe01_blobs="0bed99e4db4ff0894ed709ec2b6bb0421ea022f1 f39acaf205fef25c8e5dce6dbcfaa3100e5ea5dc" ;;
+        apps/web/src/features/notifications/components/NotificationBell.test.tsx) fe01_blobs="e77f579816c5ac5b88dd184be666823b3d7d7bcb 8cab4d67cfcb0c16f2f70db821d48c272a31c228" ;;
         apps/web/src/features/notifications/components/NotificationBell.tsx) fe01_blobs="b3220b3a9cd201e228ed563354763b07a2ead302" ;;
-        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe01_blobs="2dbee69f929a7fbc5afae3a6fc014f0581f75c91" ;;
+        apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) fe01_blobs="2dbee69f929a7fbc5afae3a6fc014f0581f75c91 b91776caf87e17367bb7b22fd716ea88ee60f372" ;;
         apps/web/src/features/notifications/config/notificationsConfig.ts) fe01_blobs="0417968715761e7759abe67e9cf0dca873f7c700" ;;
         apps/web/src/features/notifications/model/useNotificationsInbox.ts) fe01_blobs="3a2c0391c364a832514b4067d055392e9a0a43e2" ;;
         apps/web/src/features/notifications/pages/NotificationsPage.tsx) fe01_blobs="59b9fbecc1e2e9ac4abb21f7779e474c5eb293c7" ;;
@@ -383,7 +415,7 @@ while IFS= read -r file; do
         apps/web/package.json) sec01_blob=7ce1f4038524f6ac8cb81c1eb596dfd0ed40b5fc ;;
         apps/web/package-lock.json) sec01_blob=041df68de6c76e41199c4b7c663d3bf7525eeb91 ;;
         services/tenant-service/package.json) sec01_blob=48ef2fb29554d5d62dc64fe09c9ed3bfd33250f8 ;;
-        services/tenant-service/services/tenant.service.ts) sec01_blob=0aab093b2e00c05c21a8ae22a929556adc170394 ;;
+        services/tenant-service/services/tenant.service.ts) sec01_blob=060e5d6e1407729c766c1e6b06653afc1b4a6f8b ;;
         services/tenant-service/test/public-tenant-course.integration.test.ts) sec01_blob=80725a2b677d4d8b5016d28954de9af33610066c ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sec01_blob 0"$'\t'"$file" ]] ||
@@ -517,6 +549,9 @@ while IFS= read -r file; do
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/activity-audit.v1.json|contracts/openapi/activity-audit.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/activity-audit-migrate.mjs|services/tenant-service/configs/activity.config.ts|services/tenant-service/controllers/admin/tenant.controller.ts|services/tenant-service/dto/request/activity.request.ts|services/tenant-service/helpers/tenant.helper.ts|services/tenant-service/models/tenant-audit.model.ts|services/tenant-service/routes/activity.route.ts|services/tenant-service/services/activity.service.ts|services/tenant-service/services/course.service.ts|services/tenant-service/services/membership.service.ts|services/tenant-service/test/activity.test.ts|test/sandbox-config.test.js|test/ci-candidate.test.js) ;;
     .github/scripts/verify-ci-candidate.mjs|.github/workflows/ci-required.yml|.github/workflows/document-r1.yml|.github/workflows/frontend.yml|contracts/examples/storage-quota.v1.json|contracts/openapi/storage-quota.v1.yaml|infrastructure/sandbox/.env.example|infrastructure/sandbox/compose.yaml|infrastructure/sandbox/runtime-credentials.mjs|infrastructure/sandbox/verify-mongo.mjs|scripts/storage-quota-migrate.mjs|services/document-service/src/main/java/com/linh/document/configuration/StorageQuotaCors.java|services/document-service/src/main/java/com/linh/document/controller/StorageQuotaController.java|services/document-service/src/main/java/com/linh/document/services/business/impl/UploadServiceImpl.java|services/document-service/src/test/java/com/linh/document/controller/StorageQuotaHttpTest.java|services/document-service/src/test/java/com/linh/document/services/business/impl/UploadServiceImplTest.java|services/document-service/src/test/java/com/linh/document/services/storage/StorageQuotaMongoTest.java|services/tenant-service/routes/storage.route.ts|test/sandbox-config.test.js|test/storage-quota-migration.test.js|test/ci-candidate.test.js) ;;
     test/gateway-chat-config.test.js|test/gateway-chat-route-probe.mjs|test/gateway-chat.e2e.mjs) ;;
+    contracts/examples/tenant-chat-quota.v1.json|scripts/tenant-chat-quota-migrate.mjs|services/tenant-service/helpers/quota-index.helper.ts|services/tenant-service/helpers/quota-migration.helper.ts|services/tenant-service/models/quota-usage.model.ts|services/tenant-service/services/quota.service.ts|services/tenant-service/test/internal.integration.test.ts) ;;
+    # Reviewed Tenant quota policy paths; protected blob cases remain above.
+    services/tenant-service/helpers/error.helper.ts|services/tenant-service/models/tenant.model.ts|services/tenant-service/validates/admin/tenant.validate.ts|services/tenant-service/configs/quota-policy.config.ts|services/tenant-service/helpers/chat-quota-history.helper.ts|services/tenant-service/helpers/quota-period.helper.ts|services/tenant-service/test/quota-policy.integration.test.ts) ;;
   *) if ! node .github/scripts/check-approved-d03-scope.mjs "$file"; then
        echo "Outside dependency scope: $file"; exit 1
      fi ;;

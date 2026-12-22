@@ -123,7 +123,7 @@ components:
     Id: {type: string, pattern: '^[a-f0-9]{24}$'}
     Action:
       type: string
-      enum: [tenant_write, 'tenant:create', 'tenant:update', 'tenant:status', 'tenant:delete', 'tenant:settings:update', 'course:create', 'course:update', 'course:delete', 'course:lecturer:assign', 'course:lecturer:remove', 'course:student:enroll', 'course:student:unenroll', 'member:add', 'member:role:update', 'member:revoke', 'invitation:create', 'invitation:resend:requested', 'invitation:revoke', 'invitation:accept']
+      enum: ['tenant:quota:update', tenant_write, 'tenant:create', 'tenant:update', 'tenant:status', 'tenant:delete', 'tenant:settings:update', 'course:create', 'course:update', 'course:delete', 'course:lecturer:assign', 'course:lecturer:remove', 'course:student:enroll', 'course:student:unenroll', 'member:add', 'member:role:update', 'member:revoke', 'invitation:create', 'invitation:resend:requested', 'invitation:revoke', 'invitation:accept']
     Window:
       type: object
       properties:

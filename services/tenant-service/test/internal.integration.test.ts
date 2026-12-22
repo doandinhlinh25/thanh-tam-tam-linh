@@ -20,7 +20,8 @@ import CourseEnrollment from "../models/course-enrollment.model";
 import LecturerAssignment from "../models/lecturer-assignment.model";
 import { AccountIdentity } from "../interfaces/request.interface";
 import { ServiceError } from "../helpers/error.helper";
-import { DailyUsage, QuotaRequest } from "../models/quota-usage.model";
+import { DailyUsage, QuotaRequest, ChatDailyUsage } from "../models/quota-usage.model";
+import { migrateChatQuota } from "../helpers/quota-migration.helper";
 import { CourseService } from "../services/course.service";
 
 const TEST = {
@@ -108,7 +109,7 @@ const request = async (
     headers,
     body: body === undefined ? undefined : JSON.stringify(body)
   });
-  return { status: response.status, body: (await response.json()) as Record<string, any> };
+  return { status: response.status, headers: response.headers, body: (await response.json()) as Record<string, any> };
 };
 
 const upload = (courseId: mongoose.Types.ObjectId, actor: keyof typeof identities) =>
@@ -153,6 +154,7 @@ before(async () => {
   });
   await mongoose.connect(mongo.getUri("p02_tenant_test"));
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  await migrateChatQuota(mongoose.connection.db!, { apply: true, writersStopped: true });
 
   await Tenant.create([
     { _id: IDs.tenantA, name: "Tenant A", code: "p02-a", status: TEST.active, quota: { maxDailyChats: 2 } },
@@ -190,6 +192,7 @@ before(async () => {
 }, { timeout: 90000 });
 
 beforeEach(async () => {
+  await ChatDailyUsage.deleteMany({ tenantId: IDs.tenantA });
   await DailyUsage.deleteMany({ tenantId: IDs.tenantA });
   await QuotaRequest.deleteMany({ tenantId: IDs.tenantA });
 });
@@ -386,7 +389,12 @@ test("quota retry is idempotent and conflicts or limits do not increment usage",
   assert.equal((await consume(IDs.alternateCourse, "student", requestId)).status, 409);
   assert.equal((await DailyUsage.findOne({ tenantId: IDs.tenantA }))?.chatCount, 1);
   assert.equal((await consume(IDs.alternateCourse, "student")).status, 200);
-  assert.equal((await consume(IDs.activeCourse, "student")).status, 409);
+  const exhausted = await consume(IDs.activeCourse, "student");
+  assert.equal(exhausted.status, 429);
+  assert.equal(exhausted.body.reasonCode, "QUOTA_TENANT_DAILY_CHAT_EXCEEDED");
+  assert.equal(exhausted.body.limit, 2); assert.equal(exhausted.body.used, 2);
+  assert.ok(Number(exhausted.headers.get("retry-after")) > 0);
+  assert.equal(exhausted.headers.get("cache-control"), "no-store");
   assert.equal((await DailyUsage.findOne({ tenantId: IDs.tenantA }))?.chatCount, 2);
   assert.equal(await QuotaRequest.countDocuments({ tenantId: IDs.tenantA }), 2);
 });

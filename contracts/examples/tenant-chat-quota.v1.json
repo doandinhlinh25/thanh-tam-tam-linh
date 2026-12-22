@@ -1,0 +1,76 @@
+{
+  "request": {
+    "tenantId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "courseId": "bbbbbbbbbbbbbbbbbbbbbbbb",
+    "requestId": "11111111-2222-4333-8444-555555555555"
+  },
+  "accepted": {
+    "code": "success",
+    "consumed": true,
+    "requestId": "11111111-2222-4333-8444-555555555555",
+    "date": "2026-12-18",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "resetAt": "2026-12-18T17:00:00.000Z",
+    "limit": 100,
+    "used": 1,
+    "remaining": 99,
+    "userLimit": 20,
+    "userUsed": 1,
+    "userRemaining": 19
+  },
+  "legacyReplay": {
+    "code": "success",
+    "consumed": false,
+    "requestId": "11111111-2222-4333-8444-555555555555"
+  },
+  "tenantExceeded": {
+    "code": "error",
+    "message": "Tenant đã đạt quota chat hôm nay!",
+    "reasonCode": "QUOTA_TENANT_DAILY_CHAT_EXCEEDED",
+    "limit": 100,
+    "used": 100,
+    "resetAt": "2026-12-18T17:00:00.000Z"
+  },
+  "userExceeded": {
+    "code": "error",
+    "message": "User đã đạt quota chat hôm nay!",
+    "reasonCode": "QUOTA_USER_DAILY_CHAT_EXCEEDED",
+    "limit": 20,
+    "used": 20,
+    "resetAt": "2026-12-18T17:00:00.000Z"
+  },
+  "conflict": {
+    "code": "error",
+    "message": "requestId đã được sử dụng cho yêu cầu khác!",
+    "reasonCode": "IDEMPOTENCY_CONFLICT"
+  },
+  "migrationRequired": {
+    "code": "error",
+    "message": "Cần hoàn tất migration quota trước khi bật consume v1!",
+    "reasonCode": "QUOTA_MIGRATION_REQUIRED"
+  },
+  "replay": {
+    "code": "success",
+    "consumed": false,
+    "requestId": "11111111-2222-4333-8444-555555555555",
+    "date": "2026-12-18",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "resetAt": "2026-12-18T17:00:00.000Z",
+    "limit": 100,
+    "used": 1,
+    "remaining": 99,
+    "userLimit": 20,
+    "userUsed": 1,
+    "userRemaining": 19
+  },
+  "accessDenied": {
+    "code": "error",
+    "message": "Không có quyền chat.",
+    "reasonCode": "ACCESS_DENIED"
+  },
+  "contextNotFound": {
+    "code": "error",
+    "message": "Tenant không khả dụng.",
+    "reasonCode": "QUOTA_CONTEXT_NOT_FOUND"
+  }
+}
