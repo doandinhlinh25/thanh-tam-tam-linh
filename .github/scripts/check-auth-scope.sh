@@ -127,7 +127,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/errors.py) p04_blob=73a632476c3a9e5610a75b7f2c754f7ca1fb2acd ;;
         services/chat-service/app/ai/llm/factory.py) p04_blob=ecc06c82b542a9af79dfee886359adf26c837604 ;;
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
-        services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=f2abec74fcdba4bb68e34563e349fede9d5b7e11 ;;
+        services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=1087ecbadb889bcb101fc9589bd9741b5fc0d2de ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
         services/chat-service/app/ai/pipeline.py) p04_blob=97e2a56b05726e61d72822020ba10f58fc885274 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
@@ -454,8 +454,9 @@ while IFS= read -r file; do
         echo "Unreviewed chat system prompt content: $file"; exit 1
       fi ;;
     # Chat conversation files require exact reviewed regular-file blobs in the index and working tree.
-    services/chat-service/app/ai/conversational.py|services/chat-service/app/ai/prompts/versions/v1/chat.md|services/chat-service/tests/unit/test_conversational.py|test/chat-contract.test.js)
+    services/chat-service/tests/unit/test_llm_invalid_response_retry.py|services/chat-service/app/ai/conversational.py|services/chat-service/app/ai/prompts/versions/v1/chat.md|services/chat-service/tests/unit/test_conversational.py|test/chat-contract.test.js)
       case "$file" in
+        services/chat-service/tests/unit/test_llm_invalid_response_retry.py) conv_blob=be510646dccee951b156beefdfcfa18e7aedb2c7 ;;
         services/chat-service/app/ai/conversational.py) conv_blob=a6af019eb610e10392cbce2cf0f3b7757a9d3002 ;;
         services/chat-service/app/ai/prompts/versions/v1/chat.md) conv_blob=2fb34dc82426236bd7639e0b28afdf0ccb6fb62e ;;
         services/chat-service/tests/unit/test_conversational.py) conv_blob=885d24c7c435a752072641c13b99f007309a3a50 ;;

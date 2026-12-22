@@ -316,7 +316,7 @@ test("Chat v1 system prompt exceptions require exact reviewed blobs", { skip: pr
 });
 
 test("Chat conversation exceptions require exact reviewed blobs", { skip: process.platform === "win32" }, () => {
-  const files = ["services/chat-service/app/ai/conversational.py", "services/chat-service/app/ai/prompts/versions/v1/chat.md", "services/chat-service/tests/unit/test_conversational.py", "test/chat-contract.test.js"];
+  const files = ["services/chat-service/tests/unit/test_llm_invalid_response_retry.py", "services/chat-service/app/ai/conversational.py", "services/chat-service/app/ai/prompts/versions/v1/chat.md", "services/chat-service/tests/unit/test_conversational.py", "test/chat-contract.test.js"];
   const check = (file, blob) => spawnSync("bash", ["-c",
     'git() { if [[ "$1" == ls-files ]]; then printf "100644 %s 0\\t%s\\n" "$CONV_TEST_BLOB" "$4"; elif [[ "$1" == diff ]]; then return 0; else return 1; fi; }; export -f git; exec bash .github/scripts/check-auth-scope.sh'],
     { input: file + "\n", encoding: "utf8", env: { ...process.env, CONV_TEST_BLOB: blob } });

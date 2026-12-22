@@ -49,6 +49,10 @@ Course Chat returns one of three statuses:
 
 Obvious social messages skip retrieval. Any other message goes through retrieval first; the conversation call runs only when there is no evidence, or when the first answer is uncited or a refusal. The conversation prompt returns `KNOWLEDGE` for anything that needs facts, and Chat then keeps the refusal. Evaluation runs with `conversation_enabled=False`, so its metrics do not cover this path.
 
+## Unusable LLM responses
+
+If the LLM answers HTTP 200 with an empty message or a malformed body, Chat logs the reason (finish reason, token counts, provider error code; never content) and repeats the call once. A second unusable response returns `LLM_INVALID_RESPONSE`. This retry does not depend on `LLM_MAX_RETRIES`, which covers HTTP and network failures.
+
 ## Idempotency, usage, and source authority
 
 `Idempotency-Key` is an optional UUIDv4 and is separate from `X-Request-Id`. Legacy callers without the key have no cross-request deduplication guarantee. Configure `CHAT_IDEMPOTENCY_HMAC_KEY_RING` as a JSON object mapping retained key versions to independently generated secrets of at least 32 characters, and set `CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION` to one version in that object. Keep old versions available until their operation records are eligible for deletion under an approved retention policy. Keyed calls fail closed if the ring is absent or malformed.
