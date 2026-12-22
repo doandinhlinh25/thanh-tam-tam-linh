@@ -161,10 +161,10 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
         services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=f2abec74fcdba4bb68e34563e349fede9d5b7e11 ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
-        services/chat-service/app/ai/pipeline.py) p04_blob=237ccfd9cd062183144e163116123c1144ca9469 ;;
+        services/chat-service/app/ai/pipeline.py) p04_blob=97e2a56b05726e61d72822020ba10f58fc885274 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
-        services/chat-service/app/ai/refusal_policy.py) p04_blob=3414554c31aebcbedd048845788faa17031c505d ;;
-        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=eddb9395dde7531ad6510a0546baf883cf63c488 ;;
+        services/chat-service/app/ai/refusal_policy.py) p04_blob=869e568d4f6ab03f643bce6748593b8c3c97f612 ;;
+        services/chat-service/app/api/controllers/chat_controller.py) p04_blob=36eb8cd368930f1409fb185980d272e01f2c66c8 ;;
         services/chat-service/app/api/controllers/llm_controller.py) p04_blob=05d77c27c87ce778c6091de33a3860920aecd3fe ;;
         services/chat-service/app/api/error_handlers.py) p04_blob=e70ddbe33ba09714495e3e24863d3c58a55df66e ;;
         services/chat-service/app/api/middleware/request_id.py) p04_blob=aa07e2d9df252670adba94c28d662edc3b660008 ;;
@@ -209,7 +209,7 @@ while IFS= read -r file; do
         services/chat-service/app/integrations/tenant_authorization/schemas.py) p04_blob=7347985f91f8b7500d467e9e5338559f5547d054 ;;
         services/chat-service/app/main.py) p04_blob=3bdd3933af9e90554d26b8de6bf17334b3d2342f ;;
         services/chat-service/app/observability/audit.py) p04_blob=72a9b548407318968beaebdab13e6643150fe8f9 ;;
-        services/chat-service/app/observability/metrics.py) p04_blob=3f9385e14944a81fd311da44101135d489fc6a71 ;;
+        services/chat-service/app/observability/metrics.py) p04_blob=2d0f1ee6a23b5059c95e5a413c90cbd943cc2523 ;;
         services/chat-service/app/observability/tracing.py) p04_blob=491c8d8c695094ddce8d3a0f9aa95c1de55f451a ;;
         services/chat-service/app/providers/base.py) p04_blob=aa50b6a229089c8e01ab4fbb9e939f85c5a6ebfa ;;
         services/chat-service/app/providers/openai_compatible.py) p04_blob=7a8eee9045f4accaa0a29814649bfa28ad0f1834 ;;
@@ -235,7 +235,7 @@ while IFS= read -r file; do
         services/chat-service/tests/evaluation/test_report_cli.py) p04_blob=5f718a0659f3d532395b1241caf2c5bc388ce7fb ;;
         services/chat-service/tests/evaluation/test_runner.py) p04_blob=1005cfa3f1e2b23bbf42488b259cdd898237ab01 ;;
         services/chat-service/tests/integration/test_chat_authorization.py) p04_blob=6a44cc30c6bad22dde1901ac182e4688bf99efb1 ;;
-        services/chat-service/tests/integration/test_chat_final_component.py) p04_blob=228c26fae05734f55a3b115ba0ba60f24cf46946 ;;
+        services/chat-service/tests/integration/test_chat_final_component.py) p04_blob=46636622d0a44496cb1e068c5127706be93528a5 ;;
         services/chat-service/tests/integration/test_chat_idempotency.py) p04_blob=f999b49cb0391e2cf72adb4c54f727e8a33425a8 ;;
         services/chat-service/tests/integration/test_chat_usage_quota_mongo.py) p04_blob=f107559bebe46e2e16de7bc4ccc2933dcb969eb2 ;;
         services/chat-service/tests/integration/test_mongodb_principal_isolation.py) p04_blob=062ed39935e4087c0115cff166aa47138984f4dc ;;
@@ -484,6 +484,18 @@ while IFS= read -r file; do
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $sp_blob 0"$'\t'"$file" ]] ||
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat system prompt content: $file"; exit 1
+      fi ;;
+    # Chat conversation files require exact reviewed regular-file blobs in the index and working tree.
+    services/chat-service/app/ai/conversational.py|services/chat-service/app/ai/prompts/versions/v1/chat.md|services/chat-service/tests/unit/test_conversational.py|test/chat-contract.test.js)
+      case "$file" in
+        services/chat-service/app/ai/conversational.py) conv_blob=a6af019eb610e10392cbce2cf0f3b7757a9d3002 ;;
+        services/chat-service/app/ai/prompts/versions/v1/chat.md) conv_blob=2fb34dc82426236bd7639e0b28afdf0ccb6fb62e ;;
+        services/chat-service/tests/unit/test_conversational.py) conv_blob=885d24c7c435a752072641c13b99f007309a3a50 ;;
+        test/chat-contract.test.js) conv_blob=2a75d20923500aafde6c8c3ec018a6f98b0d4a50 ;;
+      esac
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $conv_blob 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat conversation content: $file"; exit 1
       fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)

@@ -38,3 +38,7 @@ Initial fixture cleanup retained an open stdin pipe: fixed graceful EOF/destroy 
 
 ## Boundaries / rollout
 Quota HTTP tests use actual Python Chat service/client, actual Tenant routes and real native Mongo transactions, with synthetic Auth identities and AI pipeline responses. Existing native Operations tests separately cover real Auth/Tenant. This is not full deployed Gateway/Retrieval/paid-LLM E2E. Production activation requires coordinated writer stop, backup, migration dry-run/apply and all-writer cutover from docs/architecture/tenant-quota-policy-v1.md. No production database or secret was changed. Monetary/token budgets remain outside this daily-request allowance feature.
+
+
+## Authorized PR delivery follow-up
+User explicitly authorized push, PR, review, CI fixes/conflicts and merge after checks. Fresh main4a62035 adds PR92 conversational Chat. Merged it into this feature branch, preserving pipeline/controller exactly; resolved only the Auth workflow gate checksum conflict. All original quota snapshots and latest-main protected checks retained; merged gate pin1ff077291babcc2fdb6accff6d83fb959cd5108c. Independent merge review found no defect and confirmed quota precedes both Chat paths. Fresh local checks:767PythonPASS/2existingpermission skips;31policyMongoPASS;62rootPASS/11existingWindows skips; RuffcheckPASS/232filesformatted; actual BashscopegatePASS; no unmerged paths. Current-head remote CI remains required before main merge. No production migration/deployment is authorized by this PR delivery request.
