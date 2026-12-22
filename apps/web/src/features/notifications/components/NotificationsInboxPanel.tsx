@@ -28,6 +28,10 @@ const TYPE_META: Record<
     label: "Tài liệu hoàn tất",
     toneClass: "notif-type--success",
   },
+  "document.deleted": {
+    label: "Đã xóa tài liệu",
+    toneClass: "notif-type--info",
+  },
   "document.failed": {
     label: "Tài liệu thất bại",
     toneClass: "notif-type--danger",

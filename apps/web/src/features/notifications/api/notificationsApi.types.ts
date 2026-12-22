@@ -3,6 +3,7 @@ import { ApiError, type ApiErrorKind } from "../../../shared/api/apiError";
 export type NotificationType =
   | "document.completed"
   | "document.failed"
+  | "document.deleted"
   | "tenant.invitation";
 
 export interface NotificationItem {
