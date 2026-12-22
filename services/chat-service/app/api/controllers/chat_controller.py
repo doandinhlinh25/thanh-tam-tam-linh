@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request
 
+from app.ai.conversational import CONVERSATIONAL
 from app.ai.pipeline import AIPipeline
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenException
@@ -116,6 +117,7 @@ async def get_chat_service(
             request.app.state, "final_authority_verifier", None
         ),
         require_final_authority=app_settings.CHAT_REQUIRE_FINAL_AUTHORITY,
+        conversation_enabled=True,
     )
     settings = getattr(request.app.state, "settings", None)
     chat_service = ChatService(
@@ -214,6 +216,12 @@ async def ask_course_chat(
         or getattr(result, "refused", False)
     )
 
+    status = "answered"
+    if is_refused:
+        status = "insufficient_evidence"
+    elif getattr(result, "status", "") == CONVERSATIONAL:
+        status = CONVERSATIONAL
+
     conv_id = (
         getattr(result, "conversation_id", None)
         or payload.conversation_id
@@ -228,7 +236,7 @@ async def ask_course_chat(
         refused=is_refused,
         refusal_reason="insufficient_evidence" if is_refused else None,
         citations=citations,
-        status="insufficient_evidence" if is_refused else "answered",
+        status=status,
         source_scope=scope,
         pipeline=getattr(result, "metadata", None),
         request_id=req_id,

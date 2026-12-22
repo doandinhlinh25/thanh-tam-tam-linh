@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from app.ai.llm.schemas import LLMResponse
+from app.ai.pipeline import AIPipeline
 from app.ai.retrieval.client import RetrievalClient
 from app.api.controllers.chat_controller import get_chat_service
 from app.core.config import Settings, get_settings
@@ -21,6 +22,8 @@ from app.integrations.auth_actor_delegation.client import AuthActorDelegationCli
 from app.integrations.auth_actor_delegation.context import DelegationIssueContext
 from app.integrations.retrieval_service.http_client import RetrievalServiceHttpClient
 from app.main import app, create_app
+from app.services.chat_service import ChatService
+from app.services.errors import ProviderRateLimitError
 
 TENANT = "b" * 24
 ACTOR = "a" * 24
@@ -257,6 +260,8 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
         expected_events = ["issue", "retrieval", "revoke"]
         if revoke_status == 200 and retrieval_scenario == "candidate":
             expected_events.extend(["llm", "final_authority"])
+        elif revoke_status == 200 and retrieval_scenario == "empty":
+            expected_events.append("llm")
         assert events == expected_events
         if revoke_status == 200 and retrieval_scenario == "candidate":
             assert response.status_code == 200, response.text
@@ -319,7 +324,8 @@ async def test_public_chat_to_synthetic_upstreams_and_real_mongo(
             body = response.json()
             assert body["status"] == "insufficient_evidence"
             assert body["citations"] == []
-            assert llm.calls == 0
+            # Only the conversation call runs; its cited reply is not accepted.
+            assert llm.calls == 1
             message = await mongo_uow.messages.get_by_id(
                 body["message_id"], TENANT, ACTOR
             )
@@ -472,6 +478,7 @@ async def test_default_lifespan_wires_auth_and_retrieval_for_public_route(
             configured_app.state.retrieval_client.service_http_client._token
             == retrieval_token
         )
+        configured_app.state.llm_provider = SyntheticLLM(events)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=configured_app),
             base_url="http://chat.test",
@@ -487,11 +494,37 @@ async def test_default_lifespan_wires_auth_and_retrieval_for_public_route(
                 },
             )
 
-    assert events == ["issue", "retrieval", "revoke"]
+    assert events == ["issue", "retrieval", "revoke", "llm"]
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "insufficient_evidence"
     assert configured_app.state.auth_actor_delegation_client is None
     assert configured_app.state.retrieval_client is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("llm_available", [True, False])
+async def test_greeting_completes_the_durable_operation(mongo_uow, llm_available):
+    class ChattyLLM:
+        async def generate(self, request):
+            if not llm_available:
+                raise ProviderRateLimitError()
+            return LLMResponse(content="Chào bạn!", model="synthetic-model")
+
+    service = ChatService(
+        pipeline=AIPipeline(llm_provider=ChattyLLM(), conversation_enabled=True),
+        uow=mongo_uow,
+    )
+    result = await service.answer_question(
+        TenantContext(TENANT, ACTOR, COURSE, "synthetic-request"), "hello"
+    )
+    assert result.status == "conversational"
+    message = await mongo_uow.messages.get_by_id(result.message_id, TENANT, ACTOR)
+    assert (message.status, message.refused) == ("conversational", False)
+    assert message.citations == []
+    operation = await mongo_uow.database["chat_operations"].find_one({})
+    assert operation["state"] == "COMPLETED"
+    usage = await mongo_uow.database["inference_usage"].find_one({})
+    assert usage["usageStatus"] == ("not_returned" if llm_available else "unknown")
 
 
 async def _completed():
