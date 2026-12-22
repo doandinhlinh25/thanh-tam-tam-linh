@@ -52,7 +52,7 @@ export function CourseSources({ userId, tenantId, courseId, onSuggest, showSugge
         <ul>{ready.map(item => <li key={item.id}>{item.fileName}</li>)}</ul>
       </details>
       {showSuggestions && (
-        <div className="chat-suggestions" aria-label="Câu hỏi gợi ý">
+        <div className="chat-suggestions" role="group" aria-label="Gợi ý">
           {ready.slice(0, 3).map((item: DocumentMetadata) => {
             const question = `Tài liệu "${item.fileName.replace(/\.pdf$/i, "")}" trình bày những nội dung chính nào?`;
             return <button key={item.id} type="button" onClick={() => onSuggest(question)}>{question}</button>;
