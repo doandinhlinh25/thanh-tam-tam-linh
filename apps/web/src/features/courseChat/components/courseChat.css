@@ -70,6 +70,16 @@
 .chat-main-head h1 { margin: 0; font-size: 1.05rem; }
 .chat-main-head p { margin: 0; color: var(--muted); font-size: 0.82rem; }
 
+.chat-sources-bar { display: grid; gap: 8px; padding: 0.55rem 1.1rem; border-bottom: 1px solid var(--line); font-size: 0.82rem; color: var(--muted); }
+.chat-sources-bar summary { cursor: pointer; width: fit-content; }
+.chat-sources-bar ul { margin: 6px 0 0; padding-left: 1.2rem; display: grid; gap: 2px; color: var(--ink); }
+.chat-sources-working { color: var(--amber); }
+.chat-sources-empty { color: var(--ink); background: color-mix(in srgb, var(--amber) 9%, var(--surface)); }
+.chat-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-suggestions button { max-width: 100%; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--violet-dark); padding: 4px 12px; font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.chat-suggestions button:hover { border-color: var(--violet); background: var(--violet-soft); }
+.chat-msg-hint { margin-top: 0.45rem !important; font-size: 0.8rem; color: var(--muted); }
+
 .chat-thread {
   flex: 1;
   display: flex;

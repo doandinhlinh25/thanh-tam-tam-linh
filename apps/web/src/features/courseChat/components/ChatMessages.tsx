@@ -50,6 +50,7 @@ export function MessageBubble({ message, feedback, onRate }: {
     <article className={`chat-msg chat-msg-ai${refused ? " chat-msg-refused" : ""}`} aria-label={refused ? "Trợ lý chưa đủ thông tin" : "Câu trả lời của trợ lý"}>
       {refused && <p className="chat-msg-flag">Chưa đủ thông tin trong tài liệu môn học</p>}
       <p>{message.content}</p>
+      {refused && <p className="chat-msg-hint">Gợi ý: hỏi cụ thể về nội dung có trong tài liệu, ví dụ nêu tên chương hoặc khái niệm. Câu chào hỏi hay câu ngoài tài liệu sẽ không được trả lời.</p>}
       {message.citations.length > 0 && <CitationList citations={message.citations} />}
       <FeedbackBar value={feedback} canReportSource={message.citations.length > 0} onRate={next => onRate(message.key, next)} />
     </article>

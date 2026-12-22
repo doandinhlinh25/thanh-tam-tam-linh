@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { AuthSessionProvider } from "../../auth/model/AuthSessionProvider";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
+import { workspaceApi } from "../../workspace/api/workspaceApi";
 import { account } from "../../../test/authFixtures";
 import { course, tenant } from "../../../test/workspaceFixtures";
 import { conversationId } from "../../../test/courseChatFixtures";
@@ -59,7 +60,11 @@ async function renderPage(api: CourseChatApi) {
   return { user: userEvent.setup(), unmount: view.unmount };
 }
 
-beforeEach(() => chatStore.clear({ forget: true }));
+beforeEach(() => {
+  chatStore.clear({ forget: true });
+  // The sources bar is covered by its own test; hide it here.
+  vi.spyOn(workspaceApi, "documents").mockRejectedValue(new WorkspaceError("http", 503));
+});
 
 describe("CourseChatPage", () => {
   it("asks a question in the only course and shows the answer with its sources", async () => {

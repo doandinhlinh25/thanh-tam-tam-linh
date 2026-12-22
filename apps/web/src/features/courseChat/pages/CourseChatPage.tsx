@@ -16,6 +16,7 @@ import { chatStore, type ChatView } from "../model/chatStore";
 import { uuidV4 } from "../model/uuid";
 import { MessageBubble, type ThreadMessage } from "../components/ChatMessages";
 import { DeleteConversationDialog } from "../components/DeleteConversationDialog";
+import { CourseSources } from "../components/CourseSources";
 import "../components/courseChat.css";
 
 interface Props {
@@ -213,6 +214,9 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
           <h1>{course ? `Hỏi đáp · ${course.code}` : "Hỏi đáp AI"}</h1>
           <p>Trợ lý chỉ trả lời dựa trên tài liệu chính thức đã xử lý xong của môn học và luôn kèm nguồn trích dẫn.</p>
         </header>
+        {courseId && <CourseSources key={courseId} userId={userId} tenantId={tenant.id} courseId={courseId}
+          showSuggestions={!activeId && messages.length === 0 && !pending}
+          onSuggest={question => { update({ draft: question }); input.current?.focus(); }} />}
 
         <div className="chat-thread" aria-live="polite" aria-busy={Boolean(pending) || detail.isFetching}>
           {!courseId ? <EmptyState title="Chọn môn học" description="Chọn một môn học để bắt đầu hỏi đáp." />
