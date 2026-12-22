@@ -62,8 +62,23 @@ final class DocumentFlowFixture {
                     .append("model", index.getString("model") + "@" + index.getString("revision"))
                     .append("dimension", vector.get("payload", Document.class).getInteger("dimension"));
             runChat(data);
-            assertEquals(6, checks.get(), "Two successful searches and two index conflicts");
+            int expected = ("true".equals(System.getenv("DOCUMENT_KONG_IT")) ? 8 : 6)
+                    + ("true".equals(System.getenv("DOCUMENT_KONG_FAULT_IT")) ? 4 : 0);
+            assertEquals(expected, checks.get(), "Two checks per successful search plus two index conflicts");
             assertEquals(2, revocationChecks.get(), "Deny on the second Document check");
+            if ("true".equals(System.getenv("DOCUMENT_DELETED_FLOW_IT"))) {
+                // The document was just deleted: Chat must refuse, never cite it or fail.
+                var documents = mongo.getCollection("documents");
+                var filter = new Document("_id", doc.getString("_id"));
+                var status = documents.find(filter).first().getString("status");
+                assertEquals(1, documents.updateOne(filter,
+                        new Document("$set", new Document("status", "DELETING"))).getMatchedCount());
+                try {
+                    runChat(data, "deleted_document");
+                } finally {
+                    documents.updateOne(filter, new Document("$set", new Document("status", status)));
+                }
+            }
         }
     }
 
@@ -87,11 +102,15 @@ final class DocumentFlowFixture {
     }
 
     private static void runChat(Document data) throws Exception {
+        runChat(data, "live_document");
+    }
+
+    private static void runChat(Document data, String selection) throws Exception {
         var retrieval = Path.of("..", "retrieval-service").toAbsolutePath().normalize();
         var python = retrieval.resolve(System.getProperty("os.name").startsWith("Windows")
                 ? ".venv/Scripts/python.exe" : ".venv/bin/python");
         var command = new ProcessBuilder(python.toString(), "-m", "pytest", "-q", "--tb=short",
-                "tests/e2e/test_chat_retrieval_document_flow.py", "-k", "live_document")
+                "tests/e2e/test_chat_retrieval_document_flow.py", "-k", selection)
                 .directory(retrieval.toFile()).redirectErrorStream(true);
         command.environment().put("DOCUMENT_FLOW_FIXTURE", data.toJson());
         command.environment().put("PYTHONUTF8", "1");

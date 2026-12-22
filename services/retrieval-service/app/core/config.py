@@ -27,6 +27,12 @@ class Settings(BaseSettings):
 
     # Variant B baseline reranker (ADR-0002). Disabled by default; Variant A never uses it.
     retrieval_reranker_enabled: bool = False
+    retrieval_c_enabled: bool = False
+    retrieval_c_base: str = ""
+    retrieval_c_checkpoint: str = ""
+    retrieval_c_sha256: str = ""
+    retrieval_c_threads: int = Field(default=4, ge=1, le=32)
+    retrieval_c_token: SecretStr | None = None
     retrieval_reranker_model_id: str = "BAAI/bge-reranker-v2-m3"
     retrieval_reranker_model_revision: str | None = None
     retrieval_reranker_version: str = "rerank-b-baseline-v1"
@@ -209,7 +215,7 @@ class Settings(BaseSettings):
             )
         return value.rstrip("/")
 
-    @field_validator("retrieval_to_document_token", mode="before")
+    @field_validator("retrieval_c_token", "retrieval_to_document_token", mode="before")
     @classmethod
     def validate_document_service_token(cls, value: object) -> object:
         if value is None or value == "":
@@ -225,6 +231,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_retrieval_limits(self) -> "Settings":
         credentials = (
+            self.retrieval_c_token,
             self.chat_to_retrieval_service_token,
             self.retrieval_to_tenant_token,
             self.retrieval_to_document_token,
@@ -234,6 +241,13 @@ class Settings(BaseSettings):
         ]
         if len(configured) != len(set(configured)):
             raise ValueError("service credentials for different edges must be distinct")
+        if self.retrieval_c_enabled and (
+            not self.retrieval_c_base.strip()
+            or not self.retrieval_c_checkpoint.strip()
+            or len(self.retrieval_c_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in self.retrieval_c_sha256)
+        ):
+            raise ValueError("C requires local model, checkpoint and SHA-256")
         if self.retrieval_reranker_enabled and (
             not self.retrieval_reranker_model_id.strip()
             or not self.retrieval_reranker_version.strip()

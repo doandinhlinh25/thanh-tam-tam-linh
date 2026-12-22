@@ -3,7 +3,7 @@
 Real: Chat's pipeline and HTTP clients, and the whole Retrieval service under Uvicorn.
 Auth, Tenant and the LLM are synthetic. By default Document is a contract-checked stub.
 The live_document cases use a published PDF and the real Java HTTP controller from
-QwenReadyIT. Its capability snapshot is supplied by the fixture, not a production route.
+QwenReadyIT. Only the rotation test pins a pre-rotation capability snapshot.
 """
 
 import asyncio
@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from openapi_schema_validator import OAS30Validator
@@ -24,7 +25,7 @@ from app.clients.document_client import DocumentHttpClient
 from app.clients.document_provider import DocumentIndex
 from app.core.config import get_settings
 from app.core.errors import IndexVersionMismatchError
-from app.main import create_app
+from app.main import create_app, create_runtime_app
 from tests.contract.test_document_provider_contract import document_schema
 
 CHAT_SERVICE = Path(__file__).resolve().parents[3] / "chat-service"
@@ -190,11 +191,15 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
+    if live is None:
+        application = create_app(document_capability=upstreams.capability)
+    elif live["url"] == f"http://127.0.0.1:{live['rotatedPort']}":
+        application = create_app(document_index_probe=snapshot)
+    else:
+        application = create_runtime_app()
     retrieval = uvicorn.Server(
         uvicorn.Config(
-            create_app(document_index_probe=snapshot)
-            if live
-            else create_app(document_capability=upstreams.capability),
+            application,
             host="127.0.0.1",
             port=0,
             log_config=None,
@@ -214,7 +219,12 @@ def ask(upstreams, monkeypatch, tmp_path, request):
     assert retrieval.started, "Retrieval did not start on loopback"
     port = retrieval.servers[0].sockets[0].getsockname()[1]
 
-    async def run() -> dict[str, object]:
+    async def run(*, kong=False, llm_fault=None) -> dict[str, object]:
+        if live and live["url"] == f"http://127.0.0.1:{live['port']}":
+            async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
+                ready = await client.get(f"http://127.0.0.1:{port}/health/ready")
+                assert ready.status_code == 200, ready.text
+                assert ready.json() == {"status": "ready"}
         config = {
             "auth_url": origin,
             "retrieval_url": f"http://127.0.0.1:{port}",
@@ -231,18 +241,26 @@ def ask(upstreams, monkeypatch, tmp_path, request):
                 question="What should be checked in software testing lesson 1?",
                 answer="Check each requirement [1].",
             )
+        if llm_fault:
+            config["llm_fault"] = llm_fault
+        paths = [str(CHAT_SERVICE)]
+        if kong and os.getenv("CHAT_TEST_DEPS"):
+            paths.append(os.environ["CHAT_TEST_DEPS"])
         process = await asyncio.create_subprocess_exec(
             sys.executable,
-            str(DRIVER),
+            str(DRIVER.with_name("kong_chat_driver.py") if kong else DRIVER),
             json.dumps(config),
             # An empty folder, so a developer's .env for Chat cannot change the result.
             cwd=tmp_path,
-            env={**os.environ, "PYTHONPATH": str(CHAT_SERVICE), "PYTHONUTF8": "1"},
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(paths), "PYTHONUTF8": "1"},
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            output, errors = await asyncio.wait_for(process.communicate(), timeout=40)
+            output, errors = await asyncio.wait_for(
+                process.communicate(),
+                timeout=120 if os.getenv("CHAT_FLOW_REAL_LLM") == "true" else 40,
+            )
         except TimeoutError:
             process.kill()
             await process.wait()
@@ -348,6 +366,49 @@ async def test_live_document_cites_published_chunk(live_document, ask, upstreams
     assert citation["document_version"] == 1 and citation["document_name"] == "fixture.pdf"
     assert (citation["page_from"], citation["page_to"]) == (1, 1)
     assert citation["evidence_id"].startswith("ev1_")
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.skipif(os.getenv("DOCUMENT_KONG_IT") != "true", reason="requires isolated Kong TLS")
+async def test_live_document_kong_persists_citation(live_document, ask, upstreams):
+    assert await ask(kong=True) == {
+        "document": live_document["id"],
+        "chunk": live_document["chunk"],
+        "version": 1,
+        "index": live_document["index"],
+    }
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.skipif(
+    os.getenv("DOCUMENT_KONG_FAULT_IT") != "true", reason="requires isolated Kong TLS"
+)
+@pytest.mark.parametrize(
+    "fault,status,code",
+    [("timeout", 504, "LLM_UPSTREAM_TIMEOUT"), ("rate_limited", 503, "LLM_PROVIDER_RATE_LIMITED")],
+)
+async def test_live_document_kong_llm_failure_is_an_error_not_a_refusal(
+    live_document, ask, upstreams, fault, status, code
+):
+    # Chat's real provider against a stalled or rate-limited stub, through Kong.
+    assert await ask(kong=True, llm_fault=fault) == {
+        "status": status,
+        "error_code": code,
+        "llm_calls": 1,
+        "assistant_messages": 0,
+    }
+    assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
+
+
+@pytest.mark.skipif(
+    os.getenv("DOCUMENT_DELETED_FLOW_IT") != "true", reason="requires QwenReadyIT deletion step"
+)
+async def test_deleted_document_is_refused_not_cited(live_document, ask, upstreams):
+    # QwenReadyIT marked the only published document DELETING just before this question.
+    result = await ask()
+
+    assert result["status"] == "insufficient_evidence"
+    assert result["citations"] == [] and result["llm_calls"] == 0
     assert upstreams.calls == [AUTH, TENANT_CHECK, TENANT_CHECK, REVOKE]
 
 

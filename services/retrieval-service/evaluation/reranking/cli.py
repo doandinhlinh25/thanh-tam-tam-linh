@@ -12,6 +12,7 @@ from pathlib import Path
 
 from app.retrieval.reranker import CrossEncoderPairScorer, CrossEncoderReranker, RerankerError
 from evaluation.reranking.ab import render_markdown, run_ab_sync
+from evaluation.runner.executor import EXPECTED_DATASET_FINGERPRINT
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -29,6 +30,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-length", default=512, type=int)
     parser.add_argument("--batch-size", default=16, type=int)
     parser.add_argument("--device", default=None)
+    parser.add_argument(
+        "--expected-dataset-fingerprint",
+        default=EXPECTED_DATASET_FINGERPRINT,
+        help="frozen dataset to accept; defaults to synthetic-se v0.1",
+    )
     return parser
 
 
@@ -59,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             candidate_k=args.candidate_k,
             final_k=args.final_k,
+            expected_dataset_fingerprint=args.expected_dataset_fingerprint,
         )
     except RerankerError as exc:
         print(f"reranker failure: {exc.code}", file=sys.stderr)

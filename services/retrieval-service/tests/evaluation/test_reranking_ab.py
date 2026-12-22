@@ -85,3 +85,20 @@ async def test_ab_rejects_non_permutation_output() -> None:
 async def test_ab_rejects_unexpected_dataset_fingerprint() -> None:
     with pytest.raises(ValueError):
         await run_ab(DATASET, DroppingReranker(), expected_dataset_fingerprint="0" * 64)
+
+
+def test_cli_keeps_v01_as_default_and_accepts_another_frozen_dataset():
+    from evaluation.reranking.cli import _parser
+    from evaluation.runner.executor import EXPECTED_DATASET_FINGERPRINT
+
+    base = ["--dataset", "d", "--output-dir", "o"]
+    assert _parser().parse_args(base).expected_dataset_fingerprint == EXPECTED_DATASET_FINGERPRINT
+    v02 = "64de87496d43dafe847e9d5038ca43a222e3ca71cbd41ddaee6cf8a0b323de5a"
+    args = _parser().parse_args([*base, "--expected-dataset-fingerprint", v02])
+    assert args.expected_dataset_fingerprint == v02
+
+
+async def test_v02_needs_its_own_fingerprint():
+    v02 = DATASET.with_name("synthetic-se-v0.2")
+    with pytest.raises(ValueError, match="fingerprint"):
+        await run_ab(v02, _oracle_reranker())

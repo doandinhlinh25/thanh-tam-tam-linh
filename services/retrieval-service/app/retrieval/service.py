@@ -28,8 +28,8 @@ RETRIEVER_VERSION = "dense-a-v1"
 class RetrievalService:
     """Stateless orchestration over the DocumentProvider abstraction.
 
-    Variant A keeps the Document order. Variant B reorders the same validated
-    candidates and is available only when a reranker is supplied.
+    Variant A keeps the Document order. Variants B and C reorder the same validated
+    candidates when their corresponding reranker is configured.
     """
 
     def __init__(
@@ -37,10 +37,11 @@ class RetrievalService:
         provider: DocumentProvider,
         metrics: RetrievalMetrics | None = None,
         reranker: Reranker | None = None,
+        tuned: Reranker | None = None,
     ) -> None:
         self._provider = provider
         self._metrics = metrics
-        self._reranker = reranker
+        self._rerankers = {"B": reranker, "C": tuned}
 
     async def search(
         self,
@@ -57,7 +58,8 @@ class RetrievalService:
         fails the request; missing the rerank deadline keeps the Document order.
         """
         self._validate_request(request)
-        if request.pipeline_variant == "B" and self._reranker is None:
+        selected_reranker = self._rerankers.get(request.pipeline_variant)
+        if request.pipeline_variant != "A" and selected_reranker is None:
             raise self._invalid_request()
         self._validate_actor_binding(request, actor_context)
 
@@ -84,9 +86,9 @@ class RetrievalService:
         unique_candidates = deduplicate_candidates(validated_result.candidates)
         decision = None
         ordered = unique_candidates
-        if request.pipeline_variant == "B":
+        if selected_reranker is not None:
             decision = await rerank_or_fallback(
-                self._reranker,
+                selected_reranker,
                 request.query,
                 unique_candidates,
                 metrics=self._metrics,
@@ -115,7 +117,7 @@ class RetrievalService:
             data = RetrievalSearchData(pipeline_variant="A", **common)
         else:
             data = RerankedSearchData(
-                pipeline_variant="B",
+                pipeline_variant=request.pipeline_variant,
                 reranker_version=decision.reranker_version,
                 reranker_applied=decision.reranker_applied,
                 reranker_degraded=decision.reranker_degraded,
@@ -140,7 +142,7 @@ class RetrievalService:
         if (
             request.scope != "course_only"
             or request.action != "chat:ask"
-            or request.pipeline_variant not in {"A", "B"}
+            or request.pipeline_variant not in {"A", "B", "C"}
             or not request.request_id.strip()
             or not request.query.strip()
             or len(request.query) > settings.retrieval_max_query_length
