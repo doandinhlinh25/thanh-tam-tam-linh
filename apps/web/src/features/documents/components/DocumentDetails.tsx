@@ -6,10 +6,11 @@ import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { DocumentReference, ProcessingState, Scope } from "../../workspace/api/workspaceApi.types";
-import { courseDocumentWritesEnabled, documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
+import { courseDocumentDeletionEnabled, courseDocumentWritesEnabled, documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { createIdempotencyKey, describeCourseWriteError, type WriteErrorPresentation } from "../model/coursePdfValidation";
+import { DeleteDocumentSection } from "./DeleteDocumentSection";
 
 const DocumentVersionsSection = lazy(() => import("../../documentVersions/components/DocumentVersionsSection"));
 
@@ -159,6 +160,10 @@ export function DocumentDetails({ scope, reference, canManage = false, onClose }
             }}
           />
         </Suspense>
+      )}
+      {courseDocumentDeletionEnabled() && canManage && (
+        <DeleteDocumentSection scope={scope} reference={reference} fileName={data.fileName}
+          onDeleted={() => { invalidateWorkspace(); onClose(); }} />
       )}
     </div>}
   </Modal>, document.body);
