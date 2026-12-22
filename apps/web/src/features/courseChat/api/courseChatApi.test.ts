@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
 import { courseId, failure, shared, tenantId } from "../../../test/workspaceFixtures";
-import { answered, citation, conversationId, detail, idempotencyKey, refused, summary } from "../../../test/courseChatFixtures";
+import { answered, citation, conversational, conversationId, detail, idempotencyKey, refused, summary } from "../../../test/courseChatFixtures";
 import { createCourseChatApi } from "./courseChatApi";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -39,6 +39,18 @@ describe("courseChatApi.ask", () => {
   it("decodes an insufficient-evidence refusal without citations", async () => {
     const { api } = setup(json(shared(refused)));
     await expect(api.ask(ask)).resolves.toMatchObject({ status: "insufficient_evidence", citations: [] });
+  });
+
+  it("decodes small talk without citations and rejects it with citations", async () => {
+    await expect(setup(json(shared(conversational))).api.ask(ask)).resolves.toMatchObject({ status: "conversational", answer: conversational.answer, citations: [] });
+    await expect(setup(json(shared({ ...conversational, citations: [citation] }))).api.ask(ask)).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+
+  it("opens a conversation that contains small talk", async () => {
+    const message = { message_id: "msg-a3", role: "assistant", content: conversational.answer, status: "conversational", citations: [], created_at: "2026-12-22T03:01:00Z" };
+    const { api } = setup(json(shared({ ...detail, messages: [...detail.messages, message] })));
+    const result = await api.conversation(tenantId, conversationId);
+    expect(result.messages.at(-1)).toMatchObject({ status: "conversational", citations: [] });
   });
 
   it("rejects an answer without citations and a refusal with citations", async () => {

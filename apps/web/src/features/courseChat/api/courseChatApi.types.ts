@@ -1,6 +1,7 @@
 /** Shapes from contracts/openapi/chat.yaml (course_only Chat), decoded to camelCase. */
 
-export type AnswerStatus = "answered" | "insufficient_evidence";
+/** "conversational" is small talk (greetings, thanks): written without course evidence, so it never has citations. */
+export type AnswerStatus = "answered" | "insufficient_evidence" | "conversational";
 
 export interface ChatCitation {
   citationId: string;

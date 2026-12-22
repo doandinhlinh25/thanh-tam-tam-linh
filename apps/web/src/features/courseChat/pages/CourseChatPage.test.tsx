@@ -100,6 +100,16 @@ describe("CourseChatPage", () => {
     expect(within(reply).queryByRole("region", { name: "Nguồn trích dẫn" })).toBeNull();
   });
 
+  it("shows small talk as a plain reply, not as a refusal", async () => {
+    const api = makeApi({ ask: vi.fn().mockResolvedValue({ ...answer, status: "conversational", answer: "Chào bạn!", citations: [] }) });
+    const { user } = await renderPage(api);
+    await user.type(screen.getByLabelText("Câu hỏi"), "hello{Enter}");
+    const reply = await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    expect(reply).toHaveTextContent("Chào bạn!");
+    expect(within(reply).queryByRole("region", { name: "Nguồn trích dẫn" })).toBeNull();
+    expect(screen.queryByText("Chưa đủ thông tin trong tài liệu môn học")).toBeNull();
+  });
+
   it("keeps the draft after a failure and resends with the same idempotency key", async () => {
     const ask = vi.fn()
       .mockRejectedValueOnce(new WorkspaceError("http", 504))

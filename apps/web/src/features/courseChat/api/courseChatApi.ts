@@ -56,7 +56,7 @@ function nullableText(value: unknown) {
 }
 
 function status(value: unknown): AnswerStatus {
-  if (value !== "answered" && value !== "insufficient_evidence") throw invalid();
+  if (value !== "answered" && value !== "insufficient_evidence" && value !== "conversational") throw invalid();
   return value;
 }
 
@@ -86,7 +86,7 @@ function decodeAnswer(raw: unknown): ChatAnswer {
   const answer = text(data.answer);
   if (!answer) throw invalid();
   const citations = array(data.citations, decodeCitation);
-  // An answer must cite its sources; a refusal must not show any.
+  // A knowledge answer must cite its sources; a refusal or small talk must not show any.
   if (result === "answered" ? citations.length === 0 : citations.length > 0) throw invalid();
   const pipeline = object(data.pipeline);
   return {

@@ -212,7 +212,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
       <section className="chat-main" aria-label="Hỏi đáp với tài liệu môn học">
         <header className="chat-main-head">
           <h1>{course ? `Hỏi đáp · ${course.code}` : "Hỏi đáp AI"}</h1>
-          <p>Trợ lý chỉ trả lời dựa trên tài liệu chính thức đã xử lý xong của môn học và luôn kèm nguồn trích dẫn.</p>
+          <p>Câu hỏi kiến thức chỉ được trả lời dựa trên tài liệu chính thức đã xử lý xong của môn học và luôn kèm nguồn trích dẫn.</p>
         </header>
         {courseId && <CourseSources key={courseId} userId={userId} tenantId={tenant.id} courseId={courseId}
           showSuggestions={!activeId && messages.length === 0 && !pending}
