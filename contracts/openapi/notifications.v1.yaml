@@ -93,9 +93,9 @@ paths:
                     required: [id, kind, tenantId, courseId, resourceId]
                     properties:
                       id: {type: string, pattern: '^[a-f0-9]{64}$'}
-                      kind: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+                      kind: {type: string, enum: [document.completed, document.failed, document.deleted, tenant.invitation]}
                       tenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
-                      courseId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+                      courseId: {description: 'Must be non-null for document.deleted.', type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
                       resourceId: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
       responses:
         '200':
@@ -173,21 +173,21 @@ components:
       required: [id, kind, recipientUserId, tenantId, courseId, resourceId, occurredAt]
       properties:
         id: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
-        kind: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+        kind: {type: string, enum: [document.completed, document.failed, document.deleted, tenant.invitation]}
         recipientUserId: {type: string, pattern: '^[a-f0-9]{24}$'}
         tenantId: {type: string, pattern: '^[a-f0-9]{24}$'}
         resourceId: {type: string, pattern: '^[A-Za-z0-9_:-]{1,128}$'}
-        courseId: {type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
+        courseId: {description: 'Must be non-null for document.deleted.', type: string, nullable: true, pattern: '^[a-f0-9]{24}$'}
         occurredAt: {type: string, format: date-time}
     Notification:
       type: object
       required: [id, type, message, tenantId, courseId, resourceId, occurredAt, createdAt, read, readAt]
       properties:
         id: {type: string, pattern: '^[a-f0-9]{64}$'}
-        type: {type: string, enum: [document.completed, document.failed, tenant.invitation]}
+        type: {type: string, enum: [document.completed, document.failed, document.deleted, tenant.invitation]}
         message: {type: string}
         tenantId: {type: string}
-        courseId: {type: string, nullable: true}
+        courseId: {description: 'Must be non-null for document.deleted.', type: string, nullable: true}
         resourceId: {type: string}
         occurredAt: {type: string, format: date-time}
         createdAt: {type: string, format: date-time}

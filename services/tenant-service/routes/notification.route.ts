@@ -11,9 +11,10 @@ import { CourseService } from "../services/course.service";
 import { ServiceError } from "../helpers/error.helper";
 
 const objectId = Joi.string().pattern(/^[a-f0-9]{24}$/).required();
+const COURSE_DELETED = "document.deleted";
 const resource = Joi.object({
   id: Joi.string().pattern(/^[a-f0-9]{64}$/).required(),
-  kind: Joi.string().valid("document.completed", "document.failed", "tenant.invitation").required(),
+  kind: Joi.string().valid("document.completed", "document.failed", COURSE_DELETED, "tenant.invitation").required(),
   tenantId: objectId, courseId: Joi.string().pattern(/^[a-f0-9]{24}$/).allow(null).required(),
   resourceId: Joi.string().pattern(/^[A-Za-z0-9_:-]{1,128}$/).required()
 }).unknown(false);
@@ -28,7 +29,7 @@ notificationInternalRouter.post("/notifications/context", verifyToken, verifyCon
   const allowedIds: string[] = [];
   for (const item of value.resources) {
     const tenant = await Tenant.exists({ _id: item.tenantId, status: "active", deleted: false });
-    if (!tenant) continue;
+    if (!tenant || (item.kind === COURSE_DELETED && item.courseId === null)) continue;
     if (item.kind === "tenant.invitation") {
       if (!/^[a-f0-9]{24}$/.test(item.resourceId)) continue;
       if (await TenantInvitation.exists({ _id: item.resourceId, tenantId: item.tenantId, recipientUserId: req.adminId, status: "pending", expiresAt: { $gt: new Date() } })) allowedIds.push(item.id);
