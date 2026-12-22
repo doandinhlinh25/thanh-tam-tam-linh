@@ -498,6 +498,12 @@ while IFS= read -r file; do
          ! git diff --quiet -- "$file"; then
         echo "Unreviewed chat conversation content: $file"; exit 1
       fi ;;
+    # The Chat DBML requires its exact reviewed regular-file blob in the index and working tree.
+    services/chat-service/database/schema.dbml)
+      if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 37128276657674b9c2cfc3956ff5c192a83377da 0"$'\t'"$file" ]] ||
+         ! git diff --quiet -- "$file"; then
+        echo "Unreviewed chat DBML content: $file"; exit 1
+      fi ;;
     # Exact reviewed D04 blobs remain valid after squash or rebase.
     .github/workflows/document-chunking.yml|services/document-service/pom.xml|services/document-service/src/main/java/com/linh/document/configuration/ChunkingServiceConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkSource.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingConfiguration.java|services/document-service/src/main/java/com/linh/document/services/chunking/ChunkingService.java|services/document-service/src/main/java/com/linh/document/services/chunking/Cl100kTokenizer.java|services/document-service/src/main/java/com/linh/document/services/chunking/DocumentChunk.java|services/document-service/src/test/java/com/linh/document/configuration/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceConfigurationTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/ChunkingServiceTest.java|services/document-service/src/test/java/com/linh/document/services/chunking/TokenizerGoldenTest.java|services/document-service/src/test/resources/chunking/cl100k-golden.json|services/document-service/src/test/resources/chunking/generate_golden.py)
       case "$file" in
