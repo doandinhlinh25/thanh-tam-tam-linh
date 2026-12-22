@@ -1,6 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Tenant/Chat integration: exact reviewed regular-file snapshots only.
+  quota_chat_blobs=
+  case "$file" in
+    .github/workflows/chat-service.yml) quota_chat_blobs="4202fc661c779f71a2da6806d6d113d383e013bd e213c82b1121296d1c7cea36cebbbe3caece447e" ;;
+    contracts/openapi/tenant-chat-quota.v1.yaml) quota_chat_blobs="bef783f383716309481000d028fc0ee9a940b69c 2110ad4db4e0a68a47d409c04af1a1bfb8e5fbd2 e5db0c1ec0ae1484eb8f52347a84c0b7b5dffe26" ;;
+    services/chat-service/.env.example) quota_chat_blobs="9ce96f050561ba67b283fb09b7d883ce535f4d60 88aea722c2f912e52ac7a0d29863bda58c712447" ;;
+    services/chat-service/app/core/config.py) quota_chat_blobs="3fa52d143ad51bf9459384505ecea3d0603b2784 1baad67f0930f7641868c8480cf4d41bb83379df" ;;
+    services/chat-service/app/integrations/tenant_authorization/client.py) quota_chat_blobs="4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ec71aac80341aa97ceab5fd8676f579e0f1eb5ba" ;;
+    services/chat-service/app/integrations/tenant_authorization/errors.py) quota_chat_blobs="80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 7c0462825c1056da510d667791bf28fb402f8c0f" ;;
+    services/chat-service/app/integrations/tenant_authorization/schemas.py) quota_chat_blobs="7347985f91f8b7500d467e9e5338559f5547d054 884a8ac0db45e9e27a16ea83e41b2effab654237" ;;
+    services/chat-service/app/services/ai_usage_report.py) quota_chat_blobs="09a4b6f2cc6972c66762e9ac58248aba17772b98 ef68de2533c3b9afedc883c348643af5dccfb35d" ;;
+    services/chat-service/app/services/ai_usage_scope.py) quota_chat_blobs="bae7d5c3cdc24ac933e339810cf872f6ef5d893d bfc999cbe10172ede80e3c79f86978d22806ee49" ;;
+    services/chat-service/tests/integration/test_ai_usage_report.py) quota_chat_blobs="36284fd6cd910d70c62bdc64e52178061b7e4e0d 5a9bfcb84168f1dff6c800748dee604971d69b75" ;;
+    services/chat-service/tests/unit/test_tenant_authorization_client.py) quota_chat_blobs="76fa5500cb27c0fcfec8a68ed5877af6037f2170 48431382f87dc7ba406ab36292d6c3d8949dc5e9" ;;
+    services/chat-service/tests/unit/test_tenant_quota_consume.py) quota_chat_blobs="091d0b8d4357778a77322142d5c4c6bd6da85579 2ec146ff736d76b5695ea616fa9104c41deb6076" ;;
+    services/chat-service/tests/integration/test_tenant_chat_quota_http.py) quota_chat_blobs="f966199c85aba1ae1815f4cfb1e32e2712afdf7e" ;;
+    test/tenant-chat-quota-fixture.ts) quota_chat_blobs="9df48167c0d48d7e307491e022af5a0a3c4f1e34" ;;
+    test/operations.integration.ts) quota_chat_blobs="7ec6961bd7bb57b165cce076bc0507f621c451a2 3f03e4da6bc586407a8dc6c18cd94b000f9f419f" ;;
+  esac
+  if [[ -n "$quota_chat_blobs" ]]; then
+    quota_chat_index="$(git ls-files --stage -- "$file" 2>/dev/null)"
+    quota_chat_approved=false
+    for quota_chat_blob in $quota_chat_blobs; do
+      if [[ "$quota_chat_index" == "100644 $quota_chat_blob 0"$'	'"$file" ]]; then
+        quota_chat_approved=true
+      fi
+    done
+    if [[ "$quota_chat_approved" != true ]] || ! git diff --quiet -- "$file"; then
+      echo "Unreviewed Tenant/Chat integration content: $file"; exit 1
+    fi
+    continue
+  fi
   # Linh integration candidate. Match only these exact regular files in the index and worktree.
   linh_blob=
   case "$file" in

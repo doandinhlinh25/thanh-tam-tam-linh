@@ -50,7 +50,7 @@ reserve/commit/release cost accounting and maxDocuments remain outside this MVP.
 
 ## Daily chat contract and state
 
-[OpenAPI v1.0.0](../../contracts/openapi/tenant-chat-quota.v1.yaml) and
+[OpenAPI v1.1.0](../../contracts/openapi/tenant-chat-quota.v1.yaml) and
 [JSON examples](../../contracts/examples/tenant-chat-quota.v1.json) define the
 existing `/internal/quota/chat/consume` path. It requires the Chat service
 credential and live browser tokenAdmin session. Identity is derived by Auth;
@@ -114,3 +114,59 @@ v1. The UTC reporting projection remains available. Before re-enabling v1 after
 any legacy writes, inspect/reconcile current-day counters and run readiness
 again; mismatches are deliberately rejected. Expired receipts cannot be restored
 by removing the TTL index, so retention rollback requires reviewed backup policy.
+
+
+## Integrated Chat consumer (2026-12-21)
+
+The main-based integration branch `feat/duy-tam-tenant-chat-quota-20261221`
+reuses PR66 and completes the Python consumer. PR66 itself is not merged by
+this local implementation task. The consume endpoint stays internal; browsers
+continue to call course Chat through the existing API/Gateway route.
+
+Production/prod/staging Settings default to `CHAT_QUOTA_SOURCE=tenant` and reject
+an explicit local source. Tenant mode rejects nonzero
+`CHAT_TENANT_DAILY_REQUEST_LIMIT`; configure it as **0**. Development-only local
+mode retains its old UTC behavior. Missing credentials/client, readiness failures,
+invalid responses and transport errors never enable a local fallback. The
+service token and verified tokenAdmin cookie retain their existing roles;
+browser-provided userId is never forwarded as authority.
+
+Tenant is the sole allowance writer. Its Vietnam-day total and per-user counters,
+receipt and UTC analytics projection commit together. Chat still records actual
+answer/inference usage for reports and cost visibility; these observations are
+not a second admission charge and are never added to Tenant's allowance count.
+Tenant reporting reads `chat_quota_daily`, with timezone and next Vietnam midnight;
+legacy `daily_usage` is not used to report remaining v1 allowance. Chat analytics
+and the outer usage-report day remain UTC, while `tenantReservations` carries
+its own Vietnam window. Legacy UTC report payloads remain readable for compatibility.
+
+A new success must include the complete coherent snapshot; a legacy replay alone
+may omit all snapshot fields. Chat validates UUID correlation (case insensitive),
+strict nonnegative safe-integer counters, canonical day, Vietnam reset instant
+and remaining arithmetic. Partial/malformed snapshots are 502, not free access.
+Snapshots on replay describe original acceptance, never live remaining capacity.
+The existing Chat operation state machine supplies a durable server operation ID,
+including safe retries after a committed consume whose acknowledgement was lost.
+Accepted quota is not refunded after provider/technical failures.
+
+| Tenant response | Chat public behavior |
+| --- | --- |
+| 429 tenant cap | 429 CHAT_QUOTA_EXCEEDED, Retry-After |
+| 429 user cap | 429 CHAT_USER_QUOTA_EXCEEDED, Retry-After |
+| 401 SESSION_INVALID | 401 SESSION_INVALID |
+| 401 SERVICE_CREDENTIAL_INVALID | 503 AUTH_DEPENDENCY_FAILURE; no logout |
+| 403 ACCESS_DENIED | 403 COURSE_ACCESS_DENIED; no new consumption |
+| 404 QUOTA_CONTEXT_NOT_FOUND | 404 TENANT_NOT_FOUND |
+| 409 IDEMPOTENCY_CONFLICT | 409 CHAT_QUOTA_REQUEST_CONFLICT |
+| 503 migration/history/policy | 503 AUTH_DEPENDENCY_FAILURE; no local fallback |
+| transport timeout | 504 AUTH_DEPENDENCY_TIMEOUT; retry same logical key |
+| invalid/mismatched success | 502 AUTH_DEPENDENCY_INVALID_RESPONSE |
+
+Before activation, retain the coordinated stop/backup/dry-run/apply/all-writer
+cutover above. Verify the deployment settings and the native HTTP acceptance
+suite, then stage the same service credential outside Git. No production database
+migration, environment-file secret change or deployment runs as part of this task.
+The HTTP fixture uses actual Tenant routes and native replica-set MongoDB, with
+synthetic Auth identities and AI responses; it is not full deployed Gateway/Auth/
+Retrieval/LLM E2E. Full Python CI prepares Node dependencies explicitly so these
+cross-service acceptance tests run instead of being silently skipped.

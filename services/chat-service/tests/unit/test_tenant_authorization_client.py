@@ -102,7 +102,20 @@ async def test_quota_consume_posts_stable_operation_uuid_and_verified_cookie():
         seen.append(request)
         return httpx.Response(
             200,
-            json={"code": "success", "consumed": True, "requestId": request_id},
+            json={
+                "code": "success",
+                "consumed": True,
+                "requestId": request_id,
+                "date": "2026-12-19",
+                "timezone": "Asia/Ho_Chi_Minh",
+                "resetAt": "2026-12-19T17:00:00Z",
+                "limit": 100,
+                "used": 1,
+                "remaining": 99,
+                "userLimit": 20,
+                "userUsed": 1,
+                "userRemaining": 19,
+            },
         )
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))

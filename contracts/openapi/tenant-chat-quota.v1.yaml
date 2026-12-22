@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Tenant Chat quota consumer contract
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Tenant-owned MVP policy. The day resets at midnight Asia/Ho_Chi_Minh.
     Tenant and per-user allowances are consumed atomically for one logical request.
@@ -54,6 +54,27 @@ paths:
                 type: object
                 additionalProperties: true
                 required: [code, consumed, requestId]
+                description: |
+                  New acceptance always contains the full Vietnam-day snapshot.
+                  Replays return the original snapshot, or only the three common
+                  fields for legacy receipts. Chat verifies canonical requestId
+                  correlation, integer counters and next Vietnam midnight. Snapshot
+                  fields are original acceptance facts, not current live allowance.
+                oneOf:
+                  - required: [date, timezone, resetAt, limit, used, remaining, userLimit, userUsed, userRemaining]
+                  - properties:
+                      consumed: {type: boolean, enum: [false]}
+                    not:
+                      anyOf:
+                        - required: [date]
+                        - required: [timezone]
+                        - required: [resetAt]
+                        - required: [limit]
+                        - required: [used]
+                        - required: [remaining]
+                        - required: [userLimit]
+                        - required: [userUsed]
+                        - required: [userRemaining]
                 properties:
                   code:
                     type: string
@@ -72,14 +93,26 @@ paths:
                   userLimit: {type: integer, minimum: 0}
                   userUsed: {type: integer, minimum: 0}
                   userRemaining: {type: integer, minimum: 0}
-        '400': {$ref: '#/components/responses/Failure'}
+        '400':
+          description: VALIDATION_FAILED, invalid selector/body, no consumption.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '401':
           description: SESSION_INVALID for a missing/invalid browser session; SERVICE_CREDENTIAL_INVALID for the caller credential.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
-        '403': {$ref: '#/components/responses/Failure'}
-        '404': {$ref: '#/components/responses/Failure'}
+        '403':
+          description: ACCESS_DENIED for current membership/course denial; no consumption even on replay.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: QUOTA_CONTEXT_NOT_FOUND for a missing/inactive tenant; no new consumption.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: Same tenant/requestId was already accepted for another verified user or course. No new consumption.
           content:
@@ -141,7 +174,7 @@ components:
     ObjectId:
       type: string
       pattern: '^[a-fA-F0-9]{24}$'
-x-contract-status: implemented-consumer-rollout-required
+x-contract-status: implemented-tenant-chat-integration-rollout-required
 x-quota-timezone: Asia/Ho_Chi_Minh
 x-idempotency-retention-seconds: 604800
 x-zero-quota-means: disabled

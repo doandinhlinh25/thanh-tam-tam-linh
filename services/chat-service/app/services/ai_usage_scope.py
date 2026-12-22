@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import httpx
 from pydantic import SecretStr
@@ -147,28 +147,43 @@ async def usage_scope(request, tenant_id, course_id):
         if quota is not None:
             raise unavailable()
     else:
-        if not isinstance(quota, dict) or set(quota) != {
-            "day",
-            "limit",
-            "consumed",
-            "remaining",
-            "source",
-            "asOf",
-        }:
+        legacy_keys = {"day", "limit", "consumed", "remaining", "source", "asOf"}
+        if not isinstance(quota, dict):
+            raise unavailable()
+        tenant_policy = quota.get("source") == "tenant.chat_quota_daily"
+        expected_keys = (
+            legacy_keys | {"timezone", "resetAt"} if tenant_policy else legacy_keys
+        )
+        if set(quota) != expected_keys:
             raise unavailable()
         try:
             day = date.fromisoformat(quota["day"])
             at = datetime.fromisoformat(quota["asOf"])
+            if at.tzinfo is None:
+                raise ValueError("Quota asOf requires a timezone")
+            at = at.astimezone(UTC)
+            zone = timezone(timedelta(hours=7)) if tenant_policy else UTC
             valid_date = (
                 day.isoformat() == quota["day"]
                 and at.tzinfo is not None
-                and at.date() == day
+                and at.astimezone(zone).date() == day
             )
-        except (ValueError, TypeError, AttributeError):
+            if tenant_policy:
+                reset = datetime.fromisoformat(quota["resetAt"])
+                expected_reset = datetime.combine(
+                    day + timedelta(days=1), datetime.min.time(), tzinfo=zone
+                )
+                valid_date = (
+                    valid_date
+                    and quota["timezone"] == "Asia/Ho_Chi_Minh"
+                    and reset.tzinfo is not None
+                    and reset == expected_reset
+                )
+        except (ValueError, TypeError, AttributeError, OverflowError):
             raise unavailable() from None
         if (
             not valid_date
-            or quota["source"] != "tenant.daily_usage"
+            or quota["source"] not in {"tenant.daily_usage", "tenant.chat_quota_daily"}
             or not all(
                 counter(quota[key]) for key in ("limit", "consumed", "remaining")
             )

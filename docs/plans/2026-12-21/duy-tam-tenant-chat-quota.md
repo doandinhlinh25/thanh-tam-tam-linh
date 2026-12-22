@@ -40,3 +40,7 @@ Keep receipt/counter data. Rollback is coordinated pause, never concurrent legac
 
 ## 12. Completion
 Record dependency integration, implementation, tests, review, limitations and local commit SHAs in handoff/external evidence. User request authorizes within-scope design; no further confirmation needed.
+
+Verified related issue: existing usage-report Tenant quota reads legacy UTC reporting projection; the new admission window is Vietnam day. T2/T3 also update the Tenant reporting reader, Chat reporting contract validation and quota view/tests to expose authoritative Vietnam-day reservations while retaining separate UTC analytics and development-only local runtime metrics. No frontend edits.
+
+Completion 2026-12-22: all T1–T4 and AC1–AC5 passed for local native backend scope; final reports in docs/reports/2026-12-22/. Latest main aa2f21a integrated without losing unrelated work. Independent review APPROVE. Remote CI/Docker deployment and operational migration remain explicit rollout steps; no push/main merge in this task.

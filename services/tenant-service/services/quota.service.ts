@@ -82,6 +82,7 @@ export class QuotaService {
       return { ...result, consumed: true as const, requestId };
     }).catch(error => {
       if (error instanceof ServiceError && error.status === 403 && !error.reasonCode) error.reasonCode = "ACCESS_DENIED";
+      if (error instanceof ServiceError && error.status === 404 && !error.reasonCode) error.reasonCode = "QUOTA_CONTEXT_NOT_FOUND";
       throw error;
     });
   }
