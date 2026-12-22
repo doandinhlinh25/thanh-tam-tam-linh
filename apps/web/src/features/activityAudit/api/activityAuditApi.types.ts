@@ -5,6 +5,7 @@ export const ACTIVITY_ACTIONS = [
   "tenant:status",
   "tenant:delete",
   "tenant:settings:update",
+  "tenant:quota:update",
   "course:create",
   "course:update",
   "course:delete",
