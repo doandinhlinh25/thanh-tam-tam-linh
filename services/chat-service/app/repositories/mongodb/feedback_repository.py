@@ -1,5 +1,6 @@
 """Tenant-scoped, idempotent MongoDB feedback writes."""
 
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime
@@ -11,6 +12,11 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app.core.exceptions import ValidationException
 from app.core.pagination import bson_datetime
 from app.domain.entities.feedback import Feedback, needs_review
+
+# A concurrent conversation delete conflicts until it commits, so wait between
+# attempts: 50, 100, 200 and 400 ms.
+_MAX_ATTEMPTS = 5
+_RETRY_BASE_SECONDS = 0.05
 
 
 class MongoFeedbackRepository:
@@ -81,7 +87,7 @@ class MongoFeedbackRepository:
         if feedback.reason is not None:
             values["reason"] = feedback.reason
         candidate_id = feedback.id or f"fb-{uuid4().hex[:12]}"
-        for attempt in range(3):
+        for attempt in range(_MAX_ATTEMPTS):
             session = await self.uow.ensure_transaction()
             try:
                 parent = await self.uow.database["messages"].find_one(
@@ -269,8 +275,9 @@ class MongoFeedbackRepository:
                         )
                     )
                     await self.uow.rollback()
-                    if not retryable or attempt == 2:
+                    if not retryable or attempt == _MAX_ATTEMPTS - 1:
                         raise
+                    await asyncio.sleep(_RETRY_BASE_SECONDS * 2**attempt)
                 except Exception:
                     await self.uow.rollback()
                     raise
@@ -281,8 +288,9 @@ class MongoFeedbackRepository:
                     )
                 )
                 await self.uow.rollback()
-                if not retryable or attempt == 2:
+                if not retryable or attempt == _MAX_ATTEMPTS - 1:
                     raise
+                await asyncio.sleep(_RETRY_BASE_SECONDS * 2**attempt)
         else:
             raise RuntimeError("Feedback transaction retry limit exhausted")
         feedback.updated_at = now

@@ -283,9 +283,10 @@ async def test_feedback_wins_race_then_hard_delete_retries_and_cascades(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("commit_delay", [0, 0.1])
 @pytest.mark.parametrize("iteration", range(3))
 async def test_hard_delete_wins_race_and_feedback_is_rejected(
-    mongo_uow, monkeypatch, iteration
+    mongo_uow, monkeypatch, iteration, commit_delay
 ):
     from app.integrations.database.unit_of_work import UnitOfWork
     from app.services.conversation_service import ConversationService
@@ -371,6 +372,8 @@ async def test_hard_delete_wins_race_and_feedback_is_rejected(
         feedback_task = asyncio.create_task(submit_feedback())
         await asyncio.wait_for(feedback_fence_started.wait(), timeout=5)
         assert feedback_uow.session is not delete_uow.session
+        # A slow delete keeps conflicting with feedback until it commits.
+        await asyncio.sleep(commit_delay)
         finish_delete.set()
         await asyncio.wait_for(delete_task, timeout=15)
         with pytest.raises(LookupError, match="Assistant message|parent conversation"):
