@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
@@ -10,7 +10,8 @@ import { ApiError } from "../../../shared/api/apiError";
 import { Button, EmptyState, LoadingSkeleton, SelectField } from "../../../shared/ui/Primitives";
 import { courseChatApi as defaultApi, MAX_QUESTION_LENGTH } from "../api/courseChatApi";
 import type { CourseChatApi } from "../api/courseChatApi.types";
-import { describeChatError, type ChatErrorView } from "../model/chatErrors";
+import { describeChatError } from "../model/chatErrors";
+import { chatStore, type ChatView } from "../model/chatStore";
 import { uuidV4 } from "../model/uuid";
 import { MessageBubble, type ThreadMessage } from "../components/ChatMessages";
 import "../components/courseChat.css";
@@ -21,9 +22,6 @@ interface Props {
   api?: CourseChatApi;
   coursesOverride?: CourseSummary[];
 }
-
-interface LocalThread { conversationId: string | null; messages: ThreadMessage[] }
-interface Pending { question: string; key: string; startedAt: number }
 
 const historyKey = (userId: string, tenantId: string, courseId: string) => ["courseChat", userId, tenantId, courseId, "conversations"] as const;
 
@@ -42,24 +40,23 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     enabled: !coursesOverride,
   });
   const courseList = coursesOverride ?? courses.data?.courses;
-  const [courseId, setCourseId] = useState("");
+  const owner = useMemo(() => ({ userId, tenantId: tenant.id }), [userId, tenant.id]);
+  const { courseId, activeId, thread: local, draft, pending, failure } = useSyncExternalStore(chatStore.subscribe, () => chatStore.get(owner));
+  const update = (patch: Partial<ChatView>) => chatStore.update(owner, patch);
   useEffect(() => {
-    if (!courseId && courseList?.length === 1) setCourseId(courseList[0].id);
-  }, [courseId, courseList]);
+    if (!courseList) return;
+    // A remembered course the user no longer has must not be queried.
+    if (courseId && !courseList.some(item => item.id === courseId)) chatStore.update(owner, { courseId: "", activeId: null });
+    else if (!courseId && courseList.length === 1) chatStore.update(owner, { courseId: courseList[0].id });
+  }, [owner, courseId, courseList]);
 
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [local, setLocal] = useState<LocalThread>({ conversationId: null, messages: [] });
-  const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [failure, setFailure] = useState<(ChatErrorView & { question: string; key: string }) | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const controller = useRef<AbortController | null>(null);
   const threadEnd = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!pending && !failure?.retryAt) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [pending, failure?.retryAt]);
@@ -78,6 +75,11 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     enabled: Boolean(activeId) && !showingLocal,
   });
 
+  // A remembered conversation may have been deleted since.
+  useEffect(() => {
+    if (detail.error instanceof ApiError && detail.error.status === 404) chatStore.update(owner, { activeId: null });
+  }, [owner, detail.error]);
+
   const messages: ThreadMessage[] = useMemo(() => {
     if (showingLocal) return local.messages;
     return (detail.data?.messages ?? []).map(m => ({ key: m.messageId, role: m.role, content: m.content, status: m.status, citations: m.citations }));
@@ -87,9 +89,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
 
   const resetThread = (nextId: string | null) => {
     if (pending) return;
-    setActiveId(nextId);
-    setLocal({ conversationId: null, messages: [] });
-    setFailure(null);
+    update({ activeId: nextId, thread: { conversationId: null, messages: [] }, failure: null });
   };
 
   const cooling = failure?.retryAt !== undefined && failure.retryAt > now;
@@ -103,30 +103,28 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     const key = failure && failure.retryable && failure.question === question ? failure.key : uuidV4();
     const base = messages;
     const userMessage: ThreadMessage = { key: `local-${key}`, role: "user", content: question, status: null, citations: [] };
-    setFailure(null);
-    setPending({ question, key, startedAt: Date.now() });
-    setNow(Date.now());
-    setLocal({ conversationId: activeId, messages: [...base, userMessage] });
-    const abort = new AbortController();
-    controller.current = abort;
+    update({ failure: null, pending: { question, key, startedAt: Date.now() }, thread: { conversationId: activeId, messages: [...base, userMessage] } });
+    // Writes go to the store, not to this component, which may be remounted before the answer arrives.
+    const abort = chatStore.startRequest(owner);
     try {
       const answer = await session.withCsrf(userId, csrfToken => api.ask({
         tenantId: tenant.id, courseId, question, idempotencyKey: key, csrfToken,
         ...(activeId ? { conversationId: activeId } : {}),
       }, abort.signal));
       const reply: ThreadMessage = { key: answer.messageId, role: "assistant", content: answer.answer, status: answer.status, citations: answer.citations };
-      setLocal({ conversationId: answer.conversationId, messages: [...base, userMessage, reply] });
-      setActiveId(answer.conversationId);
-      setDraft(current => (current.trim() === question ? "" : current));
+      if (abort.signal.aborted) return;
+      update({
+        pending: null,
+        thread: { conversationId: answer.conversationId, messages: [...base, userMessage, reply] },
+        activeId: answer.conversationId,
+        ...(chatStore.get(owner).draft.trim() === question ? { draft: "" } : {}),
+      });
       void queryClient.invalidateQueries({ queryKey: historyKey(userId, tenant.id, courseId) });
     } catch (error) {
       if (abort.signal.aborted || isAborted(error) || (error instanceof ApiError && error.kind === "aborted")) return;
-      setLocal({ conversationId: activeId, messages: base });
-      setFailure({ ...describeChatError(error), question, key });
+      update({ pending: null, thread: { conversationId: activeId, messages: base }, failure: { ...describeChatError(error), question, key } });
       if (error instanceof ApiError && error.status === 401) void session.revalidate();
     } finally {
-      if (controller.current === abort) controller.current = null;
-      setPending(null);
       input.current?.focus();
     }
   }
@@ -148,11 +146,11 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     <div className="chat-page">
       <aside className="chat-history" aria-label="Cuộc trò chuyện">
         <label htmlFor="chat-course">Môn học</label>
-        <SelectField id="chat-course" value={courseId} disabled={Boolean(pending)} onChange={event => { setCourseId(event.target.value); resetThread(null); }}>
+        <SelectField id="chat-course" value={courseId} disabled={Boolean(pending)} onChange={event => update({ courseId: event.target.value, activeId: null, thread: { conversationId: null, messages: [] }, failure: null })}>
           <option value="">Chọn môn học</option>
           {courseList.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
         </SelectField>
-        <Button variant="primary" icon="plus" disabled={!courseId || Boolean(pending)} onClick={() => { resetThread(null); setDraft(""); input.current?.focus(); }}>Cuộc trò chuyện mới</Button>
+        <Button variant="primary" icon="plus" disabled={!courseId || Boolean(pending)} onClick={() => { resetThread(null); update({ draft: "" }); input.current?.focus(); }}>Cuộc trò chuyện mới</Button>
         {courseId && (history.isError ? <ReadError error={history.error} onRetry={() => void history.refetch()} />
           : history.isPending ? <LoadingSkeleton label="Đang tải lịch sử…" lines={3} />
           : history.data.items.length === 0 ? <p className="muted-copy">Chưa có cuộc trò chuyện nào trong môn này.</p>
@@ -206,7 +204,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
           <textarea id="chat-question" ref={input} rows={2} value={draft} disabled={!courseId}
             placeholder={courseId ? "Nhập câu hỏi về tài liệu môn học… (Enter để gửi, Shift+Enter để xuống dòng)" : "Chọn môn học trước"}
             aria-invalid={tooLong || undefined} aria-describedby="chat-question-count"
-            onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
+            onChange={event => update({ draft: event.target.value })} onKeyDown={onKeyDown} />
           <div className="chat-composer-foot">
             <span id="chat-question-count" className={tooLong ? "chat-count-over" : ""}>{draft.length}/{MAX_QUESTION_LENGTH}</span>
             <Button type="submit" variant="primary" icon="arrow" disabled={!canSend}>{pending ? "Đang gửi…" : "Gửi"}</Button>

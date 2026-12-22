@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { AuthSessionProvider } from "../../auth/model/AuthSessionProvider";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
@@ -10,6 +10,7 @@ import { account } from "../../../test/authFixtures";
 import { course, tenant } from "../../../test/workspaceFixtures";
 import { conversationId } from "../../../test/courseChatFixtures";
 import type { ChatAnswer, CourseChatApi } from "../api/courseChatApi.types";
+import { chatStore } from "../model/chatStore";
 import CourseChatPage from "./CourseChatPage";
 
 type SessionAuthApi = NonNullable<ComponentProps<typeof AuthSessionProvider>["api"]>;
@@ -43,7 +44,7 @@ function makeApi(overrides: Partial<CourseChatApi> = {}): CourseChatApi {
 
 async function renderPage(api: CourseChatApi) {
   const auth = authApi();
-  render(
+  const view = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
       <MemoryRouter initialEntries={["/workspace/assistant"]}>
         <AuthSessionProvider api={auth} enabled>
@@ -53,8 +54,10 @@ async function renderPage(api: CourseChatApi) {
     </QueryClientProvider>,
   );
   await waitFor(() => expect(auth.getCsrf).toHaveBeenCalled());
-  return { user: userEvent.setup() };
+  return { user: userEvent.setup(), unmount: view.unmount };
 }
+
+beforeEach(() => chatStore.clear({ forget: true }));
 
 describe("CourseChatPage", () => {
   it("asks a question in the only course and shows the answer with its sources", async () => {
@@ -142,5 +145,63 @@ describe("CourseChatPage", () => {
     await user.click(await screen.findByRole("button", { name: /Giới thiệu/ }));
     expect(await screen.findByText("Trả lời cũ")).toBeInTheDocument();
     expect(api.conversation).toHaveBeenCalledWith(tenant.id, conversationId, expect.anything());
+  });
+
+  it("keeps the thread and the draft when the page is remounted", async () => {
+    const api = makeApi();
+    const first = await renderPage(api);
+    await first.user.type(screen.getByLabelText("Câu hỏi"), "Câu một{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    await first.user.type(screen.getByLabelText("Câu hỏi"), "đang gõ dở");
+    first.unmount();
+
+    await renderPage(api);
+    expect(screen.getByRole("article", { name: "Câu trả lời của trợ lý" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Câu hỏi")).toHaveValue("đang gõ dở");
+  });
+
+  it("shows an answer that arrives after the page was remounted", async () => {
+    let resolve!: (value: ChatAnswer) => void;
+    const ask = vi.fn<CourseChatApi["ask"]>(() => new Promise<ChatAnswer>(done => { resolve = done; }));
+    const api = makeApi({ ask });
+    const first = await renderPage(api);
+    await first.user.type(screen.getByLabelText("Câu hỏi"), "Câu chậm{Enter}");
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    first.unmount();
+
+    await renderPage(api);
+    expect(screen.getByRole("status")).toHaveTextContent("soạn câu trả lời");
+    expect(ask.mock.calls[0][1]?.aborted).toBe(false);
+    resolve(answer);
+    expect(await screen.findByRole("article", { name: "Câu trả lời của trợ lý" })).toBeInTheDocument();
+  });
+
+  it("reopens the saved conversation after a reload, storing only IDs", async () => {
+    const conversation = vi.fn().mockResolvedValue({
+      conversationId, courseId: course.id, title: "Giới thiệu", nextCursor: null,
+      messages: [{ messageId: "a1", role: "assistant", content: "Trả lời cũ", status: "answered", citations: answer.citations, createdAt: "2026-12-22T03:00:30Z" }],
+    });
+    const api = makeApi({ conversation });
+    const first = await renderPage(api);
+    await first.user.type(screen.getByLabelText("Câu hỏi"), "Câu bí mật{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    const saved = JSON.stringify({ ...window.localStorage });
+    expect(saved).toContain(conversationId);
+    expect(saved).not.toContain("Câu bí mật");
+    first.unmount();
+
+    chatStore.clear(); // A reload loses memory but not storage.
+    await renderPage(api);
+    expect(await screen.findByText("Trả lời cũ")).toBeInTheDocument();
+    expect(conversation).toHaveBeenCalledWith(tenant.id, conversationId, expect.anything());
+  });
+
+  it("forgets everything on sign-out", async () => {
+    const first = await renderPage(makeApi());
+    await first.user.type(screen.getByLabelText("Câu hỏi"), "Câu một{Enter}");
+    await screen.findByRole("article", { name: "Câu trả lời của trợ lý" });
+    first.unmount();
+    chatStore.clear({ forget: true });
+    expect(window.localStorage.length).toBe(0);
   });
 });
