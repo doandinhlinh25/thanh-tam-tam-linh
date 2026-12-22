@@ -69,11 +69,20 @@ describe("DeleteDocumentSection", () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it("treats a document that is already gone as deleted", async () => {
-    const api: CourseDeletionApi = { remove: vi.fn().mockRejectedValue(new WorkspaceError("api", 404, "DOCUMENT_NOT_FOUND")), progress: vi.fn() };
+  it("treats Document's not-found as already deleted", async () => {
+    const api: CourseDeletionApi = { remove: vi.fn().mockRejectedValue(new WorkspaceError("api", 404, "RESOURCE_NOT_FOUND")), progress: vi.fn() };
     const { user, onDeleted } = await show(api);
     await user.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
     await user.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+  });
+
+  it("does not report success for a 404 that is not Document's", async () => {
+    const api: CourseDeletionApi = { remove: vi.fn().mockRejectedValue(new WorkspaceError("http", 404)), progress: vi.fn() };
+    const { user, onDeleted } = await show(api);
+    await user.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không xóa được");
+    expect(onDeleted).not.toHaveBeenCalled();
   });
 });

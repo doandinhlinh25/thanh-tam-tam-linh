@@ -15,6 +15,9 @@ interface Props {
   pollMs?: number;
 }
 
+/** Document's own "no such document or deletion"; a missing route or a proxy 404 must not read as success. */
+const gone = (error: unknown) => error instanceof ApiError && error.status === 404 && error.errorCode === "RESOURCE_NOT_FOUND";
+
 function describe(error: unknown): string {
   const status = error instanceof ApiError ? error.status : undefined;
   if (status === 401) return "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.";
@@ -46,7 +49,7 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
         setDeletion(next);
         if (next.status === "DELETED" && next.cleanupStatus === "DONE") finish();
       } catch (failure) {
-        if (failure instanceof ApiError && failure.status === 404) finish();
+        if (gone(failure)) finish();
         // Other read failures keep polling; the deletion itself was already accepted.
       }
     }, pollMs);
@@ -64,7 +67,7 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
       else setStep("cleaning");
     } catch (failure) {
       if (!alive.current) return;
-      if (failure instanceof ApiError && failure.status === 404) { finish(); return; }
+      if (gone(failure)) { finish(); return; }
       setError(describe(failure));
       setStep("confirm");
       if (failure instanceof ApiError && failure.status === 401) session.revalidate();
