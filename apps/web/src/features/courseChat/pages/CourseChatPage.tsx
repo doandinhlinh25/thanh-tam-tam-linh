@@ -11,7 +11,7 @@ import { Button, EmptyState, LoadingSkeleton, SelectField } from "../../../share
 import { Icon } from "../../../shared/ui/Icon";
 import { courseChatApi as defaultApi, MAX_QUESTION_LENGTH } from "../api/courseChatApi";
 import type { AnswerFeedback, ConversationSummary, CourseChatApi } from "../api/courseChatApi.types";
-import { describeChatError, describeDeleteError } from "../model/chatErrors";
+import { describeChatError, describeDeleteError, formatWait } from "../model/chatErrors";
 import { chatStore, type ChatView } from "../model/chatStore";
 import { uuidV4 } from "../model/uuid";
 import { MessageBubble, type ThreadMessage } from "../components/ChatMessages";
@@ -240,7 +240,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
           <div className="chat-error" role="alert">
             <p>{failure.message}</p>
             {failure.retryable && failure.question === question && (
-              <Button onClick={() => void send()} disabled={!canSend}>{cooling ? `Gửi lại sau ${waitSeconds}s` : "Gửi lại"}</Button>
+              <Button onClick={() => void send()} disabled={!canSend}>{cooling ? `Gửi lại sau ${formatWait(waitSeconds)}` : "Gửi lại"}</Button>
             )}
           </div>
         )}

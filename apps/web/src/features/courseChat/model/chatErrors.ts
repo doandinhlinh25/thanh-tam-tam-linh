@@ -17,6 +17,16 @@ export function describeDeleteError(error: unknown): string {
   return "Không xóa được cuộc trò chuyện. Hãy thử lại.";
 }
 
+/** "45 giây", "12 phút", "3 giờ 05 phút": Retry-After for a daily quota can be many hours. */
+export function formatWait(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s < 60) return `${s} giây`;
+  const minutes = Math.ceil(s / 60);
+  if (minutes < 60) return `${minutes} phút`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} giờ ${String(minutes % 60).padStart(2, "0")} phút`;
+}
+
 /** Turns a failed ask into a user-facing state. Never reads the server's free-form message. */
 export function describeChatError(error: unknown): ChatErrorView {
   if (!(error instanceof ApiError)) return { message: "Đã có lỗi không xác định. Câu hỏi của bạn vẫn được giữ lại.", retryable: true };
@@ -31,7 +41,11 @@ export function describeChatError(error: unknown): ChatErrorView {
       : { message: "Bạn không có quyền hỏi đáp trong môn học này.", retryable: false };
     case 404: return { message: "Không tìm thấy môn học hoặc cuộc trò chuyện này.", retryable: false };
     case 409: return { message: "Câu hỏi này đang được xử lý hoặc đã gửi với nội dung khác. Hãy mở lại lịch sử để xem kết quả.", retryable: false };
-    case 429: return { message: "Bạn đã hết lượt hỏi tạm thời. Hãy chờ rồi gửi lại.", retryable: true, retryAt };
+    case 429:
+      // Daily quotas reset at the next midnight (Asia/Ho_Chi_Minh for Tenant quota v1); Retry-After counts down to it.
+      if (error.errorCode === "CHAT_USER_QUOTA_EXCEEDED") return { message: "Bạn đã dùng hết lượt hỏi hôm nay. Lượt hỏi được làm mới vào ngày mai.", retryable: true, retryAt };
+      if (error.errorCode === "CHAT_QUOTA_EXCEEDED") return { message: "Tổ chức đã dùng hết lượt hỏi hôm nay. Lượt hỏi được làm mới vào ngày mai; hãy liên hệ quản trị viên nếu cần thêm.", retryable: true, retryAt };
+      return { message: "Bạn hỏi quá nhanh. Hãy chờ một lát rồi gửi lại.", retryable: true, retryAt };
     case 502:
     case 503: return { message: "Trợ lý AI đang bận hoặc tạm thời không sẵn sàng. Hãy thử lại sau ít phút.", retryable: true, retryAt };
     case 504: return { message: "Trợ lý AI phản hồi quá lâu. Câu trả lời có thể vẫn được lưu; hãy xem lại lịch sử hoặc gửi lại.", retryable: true, retryAt };

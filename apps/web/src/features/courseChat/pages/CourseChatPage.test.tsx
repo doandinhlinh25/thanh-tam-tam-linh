@@ -128,11 +128,11 @@ describe("CourseChatPage", () => {
   });
 
   it("waits for Retry-After before allowing another question", async () => {
-    const api = makeApi({ ask: vi.fn().mockRejectedValue(new WorkspaceError("api", 429, "RATE_LIMITED", Date.now() + 60_000)) });
+    const api = makeApi({ ask: vi.fn().mockRejectedValue(new WorkspaceError("api", 429, "CHAT_USER_QUOTA_EXCEEDED", Date.now() + 60_000)) });
     const { user } = await renderPage(api);
     await user.type(screen.getByLabelText("Câu hỏi"), "Câu hỏi{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("hết lượt hỏi");
-    expect(screen.getByRole("button", { name: /Gửi lại sau \d+s/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Gửi lại sau 1 phút/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Gửi" })).toBeDisabled();
   });
 
