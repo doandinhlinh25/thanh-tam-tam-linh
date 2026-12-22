@@ -48,6 +48,10 @@ export function createCourseDeletionApi(options: HttpOptions = {}): CourseDeleti
       const response = await sendHttp(path(courseId, documentId), { method: "DELETE", cache: "no-store", signal, headers: headers(tenantId, csrf) }, options);
       return decode(await readWorkspaceResponse(response, "shared", signal, [200, 202]), documentId);
     },
+    /**
+     * Not used by the UI yet: Document requires an Origin header here, which browsers omit on
+     * same-origin GET requests, so a browser call is refused with 403 CSRF_INVALID.
+     */
     async progress(tenantId, courseId, documentId, csrf, signal) {
       const response = await sendHttp(`${path(courseId, documentId)}/deletion`, { method: "GET", cache: "no-store", signal, headers: headers(tenantId, csrf) }, options);
       return decode(await readWorkspaceResponse(response, "shared", signal), documentId);
