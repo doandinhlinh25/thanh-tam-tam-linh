@@ -39,6 +39,7 @@ from app.observability.tracing import (
 )
 from app.retrieval.reranker import Reranker, build_reranker
 from app.retrieval.service import RetrievalService
+from app.retrieval.tuned import build_tuned
 
 CleanupResource = tuple[str, Callable[[], Awaitable[object]]]
 
@@ -77,6 +78,7 @@ def create_app(
     document_capability: DocumentCapability | None = None,
     document_index_probe: DocumentIndexProbe | None = None,
     reranker: Reranker | None = None,
+    tuned: Reranker | None = None,
 ) -> FastAPI:
     """Wire the configured HTTP adapter only with a trusted index capability probe.
 
@@ -90,13 +92,15 @@ def create_app(
     expected_index = expected_document_index(resolved_settings)
     if document_index_probe is not None:
         document_capability = index_capability(document_index_probe, expected_index)
+    owned_tuned = build_tuned(resolved_settings, preload=True) if tuned is None else None
+    active_tuned = tuned or owned_tuned
     metrics = RetrievalMetrics()
     tracing = create_tracing_runtime(resolved_settings)
     initial_verifier = actor_context_verifier or UnavailableActorContextVerifier()
     owned_reranker = build_reranker(resolved_settings) if reranker is None else None
     active_reranker = reranker or owned_reranker
     initial_service = (
-        RetrievalService(document_provider, metrics, active_reranker)
+        RetrievalService(document_provider, metrics, active_reranker, active_tuned)
         if document_provider is not None
         else None
     )
@@ -104,6 +108,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         owned: list[CleanupResource] = []
+        if owned_tuned is not None:
+
+            async def close_tuned() -> None:
+                owned_tuned.close()
+
+            owned.append(("tuned reranker", close_tuned))
         if owned_reranker is not None:
 
             async def close_reranker() -> None:
@@ -176,7 +186,7 @@ def create_app(
                 owned.append(("Document client", document.aclose))
                 _application.state.document_client = document
                 _application.state.retrieval_service = RetrievalService(
-                    document, metrics, active_reranker
+                    document, metrics, active_reranker, active_tuned
                 )
             _application.state.runtime_configured = (
                 _application.state.retrieval_service is not None

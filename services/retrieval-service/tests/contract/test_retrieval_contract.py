@@ -39,7 +39,7 @@ def test_retrieval_openapi_contract_and_runtime_route_agree():
     assert (
         runtime_request["properties"]["pipeline_variant"]["enum"]
         == contract_request["properties"]["pipeline_variant"]["enum"]
-        == ["A", "B"]
+        == ["A", "B", "C"]
     )
 
     runtime_success = runtime["components"]["schemas"]["RetrievalSearchSuccessEnvelope"]

@@ -17,7 +17,7 @@ Implemented:
 
 Not implemented, waiting on other owners:
 
-- Hybrid retrieval for Variant C. The Variant B reranker is wired but disabled by default, and Chat does not request it yet (see below).
+- Chat integration for fine-tuned C. Retrieval supports both B and C behind separate switches.
 - Human-labelled evaluation data. The current evaluation set is synthetic.
 
 The internal route must not be exposed by the public gateway. Swagger, ReDoc, and runtime OpenAPI routes are disabled in every environment; contracts/openapi/retrieval.v1.yaml is the single published contract source.
@@ -188,3 +188,27 @@ Structured request logs contain an internal correlation ID, validated trace ID w
     uv sync --locked --extra dev --extra reranker
 
 Timeout, load failure and invalid output raise `RerankerError` with `RERANKER_TIMEOUT`, `RERANKER_UNAVAILABLE` or `RERANKER_INVALID_OUTPUT`. `rerank_or_fallback` turns any of these into a degraded result: the Variant A order of the same candidates with `reranker_degraded=true`, a `reranker_degraded` log event and the `retrieval_reranker_requests{outcome="degraded"}` metric. It never returns 503 for a reranker failure.
+
+## Fine-tuned reranker C
+
+Use the [L09 runbook](../../docs/runbooks/linh-c.md) for training and deployment.
+The existing authenticated search route accepts `pipeline_variant: C` only with
+`RETRIEVAL_C_ENABLED=true`. The service scores ACL-filtered passages before final K
+and checks the delegated actor again before release. A timeout returns the original
+authorized order with `reranker_degraded=true`. Exclude these results from C metrics.
+Keep A as the default. Chat must opt in separately.
+
+For direct inference start `python -m uvicorn app.inference:create_inference_app --factory
+--host 127.0.0.1 --port 8013 --no-access-log`. Use a dedicated RETRIEVAL_C_TOKEN
+and POST JSON to `/internal/v1/rerank` with a Bearer header. Send only previously
+authorized passages. This service has no corpus access. Never publish it through Kong.
+
+```json
+{"query":"What is a queue?", "passages":[{"passage_id":"p1","text":"Queues use FIFO."}]}
+```
+
+Returns reranker_version, ranked entries with passage_id, rank and rerank_score,
+and latency_ms. Duplicate IDs, blank content and excess candidates return 422.
+Unauthenticated calls return 401, timeouts 504 and model failures 503.
+Maximum body size is 1 MiB with at most 100 candidates. Run one process per model
+copy. Search can use its own in-process projection without running the standalone API.

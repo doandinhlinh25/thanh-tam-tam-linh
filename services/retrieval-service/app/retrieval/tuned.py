@@ -6,6 +6,8 @@ import math
 from collections.abc import Sequence
 from pathlib import Path
 
+from app.retrieval.reranker import CrossEncoderReranker
+
 BASE = "BAAI/bge-reranker-v2-m3"
 REVISION = "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
 BASE_SHA = "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286"
@@ -86,10 +88,15 @@ class TunedScorer:
         self.base = base
         self.weights = read_head(checkpoint, digest)["weights"]
         self.encoder = None
+        self.threads = None
 
     def load(self):
         """Load the local encoder once on the owning worker."""
         if self.encoder is None:
+            import torch
+
+            if self.threads:
+                torch.set_num_threads(self.threads)
             self.encoder = Encoder(self.base)
 
     def score(self, query: str, passages: Sequence[str]) -> Sequence[float]:
@@ -106,3 +113,23 @@ class TunedScorer:
             features @ torch.tensor(self.weights, dtype=features.dtype)
             + self.encoder.head.bias.item()
         ).tolist()
+
+
+def build_tuned(settings, *, preload=False) -> CrossEncoderReranker | None:
+    """Build C only when enabled, with its own checkpoint identity and execution budget."""
+    if not settings.retrieval_c_enabled:
+        return None
+    scorer = TunedScorer(
+        Path(settings.retrieval_c_base),
+        Path(settings.retrieval_c_checkpoint),
+        settings.retrieval_c_sha256,
+    )
+    scorer.threads = settings.retrieval_c_threads
+    if preload:
+        scorer.load()
+    return CrossEncoderReranker(
+        scorer,
+        version=f"{FORMAT}-{settings.retrieval_c_sha256[:16]}",
+        timeout_seconds=settings.retrieval_reranker_timeout_seconds,
+        max_candidates=settings.retrieval_reranker_max_candidates,
+    )
