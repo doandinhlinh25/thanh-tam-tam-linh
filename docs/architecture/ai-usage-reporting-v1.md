@@ -59,11 +59,14 @@ remain in the unfiltered unknown-model group only when their scope is valid.
 | Response field | Actual source and meaning |
 |---|---|
 | quota.chatRuntime | CHAT_TENANT_DAILY_REQUEST_LIMIT and Chat model_usage count using the exact existing UTC-day count_since filter |
-| quota.tenantReservations | Tenant quota.maxDailyChats and daily_usage.chatCount, consumed only by explicit Tenant quota reservation API calls |
+| quota.tenantReservations | Tenant quota.maxDailyChats and chat_quota_daily for the current Vietnam day (source tenant.chat_quota_daily, with its own timezone and resetAt). This is the allowance Chat enforces when CHAT_QUOTA_SOURCE=tenant |
 
-The current Chat runtime does not call Tenant's reservation consume endpoint;
-neither ledger is substituted for the other. Both snapshots are current UTC day,
-tenant-wide, independent of report date/course/model filters. They are not added
+With CHAT_QUOTA_SOURCE=tenant, Chat consumes the Tenant allowance and the local
+limiter must be 0; see tenant-quota-policy-v1.md. Neither ledger is substituted for
+the other. chatRuntime covers the current UTC day and tenantReservations the current
+Vietnam day. Both are tenant-wide and independent of report date/course/model
+filters. Payloads from older Tenant builds (source tenant.daily_usage, UTC day)
+remain readable. They are not added
 together and are not distributed atomic snapshots across databases. Each has its
 own provenance/as-of semantics. Midnight rollover can require409/retry.
 
