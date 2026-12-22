@@ -1,0 +1,258 @@
+Project chat_service {
+  database_type: 'MongoDB'
+  Note: 'Database schema owned only by chat-service (tt_chat_db). Tenant, user, course and document IDs are external references; no cross-service foreign keys.'
+}
+
+// Logical MongoDB schema; MongoDB does not enforce these types, defaults or references.
+// Sources of truth: scripts/mongodb_migrate.py, scripts/conversation_library_migrate.py,
+// scripts/ai_usage_migrate.py, scripts/evaluation_migrate.py and app/repositories/mongodb.
+// DBML cannot express index direction, partial filters or collation; notes state them.
+
+Table conversations {
+  _id varchar [pk]
+  tenantId varchar [not null, note: 'External Tenant ID']
+  ownerUserId varchar [not null, note: 'External Auth user ID; every read is scoped by tenant and owner']
+  courseId varchar [note: 'External Tenant course ID; null outside a course']
+  sourceScope varchar [not null, default: 'course_only', note: 'Knowledge source scope requested for the conversation']
+  title varchar
+  status varchar [not null, note: 'active | deleted']
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+  lastMessageAt timestamp
+  feedbackFence int [not null, default: 0, note: 'Incremented by feedback writes to serialize them with hard deletion']
+  library json [note: 'Absent until first organized: { revision, pinned, archived, customTitle, updatedAt }; revision is the optimistic lock']
+
+  indexes {
+    (tenantId, ownerUserId, status, createdAt, _id) [name: 'conversation_owner_page', note: 'createdAt and _id descending']
+    (tenantId, ownerUserId, status, courseId, sourceScope, createdAt, _id) [name: 'conversation_filtered_page', note: 'createdAt and _id descending']
+    (tenantId, ownerUserId, status, `library.archived`, createdAt, _id) [name: 'conversation_library_owner', note: 'createdAt and _id descending']
+  }
+}
+
+Table messages {
+  _id varchar [pk]
+  tenantId varchar [not null, note: 'Copied from the parent conversation']
+  ownerUserId varchar [not null, note: 'Copied from the parent conversation']
+  conversationId varchar [not null]
+  role varchar [not null, note: 'user | assistant']
+  content text [not null]
+  resultState varchar [note: 'Assistant only: answered | insufficient_evidence | conversational']
+  requestId varchar [note: 'Correlation ID; not unique']
+  replyToMessageId varchar [note: 'Assistant only: the user message being answered']
+  refused boolean [not null, default: false]
+  refusalReason varchar
+  retrievalProvenance json [note: 'Absent without retrieval: { pipeline_variant, retriever_version, index_version, embedding_model_version, scope, action }']
+  createdAt timestamp [not null]
+
+  indexes {
+    (tenantId, ownerUserId, conversationId, createdAt, _id) [name: 'message_history_page']
+  }
+}
+
+Table citation_snapshots {
+  _id varchar [pk, note: 'messageId:citationId']
+  tenantId varchar [not null]
+  ownerUserId varchar [not null]
+  conversationId varchar [not null]
+  messageId varchar [not null]
+  citationId varchar [not null]
+  ordinal int [not null, note: 'Zero-based display order within the message']
+  evidenceId varchar [not null]
+  documentId varchar [not null, note: 'External Document ID']
+  documentName varchar [not null, note: 'Name at answer time; not updated by later renames']
+  documentVersion varchar
+  chunkId varchar [not null, note: 'External Document chunk ID']
+  rank int
+  retrievalScore double
+  pageFrom int [not null]
+  pageTo int [not null]
+  snippet text [not null]
+  sourceType varchar [not null, default: 'official']
+
+  indexes {
+    (tenantId, messageId) [name: 'citation_message']
+    (tenantId, messageId, citationId) [unique, name: 'citation_natural_key']
+    (tenantId, ownerUserId, messageId) [name: 'citation_owner_message']
+  }
+}
+
+Table feedback {
+  _id varchar [pk]
+  tenantId varchar [not null]
+  ownerUserId varchar [not null, note: 'Conversation owner; equals userId on every write']
+  userId varchar [not null]
+  conversationId varchar [not null]
+  messageId varchar [not null, note: 'Assistant message only']
+  rating varchar [not null, note: 'positive | negative']
+  reason varchar
+  comment text
+  needsReview boolean [not null, note: 'True for negative feedback with reason wrong_source']
+  reviewVisible boolean [note: 'Absent until the student chooses; true only with explicit consent on a course_only conversation']
+  reviewCourseId varchar [note: 'External Tenant course ID; set when shared, may remain after consent is withdrawn']
+  reviewSnapshot json [note: 'Null when not shared: { version, questionMessageId, question, answer, student, sources[], sharedAt }; student is a SHA-256 pseudonym']
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+
+  indexes {
+    (tenantId, reviewVisible, reviewCourseId, createdAt, _id) [name: 'ops_review_page', note: 'createdAt and _id descending']
+    (tenantId, messageId, userId) [unique, name: 'feedback_message_user']
+    (tenantId, ownerUserId, conversationId) [name: 'feedback_conversation_owner']
+  }
+}
+
+Table chat_operations {
+  _id varchar [pk, note: 'tenantId:operationId']
+  tenantId varchar [not null]
+  userId varchar [not null]
+  courseId varchar
+  operationId varchar [not null]
+  correlationRequestId varchar
+  keyHash varchar [note: 'Hash of the Idempotency-Key; null when the client sends none']
+  payloadFingerprint varchar
+  fingerprintKeyVersion varchar
+  state varchar [not null, note: 'CLAIMED | INFERENCE_STARTED | USAGE_RECORDED | COMPLETED | FAILED_SAFE_TO_RETRY | OUTCOME_UNKNOWN | RELEASE_UNVERIFIED | RESULT_DELETED']
+  stateVersion int [not null, default: 1, note: 'Incremented on every transition']
+  conversationId varchar
+  messageId varchar [note: 'Assistant message; cleared when the conversation is deleted']
+  inferenceAttemptId varchar
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+
+  indexes {
+    (tenantId, operationId) [unique, name: 'operation_identity']
+    (tenantId, userId, keyHash) [unique, name: 'operation_idempotency_scope', note: 'Partial: only when keyHash is a string']
+    (tenantId, state, updatedAt) [name: 'operation_recovery']
+  }
+}
+
+Table model_usage {
+  _id varchar [pk]
+  tenantId varchar [not null]
+  ownerUserId varchar [not null]
+  courseId varchar
+  conversationId varchar [not null]
+  messageId varchar [not null, note: 'One record per persisted assistant answer']
+  requestId varchar [note: 'Client-influenced correlation ID; never a uniqueness key']
+  status varchar [not null, note: 'Same value as messages.resultState']
+  llmCalled boolean [not null]
+  model varchar
+  promptTokens int [not null, default: 0]
+  completionTokens int [not null, default: 0]
+  totalTokens int [not null, default: 0]
+  candidatesCount int [not null, default: 0]
+  latencyMs int [not null, default: 0]
+  createdAt timestamp [not null]
+
+  indexes {
+    (tenantId, messageId) [unique, name: 'usage_message']
+    (tenantId, createdAt) [name: 'usage_tenant_window']
+    (tenantId, courseId, createdAt) [name: 'usage_reporting_scope', note: 'Simple collation']
+  }
+
+  Note: 'Kept after the conversation is deleted so usage reporting stays complete.'
+}
+
+Table inference_usage {
+  _id varchar [pk, note: 'tenantId:operationId:inferenceAttemptId']
+  tenantId varchar [not null]
+  requestId varchar [not null, note: 'Historical unique key; holds operationId']
+  correlationRequestId varchar
+  operationId varchar [not null]
+  inferenceAttemptId varchar [not null]
+  provider varchar [not null]
+  model varchar
+  promptVersion varchar [not null]
+  usageStatus varchar [not null, note: 'known | partial | not_returned | unknown']
+  inputTokens int
+  outputTokens int
+  totalTokens int
+  providerOutcome varchar [not null, note: 'unknown | success']
+  costStatus varchar [not null, default: 'unknown', note: 'known | free_tier | unpriced | unknown']
+  costEstimate double
+  currency varchar
+  pricingVersion varchar
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+
+  indexes {
+    (tenantId, requestId) [unique, name: 'usage_request']
+    (tenantId, operationId, inferenceAttemptId) [unique, name: 'usage_attempt', note: 'Partial: only when operationId and inferenceAttemptId are strings']
+  }
+
+  Note: 'Per-attempt inference facts. Never stores prompt, source or answer content.'
+}
+
+Table outbox_events {
+  _id varchar [pk]
+  eventId varchar [not null]
+
+  indexes {
+    eventId [unique, name: 'outbox_event']
+  }
+
+  Note: 'Reserved: the migration creates the collection and index, but no application code writes it yet.'
+}
+
+Table evaluation_sets {
+  _id varchar [pk, note: 'evs- plus SHA-256 of tenant, actor and Idempotency-Key']
+  tenantId varchar [not null]
+  courseId varchar [not null]
+  createdBy varchar [not null, note: 'External Auth user ID']
+  name varchar [not null]
+  questions json [not null, note: 'At most 50: [{ id, question, referenceAnswer, evidence, answerable, expectedSources[{ documentId, chunkId }] }]']
+  revision int [not null, default: 1, note: 'Optimistic lock, incremented on edit and delete']
+  runFence int [note: 'Absent before the first run; incremented to conflict with concurrent edits']
+  deleted boolean [not null, default: false]
+  requestSignature varchar [not null, note: 'SHA-256 of the create payload']
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+
+  indexes {
+    (tenantId, courseId, createdAt, _id) [name: 'eval_set_scope', note: 'createdAt and _id descending']
+  }
+}
+
+Table evaluation_runs {
+  _id varchar [pk, note: 'evr- plus SHA-256 of tenant, actor and Idempotency-Key']
+  tenantId varchar [not null]
+  courseId varchar [not null]
+  setId varchar [not null]
+  setName varchar [not null, note: 'Snapshot at start']
+  setRevision int [not null, note: 'Snapshot at start']
+  startedBy varchar [not null, note: 'External Auth user ID']
+  status varchar [not null, note: 'queued | running | completed | completed_with_errors | cancelled | interrupted']
+  nextIndex int [not null, default: 0]
+  cases json [not null, note: 'Question snapshots with results: [{ question, status, answer, citations[], retrievedSources[], latencyMs, runtime, metrics, errorCode }]']
+  leaseToken varchar [note: 'Present only while a case is running']
+  leaseUntil timestamp [note: 'Present only while a case is running']
+  requestSignature varchar [not null]
+  createdAt timestamp [not null]
+  updatedAt timestamp [not null]
+
+  indexes {
+    (tenantId, courseId, createdAt, _id) [name: 'eval_run_scope', note: 'createdAt and _id descending']
+    (tenantId, setId, createdAt, _id) [name: 'eval_set_history', note: 'createdAt and _id descending']
+  }
+}
+
+Table evaluation_guards {
+  _id varchar [pk, note: 'tenantId:courseId; allows one active run per course']
+  activeRunId varchar
+}
+
+Table evaluation_budgets {
+  _id varchar [pk, note: 'tenantId:YYYY-MM-DD in UTC']
+  tenantId varchar [not null]
+  calls int [not null, note: 'Reserved before each evaluation call; never refunded']
+}
+
+// Logical references inside tt_chat_db, maintained by application code.
+Ref: messages.conversationId > conversations._id
+Ref: messages.replyToMessageId > messages._id
+Ref: citation_snapshots.messageId > messages._id
+Ref: feedback.messageId > messages._id
+Ref: chat_operations.messageId - messages._id
+Ref: model_usage.messageId - messages._id
+Ref: inference_usage.(tenantId, operationId) > chat_operations.(tenantId, operationId)
+Ref: evaluation_runs.setId > evaluation_sets._id
+Ref: evaluation_guards.activeRunId - evaluation_runs._id

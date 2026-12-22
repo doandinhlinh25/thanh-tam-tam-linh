@@ -6,12 +6,12 @@ import { servicePost } from "../helpers/notification-http.helper";
 /** Runtime configuration, owned by Notification; tokens never enter inbox records. */
 export interface NotificationConfig {
   tenantUrl: string; tenantToken: string; documentUrl: string; documentToken: string;
-  enabled: boolean; workerEnabled: boolean; allowedOrigins: string[];
+  enabled: boolean; workerEnabled: boolean; documentDeletedEnabled: boolean; allowedOrigins: string[];
 }
-const messages: Record<string, string> = {
+const messages: Record<NotificationRow["kind"], string> = {
   "document.completed": "Tài liệu đã xử lý xong",
-  "document.deleted": "Tài liệu đã được xóa",
   "document.failed": "Xử lý tài liệu thất bại",
+  "document.deleted": "Tài liệu đã được xóa",
   "tenant.invitation": "Bạn có lời mời tham gia tenant"
 };
 
@@ -36,9 +36,11 @@ export class NotificationService {
   }
 
   async authorize(owner: string, cookie: string, rows: NotificationRow[], csrf?: string) {
-    const current = await this.context(cookie, csrf, rows);
+    const visible = rows.filter((row) => row.kind !== "document.deleted" || this.config.documentDeletedEnabled);
+    const current = await this.context(cookie, csrf, visible);
     if (current.userId !== owner) throw new HttpError(401, "SESSION_INVALID", "Phiên đăng nhập đã thay đổi");
-    return current.allowedIds;
+    return current.allowedIds.filter((id) => rows.some((row) => row._id === id &&
+      (row.kind !== "document.deleted" || this.config.documentDeletedEnabled)));
   }
 
   /** Delivery is at-least-once; source ack follows majority-confirmed inbox insertion. */
