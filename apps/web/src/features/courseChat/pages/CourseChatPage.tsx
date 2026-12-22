@@ -178,7 +178,9 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
           {!courseId ? <EmptyState title="Chọn môn học" description="Chọn một môn học để bắt đầu hỏi đáp." />
             : activeId && !showingLocal && detail.isError ? <ReadError error={detail.error} onRetry={() => void detail.refetch()} />
             : activeId && !showingLocal && detail.isPending ? <LoadingSkeleton label="Đang mở cuộc trò chuyện…" lines={4} />
-            : messages.length === 0 && !pending ? <EmptyState title="Bắt đầu cuộc trò chuyện" description="Đặt câu hỏi về nội dung tài liệu của môn học, ví dụ: “Chương 1 giới thiệu những gì?”" />
+            : messages.length === 0 && !pending ? (activeId
+              ? <EmptyState title="Chưa có tin nhắn" description="Cuộc trò chuyện này chưa có tin nhắn nào. Bạn có thể đặt câu hỏi để tiếp tục." />
+              : <EmptyState title="Bắt đầu cuộc trò chuyện" description="Đặt câu hỏi về nội dung tài liệu của môn học, ví dụ: “Chương 1 giới thiệu những gì?”" />)
             : messages.map(message => <MessageBubble key={message.key} message={message} />)}
           {pending && (
             <div className="chat-msg chat-msg-ai chat-msg-pending" role="status">
