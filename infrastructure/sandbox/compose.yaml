@@ -30,6 +30,7 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
+        rm -f -- /tmp/sandbox-mongo-key
         printf '%s' "$$MONGO_REPLICA_KEY" > /tmp/sandbox-mongo-key
         chmod 400 /tmp/sandbox-mongo-key
         chown mongodb:mongodb /tmp/sandbox-mongo-key
