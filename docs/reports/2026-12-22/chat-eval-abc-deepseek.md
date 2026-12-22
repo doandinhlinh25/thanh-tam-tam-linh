@@ -73,9 +73,41 @@ got wrong with Qwen, was refused correctly by all three variants.
   that does not carry the claim. The blind grading pack will show whether this
   also lowers faithfulness.
 - The sample is small (34 cases, 10 in `test`) and synthetic.
-- Faithfulness is not measured yet. The blind pack for these answers is
-  `faithfulness-deepseek-review/` (197 claims from 61 answers, variant hidden).
-  It replaces the Qwen pack.
+- Faithfulness was graded on the blind pack; see the next section.
+
+## Faithfulness
+
+Tam graded all 197 claims of the blind pack `faithfulness-deepseek-review/`
+(61 answers, variant hidden) on 2026-12-22, following `rubric.md`. The labels
+are human (`--label-source human`), but they come from **one grader who also
+owns the Chat component**, not from an independent reviewer, and the
+two-grader calibration in section 5 of the rubric was not done. Treat the
+numbers as a first measurement, not an independent one.
+
+| | A | B | C |
+| --- | --- | --- | --- |
+| Faithfulness, all answered | 54/57 (0.947) | 67/69 (0.971) | 65/71 (0.915) |
+| Faithfulness, `test` split | 18/18 | 28/29 | 27/29 |
+| Label coverage | 19/19 | 21/21 | 21/21 |
+
+The 11 claims graded unsupported fall into three groups:
+
+- **Dropped hedge (5):** the answer states as fact what the source says "can"
+  happen ("can suit stable constraints", "can increase maintenance cost").
+- **Beyond the evidence (4):** claims the cited chunk does not make. Three are
+  summary sentences in C, which tends to end with a summary paragraph (calling
+  the Open/Closed approach "safe", saying short cycles help "cope with
+  change"); one is A tying Dependency Injection to coupling with a chunk that
+  only defines DI.
+- **No citation (2):** a sentence with no `[n]` next to it (q-003 C, q-014 B).
+
+C's lower score comes from those summary sentences, not from wrong facts.
+With 57–71 claims per variant, a difference of two or three claims is within
+noise, so faithfulness does not separate the variants either.
+
+Files: the graded sheet `results/grading_sheet-tam.csv` (SHA-256
+`efec929f…2444564`), the per-variant labels `results/labels-{A,B,C}.csv` from
+`key/expand_labels.py`, and the `score` outputs `results/score-{A,B,C}/`.
 
 ## Limitations of the relay
 

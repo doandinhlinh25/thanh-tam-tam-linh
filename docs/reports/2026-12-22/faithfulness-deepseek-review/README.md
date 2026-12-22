@@ -4,6 +4,8 @@ Gói này dùng để chấm mù câu trả lời của Chat với model chính 
 
 Người chấm không biết câu trả lời nào thuộc variant nào. Mỗi câu trả lời có mã `ans-NN`. Câu trả lời giống hệt nhau giữa các variant chỉ chấm một lần.
 
+**Đã chấm:** Tam chấm đủ 197 claim ngày 2026-12-22. Kết quả nằm trong `results/` và mục Faithfulness của [chat-eval-abc-deepseek.md](../chat-eval-abc-deepseek.md). Đây là nhãn của một người chấm (cũng là người phụ trách Chat), chưa có người chấm độc lập thứ hai.
+
 **Khi gửi cho người chấm, chỉ gửi ba file `grading_sheet.csv`, `answers.md`, `rubric.md`. Không gửi thư mục `key/`.**
 
 | File | Nội dung |
