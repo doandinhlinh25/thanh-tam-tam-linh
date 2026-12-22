@@ -6,7 +6,7 @@ while IFS= read -r file; do
   case "$file" in
     .github/workflows/chat-service.yml) quota_chat_blobs="4202fc661c779f71a2da6806d6d113d383e013bd e213c82b1121296d1c7cea36cebbbe3caece447e" ;;
     contracts/openapi/tenant-chat-quota.v1.yaml) quota_chat_blobs="bef783f383716309481000d028fc0ee9a940b69c 2110ad4db4e0a68a47d409c04af1a1bfb8e5fbd2 e5db0c1ec0ae1484eb8f52347a84c0b7b5dffe26" ;;
-    services/chat-service/.env.example) quota_chat_blobs="9ce96f050561ba67b283fb09b7d883ce535f4d60 88aea722c2f912e52ac7a0d29863bda58c712447" ;;
+    services/chat-service/.env.example) quota_chat_blobs="9ce96f050561ba67b283fb09b7d883ce535f4d60 88aea722c2f912e52ac7a0d29863bda58c712447 09242b00237f78f757ca38d0b3cc2b677677d93a" ;;
     services/chat-service/app/core/config.py) quota_chat_blobs="3fa52d143ad51bf9459384505ecea3d0603b2784 1baad67f0930f7641868c8480cf4d41bb83379df" ;;
     services/chat-service/app/integrations/tenant_authorization/client.py) quota_chat_blobs="4208cf42fb78e2c3d5aad1e95b805fc11c984b07 ec71aac80341aa97ceab5fd8676f579e0f1eb5ba" ;;
     services/chat-service/app/integrations/tenant_authorization/errors.py) quota_chat_blobs="80b1639f6b8364fdd6f6e1795d7a533e6df14fe8 7c0462825c1056da510d667791bf28fb402f8c0f" ;;
