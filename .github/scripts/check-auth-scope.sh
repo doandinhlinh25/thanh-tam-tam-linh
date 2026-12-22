@@ -163,7 +163,7 @@ while IFS= read -r file; do
         services/chat-service/app/ai/llm/providers/another_provider.py) p04_blob=b99e69fb84dd5e7086b8988feddd53e1dd63b1d8 ;;
         services/chat-service/app/ai/llm/providers/openai_provider.py) p04_blob=d9ac460d1af738ab0fe7ba671284cf83463b9760 ;;
         services/chat-service/app/ai/llm/schemas.py) p04_blob=bd08741d8b6fd93544716ca9b8473396b43068bd ;;
-        services/chat-service/app/ai/pipeline.py) p04_blob=455035a1b2fc5af7f65cf9d99f80626b6325bc07 ;;
+        services/chat-service/app/ai/pipeline.py) p04_blob=a7feda595e150ada1605e9945a58b798a5414e56 ;;
         services/chat-service/app/ai/prompts/loader.py) p04_blob=353fe1ccf9b84051feb5cba7e3831fd32540b6ba ;;
         services/chat-service/app/ai/refusal_policy.py) p04_blob=869e568d4f6ab03f643bce6748593b8c3c97f612 ;;
         services/chat-service/app/api/controllers/chat_controller.py) p04_blob=36eb8cd368930f1409fb185980d272e01f2c66c8 ;;
@@ -186,7 +186,7 @@ while IFS= read -r file; do
         services/chat-service/app/domain/repositories/chat_operation_repository.py) p04_blob=c43949c3be2654ff7622e6ae8c6b1567e8a49a2a ;;
         services/chat-service/app/domain/repositories/conversation_repository.py) p04_blob=eb0199fee02da2fc9c213c6709440e9b61824898 ;;
         services/chat-service/app/domain/repositories/feedback_repository.py) p04_blob=7df4210d5a53509b151e9c5d55ad08ff0e94e5d2 ;;
-        services/chat-service/app/domain/repositories/message_repository.py) p04_blob=2115e67452e5234011d1131ac777c34e1efafca2 ;;
+        services/chat-service/app/domain/repositories/message_repository.py) p04_blob=6956bc85bfe91418cff8143ac674756ced909138 ;;
         services/chat-service/app/domain/repositories/usage_repository.py) p04_blob=1f4e55678f80e812f489dc742056b53f1eec5890 ;;
         services/chat-service/app/domain/value_objects/tenant_context.py) p04_blob=45b18453a3c646ef86288f5aa8ae3d9c63f4d04e ;;
         services/chat-service/app/evaluation/README.md) p04_blob=dcba6d201343b8d194f639af8944bec09f27854e ;;
@@ -492,12 +492,16 @@ while IFS= read -r file; do
         echo "Unreviewed chat system prompt content: $file"; exit 1
       fi ;;
     # Chat conversation files require exact reviewed regular-file blobs in the index and working tree.
-    services/chat-service/tests/unit/test_llm_invalid_response_retry.py|services/chat-service/app/ai/conversational.py|services/chat-service/app/ai/prompts/versions/v1/chat.md|services/chat-service/tests/unit/test_conversational.py|test/chat-contract.test.js)
+    services/chat-service/tests/unit/test_llm_invalid_response_retry.py|services/chat-service/app/ai/conversational.py|services/chat-service/app/ai/prompts/versions/v1/chat.md|services/chat-service/app/ai/follow_up.py|services/chat-service/app/ai/prompts/versions/v1/rewrite.md|services/chat-service/tests/unit/test_follow_up.py|services/chat-service/tests/integration/test_follow_up.py|services/chat-service/tests/unit/test_conversational.py|test/chat-contract.test.js)
       case "$file" in
         services/chat-service/tests/unit/test_llm_invalid_response_retry.py) conv_blob=be510646dccee951b156beefdfcfa18e7aedb2c7 ;;
         services/chat-service/app/ai/conversational.py) conv_blob=a6af019eb610e10392cbce2cf0f3b7757a9d3002 ;;
         services/chat-service/app/ai/prompts/versions/v1/chat.md) conv_blob=2fb34dc82426236bd7639e0b28afdf0ccb6fb62e ;;
         services/chat-service/tests/unit/test_conversational.py) conv_blob=5e1870c6a31d4a90aedb786acfe7a6f0517e573c ;;
+        services/chat-service/app/ai/follow_up.py) conv_blob=6d155196c2a3d7395d18e2668fc4399a2c687755 ;;
+        services/chat-service/app/ai/prompts/versions/v1/rewrite.md) conv_blob=ef18eaaa91337185bedb140ea48c402b130ef00d ;;
+        services/chat-service/tests/unit/test_follow_up.py) conv_blob=36dfe0e806bdee6bf5fdc88755d30d06b7cc02b7 ;;
+        services/chat-service/tests/integration/test_follow_up.py) conv_blob=31ed01f3cd38ed76096b6bd7db2d51a6fc742731 ;;
         test/chat-contract.test.js) conv_blob=2a75d20923500aafde6c8c3ec018a6f98b0d4a50 ;;
       esac
       if [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" != "100644 $conv_blob 0"$'\t'"$file" ]] ||
