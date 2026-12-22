@@ -36,6 +36,15 @@ export const refused = {
   pipeline: { ...pipeline, llm_model: null, prompt_version: null },
 };
 
+export const conversational = {
+  ...answered,
+  message_id: "msg-a3",
+  status: "conversational",
+  answer: "Chào bạn! Hôm nay bạn muốn ôn phần nào?",
+  citations: [],
+  pipeline: { reason: "conversation", llm_called: true, llm_model: "m", prompt_version: "v1", latency_ms: 800 },
+};
+
 export const summary = (id = conversationId, title: string | null = "Giới thiệu môn học") => ({
   conversation_id: id,
   course_id: courseId,
