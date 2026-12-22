@@ -26,6 +26,7 @@ from app.evaluation.report import (
     publish_scores,
 )
 from app.evaluation.runner import RUN_ABORTED_BUDGET, RUN_NOT_RUN, run_evaluation
+from app.evaluation.score_table import export_pairs, load_score_table
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,9 +59,22 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="observations.jsonl of an earlier run; finished cases are not re-run",
     )
+    run.add_argument(
+        "--reranker-scores",
+        type=Path,
+        default=None,
+        help="B/C: reranker scores computed by Retrieval for the exported pairs",
+    )
     run.add_argument("--requests-per-minute", type=int, default=8)
     run.add_argument("--max-requests", type=int, default=120)
     run.add_argument("--max-total-tokens", type=int, default=200_000)
+
+    pairs = sub.add_parser(
+        "export-pairs",
+        help="write the question/passage pairs Retrieval must score for B and C",
+    )
+    pairs.add_argument("--dataset", type=Path, default=DEFAULT_DATASET_DIR)
+    pairs.add_argument("--output", type=Path, required=True)
 
     score = sub.add_parser(
         "score",
@@ -157,11 +171,26 @@ def _score(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export_pairs(args: argparse.Namespace) -> int:
+    try:
+        data = export_pairs(load_dataset(args.dataset))
+        with args.output.open("x", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+    except (ValueError, DatasetError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"pairs={len(data['pairs'])} output={args.output}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "score":
         return _score(args)
+    if args.command == "export-pairs":
+        return _export_pairs(args)
     try:
         config = EvalRunConfig(
             variant=args.variant,
@@ -178,12 +207,27 @@ def main(argv: list[str] | None = None) -> int:
             provider, _model = _real_provider()
         completed = _load_completed(args.resume_from) if args.resume_from else None
         labels = load_labels_csv(args.labels) if args.labels else None
+        reranker = None
+        if args.reranker_scores is not None:
+            if config.variant_config.reranker is None:
+                raise ValueError("--reranker-scores applies to variants B and C only")
+            reranker = load_score_table(
+                args.reranker_scores,
+                config.variant_config.reranker,
+                dataset.fingerprint,
+            )
     except (ValueError, DatasetError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
     result = asyncio.run(
-        run_evaluation(dataset, config, llm_provider=provider, completed=completed)
+        run_evaluation(
+            dataset,
+            config,
+            llm_provider=provider,
+            reranker=reranker,
+            completed=completed,
+        )
     )
     try:
         published = publish_report(
