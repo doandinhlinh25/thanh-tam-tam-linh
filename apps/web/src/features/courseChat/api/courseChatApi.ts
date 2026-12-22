@@ -45,6 +45,11 @@ function opaqueId(value: unknown): string {
   return id;
 }
 
+function csrfToken(value: string) {
+  if (!value.trim() || value.length > 256 || /[\r\n]/.test(value)) throw new WorkspaceError("api", 403, "CSRF_INVALID");
+  return value;
+}
+
 function nullableText(value: unknown) {
   return value === null || value === undefined ? null : text(value);
 }
@@ -147,8 +152,7 @@ export function createCourseChatApi(options: HttpOptions = {}): CourseChatApi {
       const question = input.question.trim();
       if (!question || question.length > MAX_QUESTION_LENGTH) throw validation();
       if (!UUID_V4.test(input.idempotencyKey)) throw invalid();
-      const csrf = input.csrfToken;
-      if (!csrf.trim() || csrf.length > 256 || /[\r\n]/.test(csrf)) throw new WorkspaceError("api", 403, "CSRF_INVALID");
+      const csrf = csrfToken(input.csrfToken);
       const body: Record<string, string> = { question };
       if (input.conversationId) body.conversation_id = opaqueId(input.conversationId);
       const response = await sendHttp(`/api/v1/courses/${course(input.courseId)}/chat`, {
@@ -180,6 +184,18 @@ export function createCourseChatApi(options: HttpOptions = {}): CourseChatApi {
     async conversation(tenantId, conversationId, signal) {
       const id = opaqueId(conversationId);
       return decodeDetail(await read(`/api/v1/conversations/${encodeURIComponent(id)}?limit=100`, tenantId, signal));
+    },
+
+    async deleteConversation(tenantId, conversationId, csrf, signal) {
+      const id = opaqueId(conversationId);
+      const response = await sendHttp(`/api/v1/conversations/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        cache: "no-store",
+        signal,
+        headers: { "X-Tenant-Id": tenant(tenantId), "X-CSRF-Token": csrfToken(csrf) },
+      }, options);
+      const data = object(await readWorkspaceResponse(response, "shared", signal));
+      if (data.deleted !== true || data.conversation_id !== id) throw invalid();
     },
   };
 }

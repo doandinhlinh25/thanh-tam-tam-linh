@@ -9,6 +9,14 @@ export interface ChatErrorView {
   sessionExpired?: boolean;
 }
 
+export function describeDeleteError(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : undefined;
+  if (status === 401) return "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.";
+  if (status === 403) return "Không xóa được: phiên cần làm mới hoặc bạn không có quyền.";
+  if (status === 429) return "Bạn thao tác quá nhanh. Hãy chờ một lát rồi thử lại.";
+  return "Không xóa được cuộc trò chuyện. Hãy thử lại.";
+}
+
 /** Turns a failed ask into a user-facing state. Never reads the server's free-form message. */
 export function describeChatError(error: unknown): ChatErrorView {
   if (!(error instanceof ApiError)) return { message: "Đã có lỗi không xác định. Câu hỏi của bạn vẫn được giữ lại.", retryable: true };

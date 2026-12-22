@@ -66,4 +66,5 @@ export interface CourseChatApi {
   ask(input: AskInput, signal?: AbortSignal): Promise<ChatAnswer>;
   conversations(tenantId: string, courseId: string, cursor?: string, signal?: AbortSignal): Promise<ConversationPage>;
   conversation(tenantId: string, conversationId: string, signal?: AbortSignal): Promise<ConversationDetail>;
+  deleteConversation(tenantId: string, conversationId: string, csrfToken: string, signal?: AbortSignal): Promise<void>;
 }

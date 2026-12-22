@@ -74,6 +74,22 @@ describe("courseChatApi.ask", () => {
   });
 });
 
+describe("courseChatApi.deleteConversation", () => {
+  it("sends DELETE with tenant and CSRF and checks the confirmation", async () => {
+    const { fetcher, api } = setup(json(shared({ conversation_id: conversationId, deleted: true })));
+    await api.deleteConversation(tenantId, conversationId, "csrf-1");
+    const [url, init] = fetcher.mock.calls[0];
+    expect(new URL(String(url)).pathname).toBe(`/api/v1/conversations/${conversationId}`);
+    expect(init?.method).toBe("DELETE");
+    expect(init?.headers).toMatchObject({ "X-Tenant-Id": tenantId, "X-CSRF-Token": "csrf-1" });
+  });
+
+  it("rejects a confirmation for another conversation", async () => {
+    const { api } = setup(json(shared({ conversation_id: "conv_other", deleted: true })));
+    await expect(api.deleteConversation(tenantId, conversationId, "csrf-1")).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+});
+
 describe("courseChatApi history", () => {
   it("lists the caller's course conversations and drops other courses", async () => {
     const other = { ...summary("conv_other"), course_id: "507f1f77bcf86cd799439099" };

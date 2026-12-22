@@ -8,12 +8,14 @@ import { ReadError } from "../../workspace/components/ReadError";
 import { isAborted } from "../../../shared/api/httpTransport";
 import { ApiError } from "../../../shared/api/apiError";
 import { Button, EmptyState, LoadingSkeleton, SelectField } from "../../../shared/ui/Primitives";
+import { Icon } from "../../../shared/ui/Icon";
 import { courseChatApi as defaultApi, MAX_QUESTION_LENGTH } from "../api/courseChatApi";
-import type { CourseChatApi } from "../api/courseChatApi.types";
-import { describeChatError } from "../model/chatErrors";
+import type { ConversationSummary, CourseChatApi } from "../api/courseChatApi.types";
+import { describeChatError, describeDeleteError } from "../model/chatErrors";
 import { chatStore, type ChatView } from "../model/chatStore";
 import { uuidV4 } from "../model/uuid";
 import { MessageBubble, type ThreadMessage } from "../components/ChatMessages";
+import { DeleteConversationDialog } from "../components/DeleteConversationDialog";
 import "../components/courseChat.css";
 
 interface Props {
@@ -50,6 +52,9 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     else if (!courseId && courseList.length === 1) chatStore.update(owner, { courseId: courseList[0].id });
   }, [owner, courseId, courseList]);
 
+  const [doomed, setDoomed] = useState<ConversationSummary | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const threadEnd = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +96,30 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
     if (pending) return;
     update({ activeId: nextId, thread: { conversationId: null, messages: [] }, failure: null });
   };
+
+  async function remove() {
+    const target = doomed;
+    if (!target || removing) return;
+    setRemoving(true);
+    setRemoveError("");
+    try {
+      await session.withCsrf(userId, csrfToken => api.deleteConversation(tenant.id, target.conversationId, csrfToken));
+    } catch (error) {
+      // Already gone counts as deleted.
+      if (!(error instanceof ApiError && error.status === 404)) {
+        setRemoveError(describeDeleteError(error));
+        setRemoving(false);
+        if (error instanceof ApiError && error.status === 401) void session.revalidate();
+        return;
+      }
+    }
+    if (chatStore.get(owner).activeId === target.conversationId) {
+      chatStore.update(owner, { activeId: null, thread: { conversationId: null, messages: [] }, failure: null });
+    }
+    await queryClient.invalidateQueries({ queryKey: historyKey(userId, tenant.id, courseId) });
+    setDoomed(null);
+    setRemoving(false);
+  }
 
   const cooling = failure?.retryAt !== undefined && failure.retryAt > now;
   const question = draft.trim();
@@ -161,6 +190,9 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
                     <strong>{item.title || "Cuộc trò chuyện chưa đặt tên"}</strong>
                     <small>{formatWhen(item.lastMessageAt ?? item.updatedAt)}</small>
                   </button>
+                  <button type="button" className="chat-history-delete" aria-label={`Xóa cuộc trò chuyện: ${item.title || "chưa đặt tên"}`} title="Xóa" disabled={Boolean(pending)} onClick={() => { setRemoveError(""); setDoomed(item); }}>
+                    <Icon name="trash" size={15} />
+                  </button>
                 </li>
               ))}
             </ul>)}
@@ -211,6 +243,9 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
           </div>
         </form>
       </section>
+
+      <DeleteConversationDialog title={doomed ? doomed.title || "Cuộc trò chuyện chưa đặt tên" : null} busy={removing} error={removeError}
+        onConfirm={() => void remove()} onClose={() => { if (!removing) setDoomed(null); }} />
     </div>
   );
 }

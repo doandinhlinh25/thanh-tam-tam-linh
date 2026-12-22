@@ -38,6 +38,7 @@ function makeApi(overrides: Partial<CourseChatApi> = {}): CourseChatApi {
     ask: vi.fn().mockResolvedValue(answer),
     conversations: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
     conversation: vi.fn(),
+    deleteConversation: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -142,7 +143,7 @@ describe("CourseChatPage", () => {
       }),
     });
     const { user } = await renderPage(api);
-    await user.click(await screen.findByRole("button", { name: /Giới thiệu/ }));
+    await user.click(await screen.findByRole("button", { name: /^Giới thiệu/ }));
     expect(await screen.findByText("Trả lời cũ")).toBeInTheDocument();
     expect(api.conversation).toHaveBeenCalledWith(tenant.id, conversationId, expect.anything());
   });
@@ -203,5 +204,36 @@ describe("CourseChatPage", () => {
     first.unmount();
     chatStore.clear({ forget: true });
     expect(window.localStorage.length).toBe(0);
+  });
+
+  const past = { conversationId, courseId: course.id, title: "Giới thiệu", createdAt: "2026-12-22T03:00:00Z", updatedAt: "2026-12-22T03:05:00Z", lastMessageAt: null };
+
+  it("deletes a past conversation only after confirmation", async () => {
+    let deleted = false;
+    const api = makeApi({
+      conversations: vi.fn(async () => ({ items: deleted ? [] : [past], nextCursor: null })),
+      deleteConversation: vi.fn(async () => { deleted = true; }),
+    });
+    const { user } = await renderPage(api);
+    await user.click(await screen.findByRole("button", { name: "Xóa cuộc trò chuyện: Giới thiệu" }));
+    await user.click(screen.getByRole("button", { name: "Hủy" }));
+    expect(api.deleteConversation).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Xóa cuộc trò chuyện: Giới thiệu" }));
+    await user.click(screen.getByRole("button", { name: "Xóa" }));
+    expect(await screen.findByText("Chưa có cuộc trò chuyện nào trong môn này.")).toBeInTheDocument();
+    expect(api.deleteConversation).toHaveBeenCalledWith(tenant.id, conversationId, "csrf-token-test");
+  });
+
+  it("keeps the dialog open with a message when deleting fails", async () => {
+    const api = makeApi({
+      conversations: vi.fn().mockResolvedValue({ items: [past], nextCursor: null }),
+      deleteConversation: vi.fn().mockRejectedValue(new WorkspaceError("http", 503)),
+    });
+    const { user } = await renderPage(api);
+    await user.click(await screen.findByRole("button", { name: "Xóa cuộc trò chuyện: Giới thiệu" }));
+    await user.click(screen.getByRole("button", { name: "Xóa" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Không xóa được cuộc trò chuyện");
+    expect(screen.getByRole("button", { name: "Xóa cuộc trò chuyện: Giới thiệu" })).toBeInTheDocument();
   });
 });
