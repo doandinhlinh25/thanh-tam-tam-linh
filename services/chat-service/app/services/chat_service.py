@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
+from app.ai.follow_up import HISTORY_MESSAGES
 from app.ai.pipeline import AIPipeline, PipelineResult
 from app.core.config import get_settings
 from app.core.exceptions import (
@@ -363,7 +364,7 @@ class ChatService:
                 microsecond=(user_now.microsecond // 1000) * 1000
             )
             # 3. Execute AIPipeline.run()
-            usage_callbacks = {}
+            pipeline_options = {}
             if usage_repo is not None:
 
                 async def persist_inference_start() -> None:
@@ -434,20 +435,31 @@ class ChatService:
                         raise IdempotencyInProgressError()
                     usage_has_been_recorded = True
 
-                usage_callbacks = {
+                pipeline_options = {
                     "inference_started": persist_inference_start,
                     "usage_recorded": persist_usage,
                 }
+            if is_existing_conversation:
+                history = list(
+                    await msg_repo.list_recent(
+                        active_conv_id,
+                        context.tenant_id,
+                        context.user_id,
+                        limit=HISTORY_MESSAGES,
+                    )
+                )
+                if history:
+                    pipeline_options["history"] = history
             if self.delegation_context is None:
                 pipeline_res = await self.pipeline.run(
-                    user_query=question, tenant_context=context, **usage_callbacks
+                    user_query=question, tenant_context=context, **pipeline_options
                 )
             else:
                 pipeline_res = await self.pipeline.run(
                     user_query=question,
                     tenant_context=context,
                     delegation_context=self.delegation_context,
-                    **usage_callbacks,
+                    **pipeline_options,
                 )
 
             # 4. Persist assistant response and citations

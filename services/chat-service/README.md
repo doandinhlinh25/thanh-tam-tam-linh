@@ -49,6 +49,12 @@ Course Chat returns one of three statuses:
 
 Obvious social messages skip retrieval. Any other message goes through retrieval first; the conversation call runs only when there is no evidence, or when the first answer is uncited or a refusal. The conversation prompt returns `KNOWLEDGE` for anything that needs facts, and Chat then keeps the refusal. Evaluation runs with `conversation_enabled=False`, so its metrics do not cover this path.
 
+## Follow-up questions
+
+In an existing conversation, one extra LLM call (`rewrite.md`) turns a message such as "giải thích kỹ hơn đi" into a standalone question, using the last three question/answer pairs. Retrieval and the answer prompt use the rewritten question; the stored history keeps the student's own words. Earlier answers reach the rewrite call only and are never evidence, so the answer still needs a citation from the documents retrieved for this turn.
+
+The original message is used unchanged if the rewrite fails, is unusable or takes over 20 seconds. The first question of a conversation, obvious social messages and messages over 1000 characters skip the call, and evaluation passes no history. The rewrite's tokens count toward the operation's usage, except when retrieval or the first answer call then fails: the operation keeps its previous failure state and those tokens are not recorded.
+
 ## Unusable LLM responses
 
 If the LLM answers HTTP 200 with an empty message or a malformed body, Chat logs the reason (finish reason, token counts, provider error code; never content) and repeats the call once. A second unusable response returns `LLM_INVALID_RESPONSE`. This retry does not depend on `LLM_MAX_RETRIES`, which covers HTTP and network failures.
