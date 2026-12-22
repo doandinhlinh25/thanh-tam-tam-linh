@@ -2,8 +2,8 @@
 
 Nguồn repo `31ac1a539e6d35df92e0a4119590750bffebb399`. Môi trường cục bộ
 `linh-staging-20261222` dùng dữ liệu thử, MongoDB replica set và volume riêng.
-Chat, Retrieval, Auth và Tenant được build từ baseline trên. Document và S3 dùng
-image sẵn có, chưa xác minh được SHA nguồn của hai image này. Các cổng chỉ bind
+Chat, Retrieval, Auth, Tenant và Document được build từ baseline trên. S3 dùng
+image sẵn có, chưa xác minh được SHA nguồn của image này. Các cổng chỉ bind
 loopback. Các file credential nằm ngoài repo trong thư mục có ACL riêng.
 
 ## G1 · MongoDB và Chat
@@ -102,10 +102,36 @@ tenant, upload READY hoặc Chat có citation.
   restore trả ready 200 và đọc được danh sách 3 hội thoại cùng chi tiết 2 tin nhắn
   của sinh viên thử. LLM vẫn giả lập. Chưa đo T0 đến lúc app đọc được dữ liệu.
 
+## Kiểm tra bổ sung và sửa restart Mongo
+
+- Rebuild Document từ baseline và khởi động lại cùng sidecar. Document và
+  Retrieval trở lại ready 200. Route Document đọc cùng tenant được kiểm chứng
+  bằng đối chứng dương, sinh viên B đọc danh sách và chi tiết B trả 200. Sinh
+  viên A đọc hai đường dẫn đó của B trả 404 và không lộ ID tài liệu B.
+- Sinh viên A hỏi course khác cùng tenant, gửi Chat thiếu CSRF hoặc dùng Origin
+  không được phép đều nhận 403, sáu collection Chat đối chiếu không thay đổi.
+- Một PDF mới upload qua Kong, sau READY có một vector và Retrieval trả evidence.
+  Sinh viên xóa bị chặn 404, giảng viên được phân công nhận 202, retry cùng
+  `deletionId`, cuối cùng DELETED, 0 vector. Retrieval vẫn trả một evidence đối
+  chứng của course và không trả evidence hoặc canary của tài liệu đã xóa.
+  Quota đang tắt nên phép thử này không xác nhận hoàn quota.
+- DB-02 bổ sung trên kết nối mới sau khi đổi mật khẩu. Chat live 200, ready 503
+  với `mongodb=fail`, request Chat qua Kong trả 500 thay vì kết quả rỗng. Sau
+  cập nhật credential, Chat ready 200. Để buộc kết nối mới đã tạo lại container
+  Mongo nên Auth, Tenant và Document bị gián đoạn ngắn. Cả ba và Retrieval sau đó
+  ready 200, chưa chứng minh được điều kiện các service khác không gián đoạn.
+- `docker restart` container Mongo cũ thất bại vì file key `/tmp` cũ có quyền
+  chỉ đọc và thuộc user Mongo. Đã sửa Compose để xóa key cũ trước khi ghi lại.
+  Test cấu hình sandbox 8/8 đạt. Sau tạo lại Mongo bằng cấu hình mới, restart
+  **cùng container** thành công, replica set là primary và số conversation 4,
+  document 6 không đổi. Auth, Tenant, Document, Retrieval và Chat đều ready 200.
+  Sửa nằm ở commit `00f4213` trên nhánh thử, chưa tích hợp `main`.
+
 ## Quyết định
 
-G1, G2 và G3 đều **No-Go**. Stack là cục bộ, DB-02 chưa đạt, image Document và
-S3 chưa xác minh SHA nguồn, chưa có backup định kỳ trước buổi diễn tập, chưa
+G1, G2 và G3 đều **No-Go**. Stack là cục bộ, DB-02 còn thiếu xác nhận dịch vụ
+khác không gián đoạn, image S3 chưa xác minh SHA nguồn, chưa có backup định kỳ
+trước buổi diễn tập, chưa
 xác nhận outbox replay thành công, dữ liệu Mongo/S3 chưa là snapshot đồng thời,
 chưa đo RTO đầu-cuối và chưa chạy đủ ma trận G3 với LLM thật. Lịch backup chỉ
 chạy khi máy và Docker hoạt động, chưa có giám sát, mã hóa riêng, lưu trữ ngoài
