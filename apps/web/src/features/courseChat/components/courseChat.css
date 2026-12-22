@@ -1,3 +1,6 @@
+/* The chat fills the screen, so it needs no extra room below. */
+.live-shell .live-main:has(> .chat-page) { padding-bottom: 16px; }
+
 .chat-page {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
