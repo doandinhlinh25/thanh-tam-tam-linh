@@ -17,7 +17,7 @@ export function describeChatError(error: unknown): ChatErrorView {
   if (error.kind === "invalid-response") return { message: "Máy chủ trả về dữ liệu không hợp lệ. Hãy thử gửi lại.", retryable: true };
   switch (error.status) {
     case 400: return { message: "Câu hỏi chưa hợp lệ. Hãy viết câu hỏi từ 1 đến 4000 ký tự.", retryable: false };
-    case 401: return { message: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại; câu hỏi vẫn được giữ lại.", retryable: false, sessionExpired: true };
+    case 401: return { message: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", retryable: false, sessionExpired: true };
     case 403: return error.errorCode?.startsWith("CSRF")
       ? { message: "Phiên làm việc cần được làm mới. Hãy tải lại trang rồi gửi lại.", retryable: false }
       : { message: "Bạn không có quyền hỏi đáp trong môn học này.", retryable: false };
