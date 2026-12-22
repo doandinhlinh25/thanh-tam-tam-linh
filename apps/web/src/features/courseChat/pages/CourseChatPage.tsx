@@ -203,7 +203,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
 
         <form className="chat-composer" onSubmit={onSubmit}>
           <label htmlFor="chat-question" className="sr-only">Câu hỏi</label>
-          <textarea id="chat-question" ref={input} rows={3} value={draft} disabled={!courseId}
+          <textarea id="chat-question" ref={input} rows={2} value={draft} disabled={!courseId}
             placeholder={courseId ? "Nhập câu hỏi về tài liệu môn học… (Enter để gửi, Shift+Enter để xuống dòng)" : "Chọn môn học trước"}
             aria-invalid={tooLong || undefined} aria-describedby="chat-question-count"
             onChange={event => setDraft(event.target.value)} onKeyDown={onKeyDown} />
