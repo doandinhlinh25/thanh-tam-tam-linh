@@ -1,0 +1,82 @@
+[
+  [
+    "What happens to uncommitted edits after a rollback?",
+    "Rolling back an open transaction discards the writes made since it began.",
+    "Committing a transaction publishes its edits to other readers."
+  ],
+  [
+    "Làm sao tránh xử lý trùng khi gửi lại yêu cầu?",
+    "Lưu kết quả theo khóa idempotency và trả lại kết quả đó khi khách thử lại.",
+    "Exponential backoff spaces retries apart to limit server load."
+  ],
+  [
+    "Which record is removed by a FIFO queue?",
+    "A queue removes the oldest enqueued element first.",
+    "A stack removes the most recently pushed element first."
+  ],
+  [
+    "Khi nào nên dùng chỉ mục tổng hợp?",
+    "Chỉ mục ghép hỗ trợ truy vấn lọc nhiều cột theo đúng thứ tự tiền tố.",
+    "Chỉ mục duy nhất từ chối các hàng trùng khóa."
+  ],
+  [
+    "How can two concurrent editors avoid losing updates?",
+    "Reject writes whose expected version differs from the current version.",
+    "Readers can cache a copy of each version for faster reads."
+  ],
+  [
+    "Khôi phục bản sao lưu có thay đổi bản gốc không?",
+    "Restoring into a separate database keeps the original database intact.",
+    "A backup schedule specifies how frequently snapshots are taken."
+  ],
+  [
+    "What makes a dependency mandatory in a build?",
+    "A required dependency must resolve successfully before compilation can proceed.",
+    "Optional dependencies enable additional features if installed."
+  ],
+  [
+    "How do I distribute traffic between healthy replicas?",
+    "A load balancer selects a healthy backend for each incoming request.",
+    "Replication copies committed data to peer servers."
+  ],
+  [
+    "Tại sao tiến trình phải gia hạn lease?",
+    "A worker renews the lease to retain ownership while a long operation is running.",
+    "A queue stores messages until a consumer requests them."
+  ],
+  [
+    "Which graph traversal finds the fewest edges?",
+    "Breadth first traversal explores a graph in layers and yields minimum hop paths.",
+    "Depth first traversal descends a branch before backtracking."
+  ],
+  [
+    "Cách phân biệt lỗi cú pháp và lỗi khi chạy?",
+    "Trình phân tích phát hiện lỗi cú pháp trước thực thi, còn lỗi runtime xuất hiện trong lúc chạy.",
+    "Một debugger có thể tạm dừng thực thi tại breakpoint."
+  ],
+  [
+    "Why cap the size of a connection pool?",
+    "Bounding open connections keeps concurrent clients within the server resource budget.",
+    "Connection reuse reduces the cost of starting a new connection."
+  ],
+  [
+    "What happens after a cache entry expires?",
+    "On the next read the client fetches fresh data from the backing store.",
+    "Cache keys identify stored values and often contain a namespace."
+  ],
+  [
+    "Lúc nào phải chuyển thông báo sang hàng đợi lỗi?",
+    "Chuyển message sang dead letter queue sau khi hết số lần thử cho phép.",
+    "Priority queues process high priority messages first."
+  ],
+  [
+    "How do references between tables remain valid?",
+    "Foreign keys prevent inserting a reference to a missing parent row.",
+    "A primary key uniquely identifies each row in its own table."
+  ],
+  [
+    "Khi nào consumer được phép ACK?",
+    "Acknowledge the event only after its result is durably committed.",
+    "Consumer groups divide a stream across multiple workers."
+  ]
+]

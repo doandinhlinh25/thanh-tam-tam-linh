@@ -1,0 +1,771 @@
+{
+  "dataset_fingerprint": "64de87496d43dafe847e9d5038ca43a222e3ca71cbd41ddaee6cf8a0b323de5a",
+  "model": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+  "index_version": "qwen3e-0.6b-1024-v1",
+  "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+  "projection_sha256": "6b38d222c67b039538a94d2f1be0adb25f473778f3aa36a80495e430568f4c55",
+  "latency_scope": "A dense only; B and C share one timed feature pass and both projections",
+  "summary": {
+    "A": {
+      "plain": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.8958333333333334,
+          "ndcg8": 0.8766807028751172,
+          "samples": 32,
+          "p50_ms": 473.92100000001847,
+          "p95_ms": 603.0326999998579
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.8125,
+          "ndcg8": 0.8355858796188982,
+          "samples": 12,
+          "p50_ms": 515.2780000000803,
+          "p95_ms": 628.7700999998833
+        }
+      },
+      "instruction": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.85,
+          "ndcg8": 0.8606416484067031,
+          "samples": 32,
+          "p50_ms": 630.402199999935,
+          "p95_ms": 955.252900000005
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.8,
+          "ndcg8": 0.8423397846051623,
+          "samples": 12,
+          "p50_ms": 717.0103000000836,
+          "p95_ms": 1000.0338999998348
+        }
+      }
+    },
+    "B": {
+      "plain": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.8125,
+          "ndcg8": 0.8386654328629434,
+          "samples": 16,
+          "p50_ms": 4837.87099999995,
+          "p95_ms": 6146.672799999806
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.5625,
+          "ndcg8": 0.7057399835722403,
+          "samples": 6,
+          "p50_ms": 4900.123200000053,
+          "p95_ms": 5541.6570999998385
+        }
+      },
+      "instruction": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.8125,
+          "ndcg8": 0.8386654328629434,
+          "samples": 16,
+          "p50_ms": 4837.87099999995,
+          "p95_ms": 6146.672799999806
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.5625,
+          "ndcg8": 0.7057399835722403,
+          "samples": 6,
+          "p50_ms": 4900.123200000053,
+          "p95_ms": 5541.6570999998385
+        }
+      }
+    },
+    "C": {
+      "plain": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.8472222222222222,
+          "ndcg8": 0.8534335846800962,
+          "samples": 16,
+          "p50_ms": 4837.87099999995,
+          "p95_ms": 6146.672799999806
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.6666666666666666,
+          "ndcg8": 0.7644427310458581,
+          "samples": 6,
+          "p50_ms": 4900.123200000053,
+          "p95_ms": 5541.6570999998385
+        }
+      },
+      "instruction": {
+        "test": {
+          "queries": 16,
+          "answerable": 12,
+          "recall20": 1.0,
+          "mrr8": 0.8472222222222222,
+          "ndcg8": 0.8534335846800962,
+          "samples": 16,
+          "p50_ms": 4837.87099999995,
+          "p95_ms": 6146.672799999806
+        },
+        "human": {
+          "queries": 6,
+          "answerable": 4,
+          "recall20": 1.0,
+          "mrr8": 0.6666666666666666,
+          "ndcg8": 0.7644427310458581,
+          "samples": 6,
+          "p50_ms": 4900.123200000053,
+          "p95_ms": 5541.6570999998385
+        }
+      }
+    }
+  },
+  "train": {
+    "after": 0.20366448163986206,
+    "base": "BAAI/bge-reranker-v2-m3",
+    "before": 0.47266918420791626,
+    "format": "bge-c-projection-v1",
+    "lr": 0.003,
+    "pairs": 32,
+    "regularization": 0.01,
+    "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+    "seed": 42,
+    "steps": 60,
+    "train_sha256": "c9341ab92d1f0683c824695cc65be740c61345c67ee9424d35943b0cc18e7d62"
+  },
+  "plain_ranking": {
+    "q-004": {
+      "A": [
+        "c-a1-design-02",
+        "c-a1-design-01",
+        "c-a1-arch-03",
+        "c-a1-design-05",
+        "c-a1-design-03",
+        "c-a1-arch-04",
+        "c-a1-arch-02",
+        "c-a1-arch-01",
+        "c-a1-arch-05",
+        "c-a1-design-04"
+      ],
+      "B": [
+        "c-a1-design-02",
+        "c-a1-design-01",
+        "c-a1-arch-03",
+        "c-a1-arch-04",
+        "c-a1-design-05",
+        "c-a1-arch-02",
+        "c-a1-arch-05",
+        "c-a1-design-03",
+        "c-a1-arch-01",
+        "c-a1-design-04"
+      ],
+      "C": [
+        "c-a1-design-02",
+        "c-a1-design-01",
+        "c-a1-design-04",
+        "c-a1-arch-01",
+        "c-a1-design-03",
+        "c-a1-arch-05",
+        "c-a1-arch-02",
+        "c-a1-arch-04",
+        "c-a1-arch-03",
+        "c-a1-design-05"
+      ]
+    },
+    "q-005": {
+      "A": [
+        "c-a1-design-05",
+        "c-a1-design-02",
+        "c-a1-arch-03",
+        "c-a1-arch-05",
+        "c-a1-design-01",
+        "c-a1-design-03",
+        "c-a1-arch-04",
+        "c-a1-design-04",
+        "c-a1-arch-01",
+        "c-a1-arch-02"
+      ],
+      "B": [
+        "c-a1-design-05",
+        "c-a1-arch-03",
+        "c-a1-design-02",
+        "c-a1-arch-05",
+        "c-a1-arch-04",
+        "c-a1-design-01",
+        "c-a1-arch-02",
+        "c-a1-arch-01",
+        "c-a1-design-03",
+        "c-a1-design-04"
+      ],
+      "C": [
+        "c-a1-design-05",
+        "c-a1-design-04",
+        "c-a1-design-03",
+        "c-a1-arch-03",
+        "c-a1-arch-01",
+        "c-a1-arch-02",
+        "c-a1-design-02",
+        "c-a1-arch-05",
+        "c-a1-design-01",
+        "c-a1-arch-04"
+      ]
+    },
+    "q-009": {
+      "A": [
+        "c-a2-process-04",
+        "c-a2-process-03",
+        "c-a2-process-01",
+        "c-a2-req-03",
+        "c-a2-process-02",
+        "c-a2-req-05",
+        "c-a2-req-02",
+        "c-a2-req-04",
+        "c-a2-req-01",
+        "c-a2-process-05"
+      ],
+      "B": [
+        "c-a2-process-03",
+        "c-a2-process-04",
+        "c-a2-process-01",
+        "c-a2-process-02",
+        "c-a2-req-03",
+        "c-a2-req-05",
+        "c-a2-req-04",
+        "c-a2-process-05",
+        "c-a2-req-02",
+        "c-a2-req-01"
+      ],
+      "C": [
+        "c-a2-process-03",
+        "c-a2-process-04",
+        "c-a2-req-02",
+        "c-a2-process-05",
+        "c-a2-req-01",
+        "c-a2-process-01",
+        "c-a2-req-04",
+        "c-a2-process-02",
+        "c-a2-req-05",
+        "c-a2-req-03"
+      ]
+    },
+    "q-010": {
+      "A": [
+        "c-a2-process-04",
+        "c-a2-process-02",
+        "c-a2-req-03",
+        "c-a2-process-05",
+        "c-a2-process-01",
+        "c-a2-process-03",
+        "c-a2-req-02",
+        "c-a2-req-04",
+        "c-a2-req-05",
+        "c-a2-req-01"
+      ],
+      "B": [
+        "c-a2-process-04",
+        "c-a2-process-01",
+        "c-a2-process-05",
+        "c-a2-process-02",
+        "c-a2-req-03",
+        "c-a2-req-04",
+        "c-a2-process-03",
+        "c-a2-req-05",
+        "c-a2-req-02",
+        "c-a2-req-01"
+      ],
+      "C": [
+        "c-a2-req-05",
+        "c-a2-req-01",
+        "c-a2-req-02",
+        "c-a2-process-03",
+        "c-a2-req-04",
+        "c-a2-req-03",
+        "c-a2-process-02",
+        "c-a2-process-04",
+        "c-a2-process-05",
+        "c-a2-process-01"
+      ]
+    },
+    "q-012": {
+      "A": [
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-04",
+        "c-b1-quality-03",
+        "c-b1-quality-05",
+        "c-b1-test-03",
+        "c-b1-test-04",
+        "c-b1-quality-02",
+        "c-b1-quality-01"
+      ],
+      "B": [
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-test-03",
+        "c-b1-test-01",
+        "c-b1-quality-05",
+        "c-b1-test-04",
+        "c-b1-quality-01",
+        "c-b1-quality-02"
+      ],
+      "C": [
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-test-03",
+        "c-b1-test-01",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-test-04",
+        "c-b1-quality-01"
+      ]
+    },
+    "q-014": {
+      "A": [
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-05",
+        "c-b1-test-04",
+        "c-b1-test-03"
+      ],
+      "B": [
+        "c-b1-quality-03",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-quality-04",
+        "c-b1-test-01",
+        "c-b1-quality-02",
+        "c-b1-test-03",
+        "c-b1-test-02",
+        "c-b1-test-05"
+      ],
+      "C": [
+        "c-b1-quality-03",
+        "c-b1-test-04",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-quality-04",
+        "c-b1-test-01",
+        "c-b1-quality-02",
+        "c-b1-test-03",
+        "c-b1-test-02",
+        "c-b1-test-05"
+      ]
+    },
+    "q-015": {
+      "A": [
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-quality-02",
+        "c-b1-test-04",
+        "c-b1-test-03"
+      ],
+      "B": [
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-quality-02"
+      ],
+      "C": [
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-03",
+        "c-b1-quality-02",
+        "c-b1-quality-01",
+        "c-b1-test-04",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-test-03"
+      ]
+    },
+    "q-018": {
+      "A": [
+        "c-b2-debt-04",
+        "c-b2-ai-02",
+        "c-b2-debt-01",
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-debt-02",
+        "c-b2-ai-05",
+        "c-b2-debt-03",
+        "c-b2-debt-05",
+        "c-b2-ai-04"
+      ],
+      "B": [
+        "c-b2-debt-04",
+        "c-b2-debt-05",
+        "c-b2-debt-01",
+        "c-b2-ai-02",
+        "c-b2-ai-01",
+        "c-b2-debt-02",
+        "c-b2-ai-04",
+        "c-b2-debt-03",
+        "c-b2-ai-05",
+        "c-b2-ai-03"
+      ],
+      "C": [
+        "c-b2-debt-04",
+        "c-b2-debt-05",
+        "c-b2-debt-01",
+        "c-b2-ai-03",
+        "c-b2-ai-05",
+        "c-b2-ai-02",
+        "c-b2-debt-03",
+        "c-b2-ai-04",
+        "c-b2-debt-02",
+        "c-b2-ai-01"
+      ]
+    },
+    "q-019": {
+      "A": [
+        "c-b2-ai-03",
+        "c-b2-ai-01",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-04",
+        "c-b2-ai-04",
+        "c-b2-debt-05",
+        "c-b2-debt-03",
+        "c-b2-debt-01",
+        "c-b2-debt-02"
+      ],
+      "B": [
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-05",
+        "c-b2-debt-04",
+        "c-b2-ai-04",
+        "c-b2-debt-03",
+        "c-b2-debt-02",
+        "c-b2-debt-01"
+      ],
+      "C": [
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-05",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-debt-03",
+        "c-b2-ai-04",
+        "c-b2-debt-04"
+      ]
+    },
+    "q-020": {
+      "A": [
+        "c-b2-ai-04",
+        "c-b2-ai-03",
+        "c-b2-ai-01",
+        "c-b2-ai-02",
+        "c-b2-debt-05",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-debt-04",
+        "c-b2-ai-05",
+        "c-b2-debt-03"
+      ],
+      "B": [
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-debt-05",
+        "c-b2-ai-01",
+        "c-b2-ai-04",
+        "c-b2-debt-04",
+        "c-b2-debt-02",
+        "c-b2-ai-05",
+        "c-b2-debt-01",
+        "c-b2-debt-03"
+      ],
+      "C": [
+        "c-b2-ai-05",
+        "c-b2-debt-03",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-debt-04",
+        "c-b2-ai-04",
+        "c-b2-ai-01",
+        "c-b2-debt-05",
+        "c-b2-ai-02",
+        "c-b2-ai-03"
+      ]
+    },
+    "vi-009": {
+      "A": [
+        "c-a2-process-04",
+        "c-a2-req-05",
+        "c-a2-process-02",
+        "c-a2-process-03",
+        "c-a2-process-01",
+        "c-a2-req-03",
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-req-02",
+        "c-a2-req-01"
+      ],
+      "B": [
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-process-04",
+        "c-a2-process-03",
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-req-05",
+        "c-a2-req-03",
+        "c-a2-req-01",
+        "c-a2-req-02"
+      ],
+      "C": [
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-process-04",
+        "c-a2-req-02",
+        "c-a2-req-01",
+        "c-a2-process-03",
+        "c-a2-req-03",
+        "c-a2-req-05",
+        "c-a2-req-04",
+        "c-a2-process-05"
+      ]
+    },
+    "vi-010": {
+      "A": [
+        "c-a2-process-04",
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-req-03",
+        "c-a2-process-05",
+        "c-a2-process-03",
+        "c-a2-req-04",
+        "c-a2-req-05",
+        "c-a2-req-02",
+        "c-a2-req-01"
+      ],
+      "B": [
+        "c-a2-process-04",
+        "c-a2-process-02",
+        "c-a2-process-01",
+        "c-a2-req-04",
+        "c-a2-process-05",
+        "c-a2-process-03",
+        "c-a2-req-03",
+        "c-a2-req-02",
+        "c-a2-req-01",
+        "c-a2-req-05"
+      ],
+      "C": [
+        "c-a2-req-03",
+        "c-a2-req-05",
+        "c-a2-req-01",
+        "c-a2-req-02",
+        "c-a2-process-03",
+        "c-a2-process-05",
+        "c-a2-req-04",
+        "c-a2-process-01",
+        "c-a2-process-02",
+        "c-a2-process-04"
+      ]
+    },
+    "vi-012": {
+      "A": [
+        "c-b1-test-02",
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-test-01",
+        "c-b1-test-05",
+        "c-b1-quality-05",
+        "c-b1-test-04",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-03"
+      ],
+      "B": [
+        "c-b1-quality-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-test-03",
+        "c-b1-quality-01",
+        "c-b1-quality-02"
+      ],
+      "C": [
+        "c-b1-quality-03",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-02",
+        "c-b1-test-03",
+        "c-b1-quality-01"
+      ]
+    },
+    "vi-015": {
+      "A": [
+        "c-b1-quality-04",
+        "c-b1-quality-03",
+        "c-b1-quality-05",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-test-05",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-04",
+        "c-b1-test-03"
+      ],
+      "B": [
+        "c-b1-quality-03",
+        "c-b1-quality-04",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-02",
+        "c-b1-test-04",
+        "c-b1-test-03",
+        "c-b1-quality-02"
+      ],
+      "C": [
+        "c-b1-quality-04",
+        "c-b1-quality-03",
+        "c-b1-quality-05",
+        "c-b1-quality-01",
+        "c-b1-quality-02",
+        "c-b1-test-05",
+        "c-b1-test-01",
+        "c-b1-test-03",
+        "c-b1-test-04",
+        "c-b1-test-02"
+      ]
+    },
+    "vi-018": {
+      "A": [
+        "c-b2-debt-04",
+        "c-b2-ai-02",
+        "c-b2-debt-03",
+        "c-b2-debt-05",
+        "c-b2-ai-03",
+        "c-b2-ai-01",
+        "c-b2-ai-05",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-ai-04"
+      ],
+      "B": [
+        "c-b2-debt-04",
+        "c-b2-debt-01",
+        "c-b2-debt-02",
+        "c-b2-ai-05",
+        "c-b2-ai-02",
+        "c-b2-ai-01",
+        "c-b2-ai-03",
+        "c-b2-debt-05",
+        "c-b2-ai-04",
+        "c-b2-debt-03"
+      ],
+      "C": [
+        "c-b2-debt-04",
+        "c-b2-debt-03",
+        "c-b2-ai-04",
+        "c-b2-debt-05",
+        "c-b2-ai-03",
+        "c-b2-ai-05",
+        "c-b2-ai-01",
+        "c-b2-debt-02",
+        "c-b2-ai-02",
+        "c-b2-debt-01"
+      ]
+    },
+    "vi-020": {
+      "A": [
+        "c-b2-ai-03",
+        "c-b2-ai-04",
+        "c-b2-ai-01",
+        "c-b2-ai-02",
+        "c-b2-ai-05",
+        "c-b2-debt-01",
+        "c-b2-debt-04",
+        "c-b2-debt-03",
+        "c-b2-debt-05",
+        "c-b2-debt-02"
+      ],
+      "B": [
+        "c-b2-ai-03",
+        "c-b2-ai-02",
+        "c-b2-ai-04",
+        "c-b2-ai-01",
+        "c-b2-debt-04",
+        "c-b2-debt-02",
+        "c-b2-debt-05",
+        "c-b2-ai-05",
+        "c-b2-debt-01",
+        "c-b2-debt-03"
+      ],
+      "C": [
+        "c-b2-ai-05",
+        "c-b2-debt-03",
+        "c-b2-debt-01",
+        "c-b2-debt-05",
+        "c-b2-debt-02",
+        "c-b2-debt-04",
+        "c-b2-ai-01",
+        "c-b2-ai-04",
+        "c-b2-ai-02",
+        "c-b2-ai-03"
+      ]
+    }
+  }
+}

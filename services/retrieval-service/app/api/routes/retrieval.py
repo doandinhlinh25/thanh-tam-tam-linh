@@ -207,10 +207,10 @@ async def search(
     )
     if document_deadline <= time.monotonic():
         raise UpstreamTimeoutError()
-    # Variant B may also use the budget Document left over. Variant A keeps its own bound.
+    # Variants B and C may also use the budget Document left over. Variant A keeps its own bound.
     evidence_deadline = document_deadline
     rerank_deadline = None
-    if body.pipeline_variant == "B":
+    if body.pipeline_variant in {"B", "C"}:
         evidence_deadline = total_deadline - settings.retrieval_prerelease_reserve_seconds - 1.0
         rerank_deadline = evidence_deadline - _RERANK_FALLBACK_MARGIN_SECONDS
     try:

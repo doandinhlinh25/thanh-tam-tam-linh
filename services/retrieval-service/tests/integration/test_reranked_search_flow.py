@@ -114,7 +114,11 @@ def run(monkeypatch):
             ),
         )
         provider = DocumentHttpClient(get_settings(), transport=httpx.MockTransport(document))
-        app = create_app(document_provider=provider, reranker=reranker)
+        app = create_app(
+            document_provider=provider,
+            reranker=reranker if variant != "C" else None,
+            tuned=reranker if variant == "C" else None,
+        )
         async with app.router.lifespan_context(app):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://r") as client:
                 response = await client.post(
@@ -222,3 +226,23 @@ async def test_app_builds_and_closes_its_own_reranker_only_when_enabled(monkeypa
         async with app.router.lifespan_context(app):
             assert closed == []
     assert closed == ["rerank-b-baseline-v1"]
+
+
+async def test_tuned_search_uses_separate_flag_and_rechecks_tenant(run):
+    """Allow C independently of B and check the actor again before release."""
+    scorer = LengthScorer()
+    disabled, _ = await run(reranker(scorer), variant="C")
+    assert disabled.status_code == 422 and not scorer.calls
+    cfg = dict(
+        RETRIEVAL_C_ENABLED="true",
+        RETRIEVAL_C_BASE="synthetic",
+        RETRIEVAL_C_CHECKPOINT="test",
+        RETRIEVAL_C_SHA256="a" * 64,
+    )
+    response, checks = await run(reranker(scorer), variant="C", enabled=False, **cfg)
+    assert response.status_code == 200 and checks == 2
+    result = response.json()["data"]
+    assert result["pipeline_variant"] == "C" and result["reranker_applied"]
+    assert result["candidates"][0]["chunk_id"] == "chunk-3"
+    denied, _ = await run(reranker(scorer), variant="C", enabled=False, deny_call=2, **cfg)
+    assert denied.status_code == 403 and "candidates" not in denied.text

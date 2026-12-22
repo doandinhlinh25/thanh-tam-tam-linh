@@ -69,12 +69,14 @@ class RetrievalSearchRequest(BaseModel):
         le=100,
         json_schema_extra={"default": 8},
     )
-    pipeline_variant: Literal["A", "B"]
+    pipeline_variant: Literal["A", "B", "C"]
 
     @field_validator("pipeline_variant")
     @classmethod
     def require_enabled_variant(cls, value: str) -> str:
-        if value == "B" and not get_settings().retrieval_reranker_enabled:
+        if (value == "B" and not get_settings().retrieval_reranker_enabled) or (
+            value == "C" and not get_settings().retrieval_c_enabled
+        ):
             raise ValueError("pipeline variant is not enabled")
         return value
 
@@ -166,12 +168,12 @@ class RetrievalSearchData(BaseModel):
 
 
 class RerankedSearchData(BaseModel):
-    """Variant B data. Variant A keeps its own shape, without reranker fields."""
+    """Variants B and C. Variant A keeps its own shape, without reranker fields."""
 
     model_config = ConfigDict(extra="forbid")
 
     request_id: StrictStr = Field(min_length=1)
-    pipeline_variant: Literal["B"]
+    pipeline_variant: Literal["B", "C"]
     retriever_version: StrictStr = Field(min_length=1)
     index_version: StrictStr = Field(min_length=1)
     embedding_model_version: StrictStr = Field(min_length=1)

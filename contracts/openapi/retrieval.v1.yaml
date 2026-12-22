@@ -260,11 +260,11 @@ components:
             be enforced by server configuration.
         pipeline_variant:
           type: string
-          enum: [A, B]
+          enum: [A, B, C]
           description: |
             A is dense retrieval in Document order. B reorders the same authorized
-            candidates with the baseline reranker (ADR-0002). B is rejected with 422
-            unless the server enables it, and it is disabled by default.
+            candidates with the baseline reranker (ADR-0002). C uses its fine-tuned
+            projection. B and C are disabled independently and return 422 when disabled.
       description: |
         Runtime validation MUST enforce final_k <= candidate_k and both values
         <= the configured hard maximum. The hard maximum and query length are
@@ -287,6 +287,7 @@ components:
             mapping:
               A: '#/components/schemas/RetrievalSearchData'
               B: '#/components/schemas/RerankedSearchData'
+              C: '#/components/schemas/RerankedSearchData'
         error:
           type: object
           nullable: true
@@ -329,7 +330,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        Variant B result. Exactly one of reranker_applied and reranker_degraded is
+        Variant B or fine-tuned C result. Exactly one of reranker_applied and reranker_degraded is
         true. A degraded result holds the same candidates in Document order and
         must not be presented as reranked. retrieval_score stays the Document score;
         rank is the position after reranking.
@@ -350,7 +351,7 @@ components:
           minLength: 1
         pipeline_variant:
           type: string
-          enum: [B]
+          enum: [B, C]
         retriever_version:
           type: string
           minLength: 1
