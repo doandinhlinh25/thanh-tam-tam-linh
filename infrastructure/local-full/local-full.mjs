@@ -24,6 +24,8 @@ export function createEnv({ data, webPort = 8080, ai = false, subnet = "10.245.2
     WEB_PORT: String(webPort),
     DOCUMENT_INDEXING: String(ai),
     GATEWAY_SUBNET: `${subnet}.0/24`,
+    // Địa chỉ cấp tự động nằm ở nửa trên, để không container nào chiếm IP cố định của Kong và OPA.
+    GATEWAY_IP_RANGE: `${subnet}.128/25`,
     KONG_IP: `${subnet}.50`,
     OPA_IP: `${subnet}.3`,
     KONG_IMAGE: "kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c",
@@ -108,12 +110,15 @@ function init(args) {
   const data = dataDir();
   const envFile = join(data, ".env");
   if (existsSync(envFile)) throw new Error(`Đã có cấu hình ở ${envFile}; không ghi đè vì dữ liệu cũ sẽ không mở được.`);
+  const unknown = args.filter((arg) => !/^(--ai|--web-port=.*|--subnet=.*)$/.test(arg));
+  if (unknown.length) throw new Error(`Không hiểu tham số: ${unknown.join(" ")}. Dùng --ai, --web-port=8080, --subnet=10.245.20`);
   const port = args.find((arg) => arg.startsWith("--web-port="))?.split("=")[1] ?? "8080";
   const subnet = args.find((arg) => arg.startsWith("--subnet="))?.split("=")[1] ?? "10.245.20";
   if (!/^\d{2,5}$/.test(port) || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(subnet)) throw new Error("Dùng --web-port=8080 và --subnet=10.245.20");
+  assertNoOldData(run("docker", ["volume", "ls", "-q"], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" }).split("\n"));
   mkdirSync(data, { recursive: true, mode: 0o700 });
   chmodSync(data, 0o700);
-  run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "365", "-subj", "/CN=kong",
+  run("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj", "/CN=kong",
     "-addext", "subjectAltName=DNS:kong,DNS:localhost,IP:127.0.0.1",
     "-keyout", join(data, "key.pem"), "-out", join(data, "cert.pem")], { stdio: "ignore" });
   // The files are mounted one by one; the directory itself stays private to this user.
@@ -122,11 +127,28 @@ function init(args) {
   console.log(`Đã tạo cấu hình trong ${data}\nEmail và mật khẩu quản trị: SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD trong tệp .env đó.`);
 }
 
+/** New passwords cannot open a database created with the old ones, and the project name is shared. */
+export function assertNoOldData(volumes, project = "eduassist-local") {
+  if (!volumes.includes(`${project}_mongo-data`)) return;
+  throw new Error(`Máy này đã có dữ liệu của một lần chạy trước (volume ${project}_mongo-data), mật khẩu mới sẽ không mở được.\n`
+    + "Dùng lại thư mục .test-data/local-full/ cũ (hoặc chạy ở bản clone đã tạo nó), hay xóa dữ liệu cũ theo mục \"Làm lại từ đầu\" trong README.");
+}
+
+/** A variable exported in the shell would silently override the generated .env file, so drop those. */
+export function composeEnvironment(source, environment = process.env) {
+  const child = { ...environment };
+  for (const [, name] of source.replace(/\$\$/g, "").matchAll(/\$\{([A-Z0-9_]+)/g)) delete child[name];
+  return child;
+}
+
 function compose(args, { profiles, capture = false } = {}) {
   const env = readEnv();
   const selected = profiles ?? (env.DOCUMENT_INDEXING === "true" ? ["retrieval", "embedding"] : []);
   return run("docker", ["compose", "--env-file", join(dataDir(), ".env"), "-f", composeFile,
-    ...selected.flatMap((name) => ["--profile", name]), ...args], capture ? { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" } : {});
+    ...selected.flatMap((name) => ["--profile", name]), ...args], {
+    env: composeEnvironment(readFileSync(composeFile, "utf8")),
+    ...(capture ? { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" } : {}),
+  });
 }
 
 /** Each organisation needs its storage ledger once; the repo creates it only through this script. */
@@ -152,10 +174,14 @@ function main(command, args) {
   }
   if (command === "up") {
     for (const path of mounted) makeReadable(join(repo, path));
-    return compose(["up", "-d", "--no-build"]);
+    // migrate chạy lại mỗi lần `up` và đòi hỏi không ai đang ghi bộ đếm hạn mức.
+    compose(["stop", "tenant-service"]);
+    compose(["up", "-d", "--no-build"]);
+    // Kong và OPA chỉ đọc cấu hình lúc khởi động; tạo lại để nhận thay đổi sau `git pull`.
+    return compose(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "--wait", "opa", "kong"]);
   }
   if (command === "init-storage") return initStorage();
-  if (command === "download-model") return compose(["up", "embedding-download"], { profiles: ["embedding-download"] });
+  if (command === "download-model") return compose(["run", "--rm", "embedding-download"], { profiles: ["embedding-download"] });
   if (command === "down") return compose(["down"]); // Volumes, and so all data, are kept.
   if (command === "status") return compose(["ps"]);
   if (command === "logs") return compose(["logs", "--tail", "100", ...args]);

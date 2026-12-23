@@ -10,8 +10,7 @@ cho production: các service Node chạy với `NODE_ENV=test` và chứng chỉ
 - Khoảng 4 GB RAM trống. Có phần AI thì thêm khoảng 3 GB.
 - Ổ đĩa: vài GB. Có phần AI thì thêm khoảng 10 GB (image `vllm` khoảng 8 GB và mô hình hơn 1 GB).
 
-Đã chạy thử trên Linux x86_64. Chưa thử trên Windows và macOS. Trên Windows, giữ ký tự xuống dòng
-`LF` cho các tệp `.sh` (`git config core.autocrlf input`).
+Đã chạy thử trên Linux x86_64 (không có phần AI). Chưa thử trên Windows, macOS và phần `--ai`.
 
 ## Lần đầu
 
@@ -43,7 +42,7 @@ gửi cho quản trị; quản trị vào **Thành viên** → **Thêm bằng m�
 | Xem trạng thái | `status` |
 | Xem log | `logs chat-service` |
 | Tắt, giữ dữ liệu | `down` |
-| Cập nhật sau khi `git pull` | `build` rồi `up` |
+| Cập nhật sau khi `git pull` | `build` rồi `up` (`up` nạp lại cả cấu hình gateway) |
 | Build lại một service | `build web` rồi `up` |
 
 ## Cấu hình riêng của từng người
@@ -58,6 +57,9 @@ gửi cho quản trị; quản trị vào **Thành viên** → **Thêm bằng m�
 - **Email** (lời mời, quên mật khẩu): `SMTP_URL`, `MAIL_FROM`. Để trống thì không gửi được email.
 
 Không có phần AI thì tài liệu tải lên vẫn lưu và xem được, nhưng giữ trạng thái **Chờ xử lý**.
+
+Một số việc đang tắt ở backend, kể cả khi có `--ai`: thay hoặc khôi phục phiên bản tài liệu, xử lý lại
+tài liệu (`DOCUMENT_WORKER_V2_READY`), và xử lý tài liệu cá nhân (`PERSONAL_DOCUMENT_WORKER_READY`).
 
 Đã `init` không có AI mà muốn bật sau: đặt `DOCUMENT_INDEXING=true` trong `.env`, rồi
 `build retrieval-service`, `download-model`, `up`.

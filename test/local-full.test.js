@@ -39,7 +39,7 @@ test("local-full starts without a model key: chat reports ready only with all fo
 });
 
 test("local-full commits no secret values and publishes only the web port on loopback", () => {
-  const secret = /(PASS|PASSWORD|SECRET|SECRET_KEY|ACCESS_KEY|TOKEN|API_KEY|KEY_RING|URI)$/;
+  const secret = /(PASS|PASSWORD|SECRET|SECRET_KEY|ACCESS_KEY|ACCESS_KEY_ID|REPLICA_KEY|ENCRYPTION_KEY|TOKEN|API_KEY|KEY_RING|URI)$/;
   for (const [service, definition] of Object.entries(compose.services)) {
     for (const [name, value] of Object.entries(definition.environment ?? {})) {
       if (secret.test(name)) assert.match(String(value), /\$\{/, `${service}.${name} must come from .env`);
@@ -47,6 +47,26 @@ test("local-full commits no secret values and publishes only the web port on loo
     if (service === "web") assert.deepEqual(definition.ports, ["127.0.0.1:${WEB_PORT:-8080}:80"]);
     else assert.equal(definition.ports, undefined, `${service} must not publish ports`);
   }
+});
+
+test("local-full keeps Kong and OPA addresses out of the automatic range", async () => {
+  const { createEnv } = await load();
+  const env = createEnv({ data: "/tmp/local-full", subnet: "10.99.5" });
+  assert.equal(compose.networks.gateway.ipam.config[0].ip_range, "${GATEWAY_IP_RANGE}");
+  assert.equal(env.GATEWAY_IP_RANGE, "10.99.5.128/25");
+  for (const address of [env.KONG_IP, env.OPA_IP]) assert.ok(Number(address.split(".")[3]) < 128, address);
+});
+
+test("local-full refuses to make new passwords over old data", async () => {
+  const { assertNoOldData } = await load();
+  assert.throws(() => assertNoOldData(["x", "eduassist-local_mongo-data"]), /eduassist-local_mongo-data/);
+  assert.doesNotThrow(() => assertNoOldData(["minhtam_mongo-data", ""]));
+});
+
+test("local-full ignores shell variables that would override the generated file", async () => {
+  const { composeEnvironment } = await load();
+  const child = composeEnvironment(source, { JWT_SECRET: "from-shell", SMTP_URL: "from-shell", PATH: "/bin", DOCKER_HOST: "unix:///x" });
+  assert.deepEqual(child, { PATH: "/bin", DOCKER_HOST: "unix:///x" });
 });
 
 test("local-full builds every locally built service it starts", async () => {

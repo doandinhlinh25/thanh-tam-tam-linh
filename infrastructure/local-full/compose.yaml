@@ -485,7 +485,10 @@ services:
       KONG_TRUSTED_IPS: ""
       KONG_REAL_IP_HEADER: X-Forwarded-For
       KONG_REAL_IP_RECURSIVE: "on"
-      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      # Không ghi query string (có thể chứa token) vào log.
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
       KONG_ADMIN_ACCESS_LOG: "off"
     volumes:
       - ../../infrastructure/gateway/kong/kong.yml:/etc/kong/kong.yml:ro
@@ -545,6 +548,7 @@ networks:
     ipam:
       config:
         - subnet: ${GATEWAY_SUBNET}
+          ip_range: ${GATEWAY_IP_RANGE}
 
 volumes:
   mongo-data:
