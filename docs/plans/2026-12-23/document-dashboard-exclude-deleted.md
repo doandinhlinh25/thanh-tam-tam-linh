@@ -28,7 +28,7 @@ Chuyển aggregation sang `DocumentOperationsService.reportingSummary(tenant, co
 | `services/document-service/src/main/java/com/linh/document/controller/DocumentOperationsController.java` | gọi `reportingSummary` | T1 |
 | `services/document-service/src/test/java/com/linh/document/services/business/DocumentOperationsMongoTest.java` | test hồi quy | T2 |
 
-Cả ba nằm trong danh sách path đã duyệt của `.github/scripts/check-auth-scope.sh`; không cần pin.
+Lệch so với bản đầu: `DocumentOperationsService.java` có pin blob riêng (`linh_blob`), nên đã thêm pin đã review trong `.github/scripts/check-auth-scope.sh` và cập nhật hash trong `.github/workflows/auth-features.yml`.
 
 ## 6. Ordered implementation tasks
 | ID | Task | Files | Verify with | Expected | Depends on |

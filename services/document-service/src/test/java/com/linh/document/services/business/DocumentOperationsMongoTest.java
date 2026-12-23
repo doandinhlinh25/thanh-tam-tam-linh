@@ -189,7 +189,7 @@ class DocumentOperationsMongoTest {
 
     @Test void reportingSummaryExcludesDeletedDocuments() {
         Date deletedAt = new Date(5000);
-        for (String id : List.of("queued", "completed", "deleting", "deleted", "other-course")) {
+        for (String id : List.of("queued", "completed", "explicit-null", "deleting", "deleted", "other-course")) {
             var row = new Document("_id", tenant + id).append("tenantId", tenant)
                     .append("uploaderUserId", "test-uploader").append("idempotencyKey", id)
                     .append("storageKey", tenant + "/" + id + ".pdf")
@@ -203,17 +203,27 @@ class DocumentOperationsMongoTest {
                     });
             if (id.startsWith("delet")) row.append("deletedAt", deletedAt).append("updatedAt", deletedAt);
             if ("deleted".equals(id)) row.put("fileName", null);
+            if ("explicit-null".equals(id)) row.append("deletedAt", null);
             mongo.insert(row, "documents");
         }
-        var summary = operations.reportingSummary(tenant, List.of("course"), null, null, 10);
-        assertEquals(2L, summary.get("total"));
-        assertEquals(Map.of("pending", 1L, "processing", 0L, "completed", 1L, "failed", 0L), summary.get("byStatus"));
-        var recent = (List<?>) summary.get("recentDocuments");
-        assertEquals(Set.of(tenant + "queued", tenant + "completed"),
-                recent.stream().map(item -> ((Map<?, ?>) item).get("id")).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(recent.stream().allMatch(item -> ((Map<?, ?>) item).get("fileName") != null));
-        assertEquals(0L, operations.reportingSummary(tenant, List.of("course"), java.time.Instant.ofEpochMilli(2000), null, 10).get("total"));
-        assertEquals(0L, operations.reportingSummary(tenant, List.of(), null, null, 10).get("total"));
+        String otherTenant = tenant + "-other";
+        mongo.insert(new Document("_id", otherTenant + "doc").append("tenantId", otherTenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "other-tenant")
+                .append("storageKey", otherTenant + "/doc.pdf").append("fileName", "doc.pdf")
+                .append("createdAt", new Date(1000)).append("status", "COMPLETED"), "documents");
+        try {
+            var summary = operations.reportingSummary(tenant, List.of("course"), null, null, 10);
+            assertEquals(3L, summary.get("total"));
+            assertEquals(Map.of("pending", 1L, "processing", 0L, "completed", 2L, "failed", 0L), summary.get("byStatus"));
+            var recent = (List<?>) summary.get("recentDocuments");
+            assertEquals(Set.of(tenant + "queued", tenant + "completed", tenant + "explicit-null"),
+                    recent.stream().map(item -> ((Map<?, ?>) item).get("id")).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(recent.stream().allMatch(item -> ((Map<?, ?>) item).get("fileName") != null));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of("course"), java.time.Instant.ofEpochMilli(2000), null, 10).get("total"));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of(), null, null, 10).get("total"));
+        } finally {
+            mongo.remove(Query.query(Criteria.where("tenantId").is(otherTenant)), "documents");
+        }
     }
 
     @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {

@@ -30,9 +30,11 @@ Môi trường: replica set Mongo 7.0.24 tạm (1 node, `127.0.0.1:27731`), JDK 
 
 Chưa chạy: e2e qua tenant-service/Kong (không đụng stack đang chạy). Root `npm test` không liên quan (không đổi Node).
 
-## Review — APPROVE
-- Phạm vi: chỉ 3 file Java + pin CI + docs; không đổi hợp đồng (`dashboard.v1.yaml` không mô tả tài liệu đã xóa; tenant `reporting.route.ts` không cần đổi).
-- Đúng đắn: `deletedAt: null` trong Mongo khớp cả field thiếu (tài liệu cũ) lẫn null; tombstone luôn đặt `deletedAt` (`CourseDocumentDeletion.java:72`) trước khi status thành `DELETING`/`DELETED`.
-- Bảo mật/tenant: filter vẫn giới hạn bởi `tenantId` và danh sách course đã được Tenant xác thực; không có đường vào mới.
-- Test có giá trị hồi quy: đã chứng minh fail khi bỏ phần sửa.
-- Rủi ro còn lại: số liệu dashboard sẽ giảm so với trước (đúng ý). FE có thể bỏ bộ lọc tạm `rawStatus: "DELETED"` trong #98 sau khi bản này triển khai.
+## Review (độc lập) — APPROVE WITH CONDITIONS
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-document-dashboard-exclude-deleted-review.md` (reviewer read-only độc lập, không có finding Critical/High).
+
+## Fix sau review
+- F1 (test Mongo bị skip trong CI vì không workflow nào đặt `DOCUMENT_TEST_MONGODB_URI` cho `mvn test`; có từ trước): ghi rõ trong PR body; đề xuất follow-up chạy replica set trong CI.
+- F2: thay phần review tự viết bằng kết quả review độc lập (mục này).
+- F3: test thêm dòng `deletedAt: null` tường minh và dòng của tenant khác cùng `courseId`. Chạy lại: `DocumentOperationsMongoTest` 24/24 pass; toàn bộ `mvn test` 243 run, 0 failure, 43 skipped.
+- F4: plan §5 ghi chú lệch về pin CI.
