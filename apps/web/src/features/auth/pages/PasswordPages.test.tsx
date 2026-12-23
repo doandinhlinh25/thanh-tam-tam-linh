@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Link, Outlet, Route, Routes } from "react-router-dom";
@@ -11,9 +9,9 @@ import { capturePasswordToken, clearPasswordToken } from "../model/passwordToken
 import { LoginPage } from "./LoginPage";
 import { ForgotPasswordPage } from "./ForgotPasswordPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
+import contract from "../../../../../../contracts/openapi/auth-account.v1.yaml?raw";
 
 const token = "A".repeat(43);
-const contract = readFileSync(resolve(process.cwd(), "../../contracts/openapi/auth-account.v1.yaml"), "utf8");
 const required = (schema: string) => {
   const block = contract.slice(contract.indexOf(`\n    ${schema}:\n`));
   return /required: \[([^\]]+)\]/.exec(block)![1].split(",").map(field => field.trim()).sort();
