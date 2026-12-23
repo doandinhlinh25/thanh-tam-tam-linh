@@ -67,6 +67,8 @@ test("local-full ignores shell variables that would override the generated file"
   const { composeEnvironment } = await load();
   const child = composeEnvironment(source, { JWT_SECRET: "from-shell", SMTP_URL: "from-shell", PATH: "/bin", DOCKER_HOST: "unix:///x" });
   assert.deepEqual(child, { PATH: "/bin", DOCKER_HOST: "unix:///x" });
+  // The data folder is wherever it is now, not where .env says it was created.
+  assert.equal(composeEnvironment(source, {}, "/new/place").LOCAL_FULL_DATA, "/new/place");
 });
 
 test("local-full builds every locally built service it starts", async () => {

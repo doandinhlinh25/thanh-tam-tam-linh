@@ -135,9 +135,11 @@ export function assertNoOldData(volumes, project = "eduassist-local") {
 }
 
 /** A variable exported in the shell would silently override the generated .env file, so drop those. */
-export function composeEnvironment(source, environment = process.env) {
+export function composeEnvironment(source, environment = process.env, data) {
   const child = { ...environment };
   for (const [, name] of source.replace(/\$\$/g, "").matchAll(/\$\{([A-Z0-9_]+)/g)) delete child[name];
+  // Đường dẫn ghi trong .env có thể đã cũ nếu thư mục cấu hình được chép sang chỗ khác.
+  if (data) child.LOCAL_FULL_DATA = data;
   return child;
 }
 
@@ -146,7 +148,7 @@ function compose(args, { profiles, capture = false } = {}) {
   const selected = profiles ?? (env.DOCUMENT_INDEXING === "true" ? ["retrieval", "embedding"] : []);
   return run("docker", ["compose", "--env-file", join(dataDir(), ".env"), "-f", composeFile,
     ...selected.flatMap((name) => ["--profile", name]), ...args], {
-    env: composeEnvironment(readFileSync(composeFile, "utf8")),
+    env: composeEnvironment(readFileSync(composeFile, "utf8"), process.env, dataDir()),
     ...(capture ? { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" } : {}),
   });
 }

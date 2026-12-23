@@ -68,8 +68,9 @@ tài liệu (`DOCUMENT_WORKER_V2_READY`), và xử lý tài liệu cá nhân (`P
 
 - **Cổng 8080 đã dùng:** đặt cổng khác ngay lúc `init --web-port=8090`.
 - **Trùng dải mạng Docker** (`Pool overlaps`): `init --subnet=10.246.20`.
-- Đổi hai giá trị này sau khi đã `init`: sửa `.env`. Riêng đổi cổng thì phải sửa cả
-  `GATEWAY_UPLOAD_CONFIG`, nên tốt hơn là chọn ngay từ đầu.
+- Đổi hai giá trị này sau khi đã `init`: sửa `.env`. Đổi dải mạng thì sửa đủ `GATEWAY_SUBNET`,
+  `GATEWAY_IP_RANGE`, `KONG_IP`, `OPA_IP`; đổi cổng thì sửa cả `GATEWAY_UPLOAD_CONFIG`. Vì vậy tốt
+  hơn là chọn ngay từ đầu.
 - **Làm lại từ đầu** (xóa toàn bộ dữ liệu, không lấy lại được): `down`, rồi
   `docker volume rm eduassist-local_mongo-data eduassist-local_redis-data eduassist-local_s3-data`
   và xóa thư mục `.test-data/local-full/`.
