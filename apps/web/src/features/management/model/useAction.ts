@@ -28,7 +28,7 @@ export function useAction(userId: string) {
     } finally {
       setBusy(false);
       // A failed write can still have changed something, so reload in both cases.
-      void client.invalidateQueries({ predicate: q => (q.queryKey[0] === "manage" || q.queryKey[0] === "workspace") && q.queryKey[1] === userId });
+      void client.invalidateQueries({ predicate: q => ["manage", "workspace", "account"].includes(String(q.queryKey[0])) && q.queryKey[1] === userId });
     }
   }
   return { busy, error, notice, run, clear: () => { setError(""); setNotice(""); } };

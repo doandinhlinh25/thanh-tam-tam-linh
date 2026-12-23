@@ -55,3 +55,14 @@ textarea.manage-input { resize: vertical; }
   .manage-add { flex-direction: column; }
 }
 .manage-course .manage-form { max-width: none; }
+.manage-subtitle { margin: 0 0 10px; font-size: 16px; }
+.manage-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 0; }
+.manage-facts div { padding: 10px 12px; border: 1px solid #eef0f5; border-radius: 10px; }
+.manage-facts dt { color: #6b7288; font-size: 12px; }
+.manage-facts dd { margin: 2px 0 0; color: #1d2744; font-size: 18px; font-weight: 700; }
+.manage-facts dd small { color: #8a90a6; font-size: 12px; font-weight: 500; }
+.manage-tag.is-inactive { background: #fff4df; color: #865315; }
+.manage-tag.is-suspended { background: #fff0f1; color: #9f3f49; }
+.manage-toolbar { flex-wrap: wrap; align-items: center; }
+.manage-toolbar .search-field { flex: 1; min-width: 220px; }
+.manage-add .manage-input { flex: 1; min-width: 0; }

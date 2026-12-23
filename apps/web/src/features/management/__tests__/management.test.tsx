@@ -11,6 +11,7 @@ import AcceptInvitationPage from "../pages/AcceptInvitationPage";
 import CoursesPage from "../pages/CoursesPage";
 import MembersPage from "../pages/MembersPage";
 import OrganizationPage from "../pages/OrganizationPage";
+import PlatformPage from "../pages/PlatformPage";
 
 const auth = vi.hoisted(() => ({ state: { phase: "authenticated", account: { id: "a".repeat(24), email: "me@example.com", platformRole: "user" } } as Record<string, unknown> }));
 vi.mock("../../auth/model/AuthSessionProvider", () => ({
@@ -211,24 +212,117 @@ describe("CoursesPage", () => {
 });
 
 describe("OrganizationPage", () => {
-  it("keeps the new name after saving and never sends the old one back", async () => {
-    const client = new QueryClient();
-    const page = (name: string) => <QueryClientProvider client={client}><OrganizationPage {...props("tenant_owner")} tenant={{ id: tenantId, name, role: "tenant_owner" }} /></QueryClientProvider>;
-    const view = render(page("Minh Tâm"));
-    const field = screen.getByLabelText("Tên tổ chức");
-    await userEvent.clear(field);
-    await userEvent.type(field, "Minh Tâm Mới  ");
+  it("edits the saved name, domain and description and sends only what changed", async () => {
+    let saved = { _id: tenantId, name: "Minh Tâm", domain: "minhtam.vn", description: "Học viện", status: "active", plan: "free", quota: { maxUsers: 10, maxCourses: 5 } };
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") saved = { ...saved, ...JSON.parse(String(init.body)) };
+      return String(input).includes(`/${tenantId}/detail`) ? ok({ tenant: saved }) : base(input, init);
+    });
+    show(<OrganizationPage {...props("tenant_owner")} />);
+    const name = await screen.findByLabelText("Tên tổ chức");
+    expect(screen.getByLabelText(/Tên miền/)).toHaveValue("minhtam.vn");
+    expect(screen.getByRole("region", { name: "Gói và hạn mức" })).toHaveTextContent("Thành viên tối đa10");
+    await userEvent.type(name, " Mới  ");
+    await userEvent.clear(screen.getByLabelText(/Mô tả/));
     await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     await screen.findByText("Đã lưu thông tin tổ chức.");
-    // Saved without the typed spaces, so the reloaded name replaces the edit.
-    expect(field).toHaveValue("Minh Tâm Mới");
-    view.rerender(page("Minh Tâm Mới"));
-    expect(field).toHaveValue("Minh Tâm Mới");
+    expect(writes().map(w => w.body)).toEqual([{ name: "Minh Tâm Mới", description: "" }]);
+    await waitFor(() => expect(name).toHaveValue("Minh Tâm Mới"));
+    // Nothing changed since: nothing is sent.
     await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
-    await waitFor(() => expect(writes().map(w => w.body)).toEqual([{ name: "Minh Tâm Mới" }, { name: "Minh Tâm Mới" }]));
-    // A later rename made elsewhere shows up, because no edit is left behind.
-    view.rerender(page("Đổi ở nơi khác"));
-    expect(field).toHaveValue("Đổi ở nơi khác");
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("never sends back a field someone else changed while another is being edited", async () => {
+    let saved = { _id: tenantId, name: "Minh Tâm", domain: "", description: "cũ", status: "active" };
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => String(input).includes(`/${tenantId}/detail`) ? ok({ tenant: saved }) : base(input, init));
+    const view = show(<OrganizationPage {...props("tenant_owner")} />);
+    await userEvent.type(await screen.findByLabelText(/Mô tả/), " và mới");
+    // Another person renames it; returning to the tab rebuilds the page and reloads the profile.
+    saved = { ...saved, name: "Tên người khác đặt" };
+    view.unmount();
+    show(<OrganizationPage {...props("tenant_owner")} />);
+    expect(await screen.findByLabelText("Tên tổ chức")).toHaveValue("Tên người khác đặt");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(writes().map(w => w.body)).toEqual([{ description: "cũ và mới" }]));
+  });
+});
+
+describe("PlatformPage", () => {
+  const org = { _id: tenantId, name: "Minh Tâm", code: "mt", status: "active", plan: "free" };
+  let owners = 0;
+  beforeEach(() => {
+    owners = 0;
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "GET" && url.includes("/admin/tenant/list")) return ok({ tenants: [org], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } });
+      if (url.includes("/stats/")) return ok({ stats: { members: { total: 3, byRole: [{ _id: "student", count: 3 }, ...(owners ? [{ _id: "tenant_owner", count: owners }] : [])], quotaRemaining: 7 }, courses: { total: 2, byStatus: [], quotaRemaining: 3 }, enrollments: { active: 4 } } });
+      return init?.method === "GET" ? base(input, init) : ok({ tenant: { _id: tenantId } });
+    });
+  });
+  const open = async () => {
+    show(<PlatformPage userId={me} api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Quản lý Minh Tâm" }));
+    return screen.findByRole("dialog", { name: "Minh Tâm" });
+  };
+
+  it("creates an organisation for an owner named by email", async () => {
+    show(<PlatformPage userId={me} api={api} />);
+    await userEvent.click(screen.getByRole("button", { name: "Tạo tổ chức" }));
+    await userEvent.type(screen.getByLabelText("Tên tổ chức"), "Trường Mới");
+    await userEvent.type(screen.getByLabelText(/Email chủ sở hữu/), "Chu@Example.com");
+    await userEvent.click(within(screen.getByRole("form", { name: "Tạo tổ chức mới" })).getByRole("button", { name: "Tạo tổ chức" }));
+    expect(await screen.findByText(/gửi lời mời chủ sở hữu tới chu@example.com/)).toBeInTheDocument();
+    expect(writes()).toEqual([{ path: "/create", method: "POST", body: { name: "Trường Mới", ownerEmail: "chu@example.com" }, csrf: "csrf-1" }]);
+  });
+
+  it("offers to invite an owner only while the organisation has none", async () => {
+    const panel = await open();
+    await within(panel).findByText("Chưa có chủ sở hữu");
+    await userEvent.type(within(panel).getByLabelText("Email chủ sở hữu"), "Chu@Example.com");
+    await userEvent.click(within(panel).getByRole("button", { name: "Gửi lời mời" }));
+    await waitFor(() => expect(writes()).toEqual([{ path: `/owner-invitation/${tenantId}`, method: "POST", body: { email: "chu@example.com" }, csrf: "csrf-1" }]));
+  });
+
+  it("hides the owner invitation once there is an owner, and confirms a status change", async () => {
+    owners = 1;
+    const panel = await open();
+    await within(panel).findByText("Lượt ghi danh");
+    expect(within(panel).queryByText("Chưa có chủ sở hữu")).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(panel).getByRole("combobox", { name: "Trạng thái tổ chức" }), "suspended");
+    await userEvent.click(within(panel).getByRole("button", { name: "Đổi trạng thái" }));
+    expect(writes()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Đổi trạng thái" })).getByRole("button", { name: "Xác nhận" }));
+    await waitFor(() => expect(writes()).toEqual([{ path: `/change-status/${tenantId}`, method: "PATCH", body: { status: "suspended" }, csrf: "csrf-1" }]));
+  });
+
+  it("shows a status changed elsewhere instead of offering to revert it", async () => {
+    let status = "active";
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => String(input).includes("/admin/tenant/list") ? ok({ tenants: [{ ...org, status }] }) : base(input, init));
+    const view = show(<PlatformPage userId={me} api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Quản lý Minh Tâm" }));
+    status = "suspended";
+    view.unmount();
+    show(<PlatformPage userId={me} api={api} />);
+    const panel = await screen.findByRole("dialog", { name: "Minh Tâm" });
+    await waitFor(() => expect(within(panel).getByRole("combobox", { name: "Trạng thái tổ chức" })).toHaveValue("suspended"));
+    expect(within(panel).getByRole("button", { name: "Đổi trạng thái" })).toBeDisabled();
+  });
+
+  it("deletes only after the code is typed and confirmed", async () => {
+    const panel = await open();
+    const button = within(panel).getByRole("button", { name: "Xóa tổ chức" });
+    expect(button).toBeDisabled();
+    await userEvent.type(within(panel).getByLabelText("Mã tổ chức cần xóa"), "mt");
+    await userEvent.click(button);
+    expect(writes()).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Xóa mt" })).getByRole("button", { name: "Xác nhận xóa" }));
+    expect(await screen.findByText("Đã xóa tổ chức Minh Tâm.")).toBeInTheDocument();
+    expect(writes()).toEqual([{ path: `/delete/${tenantId}`, method: "PATCH", body: undefined, csrf: "csrf-1" }]);
   });
 });
 

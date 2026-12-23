@@ -35,6 +35,8 @@ export const courseChatEnabled = () => import.meta.env.VITE_REAL_AUTH_ENABLED ==
 export const membersPath = "/workspace/members";
 export const coursesPath = "/workspace/courses";
 export const organizationPath = "/workspace/organization";
+/** Every organisation on the system; platform administrators only. */
+export const platformPath = "/workspace/platform";
 /** Members, invitations, courses and organisation settings; needs the Kong management routes (#107). */
 export const tenantManagementEnabled = () => workspaceEnabled() && import.meta.env.VITE_REAL_AUTH_ENABLED === "true" &&
   import.meta.env.VITE_TENANT_MANAGEMENT_ENABLED === "true";

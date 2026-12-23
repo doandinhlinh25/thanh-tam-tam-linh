@@ -1,8 +1,9 @@
 import { ApiError } from "../../../shared/api/apiError";
-import { ManagementError, type Account, type CourseStatus, type Member, type Person, type TenantRole, type Invitation } from "../api/managementApi";
+import { ManagementError, type Account, type CourseStatus, type TenantStatus, type Member, type Person, type TenantRole, type Invitation } from "../api/managementApi";
 
 export const ROLE_LABELS: Record<TenantRole, string> = { tenant_owner: "Chủ sở hữu", tenant_admin: "Quản trị viên", lecturer: "Giảng viên", student: "Sinh viên" };
 export const COURSE_STATUS_LABELS: Record<CourseStatus, string> = { active: "Đang mở", draft: "Bản nháp", archived: "Đã lưu trữ" };
+export const TENANT_STATUS_LABELS: Record<TenantStatus, string> = { active: "Đang hoạt động", inactive: "Tạm ngưng", suspended: "Bị khóa" };
 export const MEMBER_STATUS_LABELS: Record<string, string> = { active: "Đang hoạt động", inactive: "Tạm ngưng", suspended: "Bị khóa", revoked: "Đã thu hồi" };
 export const INVITATION_STATUS_LABELS: Record<string, string> = { pending: "Đang chờ", accepted: "Đã nhận", rejected: "Từ chối", expired: "Hết hạn", revoked: "Đã hủy" };
 

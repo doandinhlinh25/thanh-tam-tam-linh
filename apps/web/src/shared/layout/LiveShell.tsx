@@ -18,6 +18,7 @@ import {
   coursesPath,
   membersPath,
   organizationPath,
+  platformPath,
   tenantManagementEnabled,
   personalPath,
   workspaceEnabled,
@@ -46,7 +47,7 @@ export function initialsOf(name: string): string {
 interface NavItem { path: string; label: string; icon: IconName }
 
 /** Menu entries the role may open. Without a confirmed role only the safe entry points are offered. */
-function navGroups(role?: TenantSummary["role"]): { title: string; items: NavItem[] }[] {
+function navGroups(role?: TenantSummary["role"], platformAdmin = false): { title: string; items: NavItem[] }[] {
   const staff = Boolean(role && role !== "student");
   const audit = role === "tenant_owner" || role === "tenant_admin";
   const learn: NavItem[] = [];
@@ -65,7 +66,8 @@ function navGroups(role?: TenantSummary["role"]): { title: string; items: NavIte
   if (staff && evaluationManagementEnabled()) manage.push({ path: routes.admin.evaluation, label: "Đánh giá AI", icon: "sparkles" });
   if (staff && aiUsageEnabled()) manage.push({ path: aiUsagePath, label: "Báo cáo AI", icon: "trend" });
   if (audit && activityAuditEnabled()) manage.push({ path: activityAuditPath, label: "Nhật ký hoạt động", icon: "clock" });
-  return [{ title: "Học tập", items: learn }, { title: "Quản lý", items: manage }].filter(group => group.items.length > 0);
+  const platform: NavItem[] = platformAdmin && tenantManagementEnabled() ? [{ path: platformPath, label: "Quản trị nền tảng", icon: "settings" }] : [];
+  return [{ title: "Học tập", items: learn }, { title: "Quản lý", items: manage }, { title: "Nền tảng", items: platform }].filter(group => group.items.length > 0);
 }
 
 export function LiveShell({
@@ -75,6 +77,7 @@ export function LiveShell({
   tenantName,
   tenantRole,
   navRole = tenantRole,
+  platformAdmin = false,
   sectionLabel,
   scope,
   retryAt,
@@ -90,6 +93,8 @@ export function LiveShell({
   tenantRole?: TenantSummary["role"];
   /** Role used to build the menu when no single tenant is confirmed yet. */
   navRole?: TenantSummary["role"];
+  /** Shows the platform menu; the server checks the role on every call. */
+  platformAdmin?: boolean;
   sectionLabel: string;
   scope?: ReactNode;
   retryAt?: number;
@@ -127,7 +132,7 @@ export function LiveShell({
         {scope}
 
         <nav className="live-side-nav" aria-label="Danh mục chức năng">
-          {navGroups(navRole).map(group => (
+          {navGroups(navRole, platformAdmin).map(group => (
             <div key={group.title}>
               <p className="live-side-label">{group.title}</p>
               {group.items.map(item => (
