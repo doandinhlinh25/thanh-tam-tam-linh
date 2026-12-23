@@ -1,0 +1,1996 @@
+openapi: 3.0.3
+info:
+  title: Tenant management (organizations, members, invitations, courses)
+  version: 1.0.0
+  description: |
+    Write and management API owned by tenant-service, published through Kong (#107) under
+    /api/v1/admin/tenant/*. Handlers are the same as the legacy internal /admin/tenant/* routes,
+    with the same session (Auth cookie introspection), Origin and CSRF checks; authorization is
+    always the caller's current membership, never a selector header.
+
+    Every mutation (POST, PATCH, DELETE) requires an allowed Origin header and X-CSRF-Token from
+    the session; GET needs neither. Responses are JSON with Cache-Control: no-store; errors use
+    {code: error, message} (plus reasonCode and quota fields for quota errors). Path ids are
+    24-hex ObjectIds (400 otherwise). Query keys outside page, limit, search, role, status and plan
+    are rejected (400); valid keys not listed for an operation are ignored.
+
+    Not published through Kong (internal only): GET my-tenants, {tenantId}/detail, list,
+    detail/{id}, stats/{id}; Auth account administration (/admin/account-admin/*). Member
+    lookup by email is not available. Entity schemas list the stable fields; documents may carry
+    additional storage fields (_id, timestamps, revision), so clients must ignore unknown keys.
+servers:
+- url: /
+security:
+- sessionCookie: []
+paths:
+  /api/v1/admin/tenant/create:
+    post:
+      operationId: createTenant
+      summary: Create a tenant
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        The tenant_owner membership goes to ownerId when given, otherwise to the creating platform admin; the account must be active in Auth (404 otherwise, e.g. a provisioned account that has not set its password yet). code defaults to a slug of name.
+      parameters:
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. In multipart,
+          nested quota uses bracket keys such as quota[maxUsers].
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TenantCreate'
+      responses:
+        '200':
+          description: Created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/edit/{id}:
+    patch:
+      operationId: editTenant
+      summary: Edit a tenant
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        At least one field. resetQuotaOverrides clears per-tenant quota overrides.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. In multipart,
+          nested quota uses bracket keys such as quota[maxUsers].
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantEdit'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TenantEdit'
+      responses:
+        '200':
+          description: Updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/change-status/{id}:
+    patch:
+      operationId: changeTenantStatus
+      summary: Change tenant status
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantStatus'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TenantStatus'
+      responses:
+        '200':
+          description: Updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/delete/{id}:
+    patch:
+      operationId: deleteTenant
+      summary: Soft-delete a tenant
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        PATCH, not DELETE. No request body.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Deleted
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/settings:
+    patch:
+      operationId: editTenantSettings
+      summary: Edit own organization settings
+      description: |
+        Requires an active membership in an active tenant.
+        Only tenant_owner (checked in TenantService.updateSettings); other members get 403.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantSettings'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TenantSettings'
+      responses:
+        '200':
+          description: Updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation
+      description: |
+        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
+      parameters:
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationAccept'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InvitationAccept'
+      responses:
+        '200':
+          description: Joined
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenantId:
+                    type: string
+                  role:
+                    $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/members/add:
+    post:
+      operationId: addMember
+      summary: Add an existing account as member
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        Takes userId only; there is no lookup by email (see handoff item 1.3). The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberAdd'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MemberAdd'
+      responses:
+        '200':
+          description: Added
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - membership
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  membership:
+                    $ref: '#/components/schemas/Membership'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/members/list:
+    get:
+      operationId: listMembers
+      summary: List members
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        Members carry userId only, no name or email. search matches an exact userId (ObjectId); any other text returns an empty page.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/role'
+      - $ref: '#/components/parameters/status'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - members
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Membership'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/members/{memberId}/role:
+    patch:
+      operationId: changeMemberRole
+      summary: Change a member's role
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        tenant_admin callers cannot change owners or admins or grant those roles (403). Demoting the last tenant_owner is 409.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/memberId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberRole'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MemberRole'
+      responses:
+        '200':
+          description: Updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - membership
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  membership:
+                    $ref: '#/components/schemas/Membership'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/members/{memberId}/revoke:
+    patch:
+      operationId: revokeMember
+      summary: Revoke a membership
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        No request body. tenant_admin callers cannot revoke owners or admins (403). Revoking the last tenant_owner is 409.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/memberId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Revoked
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/invitations/create:
+    post:
+      operationId: createInvitation
+      summary: Invite by email
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link) and sends the invitation email. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+      responses:
+        '200':
+          description: Created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - invitation
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  invitation:
+                    $ref: '#/components/schemas/InvitationCreated'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '429':
+          $ref: '#/components/responses/E429'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/invitations/list:
+    get:
+      operationId: listInvitations
+      summary: List invitations
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        Expired pending invitations are marked expired before listing. Newest first. Token hashes are never returned. A status query is accepted by validation but ignored.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - invitations
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  invitations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Invitation'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/invitations/{invitationId}/revoke:
+    patch:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        No request body.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/invitationId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Revoked
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/invitations/{invitationId}/resend:
+    post:
+      operationId: resendInvitation
+      summary: Resend an invitation
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        Creates a new invitation (new id, token and email) from a pending or expired one; tenant_admin callers cannot resend owner or admin invitations (403). Rate limited per IP, sharing the counter with create.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/invitationId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Sent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - invitation
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  invitation:
+                    $ref: '#/components/schemas/InvitationCreated'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '429':
+          $ref: '#/components/responses/E429'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/create:
+    post:
+      operationId: createCourse
+      summary: Create a course
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourseCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CourseCreate'
+      responses:
+        '200':
+          description: Created
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - course
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  course:
+                    $ref: '#/components/schemas/Course'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/list:
+    get:
+      operationId: listCourses
+      summary: List courses
+      description: |
+        Requires an active membership in an active tenant.
+        Managers see all courses. Lecturers see only courses assigned to them and students only courses they are enrolled in; for them the status filter is forced to active. Default page size 10.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/status'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/courseLimit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - courses
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  courses:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Course'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/detail/{id}:
+    get:
+      operationId: getCourse
+      summary: Course detail with lecturers and student count
+      description: |
+        Requires an active membership in an active tenant.
+        A missing or deleted course, or one the member may not access, returns 403 (not 404).
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - course
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  course:
+                    $ref: '#/components/schemas/CourseDetail'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/edit/{id}:
+    patch:
+      operationId: editCourse
+      summary: Edit a course
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        At least one field.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourseEdit'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CourseEdit'
+      responses:
+        '200':
+          description: Updated
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - course
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  course:
+                    $ref: '#/components/schemas/Course'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/delete/{id}:
+    patch:
+      operationId: deleteCourse
+      summary: Soft-delete a course
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        PATCH, not DELETE. No request body.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Deleted
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/{courseId}/assign-lecturer:
+    post:
+      operationId: assignLecturer
+      summary: Assign a lecturer
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        userId must be an active member with role lecturer, tenant_admin or tenant_owner; otherwise 404.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRef'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserRef'
+      responses:
+        '200':
+          description: Assigned
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - assignment
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  assignment:
+                    $ref: '#/components/schemas/LecturerAssignment'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/{courseId}/remove-lecturer/{userId}:
+    delete:
+      operationId: removeLecturer
+      summary: Remove a lecturer assignment
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        No request body.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+      - $ref: '#/components/parameters/userId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Removed
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/{courseId}/enroll:
+    post:
+      operationId: enrollStudent
+      summary: Enroll a student
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        userId must be an active member with role student; otherwise 404. Already enrolled: 409.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRef'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserRef'
+      responses:
+        '200':
+          description: Enrolled
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - enrollment
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  enrollment:
+                    $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/{courseId}/unenroll/{userId}:
+    delete:
+      operationId: unenrollStudent
+      summary: Unenroll a student
+      description: |
+        Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        No request body.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+      - $ref: '#/components/parameters/userId'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      responses:
+        '200':
+          description: Unenrolled
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/courses/{courseId}/students:
+    get:
+      operationId: listCourseStudents
+      summary: List active enrollments of a course
+      description: |
+        Requires an active membership in an active tenant.
+        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - $ref: '#/components/parameters/courseId'
+      responses:
+        '200':
+          description: List
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - students
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  students:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tokenAdmin
+  headers:
+    NoStore:
+      schema:
+        type: string
+        enum:
+        - no-store
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      description: Tenant to act in; must be active and the caller an active member.
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    id:
+      name: id
+      in: path
+      required: true
+      description: Tenant id (lifecycle routes) or course id (course routes).
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    courseId:
+      name: courseId
+      in: path
+      required: true
+      description: Course id within the tenant.
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    userId:
+      name: userId
+      in: path
+      required: true
+      description: Account id.
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      description: Membership id.
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    invitationId:
+      name: invitationId
+      in: path
+      required: true
+      description: Invitation id.
+      schema:
+        type: string
+        pattern: ^[a-fA-F0-9]{24}$
+    page:
+      name: page
+      in: query
+      required: false
+      description: Page number.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000000
+        default: 1
+    limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    courseLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    search:
+      name: search
+      in: query
+      required: false
+      description: Search text.
+      schema:
+        type: string
+        maxLength: 100
+    status:
+      name: status
+      in: query
+      required: false
+      description: Status filter; values valid for the listed resource.
+      schema:
+        type: string
+        enum:
+        - active
+        - inactive
+        - suspended
+        - revoked
+        - draft
+        - archived
+        - pending
+        - accepted
+        - expired
+    role:
+      name: role
+      in: query
+      required: false
+      description: Role filter.
+      schema:
+        $ref: '#/components/schemas/Role'
+    origin:
+      name: Origin
+      in: header
+      required: true
+      description: Must be in ALLOWED_ORIGINS (403 otherwise).
+      schema:
+        type: string
+    csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: CSRF token of the session (403 otherwise).
+      schema:
+        type: string
+  responses:
+    E400:
+      description: Invalid id, query, body or JSON
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E401:
+      description: No valid session
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E403:
+      description: Origin/CSRF rejected, not a member of an active tenant, or insufficient role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E404:
+      description: Tenant, course, member or invitation not found (or tenant inactive)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E409:
+      description: 'Conflict: duplicate, invalid state, or quota exceeded (reasonCode e.g. QUOTA_USERS_EXCEEDED)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E413:
+      description: JSON body larger than 32 KB
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E429:
+      description: Rate limited
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E500:
+      description: Server error, including invitation mail delivery or mail configuration failure
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E503:
+      description: Auth unavailable or returned an unusable answer (session check, account lookup or provisioning)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+          - error
+        message:
+          type: string
+        reasonCode:
+          type: string
+        limit:
+          type: integer
+        used:
+          type: integer
+        resetAt:
+          type: string
+          format: date-time
+      required:
+      - code
+      - message
+    Role:
+      type: string
+      enum:
+      - tenant_owner
+      - tenant_admin
+      - lecturer
+      - student
+    Pagination:
+      type: object
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      required:
+      - page
+      - limit
+      - total
+      - totalPages
+    Tenant:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        domain:
+          type: string
+          nullable: true
+        description:
+          type: string
+        logo:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+          - suspended
+        plan:
+          type: string
+          enum:
+          - free
+          - pro
+          - enterprise
+        quota:
+          type: object
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - _id
+      - name
+      - code
+      - status
+      - plan
+    Membership:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        tenantId:
+          type: string
+        userId:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+        joinedAt:
+          type: string
+          format: date-time
+      required:
+      - _id
+      - tenantId
+      - userId
+      - role
+      - status
+    Course:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        tenantId:
+          type: string
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum:
+          - active
+          - draft
+          - archived
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - _id
+      - tenantId
+      - code
+      - name
+      - status
+    CourseDetail:
+      allOf:
+      - $ref: '#/components/schemas/Course'
+      - type: object
+        additionalProperties: true
+        properties:
+          lecturers:
+            type: array
+            items:
+              $ref: '#/components/schemas/LecturerAssignment'
+          studentCount:
+            type: integer
+        required:
+        - lecturers
+        - studentCount
+    LecturerAssignment:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        userId:
+          type: string
+        assignedBy:
+          type: string
+        assignedAt:
+          type: string
+          format: date-time
+      required:
+      - tenantId
+      - courseId
+      - userId
+    Enrollment:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        userId:
+          type: string
+        status:
+          type: string
+        enrolledAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - tenantId
+      - courseId
+      - userId
+      - status
+    Invitation:
+      type: object
+      additionalProperties: true
+      properties:
+        _id:
+          type: string
+        tenantId:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum:
+          - pending
+          - accepted
+          - rejected
+          - expired
+          - revoked
+        invitedBy:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+        acceptedBy:
+          type: string
+      required:
+      - _id
+      - tenantId
+      - email
+      - role
+      - status
+      - expiresAt
+    InvitationCreated:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - email
+      - role
+    TenantCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        domain:
+          type: string
+          maxLength: 253
+        description:
+          type: string
+          maxLength: 2000
+        logo:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: http(s) URL or empty
+        plan:
+          type: string
+          enum:
+          - free
+          - pro
+          - enterprise
+          default: free
+        quota:
+          type: object
+          additionalProperties: false
+          properties:
+            maxUsers:
+              type: integer
+              minimum: 0
+            maxStorageMB:
+              type: integer
+              minimum: 0
+            maxCourses:
+              type: integer
+              minimum: 0
+            maxDailyChats:
+              type: integer
+              minimum: 0
+            maxDailyChatsPerUser:
+              type: integer
+              minimum: 0
+          minProperties: 1
+        code:
+          type: string
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          minLength: 2
+          maxLength: 40
+          description: Lowercased; generated when omitted
+        ownerId:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      required:
+      - name
+    TenantEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        domain:
+          type: string
+          maxLength: 253
+        description:
+          type: string
+          maxLength: 2000
+        logo:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: http(s) URL or empty
+        plan:
+          type: string
+          enum:
+          - free
+          - pro
+          - enterprise
+        quota:
+          type: object
+          additionalProperties: false
+          properties:
+            maxUsers:
+              type: integer
+              minimum: 0
+            maxStorageMB:
+              type: integer
+              minimum: 0
+            maxCourses:
+              type: integer
+              minimum: 0
+            maxDailyChats:
+              type: integer
+              minimum: 0
+            maxDailyChatsPerUser:
+              type: integer
+              minimum: 0
+          minProperties: 1
+        resetQuotaOverrides:
+          type: boolean
+      minProperties: 1
+    TenantSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        domain:
+          type: string
+          maxLength: 253
+        description:
+          type: string
+          maxLength: 2000
+        logo:
+          type: string
+          format: uri
+          maxLength: 2000
+          description: http(s) URL or empty
+      minProperties: 1
+    TenantStatus:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+          - suspended
+      required:
+      - status
+    InvitationAccept:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+      required:
+      - token
+    InvitationCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          type: string
+          enum:
+          - tenant_admin
+          - lecturer
+          - student
+      required:
+      - email
+      - role
+    MemberAdd:
+      type: object
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - userId
+      - role
+    MemberRole:
+      type: object
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - role
+    CourseCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Za-z0-9_-]+$
+          maxLength: 40
+          description: Uppercased
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+          default: ''
+        status:
+          type: string
+          enum:
+          - active
+          - draft
+          - archived
+          default: active
+      required:
+      - code
+      - name
+    CourseEdit:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+        status:
+          type: string
+          enum:
+          - active
+          - draft
+          - archived
+      minProperties: 1
+    UserRef:
+      type: object
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          pattern: ^[a-fA-F0-9]{24}$
+      required:
+      - userId
