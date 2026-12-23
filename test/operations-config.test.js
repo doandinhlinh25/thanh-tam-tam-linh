@@ -134,10 +134,10 @@ test("course deletion and progress share a browser-only authorization contract",
   assert.ok(spec.paths[path].get);
   assert.deepEqual(Object.keys(spec.paths[path + "/deletion"]), ["get"]);
   assert.ok(spec.paths[path].delete.responses["202"]);
-  for (const operation of [spec.paths[path].delete, spec.paths[path + "/deletion"].get]) {
+  for (const [method, operation] of [["DELETE", spec.paths[path].delete], ["GET", spec.paths[path + "/deletion"].get]]) {
     assert.deepEqual(operation.security, [{ sessionCookie: [], csrf: [] }]);
     assert.deepEqual(operation.parameters.filter((p) => p.required).map((p) => p.name),
-      ["courseId", "X-Tenant-Id", "documentId", "Origin"]);
+      method === "DELETE" ? ["courseId", "X-Tenant-Id", "documentId", "Origin"] : ["courseId", "X-Tenant-Id", "documentId"]);
     assert.equal(operation.responses["200"].content["application/json"].schema.$ref,
       "#/components/schemas/CourseDeletionResponse");
   }

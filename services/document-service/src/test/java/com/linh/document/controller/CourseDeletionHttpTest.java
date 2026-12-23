@@ -36,7 +36,7 @@ class CourseDeletionHttpTest {
             assertEquals(tenant, request.path("tenantId").asText());
             assertEquals(course, request.path("courseId").asText());
             assertEquals("tokenAdmin=test", headers.getFirst("Cookie"));
-            assertEquals("https://test.local", headers.getFirst("Origin"));
+            if (headers.getFirst("Origin") != null) assertEquals("https://test.local", headers.getFirst("Origin"));
             assertEquals("csrf", headers.getFirst("X-CSRF-Token"));
             calls.incrementAndGet();
             String response = reason != null ? "{\"reasonCode\":\"" + reason + "\"}" : """
@@ -74,11 +74,16 @@ class CourseDeletionHttpTest {
 
     @Test void rejectsDelegationMissingCsrfAndDuplicateSession() throws Exception {
         mvc.perform(browser(delete(path)).header("X-Actor-Delegation", "opaque")).andExpect(status().isBadRequest());
+        when(service.progress(tenant, course, "doc-1")).thenReturn(Map.of("status", "DELETED"));
+        mvc.perform(get(path + "/deletion").header("Cookie", "tokenAdmin=test").header("X-Tenant-Id", tenant)
+                .header("X-CSRF-Token", "csrf"))
+                .andExpect(status().isOk());
         mvc.perform(get(path + "/deletion").header("Cookie", "tokenAdmin=test").header("X-Tenant-Id", tenant))
                 .andExpect(status().isForbidden());
         mvc.perform(browser(delete(path)).header("cookie", "tokenAdmin=other")).andExpect(status().isUnauthorized());
-        assertEquals(0, calls.get());
-        verifyNoInteractions(service);
+        assertEquals(1, calls.get());
+        verify(service).progress(tenant, course, "doc-1");
+        verify(service, never()).accept(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test void distinguishesSessionAndDependencyFailure() throws Exception {

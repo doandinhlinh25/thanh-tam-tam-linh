@@ -343,8 +343,15 @@ paths:
   /api/v1/courses/{courseId}/documents/{documentId}/deletion:
     get:
       summary: Read deletion progress with a fresh document:delete authorization
+      description: Same-origin GET may omit Origin; session cookie, tenant selector and CSRF token remain required.
       security: *deleteSecurity
-      parameters: *deleteParameters
+      parameters:
+      - *id003
+      - *id004
+      - name: documentId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}
       responses:
         '200':
           description: Current deletion status
