@@ -37,6 +37,15 @@ Chạy tạm `onb-auth`, `onb-tenant` từ image của stack với code mới (m
 | `node --test test/gateway-tenant-course-config.test.js` (25 operation) | 6/6 |
 | Scope check (pin lại hợp đồng, `tenant.service.ts`, thêm `routes/admin/tenant.route.ts`) | OK |
 
+## Sau fix review (vòng 2)
+| Lệnh | Kết quả |
+| - | - |
+| `npm run test:platform` (thêm: 2 lần phát hành lại đồng thời → đúng 1 lời mời owner pending; tenant `inactive` → 409; lời mời owner cũ khi tenant đã có owner → 409) | 16/16 pass |
+| Mutation: bỏ chốt "tenant đã có owner" khi accept lời mời platform | **FAIL** như mong đợi |
+| `npm test` toàn bộ + `npm run typecheck` | pass; 0 fail |
+| Gateway test | 6/6 |
+| Scope check (pin lại hợp đồng, `tenant.service.ts`, `tenant.route.ts`) | OK |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |

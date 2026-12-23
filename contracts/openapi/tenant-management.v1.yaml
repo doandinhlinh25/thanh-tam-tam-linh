@@ -210,7 +210,7 @@ paths:
       summary: Reissue the owner invitation of a tenant without an owner
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        For a tenant with no active tenant_owner (409 otherwise; 404 if deleted or unknown): revokes pending platform-issued owner invitations, provisions the account in Auth if needed and emails a new platform-issued tenant_owner invitation. The email may differ from the previous one.
+        For an active tenant with no active tenant_owner (409 if it has an owner or is not active; 404 if deleted or unknown): provisions the account in Auth if needed, then in one transaction revokes pending platform-issued owner invitations and creates a new one, and emails it. If Auth fails the previous invitation stays valid. The email may differ from the previous one.
       parameters:
       - $ref: '#/components/parameters/id'
       - $ref: '#/components/parameters/origin'
@@ -369,7 +369,7 @@ paths:
       operationId: acceptInvitation
       summary: Accept an invitation
       description: |
-        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. A platform-issued tenant_owner invitation (from createTenant with ownerEmail) needs no inviting member and makes the caller the tenant_owner. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
+        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. A platform-issued tenant_owner invitation (from createTenant with ownerEmail or owner-invitation/{id}) needs no inviting member and makes the caller the tenant_owner; it returns 409 if the tenant already has an owner. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -1650,7 +1650,9 @@ components:
       additionalProperties: false
       required:
       - fullName
-      description: Display identity from Auth; email is omitted where the caller may not see it.
+      description: Display identity from Auth; email is omitted where the caller may not see it. Present
+        (possibly null) on members/list items, course students and course detail lecturers; absent on
+        the responses of members/add, members/{memberId}/role, assign-lecturer and enroll.
       properties:
         fullName:
           type: string
@@ -1682,7 +1684,6 @@ components:
       - userId
       - role
       - status
-      - account
     Course:
       type: object
       additionalProperties: true
@@ -1755,7 +1756,6 @@ components:
       - tenantId
       - courseId
       - userId
-      - account
     Enrollment:
       type: object
       additionalProperties: true
@@ -1784,7 +1784,6 @@ components:
       - courseId
       - userId
       - status
-      - account
     Invitation:
       type: object
       additionalProperties: true

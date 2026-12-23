@@ -149,8 +149,9 @@ export class TenantService {
           await Tenant.deleteOne({ _id: tenant._id });
           await TenantAudit.deleteMany({ tenantId: tenant._id });
         }
-      } catch {
+      } catch (cleanupError) {
         // Keep the original failure; a leftover owner-less tenant can still receive a reissued invitation.
+        console.error("Tenant create compensation failed", String(tenant._id), (cleanupError as Error)?.name || "Error");
       }
       throw error;
     }
@@ -166,25 +167,19 @@ export class TenantService {
     if (!Number.isSafeInteger(seconds) || seconds <= 0)
       throw new ServiceError("Thời hạn lời mời không hợp lệ!", 500);
     const ownerEmail = email.trim().toLowerCase();
+    // Cheap pre-check so a tenant that already has an owner never provisions accounts or sends mail.
+    await this.assertOwnerless(tenantId);
+    // Provision before touching existing invitations: an Auth failure leaves the previous invitation valid.
+    const account = await AuthClient.provisionAccount(ownerEmail);
     const token = createToken();
-    const tenantName = await mongoose.connection.transaction(async (session) => {
-      const tenant = await Tenant.findOneAndUpdate(
-        { _id: tenantId, deleted: false },
-        { $inc: { revision: 1 } },
-        { new: true, session }
-      );
-      if (!tenant) throw new ServiceError("Không tìm thấy Tenant!", 404);
-      if (await TenantMembership.exists({ tenantId, role: "tenant_owner", status: "active", deleted: false }).session(session))
-        throw new ServiceError("Tenant đã có chủ sở hữu!", 409);
+    const { invitation, tenantName } = await mongoose.connection.transaction(async (session) => {
+      // The revision bump serializes concurrent reissues and owner acceptance on this tenant.
+      const tenant = await this.assertOwnerless(tenantId, session);
       await TenantInvitation.updateMany(
         { tenantId, role: "tenant_owner", platformIssued: true, status: "pending" },
         { status: "revoked" },
         { session }
       );
-      return tenant.name;
-    });
-    const account = await AuthClient.provisionAccount(ownerEmail);
-    const invitation = await mongoose.connection.transaction(async (session) => {
       const [record] = await TenantInvitation.create(
         [
           {
@@ -201,9 +196,7 @@ export class TenantService {
         { session }
       );
       await recordActivity(tenantId, actorId, { action: "invitation:create", resourceType: "invitation", resourceId: String(record._id), targetUserId: account.id }, session);
-      if (process.env.NOTIFICATION_EVENTS_ENABLED === "true")
-        await enqueueInvitationNotification({ id: record.id, tenantId: record.tenantId }, account.id, session);
-      return record;
+      return { invitation: record, tenantName: tenant.name };
     });
     try {
       const mail = invitationMail(tenantName, "tenant_owner", invitation.expiresAt, token);
@@ -212,7 +205,25 @@ export class TenantService {
       await TenantInvitation.updateOne({ _id: invitation._id, status: "pending" }, { status: "revoked" });
       throw error;
     }
+    // Like createInvitation: the in-app notification is queued only once the email went out.
+    if (process.env.NOTIFICATION_EVENTS_ENABLED === "true")
+      await mongoose.connection.transaction(async (session) => {
+        const pending = await TenantInvitation.exists({ _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } }).session(session);
+        if (pending) await enqueueInvitationNotification({ id: invitation.id, tenantId: invitation.tenantId }, account.id, session);
+      });
     return { id: invitation.id, tenantId: String(tenantId), email: invitation.email, role: "tenant_owner", expiresAt: invitation.expiresAt };
+  }
+
+  /** Active, non-deleted tenant without an active owner; with a session the tenant revision is bumped. */
+  private static async assertOwnerless(tenantId: string, session?: mongoose.ClientSession) {
+    const tenant = session
+      ? await Tenant.findOneAndUpdate({ _id: tenantId, deleted: false }, { $inc: { revision: 1 } }, { new: true, session })
+      : await Tenant.findOne({ _id: tenantId, deleted: false });
+    if (!tenant) throw new ServiceError("Không tìm thấy Tenant!", 404);
+    if (tenant.status !== "active") throw new ServiceError("Tenant không hoạt động, không thể mời chủ sở hữu!", 409);
+    const owner = TenantMembership.exists({ tenantId, role: "tenant_owner", status: "active", deleted: false });
+    if (await (session ? owner.session(session) : owner)) throw new ServiceError("Tenant đã có chủ sở hữu!", 409);
+    return tenant;
   }
 
   static async getTenants(params: {

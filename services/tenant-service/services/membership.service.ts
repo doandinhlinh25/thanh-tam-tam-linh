@@ -384,8 +384,11 @@ export class MembershipService {
         { new: true, session }
       );
       if (!tenant) throw new ServiceError("Tenant không hoạt động!", 403);
-      // A platform-issued owner invitation has no inviting member; it is bound to the tenant it created.
-      if (!(invitation.platformIssued && invitation.role === "tenant_owner")) {
+      // A platform-issued owner invitation has no inviting member; it only applies while the tenant has no owner.
+      if (invitation.platformIssued && invitation.role === "tenant_owner") {
+        if (await TenantMembership.exists({ tenantId: tenant._id, role: "tenant_owner", status: "active", deleted: false }).session(session))
+          throw new ServiceError("Tenant đã có chủ sở hữu!", 409);
+      } else {
         const actor = await TenantMembership.findOne({
           tenantId: tenant._id,
           userId: invitation.invitedBy,

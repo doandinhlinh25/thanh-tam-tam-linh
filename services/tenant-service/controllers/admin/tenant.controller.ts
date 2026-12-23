@@ -70,9 +70,6 @@ export const tenantDetail = async (req: AccountRequest, res: Response) => {
   }
 };
 
-/**
- * Cập nhật thông tin Tenant
- */
 export const reissueOwnerInvitation = async (req: AccountRequest, res: Response) => {
   try {
     const invitation = await TenantService.issueOwnerInvitation(String(req.params.id), req.body.email, req.adminId!);
@@ -82,6 +79,9 @@ export const reissueOwnerInvitation = async (req: AccountRequest, res: Response)
   }
 };
 
+/**
+ * Cập nhật thông tin Tenant
+ */
 export const tenantEdit = async (req: AccountRequest, res: Response) => {
   try {
     const id = String(req.params.id);

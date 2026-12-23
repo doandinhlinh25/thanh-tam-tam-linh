@@ -33,3 +33,16 @@ Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review.md`. Kh�
 - L5: `ownerInvitation` có `tenantId`; `account` là trường bắt buộc (nullable) trong Membership/Enrollment/LecturerAssignment.
 - L6: test thêm `account: null`, hạn `password_reset`, bù trừ, phát hành lại. Chưa có test riêng cho "Auth sập → 503".
 - L7: email mời nhắc dùng "Quên mật khẩu" khi link đặt mật khẩu hết hạn.
+
+## Review (độc lập, vòng 2) — APPROVE WITH CONDITIONS
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-2.md`. M1, M2, L1–L3, L5, L7 đã xử lý; không có Critical/High.
+
+## Fix sau review vòng 2
+- N1/N3: `issueOwnerInvitation` provision Auth trước (Auth lỗi thì lời mời cũ vẫn hợp lệ); một transaction tăng `revision` của tenant, kiểm lại "chưa có owner", thu hồi lời mời platform cũ rồi tạo mới; `acceptInvitation` chặn lời mời owner của platform khi tenant đã có owner (409). Test: 2 lần phát hành lại đồng thời → 1 pending; mutation chốt accept.
+- N2: hợp đồng không còn bắt buộc `account` (chỉ có ở members/list, students, course detail; không có ở members/add, role, assign-lecturer, enroll — ghi trong schema `Account`).
+- N4: ghi log (tenant id, loại lỗi) khi bù trừ lỗi.
+- N5: thông báo trong app chỉ enqueue sau khi gửi mail thành công (giống `createInvitation`).
+- N6: lookup tối đa 4 lô song song.
+- N7: phát hành lại cho tenant không `active` → 409.
+- N8: JSDoc về đúng `tenantEdit`; mô tả accept trong hợp đồng nêu cả `owner-invitation/{id}`.
+- Còn lại (không chặn): chưa có test riêng "Auth sập → 503" và > 100 id.

@@ -166,8 +166,10 @@ export class AuthClient {
     const found = new Map<string, DirectoryAccount>();
     const batches: string[][] = [];
     for (let start = 0; start < ids.length; start += 100) batches.push(ids.slice(start, start + 100));
-    // Batches run in parallel so long lists cost one Auth round trip, not one per 100 ids.
-    const results = await Promise.all(batches.map((userIds) => this.call("/internal/account/lookup-many", { userIds })));
+    // Up to four batches in flight: long lists stay fast without flooding Auth.
+    const results: Awaited<ReturnType<typeof AuthClient.call>>[] = [];
+    for (let start = 0; start < batches.length; start += 4)
+      results.push(...(await Promise.all(batches.slice(start, start + 4).map((userIds) => this.call("/internal/account/lookup-many", { userIds })))));
     for (const payload of results) {
       const { error, value } = directorySchema.validate(payload.accounts);
       if (payload.code !== "success" || error)

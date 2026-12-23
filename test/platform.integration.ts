@@ -1590,6 +1590,16 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
     { name: "Compensated Org", code: "compensated-org", ownerEmail: "retry-owner@example.com" }, s.admin);
   assert.equal(retried.status, 200, JSON.stringify(retried.body));
   assert.equal(retried.body.ownerInvitation.tenantId, retried.body.tenant._id);
+  // Concurrent reissues are serialized: exactly one platform owner invitation stays pending.
+  const retriedTenant = retried.body.tenant._id;
+  const concurrent = await Promise.all(["race-a@example.com", "race-b@example.com"].map((email) =>
+    request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${retriedTenant}`, { email }, s.admin)));
+  assert.ok(concurrent.some((r) => r.status === 200), JSON.stringify(concurrent.map((r) => r.body)));
+  assert.equal(await tenantDb.collection("tenant_invitations").countDocuments({
+    tenantId: new mongoose.Types.ObjectId(retriedTenant), role: "tenant_owner", platformIssued: true, status: "pending" }), 1);
+  // Inactive tenants cannot receive owner invitations.
+  assert.equal((await request(tenantUrl, "PATCH", `/admin/tenant/change-status/${retriedTenant}`, { status: "inactive" }, s.admin)).status, 200);
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${retriedTenant}`, { email: "late@example.com" }, s.admin)).status, 409);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
     { name: "Both owners", ownerId: String(u.owner._id), ownerEmail: "x@example.com" }, s.admin)).status, 400);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
@@ -1630,4 +1640,11 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.equal((await request(tenantUrl, "PATCH", `/admin/tenant/${founderTenant}/settings`, { description: "Ready" }, founder)).status, 200);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: ownerToken }, founder)).status, 403);
   assert.equal((await request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${founderTenant}`, { email: "other@example.com" }, s.admin)).status, 409);
+  // A stale platform owner invitation cannot add a second owner once the tenant has one.
+  const staleToken = randomUUID().replace(/-/g, "") + "abcdefghijk";
+  await tenantDb.collection("tenant_invitations").insertOne({ tenantId: new mongoose.Types.ObjectId(founderTenant), email: u.lecturer.email,
+    role: "tenant_owner", tokenHash: createHash("sha256").update(staleToken).digest("hex"), invitedBy: u.admin._id, platformIssued: true,
+    status: "pending", expiresAt: new Date(Date.now() + 3600000), createdAt: new Date(), updatedAt: new Date() });
+  assert.equal(staleToken.length, 43);
+  assert.equal((await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: staleToken }, s.lecturer)).status, 409);
 });
