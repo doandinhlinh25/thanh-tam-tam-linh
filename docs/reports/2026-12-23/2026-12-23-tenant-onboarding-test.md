@@ -1,0 +1,47 @@
+# Test: Đưa người dùng vào tổ chức (mục 1.3–1.5)
+
+- Plan: `docs/plans/2026-12-23/tenant-onboarding.md`
+- Diff: nhánh `feat/tenant-onboarding` (đã merge `origin/main` @ `96aff71`, gồm #98) so với `origin/main`
+- Môi trường: Node 26 (worktree `npm ci`), `mongodb-memory-server` Mongo 7.0.24 (cache), stack local `minhtam-main-live` (chỉ đọc)
+
+## Lệnh đã chạy
+| Lệnh | Kết quả |
+| - | - |
+| `npm run build`, `npm run typecheck` | pass |
+| `npm run test:platform` (có test mới `Onboarding: …`) | 16/16 pass |
+| Mutation: `set_password` dùng lại `ACTION_TOKEN_SECONDS` | **FAIL** như mong đợi |
+| Mutation: bỏ ngoại lệ lời mời owner do platform phát hành khi accept | **FAIL** như mong đợi |
+| Mutation: student thấy email giảng viên | **FAIL** như mong đợi |
+| `npm test` lần 1 | fail ở `SEC01 dependency exceptions require exact reviewed blobs` (chưa pin `tenant.service.ts`) → đã pin |
+| `npm test` lần 2 | fail `manager reads and maintains draft or archived courses…` (`internal.integration.test.ts` stub Auth chưa có `getAccounts` → 503) → đã stub, `test:tenant-quota-policy` 31/31 |
+| `npm test` sau khi merge `main` (#98) | pass toàn bộ 13 nhóm (77, 4, 1, 16, 41, 9, 7, 9, 15, 3, 3, 19, 31 test; 0 fail) |
+| `node --test test/gateway-tenant-course-config.test.js` | 6/6 |
+| Scope check `check-auth-scope.sh` | OK (pin `tenant.service.ts` mới, cập nhật pin hợp đồng) |
+
+## Kiểm tra trên stack đang chạy (T7, chỉ đọc)
+Chạy tạm `onb-auth`, `onb-tenant` từ image của stack với code mới (mount chỉ đọc, cùng network nội bộ và biến môi trường của container đang chạy; không gửi mail, không ghi dữ liệu; đã dừng và xóa file env/cookie tạm). Đăng nhập bằng tài khoản giảng viên thử qua `127.0.0.1:8080`.
+| Gọi | Kết quả |
+| - | - |
+| `GET courses/detail/{course1}` (giảng viên) | 200; 2 lecturer, mỗi người có `account.fullName` và `account.email` |
+| `GET courses/{course1}/students` (giảng viên được phân công) | 200; 2 sinh viên, cả 2 có `account` với email |
+| `GET members/list` (giảng viên) | 403 (đúng quyền) |
+| `POST /internal/account/lookup-many` (2 id thật + 1 id lạ) | 200; 2 tài khoản; khóa `id, email, fullName, status` |
+| `lookup-many` sai token | 401 |
+
+## Acceptance criteria
+| AC | Trạng thái | Bằng chứng |
+| - | - | - |
+| AC1 | pass | test + live: `members/list` có `account` |
+| AC2 | pass | test: students có email; lecturers: owner thấy email, student chỉ `fullName`; live: lecturer thấy email |
+| AC3 | pass | test: 401 sai token, 400 với 0/101/trùng id, bỏ id lạ, không có `password`/`authVersion`; live |
+| AC4 | pass | test đọc mail SMTP giả: tên tổ chức, "sinh viên", "đặt mật khẩu", URL |
+| AC5 | pass | test: `action_tokens.expiresAt - createdAt` ≈ 24 giờ; mutation |
+| AC6 | pass | test: 400 khi có cả `ownerId`+`ownerEmail`, 403 khi không phải platform admin, tenant 0 membership, đặt mật khẩu → đăng nhập → accept → `tenant_owner`, settings 200, token dùng lại → 403 |
+| AC7 | pass | gateway test 6/6 |
+| AC8 | pass | `npm test` toàn bộ |
+
+## Giới hạn
+- Nhánh bù trừ khi gửi email lời mời owner lỗi (thu hồi lời mời + xóa tenant mới) chưa có test tự động.
+- Kiểm tra live chỉ đọc; luồng ghi (ownerEmail, mời) không chạy trên stack vì stack không cấu hình SMTP cho tenant và để tránh ghi dữ liệu.
+
+## Overall: PASS
