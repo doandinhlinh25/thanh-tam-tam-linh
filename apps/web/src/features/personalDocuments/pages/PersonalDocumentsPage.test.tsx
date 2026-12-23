@@ -67,7 +67,7 @@ it.each(["student", "lecturer", "tenant_admin", "tenant_owner"])("allows %s to e
   expect(list).not.toHaveBeenCalled();
   await select(); await screen.findByText(pdf.fileName);
   expect(screen.queryByRole("link", { name: /^(Tài liệu|Tổng quan|Phản hồi)$/ })).toBeNull();
-  expect(courses).not.toHaveBeenCalled();
+  // The course list is read only to offer and name labels; the library itself is not filtered by course.
   expect(list.mock.calls[0][0].searchParams.has("courseId")).toBe(false);
 });
 
@@ -85,7 +85,6 @@ it.each(["error", "empty", "pending"])("keeps unlabelled upload usable with %s c
   if (mode === "pending") courses.mockReturnValueOnce(new Promise(() => {}));
   else courses.mockResolvedValueOnce(mode === "empty" ? ok(coursePage([])) : fail(503, "DEPENDENCY_UNAVAILABLE"));
   const { user } = await enter();
-  await user.click(button("Gắn nhãn môn"));
   await waitFor(() => expect(courses).toHaveBeenCalledTimes(1));
   await user.upload(filePicker(), file); await user.click(button("Tải lên"));
   await screen.findByText("Mở tệp vừa tải");
@@ -96,8 +95,9 @@ it.each(["error", "empty", "pending"])("keeps unlabelled upload usable with %s c
 it("only removes a rejected label after an explicit choice and sends a new key", async () => {
   post.mockResolvedValueOnce(fail(403, "ACCESS_DENIED"));
   const { user } = await enter();
-  await user.click(button("Gắn nhãn môn"));
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Gắn nhãn môn" }), courseId);
+  const picker = await screen.findByRole("combobox", { name: "Nhãn môn học (không bắt buộc)" });
+  await waitFor(() => expect(picker).toBeEnabled());
+  await user.selectOptions(picker, courseId);
   await user.upload(filePicker(), file); await user.click(button("Tải lên"));
   await screen.findByText(/Nhãn môn không còn khả dụng/);
   expect(post).toHaveBeenCalledTimes(1);
@@ -169,7 +169,7 @@ it("recovers an interrupted deletion check after revalidation without resending 
   await user.click(await screen.findByRole("button", { name: "Kiểm tra dọn tệp" }));
   await screen.findByText(/Đã dọn bản gốc/);
   expect(remove).toHaveBeenCalledTimes(1); expect(check).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole("button", { name: "Chi tiết " + pdf.fileName })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Xem " + pdf.fileName })).toBeNull();
 });
 
 it("does not restore a hidden file after a failed deletion check and tracks blocked cleanup", async () => {
@@ -182,7 +182,7 @@ it("does not restore a hidden file after a failed deletion check and tracks bloc
   expect(check).toHaveBeenCalledTimes(1);
   for (const message of [/đang dọn bản gốc/, /Dịch vụ tạm thời/, /Chưa dọn được/, /Đã dọn bản gốc/]) {
     await user.click(button("Kiểm tra dọn tệp")); await screen.findByText(message);
-    expect(screen.queryByRole("button", { name: "Chi tiết " + pdf.fileName })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Xem " + pdf.fileName })).toBeNull();
   }
   expect(remove).toHaveBeenCalledTimes(1); expect(check).toHaveBeenCalledTimes(5);
 });

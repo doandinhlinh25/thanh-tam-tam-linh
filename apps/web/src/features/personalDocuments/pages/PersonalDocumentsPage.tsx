@@ -11,7 +11,7 @@ import { formatBytes, formatInstant, readOptions } from "../../workspace/model/r
 import { createPersonalApi } from "../api/personalApi";
 import type { Filters, PersonalDocument } from "../api/personalDocument";
 import { newLibrary, stateLabel, type LibraryMemory, type Removal, type Selection } from "../model/library";
-import { CourseLabel } from "../components/CourseLabel";
+import { CourseLabel, useLabelCourses } from "../components/CourseLabel";
 import { PersonalDetails } from "../components/PersonalDetails";
 import { RemovalNotice } from "../components/RemovalNotice";
 import { UploadForm } from "../components/UploadForm";
@@ -125,6 +125,8 @@ function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "rememb
     setMemory(current => ({ ...current, draft: {}, accepted: { id: doc.id, fileName: doc.fileName } }));
     setNotice(""); refresh();
   }
+  const labelCourses = useLabelCourses(memory);
+  const labelNames = new Map((labelCourses.data?.courses ?? []).map(course => [course.id, `${course.code} · ${course.name}`]));
   const update = (value: Partial<Filters>) => setFilters(current => ({ ...current, ...value, page: 1 }));
   const filtered = !!(filters.q || filters.status || filters.courseId);
   const items = data?.items.filter(doc => !removals.some(item => item.id === doc.id && (item.result || item.checking || list.isFetching)));
@@ -160,11 +162,11 @@ function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "rememb
               <span className="personal-icon"><Icon name="file" size={22} /></span>
               <div><strong>{doc.fileName}</strong>
                 <small>{doc.format} · {formatBytes(doc.byteSize)} · {formatInstant(doc.uploadedAt ?? doc.createdAt)}
-                  {doc.courseId && " · " + (doc.courseId === label?.id ? label.name : "Đã gắn nhãn môn")}</small>
+                  {doc.courseId && " · Nhãn: " + (labelNames.get(doc.courseId) ?? (doc.courseId === label?.id ? label.name : "môn học không còn trong danh sách"))}</small>
               </div>
               <span className={"status-badge status-" + doc.uiStatus}><span className="status-dot" />{stateLabel(doc)}</span>
               <div className="personal-actions">
-                <Button icon="eye" aria-label={"Chi tiết " + doc.fileName} onClick={() => { setNotice(""); setSelected(doc.id); }}>Chi tiết</Button>
+                <Button icon="eye" aria-label={"Xem " + doc.fileName} onClick={() => { setNotice(""); setSelected(doc.id); }}>Xem</Button>
                 <Button icon="trash" variant="danger" aria-label={"Xóa " + doc.fileName} onClick={() => setConfirm(doc)}>Xóa</Button>
               </div>
             </li>)}</ul>}

@@ -1,3 +1,5 @@
+import { formatBytes } from "../../workspace/model/readQueries";
+import { Icon } from "../../../shared/ui/Icon";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, SelectField, StatusBadge } from "../../../shared/ui/Primitives";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
@@ -160,16 +162,21 @@ export function CourseUploadPanel({
         </div>
         <div className="live-upload-field">
           <label htmlFor="course-upload-file">Tệp PDF</label>
-          <input
-            ref={fileInputRef}
-            id="course-upload-file"
-            type="file"
-            accept=".pdf,application/pdf"
-            disabled={submitting}
-            aria-describedby="course-upload-hint"
-            aria-invalid={Boolean(validationError && hasValidCourse)}
-            onChange={handleFileChange}
-          />
+          <div className={`file-picker${selectedFile ? " has-file" : ""}${submitting ? " is-disabled" : ""}`}>
+            <input
+              ref={fileInputRef}
+              id="course-upload-file"
+              className="file-picker-input"
+              type="file"
+              accept=".pdf,application/pdf"
+              disabled={submitting}
+              aria-describedby="course-upload-hint course-upload-file-name"
+              aria-invalid={Boolean(validationError && hasValidCourse)}
+              onChange={handleFileChange}
+            />
+            <span className="file-picker-button" aria-hidden="true"><Icon name="file" size={15} />{selectedFile ? "Đổi tệp" : "Chọn tệp PDF"}</span>
+            <span className="file-picker-name" id="course-upload-file-name">{selectedFile ? `${selectedFile.name} · ${formatBytes(selectedFile.size)}` : "Chưa chọn tệp"}</span>
+          </div>
         </div>
         <div className="live-upload-actions">
           <Button type="submit" variant="primary" icon="upload" disabled={submitting || Boolean(serverError?.retryAt && serverError.retryAt > Date.now())}>

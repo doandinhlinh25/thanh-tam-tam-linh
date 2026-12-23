@@ -79,26 +79,33 @@ export function UploadForm({ api, memory, update, onDenied, onAccepted }: Props)
     <fieldset disabled={pending}>
       <legend>Tải tệp lên</legend>
       <p id="personal-limit">Một tệp PDF hoặc DOCX, tối đa 20 MiB. Dịch vụ có thể giới hạn thấp hơn.</p>
-      <div className="personal-actions">
-        {file ? <div className="personal-chosen" tabIndex={-1} ref={chosen}><strong>{file.name}</strong> · {formatBytes(file.size)}</div> :
-          <label className="personal-picker">
-            Chọn tệp PDF hoặc DOCX
-            <input type="file" id="personal-file" ref={input} accept=".pdf,.docx"
-              aria-required="true" aria-invalid={!!message} aria-describedby="personal-limit" aria-errormessage={message ? "personal-problem" : undefined}
-              onChange={event => {
-                const files = event.target.files ?? [];
-                const issue = fileProblem(files);
-                update({ label, file: issue ? undefined : files[0], message: issue });
-                event.target.value = "";
-              }} />
-          </label>}
-        {key ? <span>{label?.name ?? "Không gắn nhãn"}</span> :
+      <div className="personal-upload-grid">
+        <div className="personal-upload-file">
+          <span className="personal-upload-step">Tệp</span>
+          {file ? <div className="personal-chosen" tabIndex={-1} ref={chosen}>
+            <strong>{file.name}</strong><small>{formatBytes(file.size)}</small>
+          </div> :
+            <label className="personal-picker">
+              Chọn tệp PDF hoặc DOCX
+              <input type="file" id="personal-file" ref={input} accept=".pdf,.docx"
+                aria-required="true" aria-invalid={!!message} aria-describedby="personal-limit" aria-errormessage={message ? "personal-problem" : undefined}
+                onChange={event => {
+                  const files = event.target.files ?? [];
+                  const issue = fileProblem(files);
+                  update({ label, file: issue ? undefined : files[0], message: issue });
+                  event.target.value = "";
+                }} />
+            </label>}
+        </div>
+        {key ? <div className="personal-label"><span className="personal-upload-step">Nhãn môn học</span><span>{label?.name ?? "Không gắn nhãn"}</span></div> :
           <CourseLabel scope={memory} value={label} onChange={next => update({ file, label: next })} />}
+      </div>
+      <div className="personal-actions personal-upload-actions">
+        {key && !pending ? <RetryAction retryAt={draft.retryAt} onRetry={() => submit()}>Thử lại cùng lượt tải</RetryAction>
+          : <Button type="submit" variant="primary" icon="upload">{pending ? "Đang gửi…" : "Tải lên"}</Button>}
         {file && <Button type="button" variant="ghost" onClick={() => {
           update({ label }); requestAnimationFrame(() => input.current?.focus());
         }}>{key ? "Bỏ lượt tải này" : "Bỏ chọn tệp"}</Button>}
-        {key && !pending ? <RetryAction retryAt={draft.retryAt} onRetry={() => submit()}>Thử lại cùng lượt tải</RetryAction>
-          : <Button type="submit" variant="primary" icon="upload">{pending ? "Đang gửi…" : "Tải lên"}</Button>}
       </div>
     </fieldset>
     <small>Nếu rời trang khi chưa rõ kết quả, hãy kiểm tra danh sách trước khi gửi lại để tránh tạo bản trùng.</small>

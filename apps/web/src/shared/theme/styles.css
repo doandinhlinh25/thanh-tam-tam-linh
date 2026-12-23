@@ -2077,3 +2077,16 @@ body:has(.real-auth-page) { min-width: 0; }
   .select-field optgroup + optgroup { margin-top: 4px; border-top: 1px solid #eef0f5; }
   .select-field optgroup option { text-transform: none; letter-spacing: 0; }
 }
+
+/* ---- File picker: Vietnamese text instead of the browser's "Choose File / No file chosen" ---- */
+.file-picker { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 3px 12px 3px 3px; border: 1px dashed #b9b4ef; border-radius: 10px; background: #faf9ff; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+.file-picker:hover { border-color: #8f89ea; background: #f4f3ff; }
+.file-picker:focus-within { border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); }
+.file-picker.has-file { border-style: solid; border-color: #dcdfe8; background: #fff; }
+.file-picker.is-disabled { opacity: .6; }
+.file-picker-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.file-picker-input:disabled { cursor: not-allowed; }
+.file-picker-button { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1px #d9d6f6; color: #4a43c4; font-size: 13px; font-weight: 600; }
+.file-picker.has-file .file-picker-button { background: #f4f3ff; }
+.file-picker-name { min-width: 0; overflow: hidden; color: #5d6479; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.file-picker.has-file .file-picker-name { color: #1d2744; font-weight: 500; }
