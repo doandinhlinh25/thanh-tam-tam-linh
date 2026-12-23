@@ -22,6 +22,8 @@ export default function OrganizationPage({ userId, tenant, api = defaultApi }: T
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
+    // Keep exactly what is sent, so the edit matches the reloaded name and is dropped.
+    setName(name.trim());
     // An empty description is left out so it does not erase the stored one.
     void action.run(csrf => api.updateSettings(tenant.id, { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf), "Đã lưu thông tin tổ chức.")
       .then(ok => { if (ok) clearDrafts(`${draftKey}:description`); });

@@ -6,10 +6,13 @@ import { array, id, invalid, object, text } from "../../workspace/api/workspaceR
 export type TenantRole = "tenant_owner" | "tenant_admin" | "lecturer" | "student";
 export type CourseStatus = "active" | "draft" | "archived";
 
-export interface Member { id: string; userId: string; role: TenantRole; status: string }
+/** Display fields Tenant adds from Auth; absent when Auth could not answer. */
+export interface Account { fullName?: string; email?: string }
+export interface Person { userId: string; account?: Account }
+export interface Member extends Person { id: string; role: TenantRole; status: string }
 export interface Invitation { id: string; email: string; role: TenantRole; status: string; expiresAt: string; acceptedBy?: string }
 export interface Course { id: string; code: string; name: string; description: string; status: CourseStatus }
-export interface CourseDetail extends Course { lecturerIds: string[]; studentCount: number }
+export interface CourseDetail extends Course { lecturers: Person[]; studentCount: number }
 export interface Page<T> { items: T[]; page: number; totalPages: number; total: number }
 
 /** Upper bound for "load everything": 100 per page, far above any tenant quota in use. */
@@ -22,9 +25,18 @@ const role = (v: unknown): TenantRole => { if (typeof v !== "string" || !ROLES.i
 const courseStatus = (v: unknown): CourseStatus => { if (v !== "active" && v !== "draft" && v !== "archived") throw invalid(); return v; };
 const optionalText = (v: unknown) => (typeof v === "string" ? v : "");
 
+const person = (raw: unknown): Person => {
+  const row = object(raw);
+  if (row.account === undefined || row.account === null) return { userId: id(row.userId) };
+  const account = object(row.account);
+  return { userId: id(row.userId), account: {
+    ...(typeof account.fullName === "string" && account.fullName.trim() ? { fullName: account.fullName } : {}),
+    ...(typeof account.email === "string" ? { email: account.email } : {}),
+  } };
+};
 const member = (raw: unknown): Member => {
   const m = object(raw);
-  return { id: id(m._id), userId: id(m.userId), role: role(m.role), status: text(m.status) };
+  return { ...person(raw), id: id(m._id), role: role(m.role), status: text(m.status) };
 };
 const invitation = (raw: unknown): Invitation => {
   const i = object(raw);
@@ -129,11 +141,11 @@ export function createManagementApi(options: HttpOptions = {}) {
       const c = object(v.course);
       const studentCount = c.studentCount;
       if (typeof studentCount !== "number") throw invalid();
-      return { ...course(c), studentCount, lecturerIds: array(c.lecturers, item => id(object(item).userId)) };
+      return { ...course(c), studentCount, lecturers: array(c.lecturers, person) };
     },
     async students(tenantId: string, courseId: string, signal?: AbortSignal) {
       const v = await call("GET", `${t(tenantId)}/courses/${id(courseId)}/students`, { signal });
-      return array(v.students, item => id(object(item).userId));
+      return array(v.students, person);
     },
     async createCourse(tenantId: string, input: { code: string; name: string; description: string }, csrf: string) {
       const v = await call("POST", `${t(tenantId)}/courses/create`, { csrf, body: input });

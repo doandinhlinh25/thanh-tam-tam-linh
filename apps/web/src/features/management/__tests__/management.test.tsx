@@ -51,8 +51,12 @@ describe("role rules", () => {
     expect(invitableRoles("tenant_owner")).toEqual(["tenant_admin", "lecturer", "student"]);
     expect(manageableRoles("lecturer")).toEqual([]);
   });
+  it("prefers the account name and adds the email beside it", () => {
+    const name = personNames([{ userId: student, account: { fullName: "Lan", email: "lan@example.com" } }], [], { id: me, name: "An" });
+    expect([name(student), name.email(student), name.email(lecturer)]).toEqual(["Lan", "lan@example.com", ""]);
+  });
   it("names people from accepted invitations and otherwise by account id", () => {
-    const name = personNames(invitations as never, { id: me, name: "An" });
+    const name = personNames([], invitations as never, { id: me, name: "An" });
     expect([name(me), name(lecturer), name(student)]).toEqual(["An (bạn)", "gv@example.com", "Tài khoản …cccccc"]);
   });
 });
@@ -97,6 +101,16 @@ describe("MembersPage", () => {
     expect(screen.queryByLabelText("Mã tài khoản")).not.toBeInTheDocument();
   });
 
+  it("shows the name and email that Tenant sends with each member", async () => {
+    fetcher.mockImplementation(async input => String(input).includes("/members/list")
+      ? ok({ members: [{ ...member(student, "student", 3), account: { fullName: "Trần Thị Lan", email: "lan@example.com" } }] })
+      : ok({ invitations: [] }));
+    show(<MembersPage {...props("tenant_owner")} />);
+    expect(await screen.findByText("Trần Thị Lan")).toBeInTheDocument();
+    expect(screen.getByText("lan@example.com")).toBeInTheDocument();
+    expect(screen.queryByText(/Tài khoản …/)).not.toBeInTheDocument();
+  });
+
   it("loads every page of members before listing them", async () => {
     const page = (n: number) => ok({ members: [member(n === 1 ? student : lecturer, "student", n + 5)], pagination: { page: n, limit: 100, total: 2, totalPages: 2 } });
     const paged = vi.fn<typeof fetch>().mockImplementation(async input => page(Number(new URL(String(input), "http://x").searchParams.get("page"))));
@@ -139,6 +153,29 @@ describe("CoursesPage", () => {
     expect(await screen.findByLabelText("Tên môn")).toBeInTheDocument();
   });
 
+  it("drops a saved course edit so later changes from elsewhere show", async () => {
+    let name = "Nhập môn";
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") name = JSON.parse(String(init.body)).name;
+      return String(input).includes("/courses/detail/") ? ok({ course: { ...course, name, lecturers: [], studentCount: 0 } }) : base(input, init);
+    });
+    show(<CoursesPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));
+    const field = await screen.findByLabelText("Tên môn");
+    await userEvent.type(field, " 2  ");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await screen.findByText("Đã lưu môn học.");
+    await waitFor(() => expect(field).toHaveValue("Nhập môn 2"));
+    // Any later write reloads the course; the rename made elsewhere must come through.
+    name = "Đổi ở nơi khác";
+    const pick = screen.getByRole("combobox", { name: "Chọn người để ghi danh" });
+    await waitFor(() => expect(pick).toBeEnabled());
+    await userEvent.selectOptions(pick, student);
+    await userEvent.click(screen.getByRole("button", { name: "Ghi danh" }));
+    await waitFor(() => expect(field).toHaveValue("Đổi ở nơi khác"));
+  });
+
   it("says the course was deleted after its panel closes", async () => {
     show(<CoursesPage {...props("tenant_owner")} />);
     await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));
@@ -174,9 +211,10 @@ describe("OrganizationPage", () => {
     const view = render(page("Minh Tâm"));
     const field = screen.getByLabelText("Tên tổ chức");
     await userEvent.clear(field);
-    await userEvent.type(field, "Minh Tâm Mới");
+    await userEvent.type(field, "Minh Tâm Mới  ");
     await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     await screen.findByText("Đã lưu thông tin tổ chức.");
+    // Saved without the typed spaces, so the reloaded name replaces the edit.
     expect(field).toHaveValue("Minh Tâm Mới");
     view.rerender(page("Minh Tâm Mới"));
     expect(field).toHaveValue("Minh Tâm Mới");

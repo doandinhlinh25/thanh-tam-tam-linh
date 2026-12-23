@@ -25,7 +25,7 @@ export default function MembersPage({ userId, userName, tenant, api = defaultApi
     queryFn: ({ signal }) => api.allMembers(tenant.id, signal) });
   const invitations = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "invitations"),
     queryFn: ({ signal }) => api.allInvitations(tenant.id, signal) });
-  const name = personNames(invitations.data ?? [], { id: userId, name: userName });
+  const name = personNames(members.data ?? [], invitations.data ?? [], { id: userId, name: userName });
   // Filtered and paged here: the server's list also counts revoked memberships.
   const matching = activeMembers(members.data ?? []).filter(m => !roleFilter || m.role === roleFilter);
   const current = Math.min(page, Math.max(1, Math.ceil(matching.length / PAGE_SIZE)));
@@ -63,6 +63,7 @@ export default function MembersPage({ userId, userName, tenant, api = defaultApi
           const editable = !self && manageable.includes(member.role);
           return <li key={member.id}>
             <div className="manage-person"><strong>{name(member.userId)}</strong>
+              {name.email(member.userId) && <small>{name.email(member.userId)}</small>}
               <small>{MEMBER_STATUS_LABELS[member.status] ?? member.status} <CopyId value={member.userId} /></small></div>
             {editable ? <SelectField aria-label={`Vai trò của ${name(member.userId)}`} value={member.role} disabled={action.busy}
               onChange={e => { action.clear(); setChanging({ member, role: e.target.value as TenantRole }); }}>
