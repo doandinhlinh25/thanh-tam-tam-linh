@@ -2153,3 +2153,4 @@ body:has(.real-auth-page) { min-width: 0; }
   .documents-table td:nth-child(6) { grid-area: action; margin-top: 6px; }
   .documents-table td:nth-child(6) .button { width: 100%; justify-content: center; border: 1px solid #dcdfe8; }
 }
+.course-pdf { display: block; width: 100%; height: min(70vh, 640px); margin-top: 12px; border: 1px solid #e3e5ee; border-radius: 10px; }

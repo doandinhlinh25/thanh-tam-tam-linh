@@ -10,6 +10,7 @@ import { courseDocumentDeletionEnabled, courseDocumentWritesEnabled, documentVer
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { createIdempotencyKey, describeCourseWriteError, type WriteErrorPresentation } from "../model/coursePdfValidation";
+import { CourseOriginal } from "./CourseOriginal";
 import { DeleteDocumentSection } from "./DeleteDocumentSection";
 
 const DocumentVersionsSection = lazy(() => import("../../documentVersions/components/DocumentVersionsSection"));
@@ -101,6 +102,7 @@ export function DocumentDetails({ scope, reference, canManage = false, onClose }
       <div className="detail-title-row"><div><h3>{data.fileName}</h3><p>{formatBytes(data.byteSize)} · Phiên bản {data.documentVersion}</p></div><StatusBadge status={data.uiStatus} /></div>
        <dl className="live-metrics">{data.pageCount !== null && <div><dt>Số trang</dt><dd>{data.pageCount}</dd></div>}<div><dt>Tải lên</dt><dd>{formatInstant(data.createdAt)}</dd></div><div><dt>Hoàn tất</dt><dd>{formatInstant(data.finishedAt)}</dd></div></dl>
       {data.error && <p className="live-notice" role="alert">{data.error.message}</p>}
+      <CourseOriginal key={`${data.documentVersion}`} scope={scope} reference={reference} fileName={data.fileName} byteSize={data.byteSize} />
       <section className="detail-section"><h4>Tiến trình xử lý</h4>
         {processing.isPending ? <p role="status">Đang tải trạng thái xử lý…</p> : <>
           <p>
