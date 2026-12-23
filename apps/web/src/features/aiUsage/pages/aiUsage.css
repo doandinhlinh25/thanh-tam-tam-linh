@@ -32,3 +32,6 @@
   .ai-usage-page .page-heading { flex-direction: column; align-items: stretch; gap: 12px; }
   .ai-usage-filter-actions > *, .ai-usage-error-actions > * { flex: 1 1 100%; }
 }
+/* The date field draws its own border; its inner text box must not get a second one. */
+.ai-usage-field .date-field input, .ai-usage-field .date-field input:hover, .ai-usage-field .date-field input:focus { min-height: 38px; padding: 0 4px 0 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.ai-usage-field .date-time-input { width: auto; padding: 0 10px; text-align: center; }

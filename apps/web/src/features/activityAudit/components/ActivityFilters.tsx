@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Button, Pagination, SelectField } from "../../../shared/ui/Primitives";
+import { DateTimeField } from "../../../shared/ui/DateField";
 import type { CourseSummary, PageInfo } from "../../workspace/api/workspaceApi.types";
 import { ACTIVITY_ACTIONS, type ActivityAction } from "../api/activityAuditApi.types";
 import {
@@ -8,6 +9,14 @@ import {
   type ActivityFilterDraft,
   type ActivityValidationResult,
 } from "../model/filters";
+
+
+const ACTION_GROUPS: { label: string; match: (action: string) => boolean }[] = [
+  { label: "Tổ chức", match: action => action.startsWith("tenant") },
+  { label: "Môn học", match: action => action.startsWith("course:") },
+  { label: "Thành viên", match: action => action.startsWith("member:") },
+  { label: "Lời mời", match: action => action.startsWith("invitation:") },
+];
 
 interface ActivityFiltersProps {
   draft: ActivityFilterDraft;
@@ -89,8 +98,10 @@ export function ActivityFilters({
             onChange={e => onChange({ ...draft, action: e.target.value as ActivityAction | "" })}
           >
             <option value="">Tất cả hành động</option>
-            {ACTIVITY_ACTIONS.map(act => (
-              <option key={act} value={act}>{act} — {ACTION_LABELS[act]}</option>
+            {ACTION_GROUPS.map(group => (
+              <optgroup key={group.label} label={group.label}>
+                {ACTIVITY_ACTIONS.filter(group.match).map(act => <option key={act} value={act}>{ACTION_LABELS[act]}</option>)}
+              </optgroup>
             ))}
           </SelectField>
         </div>
@@ -139,11 +150,11 @@ export function ActivityFilters({
             </div>
             <div className="activity-field">
               <label htmlFor="activity-from">Từ thời điểm (UTC)</label>
-              <input id="activity-from" type="datetime-local" value={draft.fromLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={e => onChange({ ...draft, fromLocal: e.target.value })} />
+              <DateTimeField id="activity-from" utc value={draft.fromLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={value => onChange({ ...draft, fromLocal: value })} />
             </div>
             <div className="activity-field">
               <label htmlFor="activity-to">Đến thời điểm (UTC)</label>
-              <input id="activity-to" type="datetime-local" value={draft.toLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={e => onChange({ ...draft, toLocal: e.target.value })} />
+              <DateTimeField id="activity-to" utc value={draft.toLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={value => onChange({ ...draft, toLocal: value })} />
             </div>
             <div className="activity-field">
               <label htmlFor="activity-pagesize">Số dòng mỗi trang</label>

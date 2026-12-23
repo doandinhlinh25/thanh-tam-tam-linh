@@ -38,3 +38,6 @@
   .activity-page .page-heading { flex-direction: column; align-items: stretch; gap: 12px; }
   .activity-filter-actions > *, .activity-heading-actions > * { flex: 1 1 100%; }
 }
+/* The date field draws its own border; its inner text box must not get a second one. */
+.activity-field .date-field input, .activity-field .date-field input:hover, .activity-field .date-field input:focus { min-height: 38px; padding: 0 4px 0 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.activity-field .date-time-input { width: auto; padding: 0 10px; text-align: center; }

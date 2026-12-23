@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { DateField, formatDay, parseTypedDay } from "./DateField";
+import { DateField, DateTimeField, formatDay, parseTypedDay, parseTypedTime } from "./DateField";
 
 function Harness({ initial = "", onChange = vi.fn() }: { initial?: string; onChange?: (v: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -64,5 +64,35 @@ describe("DateField", () => {
     await userEvent.click(screen.getByRole("button", { name: "Xóa" }));
     expect(onChange).toHaveBeenLastCalledWith("");
     expect(screen.getByLabelText("Từ ngày")).toHaveValue("");
+  });
+
+  it("reads 24-hour times", () => {
+    expect(parseTypedTime("9:05")).toBe("09:05");
+    expect(parseTypedTime("0905")).toBe("09:05");
+    expect(parseTypedTime("23")).toBe("23:00");
+    expect(parseTypedTime("24:00")).toBeNull();
+    expect(parseTypedTime("12:60")).toBeNull();
+  });
+
+  it("combines the calendar day and a typed time into the datetime-local format", async () => {
+    const onChange = vi.fn();
+    function TimeHarness() {
+      const [value, setValue] = useState("2026-12-16T02:50");
+      return <><label htmlFor="t">Từ thời điểm</label><DateTimeField id="t" value={value} onChange={v => { setValue(v); onChange(v); }} /></>;
+    }
+    render(<TimeHarness />);
+    expect(screen.getByLabelText("Từ thời điểm")).toHaveValue("16/12/2026");
+    const time = screen.getByLabelText("Giờ (24 giờ)");
+    expect(time).toHaveValue("02:50");
+    await userEvent.clear(time);
+    await userEvent.type(time, "14:30{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("2026-12-16T14:30");
+    await userEvent.click(screen.getByRole("button", { name: "Mở lịch chọn ngày" }));
+    await userEvent.click(screen.getByRole("button", { name: "18/12/2026" }));
+    expect(onChange).toHaveBeenLastCalledWith("2026-12-18T14:30");
+    await userEvent.click(screen.getByRole("button", { name: "Mở lịch chọn ngày" }));
+    await userEvent.click(screen.getByRole("button", { name: "Xóa" }));
+    expect(onChange).toHaveBeenLastCalledWith("");
+    expect(time).toBeDisabled();
   });
 });

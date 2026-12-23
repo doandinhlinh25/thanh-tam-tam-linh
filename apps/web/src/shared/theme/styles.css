@@ -2065,3 +2065,15 @@ body:has(.real-auth-page) { min-width: 0; }
 .segment-legend strong { color: #1d2744; font-variant-numeric: tabular-nums; }
 .segment-legend small { color: #8a90a6; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .segment-dot { width: 10px; height: 10px; border-radius: 3px; }
+.date-time-field { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 8px; }
+.date-time-input { min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid #dcdfe8; border-radius: 10px; background: #fff; color: #1d2744; font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; transition: border-color .15s ease, box-shadow .15s ease; }
+.date-time-input:hover { border-color: #c4c8da; }
+.date-time-input:focus { border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); outline: 0; }
+.date-time-input:disabled { background: #f5f6f9; color: #a3a8b7; }
+.date-time-input[aria-invalid="true"] { border-color: #c9434f; }
+.date-picker.is-end { left: auto; right: -1px; }
+@supports (appearance: base-select) {
+  .select-field optgroup { padding-top: 6px; color: #8a90a6; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .select-field optgroup + optgroup { margin-top: 4px; border-top: 1px solid #eef0f5; }
+  .select-field optgroup option { text-transform: none; letter-spacing: 0; }
+}

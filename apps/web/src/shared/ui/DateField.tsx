@@ -67,6 +67,7 @@ function monthGrid(y: number, m: number): IsoDay[] {
 export function DateField({ id, value, onChange, utc = false, disabled = false, ...aria }: DateFieldProps) {
   const [text, setText] = useState(formatDay(value));
   const [open, setOpen] = useState(false);
+  const [alignEnd, setAlignEnd] = useState(false);
   const [focusDay, setFocusDay] = useState<IsoDay>(value || todayIso(utc));
   const rootRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -98,7 +99,12 @@ export function DateField({ id, value, onChange, utc = false, disabled = false, 
     else setText(formatDay(value));
   };
 
-  const openPicker = () => { setFocusDay(value || today); setOpen(true); };
+  const openPicker = () => {
+    const rect = rootRef.current?.getBoundingClientRect();
+    setAlignEnd(Boolean(rect && rect.left + 300 > window.innerWidth));
+    setFocusDay(value || today);
+    setOpen(true);
+  };
   const close = () => { setOpen(false); toggleRef.current?.focus(); };
   const pick = (day: IsoDay) => { onChange(day); setOpen(false); toggleRef.current?.focus(); };
   const shiftMonth = (delta: number) => {
@@ -137,7 +143,7 @@ export function DateField({ id, value, onChange, utc = false, disabled = false, 
         <Icon name="calendar" size={16} />
       </button>
       {open && (
-        <div className="date-picker" role="dialog" aria-modal="false" aria-labelledby={titleId}>
+        <div className={`date-picker${alignEnd ? " is-end" : ""}`} role="dialog" aria-modal="false" aria-labelledby={titleId}>
           <div className="date-picker-head">
             <button type="button" className="date-picker-nav" aria-label="Tháng trước" onClick={() => shiftMonth(-1)}>
               <Icon name="chevron" size={15} className="date-picker-prev" />
@@ -170,6 +176,58 @@ export function DateField({ id, value, onChange, utc = false, disabled = false, 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Reads "9:5", "09:05" or "0905" as a 24-hour time; null when it is not one. */
+export function parseTypedTime(text: string): string | null {
+  const match = /^(\d{1,2})(?::?(\d{2}))?$/.exec(text.trim());
+  if (!match) return null;
+  const h = Number(match[1]), m = Number(match[2] ?? "0");
+  return h <= 23 && m <= 59 ? `${pad(h)}:${pad(m)}` : null;
+}
+
+interface DateTimeFieldProps extends Omit<DateFieldProps, "value" | "onChange"> {
+  /** "2026-12-23T09:30" or "" for no value (the datetime-local format). */
+  value: string;
+  onChange: (value: string) => void;
+}
+
+/** A day from the Vietnamese calendar plus a 24-hour time (hh:mm). */
+export function DateTimeField({ id, value, onChange, utc, disabled, ...aria }: DateTimeFieldProps) {
+  const [day = "", time = ""] = value ? value.split("T") : [];
+  const [timeText, setTimeText] = useState(time.slice(0, 5));
+  useEffect(() => { setTimeText(time.slice(0, 5)); }, [time]);
+
+  const commitTime = () => {
+    if (!timeText.trim()) { if (day && time !== "00:00") onChange(`${day}T00:00`); setTimeText(day ? "00:00" : ""); return; }
+    const parsed = parseTypedTime(timeText);
+    if (!parsed) { setTimeText(time.slice(0, 5)); return; }
+    setTimeText(parsed);
+    if (day && parsed !== time.slice(0, 5)) onChange(`${day}T${parsed}`);
+  };
+
+  return (
+    <div className="date-time-field">
+      <DateField id={id} value={day} utc={utc} disabled={disabled} {...aria}
+        onChange={next => onChange(next ? `${next}T${parseTypedTime(timeText) ?? "00:00"}` : "")} />
+      <input
+        id={`${id}-time`}
+        className="date-time-input"
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder="hh:mm"
+        aria-label="Giờ (24 giờ)"
+        value={timeText}
+        disabled={disabled || !day}
+        aria-invalid={aria["aria-invalid"] || undefined}
+        aria-describedby={aria["aria-describedby"]}
+        onChange={event => setTimeText(event.target.value)}
+        onBlur={commitTime}
+        onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); commitTime(); } }}
+      />
     </div>
   );
 }

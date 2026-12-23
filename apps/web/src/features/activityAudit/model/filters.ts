@@ -15,7 +15,7 @@ export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const OBJECT_ID = /^[a-f0-9]{24}$/;
 
 export const ACTION_LABELS: Record<ActivityAction, string> = {
-  tenant_write: "Ghi tổ chức (bản ghi cũ v1)",
+  tenant_write: "Thay đổi tổ chức (bản ghi cũ)",
   "tenant:create": "Tạo tổ chức",
   "tenant:update": "Cập nhật tổ chức",
   "tenant:status": "Đổi trạng thái tổ chức",
