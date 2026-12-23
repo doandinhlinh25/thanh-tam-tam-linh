@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, EmptyState, LoadingSkeleton, Modal, Pagination, SelectField } from "../../../shared/ui/Primitives";
 import { ReadError } from "../../workspace/components/ReadError";
@@ -6,6 +6,7 @@ import { readOptions } from "../../workspace/model/readQueries";
 import { managementApi as defaultApi, type CourseDetail, type CourseStatus, type ManagementApi, type TenantRole } from "../api/managementApi";
 import { ConfirmDialog, Feedback, type TenantProps } from "../components/common";
 import { activeMembers, COURSE_STATUS_LABELS, personNames } from "../model/labels";
+import { clearDrafts, useDraft } from "../model/drafts";
 import { manageKey, useAction } from "../model/useAction";
 import "../management.css";
 
@@ -14,17 +15,22 @@ const isManager = (role: TenantRole) => role === "tenant_owner" || role === "ten
 export default function CoursesPage({ userId, userName, tenant, api = defaultApi }: TenantProps & { api?: ManagementApi }) {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState("");
-  const [creating, setCreating] = useState(false);
+  const draftKey = `${userId}:${tenant.id}:course`;
+  const [creating, setCreating] = useDraft(`${draftKey}:open`, false);
+  const closeCreate = () => { setCreating(false); clearDrafts(draftKey); };
   const manager = isManager(tenant.role);
   const action = useAction(userId);
   const courses = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "courses", page),
     queryFn: ({ signal }) => api.courses(tenant.id, page, signal) });
+  // Deleting the last course of the last page must not leave an empty page behind.
+  const lastPage = courses.data ? Math.max(1, courses.data.totalPages) : undefined;
+  useEffect(() => { if (lastPage && page > lastPage) setPage(lastPage); }, [page, lastPage]);
 
   return <div className="page-stack manage-page">
     <header className="manage-header">
       <div><h1 tabIndex={-1}>Môn học</h1>
         <p className="page-description">{manager ? "Tạo môn, phân công giảng viên và ghi danh sinh viên." : "Các môn bạn được phân công và sinh viên của từng môn."}</p></div>
-      {manager && <div className="manage-header-actions"><Button variant="primary" icon="plus" onClick={() => { action.clear(); setCreating(true); }}>Tạo môn học</Button></div>}
+      {manager && <div className="manage-header-actions"><Button variant="primary" icon="plus" onClick={() => { action.clear(); clearDrafts(draftKey); setCreating(true); }}>Tạo môn học</Button></div>}
     </header>
     {!creating && <Feedback error={action.error} notice={action.notice} />}
     <section className="manage-cards" aria-label="Danh sách môn học">
@@ -39,9 +45,9 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
         </article>)}
     </section>
     {courses.data && courses.data.totalPages > 1 && <Pagination page={page} pageSize={20} total={courses.data.total} onPageChange={setPage} />}
-    <Modal open={creating} title="Tạo môn học" onClose={() => setCreating(false)}>
-      {creating && <CreateCourseForm busy={action.busy} error={action.error} onSubmit={async input => {
-        if (await action.run(csrf => api.createCourse(tenant.id, input, csrf), `Đã tạo môn ${input.code}.`)) setCreating(false);
+    <Modal open={creating} title="Tạo môn học" onClose={closeCreate}>
+      {creating && <CreateCourseForm draftKey={`${draftKey}:input`} busy={action.busy} error={action.error} onSubmit={async input => {
+        if (await action.run(csrf => api.createCourse(tenant.id, input, csrf), `Đã tạo môn ${input.code}.`)) closeCreate();
       }} />}
     </Modal>
     <Modal open={Boolean(selected)} title="Chi tiết môn học" size="large" onClose={() => setSelected("")}>
@@ -50,8 +56,8 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
   </div>;
 }
 
-function CreateCourseForm({ busy, error, onSubmit }: { busy: boolean; error: string; onSubmit: (input: { code: string; name: string; description: string }) => void }) {
-  const [input, setInput] = useState({ code: "", name: "", description: "" });
+function CreateCourseForm({ draftKey, busy, error, onSubmit }: { draftKey: string; busy: boolean; error: string; onSubmit: (input: { code: string; name: string; description: string }) => void }) {
+  const [input, setInput] = useDraft(draftKey, { code: "", name: "", description: "" });
   const [problem, setProblem] = useState("");
   const send = (event: FormEvent) => {
     event.preventDefault();
@@ -81,15 +87,15 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
   const students = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "students", courseId), queryFn: ({ signal }) => api.students(tenant.id, courseId, signal) });
   // Member and invitation lists are manager-only; lecturers see account ids.
   const members = useQuery({ ...readOptions, enabled: manager, queryKey: manageKey(userId, tenant.id, "members", "all"),
-    queryFn: ({ signal }) => api.members(tenant.id, { limit: 100 }, signal) });
+    queryFn: ({ signal }) => api.allMembers(tenant.id, signal) });
   const invitations = useQuery({ ...readOptions, enabled: manager, queryKey: manageKey(userId, tenant.id, "invitations"),
-    queryFn: ({ signal }) => api.invitations(tenant.id, 1, signal) });
-  const name = personNames(invitations.data?.items ?? [], { id: userId, name: userName });
+    queryFn: ({ signal }) => api.allInvitations(tenant.id, signal) });
+  const name = personNames(invitations.data ?? [], { id: userId, name: userName });
 
   if (detail.isError) return <ReadError error={detail.error} onRetry={() => void detail.refetch()} />;
   if (!detail.data) return <LoadingSkeleton label="Đang tải môn học…" lines={3} />;
   const course = detail.data;
-  const current = activeMembers(members.data?.items ?? []).filter(m => m.status === "active");
+  const current = activeMembers(members.data ?? []).filter(m => m.status === "active");
   const lecturerChoices = current.filter(m => m.role !== "student" && !course.lecturerIds.includes(m.userId)).map(m => m.userId);
   const studentChoices = current.filter(m => m.role === "student" && !(students.data ?? []).includes(m.userId)).map(m => m.userId);
 

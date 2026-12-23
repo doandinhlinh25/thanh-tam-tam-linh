@@ -165,7 +165,7 @@ export function DocumentDetails({ scope, reference, canManage = false, onClose }
       )}
       {courseDocumentDeletionEnabled() && canManage && (
         <DeleteDocumentSection scope={scope} reference={reference} fileName={data.fileName}
-          onDeleted={() => { invalidateWorkspace(); onClose(); }} />
+          onAccepted={invalidateWorkspace} onDeleted={() => { invalidateWorkspace(); onClose(); }} />
       )}
     </div>}
   </Modal>, document.body);

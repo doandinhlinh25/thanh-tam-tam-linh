@@ -12,6 +12,9 @@ export interface Course { id: string; code: string; name: string; description: s
 export interface CourseDetail extends Course { lecturerIds: string[]; studentCount: number }
 export interface Page<T> { items: T[]; page: number; totalPages: number; total: number }
 
+/** Upper bound for "load everything": 100 per page, far above any tenant quota in use. */
+const MAX_PAGES = 50;
+
 const ROLES: readonly string[] = ["tenant_owner", "tenant_admin", "lecturer", "student"];
 const BASE = "/api/v1/admin/tenant";
 
@@ -72,7 +75,20 @@ export function createManagementApi(options: HttpOptions = {}) {
     return params.size ? `?${params}` : "";
   };
 
-  return {
+  async function everyPage<T>(load: (page: number) => Promise<Page<T>>): Promise<T[]> {
+    const first = await load(1);
+    const items = [...first.items];
+    for (let page = 2; page <= Math.min(first.totalPages, MAX_PAGES); page += 1) items.push(...(await load(page)).items);
+    return items;
+  }
+
+  const api = {
+    allMembers(tenantId: string, signal?: AbortSignal) {
+      return everyPage(page => api.members(tenantId, { page, limit: 100 }, signal));
+    },
+    allInvitations(tenantId: string, signal?: AbortSignal) {
+      return everyPage(page => api.invitations(tenantId, page, signal));
+    },
     async members(tenantId: string, filter: { role?: TenantRole | ""; page?: number; limit?: number }, signal?: AbortSignal) {
       const v = await call("GET", `${t(tenantId)}/members/list${query({ role: filter.role, page: filter.page, limit: filter.limit })}`, { signal });
       // Revoked memberships stay in the list; only current members are shown.
@@ -149,6 +165,7 @@ export function createManagementApi(options: HttpOptions = {}) {
       return { tenantId: id(object(v.tenant)._id) };
     },
   };
+  return api;
 }
 
 export type ManagementApi = ReturnType<typeof createManagementApi>;

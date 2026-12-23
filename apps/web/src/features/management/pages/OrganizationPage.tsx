@@ -37,7 +37,6 @@ export default function OrganizationPage({ userId, tenant, api = defaultApi }: T
 
 /** Platform administrators only; the server checks the role again. */
 export function CreateTenant({ userId, api = defaultApi }: { userId: string; api?: ManagementApi }) {
-  const { session } = useAuthSession();
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -46,7 +45,7 @@ export function CreateTenant({ userId, api = defaultApi }: { userId: string; api
     event.preventDefault();
     if (!name.trim()) return;
     const ok = await action.run(csrf => api.createTenant({ name: name.trim(), ...(code.trim() ? { code: code.trim() } : {}) }, csrf), `Đã tạo tổ chức ${name.trim()}. Chọn tổ chức mới ở menu bên trái.`);
-    if (ok) { setName(""); setCode(""); void client.invalidateQueries({ queryKey: ["workspace", userId, "tenants"] }); session.revalidate(); }
+    if (ok) { setName(""); setCode(""); void client.invalidateQueries({ queryKey: ["workspace", userId, "tenants"] }); }
   };
   return <section className="panel manage-panel">
     <form className="manage-form" aria-label="Tạo tổ chức mới" onSubmit={event => void create(event)}>

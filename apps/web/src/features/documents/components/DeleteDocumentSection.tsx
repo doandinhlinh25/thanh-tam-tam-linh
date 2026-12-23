@@ -11,6 +11,8 @@ interface Props {
   fileName: string;
   /** Called once Document accepted the deletion, so lists can refresh and the panel can close. */
   onDeleted: () => void;
+  /** Called as soon as Document accepts, even if the panel is closed before cleanup is reported. */
+  onAccepted?: () => void;
   api?: CourseDeletionApi;
   pollMs?: number;
 }
@@ -32,7 +34,7 @@ function describe(error: unknown): string {
   return "Không xóa được tài liệu. Hãy thử lại.";
 }
 
-export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, api = defaultApi, pollMs = 3000 }: Props) {
+export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, onAccepted, api = defaultApi, pollMs = 3000 }: Props) {
   const { session } = useAuthSession();
   const [step, setStep] = useState<"idle" | "confirm" | "sending" | "cleaning" | "stalled">("idle");
   const [error, setError] = useState("");
@@ -72,6 +74,7 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
     setError("");
     try {
       const accepted = await session.withCsrf(scope.userId, csrf => api.remove(scope.tenantId, reference.courseId, reference.id, csrf));
+      onAccepted?.();
       if (!alive.current) return;
       if (accepted.status !== "DELETED" || accepted.cleanupStatus !== "DONE") { setStep("cleaning"); return; }
     } catch (failure) {

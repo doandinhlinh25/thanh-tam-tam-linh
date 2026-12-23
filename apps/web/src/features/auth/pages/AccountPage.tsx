@@ -4,6 +4,7 @@ import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
 import { tenantManagementEnabled, workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { Button } from "../../../shared/ui/Primitives";
+import { CreateTenant } from "../../management/pages/OrganizationPage";
 import { pathWithTenant, tenantFromSearchParams } from "../../workspace/model/tenantScope";
 import { useShellTenant } from "../../workspace/model/useShellTenant";
 import { demoEnabled } from "../../demo/config/demoConfig";
@@ -88,6 +89,7 @@ export function AccountPage() {
             </dd>
           </div>
         </dl>
+        {tenantManagementEnabled() && state.account.platformRole === "platform_admin" && <CreateTenant userId={state.account.id} />}
 
         {state.message && <p className="auth-error" role="alert">{state.message}</p>}
 

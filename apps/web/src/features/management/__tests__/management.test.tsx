@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createManagementApi } from "../api/managementApi";
-import { captureInvitationToken, clearInvitation } from "../model/invitationToken";
+import { clearDrafts } from "../model/drafts";
+import { captureInvitationToken, clearInvitation, pendingInvitation } from "../model/invitationToken";
 import { invitableRoles, manageableRoles, personNames } from "../model/labels";
 import AcceptInvitationPage from "../pages/AcceptInvitationPage";
 import CoursesPage from "../pages/CoursesPage";
@@ -24,6 +25,7 @@ const course = { _id: courseId, tenantId, code: "CS101", name: "Nhập môn", de
 const fetcher = vi.fn<typeof fetch>();
 const ok = (body: object) => new Response(JSON.stringify({ code: "success", ...body }), { status: 200 });
 beforeEach(() => {
+  clearDrafts();
   fetcher.mockReset().mockImplementation(async (input, init) => {
     const url = String(input);
     if (init?.method !== "GET") return ok({ tenantId, role: "student" });
@@ -77,11 +79,30 @@ describe("MembersPage", () => {
     await waitFor(() => expect(writes()).toEqual([{ path: `/${tenantId}/invitations/create`, method: "POST", body: { email: "moi@example.com", role: "student" }, csrf: "csrf-1" }]));
   });
 
+  it("keeps a half-typed form when the workspace is rebuilt", async () => {
+    const view = show(<MembersPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Thêm bằng mã tài khoản" }));
+    await userEvent.type(screen.getByLabelText("Mã tài khoản"), "abc123");
+    view.unmount();
+    show(<MembersPage {...props("tenant_owner")} />);
+    expect(await screen.findByLabelText("Mã tài khoản")).toHaveValue("abc123");
+  });
+
+  it("loads every page of members before listing them", async () => {
+    const page = (n: number) => ok({ members: [member(n === 1 ? student : lecturer, "student", n + 5)], pagination: { page: n, limit: 100, total: 2, totalPages: 2 } });
+    const paged = vi.fn<typeof fetch>().mockImplementation(async input => page(Number(new URL(String(input), "http://x").searchParams.get("page"))));
+    expect((await createManagementApi({ fetcher: paged }).allMembers(tenantId)).map(m => m.userId)).toEqual([student, lecturer]);
+  });
+
   it("shows the service's own reason when a write is refused", async () => {
     show(<MembersPage {...props("tenant_owner")} />);
     const select = await screen.findByRole("combobox", { name: "Vai trò của gv@example.com" });
-    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: "error", message: "Phải còn ít nhất một chủ sở hữu!" }), { status: 409 }));
     await userEvent.selectOptions(select, "student");
+    const dialog = screen.getByRole("dialog", { name: "Đổi vai trò" });
+    expect(dialog).toHaveTextContent("ghi danh môn học của người này sẽ bị xóa");
+    expect(writes()).toEqual([]);
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: "error", message: "Phải còn ít nhất một chủ sở hữu!" }), { status: 409 }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Đổi vai trò" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Phải còn ít nhất một chủ sở hữu!");
   });
 });
@@ -95,6 +116,18 @@ describe("CoursesPage", () => {
     await userEvent.selectOptions(pick, student);
     await userEvent.click(screen.getByRole("button", { name: "Ghi danh" }));
     await waitFor(() => expect(writes()).toEqual([{ path: `/${tenantId}/courses/${courseId}/enroll`, method: "POST", body: { userId: student }, csrf: "csrf-1" }]));
+  });
+
+  it("keeps the course panel open when the delete confirmation closes or is cancelled", async () => {
+    show(<CoursesPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Xóa môn học" }));
+    const confirm = screen.getByRole("dialog", { name: "Xóa môn CS101" });
+    // Browsers fire close/cancel on the inner dialog and React bubbles them to the panel's dialog.
+    fireEvent(confirm, new Event("close"));
+    fireEvent(confirm, new Event("cancel", { bubbles: false, cancelable: true }));
+    expect(screen.getByRole("dialog", { name: "Chi tiết môn học" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Tên môn")).toBeInTheDocument();
   });
 
   it("is read only for a lecturer and never asks for the member list", async () => {
@@ -116,6 +149,17 @@ describe("AcceptInvitationPage", () => {
     expect(captureInvitationToken({ hash: `#token=${token}`, pathname: "/accept-invitation" }, replace)).toBe(token);
     expect(replace).toHaveBeenLastCalledWith("/accept-invitation");
     expect(captureInvitationToken({ hash: "", pathname: "/accept-invitation" }, replace)).toBe(token);
+  });
+
+  it("offers a way out when the invitation is refused", async () => {
+    captureInvitationToken({ hash: `#token=${token}`, pathname: "/accept-invitation" }, () => {});
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: "error", message: "Lời mời không hợp lệ!" }), { status: 403 }));
+    show(<AcceptInvitationPage api={api} />);
+    await userEvent.click(screen.getByRole("button", { name: "Chấp nhận lời mời" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lời mời không hợp lệ!");
+    expect(screen.getByRole("button", { name: "Đăng nhập bằng tài khoản khác" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Bỏ lời mời này" }));
+    expect(pendingInvitation()).toBe("");
   });
 
   it("accepts for the signed-in account", async () => {

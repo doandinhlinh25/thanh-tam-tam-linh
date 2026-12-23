@@ -54,3 +54,4 @@ textarea.manage-input { resize: vertical; }
   .manage-rows li > span:empty { display: none; }
   .manage-add { flex-direction: column; }
 }
+.manage-course .manage-form { max-width: none; }

@@ -155,8 +155,9 @@ export function Modal({
       ref={dialogRef}
       className={`modal modal-${size}`}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); dismiss(); }}
-      onClose={onClose}
+      // A dialog opened inside this one bubbles its cancel/close here; only react to our own.
+      onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); dismiss(); }}
+      onClose={(event) => { if (event.target === event.currentTarget) onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}
     >
       <div className="modal-header">
