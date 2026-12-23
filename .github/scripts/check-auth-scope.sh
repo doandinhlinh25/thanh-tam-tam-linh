@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed web password forgot/reset and overview cleanup (docs/reports/2026-12-23/2026-12-23-web-password-reset-review.md): exact regular-file snapshots only.
+  password_reset_blob=
+  case "$file" in
+    apps/web/src/app/App.tsx) password_reset_blob=6b567573c5a7f357009f80332cd730b75b7d41cd ;;
+    apps/web/src/features/admin/pages/LiveOverviewPage.tsx) password_reset_blob=334be42a868e12c17482ea8b534c65471f216754 ;;
+    apps/web/src/features/auth/api/authApi.ts) password_reset_blob=de0d86f9fa79a6f68f2c3c651c18802ed0e6904a ;;
+    apps/web/src/features/auth/model/passwordFailure.ts) password_reset_blob=f32d44acec6a4a7995ed8a2dcd55692ef7f1b75b ;;
+    apps/web/src/features/auth/model/passwordToken.ts) password_reset_blob=01cf78186df609f5a6ca822df529844cc1a4e412 ;;
+    apps/web/src/features/auth/pages/ForgotPasswordPage.tsx) password_reset_blob=736fbd685bfeba396761ed22d09ade0aee7b937d ;;
+    apps/web/src/features/auth/pages/LoginPage.tsx) password_reset_blob=96a68ebaaedffe13f58cb3e1b839bfa43c23cee8 ;;
+    apps/web/src/features/auth/pages/PasswordPages.test.tsx) password_reset_blob=33ef0fe9c6556af8f4827a7d5bc465d4da30b427 ;;
+    apps/web/src/features/auth/pages/ResetPasswordPage.tsx) password_reset_blob=13ca978526f4e277a8c80e35f036f15801e3c94a ;;
+    apps/web/src/features/workspace/pages/WorkspacePage.tsx) password_reset_blob=55f9b909d19c5ba43dd6e85cccc8bade50ad0bfa ;;
+    apps/web/src/shared/theme/styles.css) password_reset_blob=8d87c634c655a9d8ac9bc66994abf26fdcced672 ;;
+  esac
+  if [[ -n "$password_reset_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $password_reset_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed web platform management (docs/reports/2026-12-23/2026-12-23-web-platform-admin-review.md): exact regular-file snapshots only.
   web_platform_blob=
   case "$file" in
