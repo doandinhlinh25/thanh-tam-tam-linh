@@ -50,7 +50,8 @@ function navGroups(role?: TenantSummary["role"]): { title: string; items: NavIte
   if (workspaceEnabled() && staff) learn.push({ path: "/workspace/dashboard", label: "Tổng quan", icon: "overview" });
   if (role && courseChatEnabled()) learn.push({ path: courseChatPath, label: "Hỏi đáp AI", icon: "sparkles" });
   if (workspaceEnabled()) learn.push(role ? { path: "/workspace/documents", label: "Tài liệu", icon: "file" } : { path: "/workspace", label: "Không gian tài liệu", icon: "file" });
-  if (role && personalEnabled()) learn.push({ path: personalPath, label: "Tài liệu cá nhân", icon: "course" });
+  // Personal files are the "Của tôi" tab of Tài liệu; they only get their own entry when course documents are off.
+  if (role && personalEnabled() && !workspaceEnabled()) learn.push({ path: personalPath, label: "Tài liệu", icon: "file" });
   if (role && conversationLibraryEnabled()) learn.push({ path: conversationLibraryPath, label: "Lịch sử hội thoại", icon: "feedback" });
   if (staff && evaluationManagementEnabled()) manage.push({ path: routes.admin.evaluation, label: "Đánh giá AI", icon: "sparkles" });
   if (staff && aiUsageEnabled()) manage.push({ path: aiUsagePath, label: "Báo cáo AI", icon: "trend" });
@@ -121,7 +122,7 @@ export function LiveShell({
             <div key={group.title}>
               <p className="live-side-label">{group.title}</p>
               {group.items.map(item => (
-                <Link key={item.path} to={pathWithTenant(item.path, tenantId)} aria-current={pathname === item.path ? "page" : undefined} onClick={() => setOpen(false)}>
+                <Link key={item.path} to={pathWithTenant(item.path, tenantId)} aria-current={pathname === item.path || (item.path === "/workspace/documents" && pathname === personalPath) ? "page" : undefined} onClick={() => setOpen(false)}>
                   <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
                 </Link>

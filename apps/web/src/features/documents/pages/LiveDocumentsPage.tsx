@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DocumentStatus } from "../../../shared/domain/types";
 import { statusLabels } from "../../../shared/domain/documentStatus";
-import { Button, EmptyState, LoadingSkeleton, PageHeading, SearchInput, SelectField, StatusBadge } from "../../../shared/ui/Primitives";
+import { Button, EmptyState, LoadingSkeleton, SearchInput, SelectField, StatusBadge } from "../../../shared/ui/Primitives";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { CourseSummary, DocumentFilters, DocumentReference, Scope } from "../../workspace/api/workspaceApi.types";
 import { courseDocumentWritesEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { CourseUploadPanel } from "../components/CourseUploadPanel";
+import { DocumentsHeader, UPLOAD_PARAM } from "../components/DocumentsHub";
 import { DocumentDetails } from "../components/DocumentDetails";
 
 export function LiveDocumentsPage({
@@ -18,6 +20,7 @@ export function LiveDocumentsPage({
   canManage = canUpload,
   selected,
   onSelect,
+  courseFilter,
 }: {
   scope: Scope;
   courses: CourseSummary[];
@@ -25,6 +28,8 @@ export function LiveDocumentsPage({
   canManage?: boolean;
   selected: DocumentReference | null;
   onSelect: (document: DocumentReference | null) => void;
+  /** Course picker shown under the tabs. */
+  courseFilter?: ReactNode;
 }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState("");
@@ -32,6 +37,12 @@ export function LiveDocumentsPage({
   const [uploadOpen, setUploadOpen] = useState(false);
   const visible = usePageVisible();
   const showUpload = courseDocumentWritesEnabled() && canUpload;
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get(UPLOAD_PARAM) === null) return;
+    if (showUpload) setUploadOpen(true);
+    setParams(current => { const next = new URLSearchParams(current); next.delete(UPLOAD_PARAM); return next; }, { replace: true });
+  }, [params, setParams, showUpload]);
   const query = useQuery({ ...readOptions, queryKey: workspaceKey(scope, "documents", filters),
     queryFn: ({ signal }) => workspaceApi.documents(scope, filters, signal),
     refetchInterval: q => visible && !selected && q.state.status === "success" && q.state.data?.items.some(item => isProcessing(item.uiStatus)) ? 5000 : false,
@@ -46,24 +57,17 @@ export function LiveDocumentsPage({
   };
   const data = query.data;
   return <div className="page-stack">
-    <PageHeading
-      title="Tài liệu"
-      description="Tra cứu và theo dõi tài liệu học tập được phép truy cập."
-      action={<div className="live-heading-actions">
-        {showUpload && (
-          <Button variant={uploadOpen ? "secondary" : "primary"} icon="upload" aria-expanded={uploadOpen} onClick={() => setUploadOpen(open => !open)}>
-            {uploadOpen ? "Đóng tải lên" : "Tải tài liệu lên"}
-          </Button>
-        )}
-        <Button icon="refresh" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới danh sách</Button>
-      </div>}
-    />
+    <DocumentsHeader active="course" tenantId={scope.tenantId} canUploadCourse={canUpload}
+      onUploadHere={() => setUploadOpen(true)}
+      actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới</Button>} />
+    {courseFilter}
     {showUpload && uploadOpen && (
       <CourseUploadPanel
         scope={scope}
         courses={courses}
         onUploaded={() => { invalidateWorkspace(); void query.refetch(); }}
         onInspect={ref => onSelect(ref)}
+        onClose={() => setUploadOpen(false)}
       />
     )}
     <section className="panel">

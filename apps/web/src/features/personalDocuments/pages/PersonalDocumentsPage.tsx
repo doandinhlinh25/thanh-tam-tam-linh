@@ -12,6 +12,8 @@ import { createPersonalApi } from "../api/personalApi";
 import type { Filters, PersonalDocument } from "../api/personalDocument";
 import { newLibrary, stateLabel, type LibraryMemory, type Removal, type Selection } from "../model/library";
 import { CourseLabel, useLabelCourses } from "../components/CourseLabel";
+import { DocumentsHeader, UPLOAD_PARAM } from "../../documents/components/DocumentsHub";
+import { useSearchParams } from "react-router-dom";
 import { PersonalDetails } from "../components/PersonalDetails";
 import { RemovalNotice } from "../components/RemovalNotice";
 import { UploadForm } from "../components/UploadForm";
@@ -125,17 +127,26 @@ function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "rememb
     setMemory(current => ({ ...current, draft: {}, accepted: { id: doc.id, fileName: doc.fileName } }));
     setNotice(""); refresh();
   }
+  const focusUpload = () => {
+    const target = document.getElementById("personal-file") ?? document.querySelector<HTMLElement>(".personal-chosen");
+    target?.closest("form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    target?.focus({ preventScroll: true });
+  };
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get(UPLOAD_PARAM) === null) return;
+    focusUpload();
+    setParams(current => { const next = new URLSearchParams(current); next.delete(UPLOAD_PARAM); return next; }, { replace: true });
+  }, [params, setParams]);
   const labelCourses = useLabelCourses(memory);
   const labelNames = new Map((labelCourses.data?.courses ?? []).map(course => [course.id, `${course.code} · ${course.name}`]));
   const update = (value: Partial<Filters>) => setFilters(current => ({ ...current, ...value, page: 1 }));
   const filtered = !!(filters.q || filters.status || filters.courseId);
   const items = data?.items.filter(doc => !removals.some(item => item.id === doc.id && (item.result || item.checking || list.isFetching)));
   return <div className="page-stack personal-library">
-    <div className="page-heading">
-      <div><h1 ref={heading} tabIndex={-1}>Tài liệu cá nhân</h1>
-        <p className="page-description">Chỉ bạn xem được các tệp này trong tổ chức đã chọn.</p></div>
-      <Button icon="refresh" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới danh sách</Button>
-    </div>
+    <DocumentsHeader active="mine" tenantId={tenant.id} canUploadCourse={tenant.role !== "student"} headingRef={heading}
+      onUploadHere={focusUpload}
+      actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới</Button>} />
     <UploadForm api={api} memory={memory} onAccepted={uploaded} onDenied={onDenied} update={draft => setMemory(current => ({ ...current, draft }))} />
     {accepted && <div className="personal-notice"><p role="status">{"Đã lưu bản gốc · " + accepted.fileName}</p>
       <Button onClick={() => setSelected(accepted.id)}>Mở tệp vừa tải</Button></div>}

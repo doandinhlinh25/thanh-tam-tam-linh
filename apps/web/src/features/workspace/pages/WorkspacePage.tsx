@@ -99,7 +99,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   const tenant = tenants.data?.tenants.find(item => item.id === tenantId);
   useSyncTenantParam(tenantId, tenant, tenants, select);
   const sectionLabel = personal
-    ? "Tài liệu cá nhân"
+    ? "Tài liệu · Của tôi"
     : aiUsage
       ? "Báo cáo AI"
       : activity
@@ -164,17 +164,20 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
   useEffect(() => { if (pathname !== "/workspace/documents") setSelected(null); }, [pathname]);
   if (pathname === "/workspace" || pathname === "/workspace/") return <Navigate to={pathWithTenant(dashboard ? "/workspace/dashboard" : "/workspace/documents", tenant.id)} replace />;
   const known = overview || pathname === "/workspace/documents";
-  return <>
+  const courseToolbar = <>
     <section className="live-toolbar" aria-label="Chọn môn học">
-      <label htmlFor="live-course">Môn học</label>
-      {courses.isError ? <ReadError error={courses.error} onRetry={() => void courses.refetch()} /> : courses.isPending ? <LoadingSkeleton label="Đang tải môn học…" lines={1} /> : (
-        <SelectField id="live-course" value={courseId} onChange={event => { setSelected(null); setCourseId(event.target.value); }}><option value="">Tất cả môn học được phép</option>{courses.data.courses.map(course => <option key={course.id} value={course.id}>{course.code} · {course.name}</option>)}</SelectField>
-      )}
-      {courses.isSuccess && courses.data.pagination.totalPages > 1 && <Pagination page={coursePage} pageSize={courses.data.pagination.limit} total={courses.data.pagination.total} onPageChange={next => { setSelected(null); setCourseId(""); setCoursePage(next); }} />}
-    </section>
+        <label htmlFor="live-course">Môn học</label>
+        {courses.isError ? <ReadError error={courses.error} onRetry={() => void courses.refetch()} /> : courses.isPending ? <LoadingSkeleton label="Đang tải môn học…" lines={1} /> : (
+          <SelectField id="live-course" value={courseId} onChange={event => { setSelected(null); setCourseId(event.target.value); }}><option value="">Tất cả môn học được phép</option>{courses.data.courses.map(course => <option key={course.id} value={course.id}>{course.code} · {course.name}</option>)}</SelectField>
+        )}
+        {courses.isSuccess && courses.data.pagination.totalPages > 1 && <Pagination page={coursePage} pageSize={courses.data.pagination.limit} total={courses.data.pagination.total} onPageChange={next => { setSelected(null); setCourseId(""); setCoursePage(next); }} />}
+      </section>
+  </>;
+  return <>
+    {(overview || !known || !courses.isSuccess) && courseToolbar}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
       {overview ? dashboard ? <LiveOverviewPage scope={scope} canManage={tenant.role === "tenant_owner" || tenant.role === "tenant_admin"} onOpen={document => { setSelected(document); navigate(pathWithTenant("/workspace/documents", tenant.id)); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
-        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} canManage={dashboard} selected={selected} onSelect={setSelected} />}
+        : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} canManage={dashboard} selected={selected} onSelect={setSelected} courseFilter={courseToolbar} />}
     </div>}
     {known && (overview ? dashboard : true) && (
       <StorageQuotaCard userId={userId} tenantId={tenant.id} tenantRole={tenant.role} variant={overview ? "full" : "compact"} />
