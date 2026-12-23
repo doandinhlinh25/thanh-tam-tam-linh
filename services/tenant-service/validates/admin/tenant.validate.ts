@@ -30,8 +30,9 @@ export const createTenant = validateBody(
       .min(2)
       .max(40),
     ownerId: objectId,
+    ownerEmail: Joi.string().trim().lowercase().email().max(254),
     plan: fields.plan.default("free")
-  })
+  }).oxor("ownerId", "ownerEmail")
 );
 export const editTenant = validateBody(Joi.object({ ...fields, resetQuotaOverrides: Joi.boolean() }).min(1));
 export const editSettings = validateBody(

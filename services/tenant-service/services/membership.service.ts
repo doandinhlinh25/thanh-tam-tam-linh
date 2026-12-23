@@ -3,13 +3,35 @@ import TenantMembership, { TenantRole } from "../models/tenant-membership.model"
 import TenantInvitation from "../models/tenant-invitation.model";
 import LecturerAssignment from "../models/lecturer-assignment.model";
 import CourseEnrollment from "../models/course-enrollment.model";
-import { AuthClient } from "../helpers/auth.helper";
+import { AuthClient, withAccounts } from "../helpers/auth.helper";
 import { createToken, hashToken } from "../helpers/token.helper";
 import { sendMail } from "../helpers/mail.helper";
 import { ServiceError } from "../helpers/error.helper";
 import { withTenant, recordActivity } from "../helpers/tenant.helper";
 import { enqueueInvitationNotification } from "../helpers/notification-outbox.helper";
 import { effectiveQuota } from "../configs/quota-policy.config";
+
+const ROLE_LABELS: Record<TenantRole, string> = {
+  tenant_owner: "chủ sở hữu",
+  tenant_admin: "quản trị viên",
+  lecturer: "giảng viên",
+  student: "sinh viên"
+};
+
+/** Plain-text invitation; the accept URL stays alone on its own line for mail clients and tests. */
+export const invitationMail = (tenantName: string, role: TenantRole, expiresAt: Date, token: string) => ({
+  subject: `Lời mời tham gia ${tenantName}`,
+  text: [
+    `Bạn được mời tham gia tổ chức "${tenantName}" với vai trò ${ROLE_LABELS[role]}.`,
+    "",
+    "Nếu đây là lần đầu bạn dùng hệ thống, hãy mở email \"đặt mật khẩu\" được gửi riêng để tạo mật khẩu,",
+    "đăng nhập bằng đúng địa chỉ email này, rồi mở liên kết dưới đây để nhận lời mời:",
+    "",
+    [process.env.APP_URL, "/accept-invitation#token=", token].join(""),
+    "",
+    `Lời mời hết hạn lúc ${expiresAt.toISOString()} (UTC). Nếu bạn không mong đợi email này, hãy bỏ qua.`
+  ].join("\n")
+});
 
 export class MembershipService {
   static async resendInvitation(tenantId: string, invitationId: string, actorId: string) {
@@ -124,7 +146,10 @@ export class MembershipService {
         .lean(),
       TenantMembership.countDocuments(filter)
     ]);
-    return { members, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+    return {
+      members: await withAccounts(members),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
+    };
   }
 
   static async updateMemberRole(
@@ -232,11 +257,13 @@ export class MembershipService {
     const seconds = Number(process.env.INVITATION_SECONDS || 604800);
     if (!Number.isSafeInteger(seconds) || seconds <= 0)
       throw new ServiceError("Thời hạn lời mời không hợp lệ!", 500);
+    let tenantName = "";
     const invitation = await withTenant(
       data.tenantId,
       data.invitedBy,
       ["tenant_owner", "tenant_admin"],
       async (tenant, session) => {
+        tenantName = tenant.name;
         const actor = await TenantMembership.findOne({
           tenantId: data.tenantId,
           userId: data.invitedBy
@@ -290,11 +317,8 @@ export class MembershipService {
       ) {
         throw new ServiceError("Tài khoản đã là thành viên của Tenant!", 409);
       }
-      await sendMail(
-        data.email,
-        "Lời mời tham gia Tenant",
-        [process.env.APP_URL, "/accept-invitation#token=", token].join("")
-      );
+      const mail = invitationMail(tenantName, data.role, invitation.expiresAt, token);
+      await sendMail(data.email, mail.subject, mail.text);
       if (process.env.NOTIFICATION_EVENTS_ENABLED === "true") {
         await mongoose.connection.transaction(async (session) => {
           const bound = await TenantInvitation.updateOne(
@@ -359,14 +383,17 @@ export class MembershipService {
         { new: true, session }
       );
       if (!tenant) throw new ServiceError("Tenant không hoạt động!", 403);
-      const actor = await TenantMembership.findOne({
-        tenantId: tenant._id,
-        userId: invitation.invitedBy,
-        status: "active",
-        deleted: false
-      }).session(session);
-      if (!actor || !this.canManageRole(actor.role, invitation.role))
-        throw new ServiceError("Người mời không còn đủ quyền!", 403);
+      // A platform-issued owner invitation has no inviting member; it is bound to the tenant it created.
+      if (!(invitation.platformIssued && invitation.role === "tenant_owner")) {
+        const actor = await TenantMembership.findOne({
+          tenantId: tenant._id,
+          userId: invitation.invitedBy,
+          status: "active",
+          deleted: false
+        }).session(session);
+        if (!actor || !this.canManageRole(actor.role, invitation.role))
+          throw new ServiceError("Người mời không còn đủ quyền!", 403);
+      }
       const consumed = await TenantInvitation.findOneAndUpdate(
         { _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } },
         { status: "accepted", acceptedAt: new Date(), acceptedBy: userId },

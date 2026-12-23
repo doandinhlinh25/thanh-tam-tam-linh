@@ -56,6 +56,7 @@ const IDs = {
 } as const;
 
 const originalIdentity = AuthClient.getIdentity;
+const originalAccounts = AuthClient.getAccounts;
 const originalEnvironment = {
   ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
   DOCUMENT_SERVICE_TOKEN: process.env.DOCUMENT_SERVICE_TOKEN,
@@ -139,6 +140,9 @@ before(async () => {
   process.env.DOCUMENT_SERVICE_TOKEN = TEST.documentToken;
   process.env.CHAT_SERVICE_TOKEN = TEST.chatToken;
   process.env.GATEWAY_TENANT_TOKEN = "p06-gateway-service-token-for-tests-only";
+  // Directory lookups for member, lecturer and student lists stay inside the test process.
+  AuthClient.getAccounts = async (ids: string[]) =>
+    new Map(ids.map((id) => [id.toLowerCase(), { id, email: id + "@example.test", fullName: "user-" + id }]));
   AuthClient.getIdentity = async (cookie: string) => {
     const actor = cookie.match(/(?:^|;\s*)session=([^;]+)/)?.[1];
     if (!actor || !identities[actor]) throw new ServiceError("Invalid test session", 401);
@@ -199,6 +203,7 @@ beforeEach(async () => {
 
 after(async () => {
   AuthClient.getIdentity = originalIdentity;
+  AuthClient.getAccounts = originalAccounts;
   Object.entries(originalEnvironment).forEach(([key, value]) => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

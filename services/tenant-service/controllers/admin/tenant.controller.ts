@@ -9,15 +9,18 @@ import { TenantService } from "../../services/tenant.service";
 export const createTenant = async (req: AccountRequest, res: Response) => {
   try {
     const creatorId = req.adminId || req.userId;
-    const tenant = await TenantService.createTenant({
+    const { tenant, ownerInvitation } = await TenantService.createTenantWithOwner({
       ...req.body,
       createdBy: creatorId!
     });
 
     res.json({
       code: "success",
-      message: "Tạo Tenant thành công!",
-      tenant
+      message: ownerInvitation
+        ? "Tạo Tenant thành công! Đã gửi lời mời chủ sở hữu."
+        : "Tạo Tenant thành công!",
+      tenant,
+      ...(ownerInvitation ? { ownerInvitation } : {})
     });
   } catch (error) {
     errorResponse(res, error);

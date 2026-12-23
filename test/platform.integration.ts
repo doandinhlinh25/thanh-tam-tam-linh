@@ -1453,3 +1453,143 @@ test("Auth JWT: logout clears cookie; expiry/reset invalidate JWT; malformed JSO
   assert.ok(audit.length > 0);
   assert.ok(audit.every((row) => !row.password && !row.token && !row.email));
 });
+
+test("Onboarding: directory names and emails, descriptive invitations, set-password window and owner by email", async () => {
+  const decodeMail = (raw: string) => {
+    const split = raw.indexOf("\r\n\r\n");
+    const headers = raw.slice(0, split), body = raw.slice(split + 4);
+    if (/Content-Transfer-Encoding:\s*base64/i.test(headers))
+      return Buffer.from(body.replace(/[^A-Za-z0-9+/=]/g, ""), "base64").toString("utf8");
+    if (/Content-Transfer-Encoding:\s*quoted-printable/i.test(headers)) {
+      const bytes: number[] = [];
+      const text = body.replace(/=\r\n/g, "");
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === "=" && /^[0-9A-F]{2}$/.test(text.slice(i + 1, i + 3))) { bytes.push(parseInt(text.slice(i + 1, i + 3), 16)); i += 2; }
+        else bytes.push(...Buffer.from(text[i], "utf8"));
+      }
+      return Buffer.from(bytes).toString("utf8");
+    }
+    return body;
+  };
+  const latestMail = (email: string, route: string) => {
+    const text = [...messages].reverse().map(decodeMail).find((item, index, all) =>
+      item.includes(route) && [...messages].reverse()[index].includes(email));
+    assert.ok(text, "Expected local SMTP message for " + email);
+    return text;
+  };
+  // Earlier tests change shared passwords and sessions; use dedicated accounts so this test stands alone.
+  const hash = await argon2.hash(password, { type: argon2.argon2id });
+  const u: Record<string, any> = {}, s: Record<string, any> = {};
+  for (const name of ["admin", "owner", "lecturer", "student"]) {
+    u[name] = { _id: new mongoose.Types.ObjectId(), email: "onb-" + name + "@example.com", fullName: "onb-" + name, password: hash,
+      platformRole: name === "admin" ? "platform_admin" : "user", status: "active", emailVerifiedAt: new Date(), deleted: false, authVersion: 0 };
+  }
+  await authDb.collection("accounts-admin").insertMany(Object.values(u));
+  for (const name of Object.keys(u)) {
+    const signedIn = await request(authUrl, "POST", "/admin/account/login", { email: u[name].email, password });
+    assert.equal(signedIn.status, 200, JSON.stringify(signedIn.body));
+    s[name] = { cookie: signedIn.cookie, csrfToken: signedIn.body.csrfToken };
+  }
+  // Self-contained tenant: owner, lecturer and student members, one course with an assignment and an enrollment.
+  const created = await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Onboarding Org", code: "onboarding-org", ownerId: String(u.owner._id) }, s.admin);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.ownerInvitation, undefined);
+  const tenantId = created.body.tenant._id;
+  for (const [name, role] of [["lecturer", "lecturer"], ["student", "student"]] as const) {
+    const added = await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/members/add`,
+      { userId: String(u[name]._id), role }, s.owner);
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+  }
+  const course = await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/courses/create`,
+    { code: "ONB101", name: "Onboarding course" }, s.owner);
+  assert.equal(course.status, 200, JSON.stringify(course.body));
+  const courseId = course.body.course._id;
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/courses/${courseId}/assign-lecturer`,
+    { userId: String(u.lecturer._id) }, s.owner)).status, 200);
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/courses/${courseId}/enroll`,
+    { userId: String(u.student._id) }, s.owner)).status, 200);
+
+  // 1.3: members, students and lecturers carry the directory account.
+  const members = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.owner);
+  assert.equal(members.status, 200, JSON.stringify(members.body));
+  const byUser = new Map(members.body.members.map((m: any) => [String(m.userId), m.account]));
+  assert.deepEqual(byUser.get(String(u.owner._id)), { fullName: "onb-owner", email: "onb-owner@example.com" });
+  assert.deepEqual(byUser.get(String(u.student._id)), { fullName: "onb-student", email: "onb-student@example.com" });
+  const students = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/${courseId}/students`, undefined, s.lecturer);
+  assert.equal(students.status, 200, JSON.stringify(students.body));
+  assert.deepEqual(students.body.students.map((s: any) => s.account), [{ fullName: "onb-student", email: "onb-student@example.com" }]);
+  const asOwner = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.owner);
+  assert.equal(asOwner.status, 200, JSON.stringify(asOwner.body));
+  assert.deepEqual(asOwner.body.course.lecturers.map((l: any) => l.account), [{ fullName: "onb-lecturer", email: "onb-lecturer@example.com" }]);
+  const asStudent = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.student);
+  assert.equal(asStudent.status, 200, JSON.stringify(asStudent.body));
+  assert.deepEqual(asStudent.body.course.lecturers.map((l: any) => l.account), [{ fullName: "onb-lecturer" }]);
+  assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/${courseId}/students`, undefined, s.student)).status, 403);
+  assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.student)).status, 403);
+
+  // Auth lookup-many is service-only, bounded, skips unknown ids and never returns credentials.
+  const lookup = (body: unknown, token = serviceKey) => fetch(authUrl + "/internal/account/lookup-many", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(body)
+  }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+  assert.equal((await lookup({ userIds: [String(u.owner._id)] }, "wrong-credential-with-at-least-32-chars")).status, 401);
+  const unknownId = new mongoose.Types.ObjectId().toString();
+  const found = await lookup({ userIds: [String(u.owner._id), unknownId] });
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  assert.deepEqual(found.body.accounts.map((a: any) => a.email), ["onb-owner@example.com"]);
+  assert.ok(found.body.accounts.every((a: any) => !("password" in a) && !("authVersion" in a)));
+  const tooMany = Array.from({ length: 101 }, () => new mongoose.Types.ObjectId().toString());
+  assert.equal((await lookup({ userIds: tooMany })).status, 400);
+  assert.equal((await lookup({ userIds: [] })).status, 400);
+  assert.equal((await lookup({ userIds: [unknownId, unknownId] })).status, 400);
+
+  // 1.4: invitation mail names the organization and role and explains the set-password step; 24h set-password window.
+  const newcomer = "newcomer@example.com";
+  const invited = await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/invitations/create`,
+    { email: newcomer, role: "student" }, s.owner);
+  assert.equal(invited.status, 200, JSON.stringify(invited.body));
+  const mail = latestMail(newcomer, "/accept-invitation");
+  assert.match(mail, /Onboarding Org/);
+  assert.match(mail, /sinh viên/);
+  assert.match(mail, /đặt mật khẩu/);
+  assert.match(mail, /accept-invitation#token=[A-Za-z0-9_-]{43}/);
+  const account = await authDb.collection("accounts-admin").findOne({ email: newcomer });
+  assert.equal(account?.status, "initial");
+  const setToken = await authDb.collection("action_tokens").findOne({ userId: account!._id, purpose: "set_password", consumedAt: null });
+  assert.ok(setToken, "set-password token issued");
+  const lifetime = new Date(setToken!.expiresAt).getTime() - new Date(setToken!.createdAt ?? Date.now()).getTime();
+  assert.ok(lifetime > 23 * 3600 * 1000 && lifetime <= 24 * 3600 * 1000 + 60000, "set-password window ~24h, got " + lifetime);
+
+  // 1.5: ownerEmail creates an ownerless tenant with a platform-issued owner invitation.
+  assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Both owners", ownerId: String(u.owner._id), ownerEmail: "x@example.com" }, s.admin)).status, 400);
+  assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Not platform", ownerEmail: "y@example.com" }, s.owner)).status, 403);
+  const founderEmail = "founder@example.com";
+  const byEmail = await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Founder Org", code: "founder-org", ownerEmail: founderEmail.toUpperCase() }, s.admin);
+  assert.equal(byEmail.status, 200, JSON.stringify(byEmail.body));
+  assert.equal(byEmail.body.ownerInvitation.email, founderEmail);
+  assert.equal(byEmail.body.ownerInvitation.role, "tenant_owner");
+  const founderTenant = byEmail.body.tenant._id;
+  assert.equal(await tenantDb.collection("tenant_memberships").countDocuments({ tenantId: new mongoose.Types.ObjectId(founderTenant) }), 0);
+  const ownerMail = latestMail(founderEmail, "/accept-invitation");
+  assert.match(ownerMail, /Founder Org/);
+  assert.match(ownerMail, /chủ sở hữu/);
+  const activation = tokenFromMail(founderEmail, "/reset-password");
+  const ownerToken = tokenFromMail(founderEmail, "/accept-invitation");
+  assert.equal((await request(authUrl, "POST", "/admin/account/password/reset",
+    { token: activation, password, confirmPassword: password })).status, 200);
+  const founderLogin = await request(authUrl, "POST", "/admin/account/login", { email: founderEmail, password });
+  assert.equal(founderLogin.status, 200, JSON.stringify(founderLogin.body));
+  const founder = { cookie: founderLogin.cookie, csrfToken: founderLogin.body.csrfToken };
+  assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${founderTenant}/members/list`, undefined, founder)).status, 403);
+  const accepted = await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: ownerToken }, founder);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.role, "tenant_owner");
+  const founderMembers = await request(tenantUrl, "GET", `/admin/tenant/${founderTenant}/members/list`, undefined, founder);
+  assert.equal(founderMembers.status, 200, JSON.stringify(founderMembers.body));
+  assert.deepEqual(founderMembers.body.members.map((m: any) => [m.role, m.account.email]), [["tenant_owner", founderEmail]]);
+  assert.equal((await request(tenantUrl, "PATCH", `/admin/tenant/${founderTenant}/settings`, { description: "Ready" }, founder)).status, 200);
+  assert.equal((await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: ownerToken }, founder)).status, 403);
+});

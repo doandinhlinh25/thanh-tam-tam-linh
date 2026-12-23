@@ -6,6 +6,7 @@ import LecturerAssignment from "../models/lecturer-assignment.model";
 import TenantMembership from "../models/tenant-membership.model";
 import Tenant from "../models/tenant.model";
 import { ServiceError } from "../helpers/error.helper";
+import { withAccounts } from "../helpers/auth.helper";
 import { withTenant, escapeRegex } from "../helpers/tenant.helper";
 import { effectiveQuota } from "../configs/quota-policy.config";
 
@@ -168,12 +169,20 @@ export class CourseService {
     if (!(await this.canAccessCourse(tenantId, courseId, userId)))
       throw new ServiceError("Không có quyền truy cập môn học!", 403);
     const course = await Course.findOne({ _id: courseId, tenantId, deleted: false }).lean();
-    const lecturers = await LecturerAssignment.find({ tenantId, courseId }).lean();
+    const assignments = await LecturerAssignment.find({ tenantId, courseId }).lean();
     const studentCount = await CourseEnrollment.countDocuments({
       tenantId,
       courseId,
       status: "active"
     });
+    // Students see lecturer names only; managers and lecturers also see their emails.
+    const viewer = await TenantMembership.findOne({
+      tenantId,
+      userId,
+      status: ACTIVE_MEMBERSHIP_STATUS,
+      deleted: false
+    }).select("role");
+    const lecturers = await withAccounts(assignments, { email: viewer?.role !== "student" });
     return { ...course, lecturers, studentCount };
   }
 
@@ -359,8 +368,9 @@ export class CourseService {
     }).select("role");
     if (!member || !STUDENT_LIST_ROLES.has(member.role))
       throw new ServiceError(STUDENT_LIST_FORBIDDEN_MESSAGE, STUDENT_LIST_FORBIDDEN_STATUS);
-    return CourseEnrollment.find({ tenantId, courseId, status: ACTIVE_ENROLLMENT_STATUS })
+    const enrollments = await CourseEnrollment.find({ tenantId, courseId, status: ACTIVE_ENROLLMENT_STATUS })
       .sort({ enrolledAt: -1 })
       .lean();
+    return withAccounts(enrollments);
   }
 }

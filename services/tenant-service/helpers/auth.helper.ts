@@ -9,6 +9,43 @@ const accountSchema = Joi.object({
   fullName: Joi.string().required()
 }).unknown(true);
 
+export interface DirectoryAccount {
+  id: string;
+  email: string;
+  fullName: string;
+}
+
+const directorySchema = Joi.array()
+  .items(
+    Joi.object({
+      id: Joi.string().hex().length(24).required(),
+      email: Joi.string().email().required(),
+      fullName: Joi.string().required()
+    }).unknown(true)
+  )
+  .max(100)
+  .required();
+
+/**
+ * Attach the display account ({fullName, email}, or {fullName} when emails are hidden) to rows keyed
+ * by userId. Missing accounts become null; nothing is stored in Tenant.
+ */
+export const withAccounts = async <T extends { userId?: unknown }>(rows: T[], options: { email: boolean } = { email: true }) => {
+  if (rows.length === 0) return rows.map((row) => ({ ...row, account: null }));
+  const directory = await AuthClient.getAccounts(rows.map((row) => String(row.userId)));
+  return rows.map((row) => {
+    const account = directory.get(String(row.userId).toLowerCase());
+    return {
+      ...row,
+      account: account
+        ? options.email
+          ? { fullName: account.fullName, email: account.email }
+          : { fullName: account.fullName }
+        : null
+    };
+  });
+};
+
 /** Tenant chỉ gọi API Auth, không kết nối database tài khoản. */
 export class AuthClient {
   private static isTransportFailure(error: unknown): boolean {
@@ -31,6 +68,15 @@ export class AuthClient {
   }
 
   private static async request(route: string, body: object, cookie = "", timeoutMs = 5000) {
+    const payload = await this.call(route, body, cookie, timeoutMs);
+    const { error, value } = accountSchema.validate(payload.account);
+    if (payload.code !== "success" || error)
+      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+    return value;
+  }
+
+  /** Shared transport and status handling; returns the JSON object body. */
+  private static async call(route: string, body: object, cookie = "", timeoutMs = 5000) {
     let response: globalThis.Response;
     try {
       response = await fetch(new URL(route, process.env.AUTH_SERVICE_URL), {
@@ -87,11 +133,7 @@ export class AuthClient {
     }
     if (data === null || typeof data !== "object" || Array.isArray(data))
       throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
-    const payload = data as { code?: unknown; account?: unknown };
-    const { error, value } = accountSchema.validate(payload.account);
-    if (payload.code !== "success" || error)
-      throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
-    return value;
+    return data as { code?: unknown; account?: unknown; accounts?: unknown };
   }
 
   static async getIdentity(cookie: string, timeoutMs = 5000): Promise<AccountIdentity> {
@@ -113,6 +155,23 @@ export class AuthClient {
 
   static async getAccount(userId: string): Promise<AccountIdentity> {
     return this.request("/internal/account/lookup", { userId });
+  }
+
+  /**
+   * Directory lookup for display (name/email). Unknown or deleted accounts are absent from the map.
+   * Auth failures surface as 503 like other Auth dependencies; callers never get a silently partial list.
+   */
+  static async getAccounts(userIds: string[]): Promise<Map<string, DirectoryAccount>> {
+    const ids = [...new Set(userIds.map((id) => String(id).toLowerCase()))];
+    const found = new Map<string, DirectoryAccount>();
+    for (let start = 0; start < ids.length; start += 100) {
+      const payload = await this.call("/internal/account/lookup-many", { userIds: ids.slice(start, start + 100) });
+      const { error, value } = directorySchema.validate(payload.accounts);
+      if (payload.code !== "success" || error)
+        throw new ServiceError("Auth response không hợp lệ!", 503, authReason.AUTH_RESPONSE_INVALID);
+      for (const account of value as DirectoryAccount[]) found.set(account.id.toLowerCase(), account);
+    }
+    return found;
   }
 
   static async provisionAccount(email: string): Promise<AccountIdentity> {

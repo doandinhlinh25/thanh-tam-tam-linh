@@ -16,7 +16,8 @@ info:
 
     Not published through Kong (internal only): GET my-tenants, {tenantId}/detail, list,
     detail/{id}, stats/{id}; Auth account administration (/admin/account-admin/*). Member
-    lookup by email is not available. Entity schemas list the stable fields; documents may carry
+    lookup by email is not available: add people by email through invitations; members, students
+    and lecturers carry their Auth display account. Entity schemas list the stable fields; documents may carry
     additional storage fields (_id, timestamps, revision), so clients must ignore unknown keys.
 servers:
 - url: /
@@ -29,7 +30,7 @@ paths:
       summary: Create a tenant
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        The tenant_owner membership goes to ownerId when given, otherwise to the creating platform admin; the account must be active in Auth (404 otherwise, e.g. a provisioned account that has not set its password yet). code defaults to a slug of name.
+        Owner, one of (not both, 400 otherwise): ownerId (an account active in Auth, 404 otherwise) or ownerEmail. Without either, the creating platform admin becomes the owner. With ownerId or the default, the tenant_owner membership is created at once. With ownerEmail, Auth provisions the account if needed (new accounts receive a set-password email valid 24 hours), the tenant starts without an owner, and a platform-issued tenant_owner invitation is emailed; the response then includes ownerInvitation. Accepting it makes that account the owner; until then the platform admin manages the tenant through the lifecycle routes. If the invitation email cannot be sent, the new tenant is removed and the call fails (500) so it can be retried. code defaults to a slug of name.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -67,6 +68,8 @@ paths:
                     type: string
                   tenant:
                     $ref: '#/components/schemas/Tenant'
+                  ownerInvitation:
+                    $ref: '#/components/schemas/InvitationCreated'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -306,7 +309,7 @@ paths:
       operationId: acceptInvitation
       summary: Accept an invitation
       description: |
-        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
+        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. A platform-issued tenant_owner invitation (from createTenant with ownerEmail) needs no inviting member and makes the caller the tenant_owner. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -364,7 +367,7 @@ paths:
       summary: Add an existing account as member
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Takes userId only; there is no lookup by email (see handoff item 1.3). The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
+        Takes userId only (pick it from members/list); to add someone by email use invitations/create. The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -424,7 +427,7 @@ paths:
       summary: List members
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Members carry userId only, no name or email. search matches an exact userId (ObjectId); any other text returns an empty page.
+        Each member carries account {fullName, email} from Auth (null when Auth no longer has the account); Auth being unavailable is 503, never a partial list. search matches an exact userId (ObjectId); any other text returns an empty page.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/role'
@@ -582,7 +585,7 @@ paths:
       summary: Invite by email
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link) and sends the invitation email. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
+        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link valid 24 hours, SET_PASSWORD_TOKEN_SECONDS) and sends the invitation email, which names the organization, the role and the expiry and tells newcomers to set their password first. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -898,7 +901,7 @@ paths:
       summary: Course detail with lecturers and student count
       description: |
         Requires an active membership in an active tenant.
-        A missing or deleted course, or one the member may not access, returns 403 (not 404).
+        A missing or deleted course, or one the member may not access, returns 403 (not 404). Each lecturer carries account: {fullName, email} for managers and lecturers, {fullName} only for students.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/id'
@@ -1256,7 +1259,7 @@ paths:
       summary: List active enrollments of a course
       description: |
         Requires an active membership in an active tenant.
-        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403.
+        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403. Each enrollment carries account {fullName, email}.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/courseId'
@@ -1581,6 +1584,19 @@ components:
       - code
       - status
       - plan
+    Account:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required:
+      - fullName
+      description: Display identity from Auth; email is omitted where the caller may not see it.
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
     Membership:
       type: object
       additionalProperties: true
@@ -1598,6 +1614,8 @@ components:
         joinedAt:
           type: string
           format: date-time
+        account:
+          $ref: '#/components/schemas/Account'
       required:
       - _id
       - tenantId
@@ -1670,6 +1688,8 @@ components:
         assignedAt:
           type: string
           format: date-time
+        account:
+          $ref: '#/components/schemas/Account'
       required:
       - tenantId
       - courseId
@@ -1695,6 +1715,8 @@ components:
           type: string
           format: date-time
           nullable: true
+        account:
+          $ref: '#/components/schemas/Account'
       required:
       - tenantId
       - courseId
@@ -1731,6 +1753,9 @@ components:
           format: date-time
         acceptedBy:
           type: string
+        platformIssued:
+          type: boolean
+          description: Owner invitation issued by a platform admin when creating the tenant.
       required:
       - _id
       - tenantId
@@ -1812,6 +1837,11 @@ components:
         ownerId:
           type: string
           pattern: ^[a-fA-F0-9]{24}$
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: Lowercased. Mutually exclusive with ownerId.
       required:
       - name
     TenantEdit:

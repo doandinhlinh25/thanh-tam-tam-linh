@@ -142,7 +142,12 @@ export class AuthService {
     if (userId === getSuperAdminConfig()?.id)
       throw new ServiceError("Super Admin không dùng token đặt lại mật khẩu!", 403);
     const token = createToken();
-    const seconds = Number(process.env.ACTION_TOKEN_SECONDS || 1800);
+    // New accounts get a longer set-password window than password resets (invitation emails can wait).
+    const seconds = Number(
+      purpose === "set_password"
+        ? process.env.SET_PASSWORD_TOKEN_SECONDS || 86400
+        : process.env.ACTION_TOKEN_SECONDS || 1800
+    );
     if (!Number.isSafeInteger(seconds) || seconds <= 0)
       throw new ServiceError("Thời hạn token không hợp lệ!", 500);
 

@@ -47,6 +47,15 @@ export const lookupAccount = async (req: Request, res: Response) => {
   }
 };
 
+export const lookupAccounts = async (req: Request, res: Response) => {
+  try {
+    const accounts = await AccountService.getAccountsByIds(req.body.userIds);
+    res.json({ code: "success", accounts });
+  } catch (error) {
+    errorResponse(res, error);
+  }
+};
+
 export const provisionAccount = async (req: Request, res: Response) => {
   try {
     const account = await AuthService.provisionAccount(req.body.email);

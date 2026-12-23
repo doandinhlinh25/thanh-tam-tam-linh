@@ -32,6 +32,24 @@ export class AccountService {
     return account;
   }
 
+  /** Directory read for Tenant: existing, non-deleted accounts only; unknown ids are skipped. */
+  static async getAccountsByIds(ids: string[]) {
+    const superAdmin = getSuperAdminConfig();
+    const wanted = [...new Set(ids.map((id) => id.toLowerCase()))];
+    const rows = await AccountAdmin.find({ _id: { $in: wanted }, deleted: false })
+      .select("email fullName status")
+      .lean();
+    const accounts = rows.map((row) => ({
+      id: String(row._id),
+      email: row.email,
+      fullName: row.fullName,
+      status: row.status
+    }));
+    if (superAdmin && wanted.includes(superAdmin.id))
+      accounts.push({ id: superAdmin.id, email: superAdmin.email, fullName: "SuperAdmin", status: "active" });
+    return accounts;
+  }
+
   static async createAccount(data: {
     fullName: string;
     email: string;
