@@ -11,8 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,12 +19,11 @@ import org.springframework.web.bind.annotation.*;
 public class DocumentOperationsController {
     private final DocumentOperationsService operations;
     private final ReportingAuthorizationGateway authorization;
-    private final MongoTemplate mongo;
     private final String reportingToken;
 
     public DocumentOperationsController(DocumentOperationsService operations, ReportingAuthorizationGateway authorization,
-            MongoTemplate mongo, @Value("${document.reporting.token:}") String reportingToken) {
-        this.operations = operations; this.authorization = authorization; this.mongo = mongo; this.reportingToken = reportingToken;
+            @Value("${document.reporting.token:}") String reportingToken) {
+        this.operations = operations; this.authorization = authorization; this.reportingToken = reportingToken;
     }
 
     @GetMapping("/api/v1/courses/{courseId}/documents")
@@ -107,30 +104,13 @@ public class DocumentOperationsController {
         scope.path("courses").forEach(item -> courses.add(item.path("id").asText()));
         int limit = body.path("recentLimit").asInt(5);
         if (limit < 1 || limit > 10) throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Limit không hợp lệ");
-        var filter = new Document("tenantId", tenant).append("courseId", new Document("$in", courses));
         Instant from = parseDate(body, "from"), to = parseDate(body, "to");
         if (from != null && to != null && !from.isBefore(to)) throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Khoảng thời gian không hợp lệ");
-        if (from != null || to != null) {
-            var time = new Document(); if (from != null) time.put("$gte", Date.from(from)); if (to != null) time.put("$lt", Date.from(to)); filter.put("createdAt", time);
-        }
-        var facet = new Document("recentDocuments", List.of(new Document("$sort", new Document("createdAt", -1).append("_id", -1)), new Document("$limit", limit)))
-                .append("counts", List.of(new Document("$group", new Document("_id", "$status").append("count", new Document("$sum", 1)))));
-        var aggregation = Aggregation.newAggregation(context -> new Document("$match", filter), context -> new Document("$facet", facet));
-        var result = mongo.aggregate(aggregation, "documents", Document.class).getUniqueMappedResult();
-        var counts = new LinkedHashMap<String, Long>();
-        for (String status : List.of("pending", "processing", "completed", "failed")) counts.put(status, 0L);
-        List<Map<String, Object>> recent = new ArrayList<>();
-        if (result != null) {
-            for (Document count : result.getList("counts", Document.class)) {
-                String status = DocumentOperationsService.uiStatus(count.getString("_id"));
-                counts.put(status, counts.get(status) + ((Number) count.get("count")).longValue());
-            }
-            for (Document row : result.getList("recentDocuments", Document.class)) recent.add(DocumentOperationsService.publicDocument(row));
-        }
+        var summary = operations.reportingSummary(tenant, courses, from, to, limit);
         unchanged(request, scope, tenant, course);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("code", "success", "data", Map.of(
-                "total", counts.values().stream().mapToLong(Long::longValue).sum(), "byStatus", counts,
-                "recentDocuments", recent, "scopeFingerprint", scope.path("scopeFingerprint").asText(), "asOf", Instant.now().toString())));
+                "total", summary.get("total"), "byStatus", summary.get("byStatus"),
+                "recentDocuments", summary.get("recentDocuments"), "scopeFingerprint", scope.path("scopeFingerprint").asText(), "asOf", Instant.now().toString())));
     }
 
     private void unchanged(HttpServletRequest request, JsonNode scope, String tenant, String course) {

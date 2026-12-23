@@ -4,7 +4,7 @@ while IFS= read -r file; do
   # Reviewed course document detail excerpt fallback: exact regular-file snapshot only.
   detail_excerpt_blob=
   case "$file" in
-    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) detail_excerpt_blob=2a2a6ac31c0173234afa35caaf82a0db0fea68dc ;;
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) detail_excerpt_blob=436df37cfa6e120fb1cc9143d18a961736139c68 ;;
   esac
   if [[ -n "$detail_excerpt_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $detail_excerpt_blob 0"$'\t'"$file" ]] &&

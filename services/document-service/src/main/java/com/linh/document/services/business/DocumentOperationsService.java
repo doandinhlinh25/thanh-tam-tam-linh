@@ -57,6 +57,39 @@ public class DocumentOperationsService {
         };
     }
 
+    /**
+     * Dashboard document summary over trusted course scope. Tombstoned documents
+     * ({@code deletedAt} set, i.e. DELETING or DELETED) are excluded from counts and recent rows.
+     */
+    public Map<String, Object> reportingSummary(String tenantId, List<String> courses, Instant from, Instant to, int limit) {
+        var filter = new Document("tenantId", tenantId).append("courseId", new Document("$in", courses)).append("deletedAt", null);
+        if (from != null || to != null) {
+            var time = new Document();
+            if (from != null) time.put("$gte", Date.from(from));
+            if (to != null) time.put("$lt", Date.from(to));
+            filter.put("createdAt", time);
+        }
+        var facet = new Document("recentDocuments", List.of(new Document("$sort", new Document("createdAt", -1).append("_id", -1)), new Document("$limit", limit)))
+                .append("counts", List.of(new Document("$group", new Document("_id", "$status").append("count", new Document("$sum", 1)))));
+        var aggregation = Aggregation.newAggregation(context -> new Document("$match", filter), context -> new Document("$facet", facet));
+        var result = mongo.aggregate(aggregation, "documents", Document.class).getUniqueMappedResult();
+        var counts = new LinkedHashMap<String, Long>();
+        for (String status : List.of("pending", "processing", "completed", "failed")) counts.put(status, 0L);
+        List<Map<String, Object>> recent = new ArrayList<>();
+        if (result != null) {
+            for (Document count : result.getList("counts", Document.class)) {
+                String status = uiStatus(count.getString("_id"));
+                counts.put(status, counts.get(status) + ((Number) count.get("count")).longValue());
+            }
+            for (Document row : result.getList("recentDocuments", Document.class)) recent.add(publicDocument(row));
+        }
+        var summary = new LinkedHashMap<String, Object>();
+        summary.put("total", counts.values().stream().mapToLong(Long::longValue).sum());
+        summary.put("byStatus", counts);
+        summary.put("recentDocuments", recent);
+        return summary;
+    }
+
     public static Map<String, Object> publicDocument(Document value) {
         var result = new LinkedHashMap<String, Object>();
         result.put("id", value.getString("_id"));
