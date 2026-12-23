@@ -155,8 +155,9 @@ export function Modal({
       ref={dialogRef}
       className={`modal modal-${size}`}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); dismiss(); }}
-      onClose={onClose}
+      // A dialog opened inside this one bubbles its cancel/close here; only react to our own.
+      onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); dismiss(); }}
+      onClose={(event) => { if (event.target === event.currentTarget) onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) dismiss(); }}
     >
       <div className="modal-header">
@@ -213,4 +214,19 @@ export function Pagination({
 
 export function EmptyState({ title, description }: { title: string; description: string }) {
   return <div className="empty-state"><span className="empty-icon"><Icon name="file" size={22} /></span><strong>{title}</strong><p>{description}</p></div>;
+}
+
+export function LoadingSkeleton({ label, lines = 3 }: { label: string; lines?: number }) {
+  return (
+    <div className="skeleton-block" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: lines }, (_, index) => (
+        <span
+          key={index}
+          className={`skeleton-line ${index === 0 ? "is-title" : index === lines - 1 ? "is-short" : ""}`.trim()}
+          aria-hidden="true"
+        />
+      ))}
+    </div>
+  );
 }

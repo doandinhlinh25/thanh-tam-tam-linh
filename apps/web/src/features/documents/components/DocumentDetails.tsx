@@ -6,10 +6,12 @@ import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { workspaceApi } from "../../workspace/api/workspaceApi";
 import type { DocumentReference, ProcessingState, Scope } from "../../workspace/api/workspaceApi.types";
-import { courseDocumentWritesEnabled, documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
+import { courseDocumentDeletionEnabled, courseDocumentWritesEnabled, documentVersionsEnabled } from "../../workspace/config/workspaceConfig";
 import { ReadError } from "../../workspace/components/ReadError";
 import { formatBytes, formatInstant, isProcessing, readOptions, usePageVisible, workspaceKey } from "../../workspace/model/readQueries";
 import { createIdempotencyKey, describeCourseWriteError, type WriteErrorPresentation } from "../model/coursePdfValidation";
+import { CourseOriginal } from "./CourseOriginal";
+import { DeleteDocumentSection } from "./DeleteDocumentSection";
 
 const DocumentVersionsSection = lazy(() => import("../../documentVersions/components/DocumentVersionsSection"));
 
@@ -98,13 +100,22 @@ export function DocumentDetails({ scope, reference, canManage = false, onClose }
   return createPortal(<Modal open title="Chi tiết tài liệu" onClose={onClose} size="large">
     {detail.isError ? <ReadError error={detail.error} onRetry={() => void detail.refetch()} /> : processing.isError ? <ReadError error={processing.error} onRetry={() => void processing.refetch()} /> : !data ? <p role="status">Đang tải chi tiết…</p> : <div className="document-detail live-detail">
       <div className="detail-title-row"><div><h3>{data.fileName}</h3><p>{formatBytes(data.byteSize)} · Phiên bản {data.documentVersion}</p></div><StatusBadge status={data.uiStatus} /></div>
-      <dl className="live-metrics"><div><dt>Số trang</dt><dd>{data.pageCount ?? "Chưa có dữ liệu"}</dd></div><div><dt>Chunks</dt><dd>{data.chunkCount ?? "Chưa có dữ liệu"}</dd></div><div><dt>Tải lên</dt><dd>{formatInstant(data.createdAt)}</dd></div><div><dt>Hoàn tất</dt><dd>{formatInstant(data.finishedAt)}</dd></div><div><dt>Trạng thái máy chủ</dt><dd>{data.rawStatus ?? "Chưa có dữ liệu"}</dd></div></dl>
+       <dl className="live-metrics">{data.pageCount !== null && <div><dt>Số trang</dt><dd>{data.pageCount}</dd></div>}<div><dt>Tải lên</dt><dd>{formatInstant(data.createdAt)}</dd></div><div><dt>Hoàn tất</dt><dd>{formatInstant(data.finishedAt)}</dd></div></dl>
       {data.error && <p className="live-notice" role="alert">{data.error.message}</p>}
+      <CourseOriginal key={`${data.documentVersion}`} scope={scope} reference={reference} fileName={data.fileName} byteSize={data.byteSize} />
       <section className="detail-section"><h4>Tiến trình xử lý</h4>
         {processing.isPending ? <p role="status">Đang tải trạng thái xử lý…</p> : <>
-          <p>Chưa có dữ liệu phần trăm tiến độ.</p>
+          <p>
+            {data.uiStatus === "completed"
+              ? "Tài liệu đã xử lý xong và sẵn sàng để tra cứu."
+              : data.uiStatus === "failed"
+                ? "Quá trình xử lý gặp sự cố. Bạn có thể kiểm tra thông báo lỗi bên trên hoặc thử xử lý lại."
+                : data.uiStatus === "processing"
+                  ? "Hệ thống đang trích xuất nội dung tài liệu. Trạng thái sẽ tự động cập nhật."
+                  : "Tài liệu đang chờ hệ thống tiếp nhận xử lý. Nếu trạng thái này kéo dài, bộ xử lý tài liệu có thể đang tạm bận hoặc chưa sẵn sàng."}
+          </p>
           <p>{state?.pollAfterSeconds && isProcessing(data.uiStatus) ? visible ? "Tự động cập nhật sau mỗi 5 giây." : "Tạm dừng cập nhật khi trang bị ẩn." : "Đã dừng tự động cập nhật."}</p>
-          {state?.attempt ? <dl className="live-metrics"><div><dt>Lần xử lý</dt><dd>{state.attempt.attemptId}</dd></div><div><dt>Trạng thái lần xử lý</dt><dd>{state.attempt.status}</dd></div><div><dt>Giai đoạn</dt><dd>{state.attempt.stage ?? "Chưa có dữ liệu"}</dd></div></dl> : <p>Chưa có thông tin lần xử lý.</p>}
+           {state?.attempt ? <p className="muted-copy">Hệ thống đang theo dõi tiến trình xử lý tài liệu. Trạng thái sẽ tự động được cập nhật khi có kết quả mới.</p> : <p>Chưa có thông tin xử lý.</p>}
           {state?.attempt?.leaseExpired && <p className="live-notice">Tiến trình xử lý đã ngừng phản hồi.</p>}
           {state?.dispatch?.error && <p className="live-notice">{state.dispatch.error.message}</p>}
           {reprocessNotice && <p className="live-upload-success" role="status">{reprocessNotice}</p>}
@@ -151,6 +162,10 @@ export function DocumentDetails({ scope, reference, canManage = false, onClose }
             }}
           />
         </Suspense>
+      )}
+      {courseDocumentDeletionEnabled() && canManage && (
+        <DeleteDocumentSection scope={scope} reference={reference} fileName={data.fileName}
+          onAccepted={invalidateWorkspace} onDeleted={() => { invalidateWorkspace(); onClose(); }} />
       )}
     </div>}
   </Modal>, document.body);

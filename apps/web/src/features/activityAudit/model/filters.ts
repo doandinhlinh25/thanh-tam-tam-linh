@@ -15,7 +15,7 @@ export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const OBJECT_ID = /^[a-f0-9]{24}$/;
 
 export const ACTION_LABELS: Record<ActivityAction, string> = {
-  tenant_write: "Ghi tổ chức (bản ghi cũ v1)",
+  tenant_write: "Thay đổi tổ chức (bản ghi cũ)",
   "tenant:create": "Tạo tổ chức",
   "tenant:update": "Cập nhật tổ chức",
   "tenant:status": "Đổi trạng thái tổ chức",
@@ -124,10 +124,10 @@ export function validateActivityDraft(draft: ActivityFilterDraft, now: Date = ne
   if (uid && !OBJECT_ID.test(uid)) userIdError = "Actor ID phải gồm đúng 24 ký tự hex (a-f, 0-9).";
 
   const tid = draft.targetUserId.trim();
-  if (tid && !OBJECT_ID.test(tid)) targetUserIdError = "Target User ID phải gồm đúng 24 ký tự hex (a-f, 0-9).";
+  if (tid && !OBJECT_ID.test(tid)) targetUserIdError = "Mã người bị tác động phải gồm đúng 24 ký tự hex (a-f, 0-9).";
 
   const cid = draft.courseId.trim();
-  if (cid && !OBJECT_ID.test(cid)) courseIdError = "Course ID phải gồm đúng 24 ký tự hex (a-f, 0-9).";
+  if (cid && !OBJECT_ID.test(cid)) courseIdError = "Mã môn học phải gồm đúng 24 ký tự hex (a-f, 0-9).";
 
   const hasFrom = draft.fromLocal.trim().length > 0;
   const hasTo = draft.toLocal.trim().length > 0;

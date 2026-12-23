@@ -11,7 +11,9 @@ import { formatBytes, formatInstant, readOptions } from "../../workspace/model/r
 import { createPersonalApi } from "../api/personalApi";
 import type { Filters, PersonalDocument } from "../api/personalDocument";
 import { newLibrary, stateLabel, type LibraryMemory, type Removal, type Selection } from "../model/library";
-import { CourseLabel } from "../components/CourseLabel";
+import { CourseLabel, useLabelCourses } from "../components/CourseLabel";
+import { DocumentsHeader, UPLOAD_PARAM } from "../../documents/components/DocumentsHub";
+import { useSearchParams } from "react-router-dom";
 import { PersonalDetails } from "../components/PersonalDetails";
 import { RemovalNotice } from "../components/RemovalNotice";
 import { UploadForm } from "../components/UploadForm";
@@ -33,16 +35,19 @@ export default function PersonalDocumentsPage({ userId, tenant, tenantPage, memo
   const [api] = useState(() => createPersonalApi(tenant.id, {}, error => {
     if (error.errorCode === "CSRF_INVALID") { session.revalidate(); return; }
     remember(undefined);
-    if (error.status === 401) session.revalidate();
+    if (error.status === 401) {
+      onDenied("Phiên đăng nhập đã được kiểm tra lại. Hãy chọn tổ chức để tiếp tục.");
+      session.revalidate();
+    }
     else if (error.errorCode === "FEATURE_DISABLED") setClosed(true);
     else onDenied("Không còn quyền truy cập thư viện. Hãy chọn lại tổ chức.");
   }));
   if (closed) return <p role="alert">Thư viện cá nhân đang đóng. Vui lòng thử lại sau.</p>;
   const saved = memory?.tenantId === tenant.id && memory.userId === userId ? memory : newLibrary(userId, tenant.id, tenantPage);
-  return <Library api={api} saved={saved} remember={remember} tenant={tenant} />;
+  return <Library api={api} saved={saved} remember={remember} tenant={tenant} onDenied={onDenied} />;
 }
 
-function Library({ api, saved, remember, tenant }: Pick<Props, "remember" | "tenant"> & {
+function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "remember" | "tenant" | "onDenied"> & {
   api: ReturnType<typeof createPersonalApi>; saved: LibraryMemory;
 }) {
   const { session } = useAuthSession();
@@ -122,16 +127,27 @@ function Library({ api, saved, remember, tenant }: Pick<Props, "remember" | "ten
     setMemory(current => ({ ...current, draft: {}, accepted: { id: doc.id, fileName: doc.fileName } }));
     setNotice(""); refresh();
   }
+  const focusUpload = () => {
+    const target = document.getElementById("personal-file") ?? document.querySelector<HTMLElement>(".personal-chosen");
+    target?.closest("form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    target?.focus({ preventScroll: true });
+  };
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get(UPLOAD_PARAM) === null) return;
+    focusUpload();
+    setParams(current => { const next = new URLSearchParams(current); next.delete(UPLOAD_PARAM); return next; }, { replace: true });
+  }, [params, setParams]);
+  const labelCourses = useLabelCourses(memory);
+  const labelNames = new Map((labelCourses.data?.courses ?? []).map(course => [course.id, `${course.code} · ${course.name}`]));
   const update = (value: Partial<Filters>) => setFilters(current => ({ ...current, ...value, page: 1 }));
   const filtered = !!(filters.q || filters.status || filters.courseId);
   const items = data?.items.filter(doc => !removals.some(item => item.id === doc.id && (item.result || item.checking || list.isFetching)));
   return <div className="page-stack personal-library">
-    <div className="page-heading">
-      <div><h1 ref={heading} tabIndex={-1}>Tài liệu cá nhân</h1>
-        <p className="page-description">Chỉ bạn xem được các tệp này trong tổ chức đã chọn.</p></div>
-      <Button icon="refresh" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới danh sách</Button>
-    </div>
-    <UploadForm api={api} memory={memory} onAccepted={uploaded} update={draft => setMemory(current => ({ ...current, draft }))} />
+    <DocumentsHeader active="mine" tenantId={tenant.id} canUploadCourse={tenant.role !== "student"} headingRef={heading}
+      onUploadHere={focusUpload}
+      actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới</Button>} />
+    <UploadForm api={api} memory={memory} onAccepted={uploaded} onDenied={onDenied} update={draft => setMemory(current => ({ ...current, draft }))} />
     {accepted && <div className="personal-notice"><p role="status">{"Đã lưu bản gốc · " + accepted.fileName}</p>
       <Button onClick={() => setSelected(accepted.id)}>Mở tệp vừa tải</Button></div>}
     {notice && <p className="live-notice" role="alert">{notice}</p>}
@@ -157,11 +173,11 @@ function Library({ api, saved, remember, tenant }: Pick<Props, "remember" | "ten
               <span className="personal-icon"><Icon name="file" size={22} /></span>
               <div><strong>{doc.fileName}</strong>
                 <small>{doc.format} · {formatBytes(doc.byteSize)} · {formatInstant(doc.uploadedAt ?? doc.createdAt)}
-                  {doc.courseId && " · " + (doc.courseId === label?.id ? label.name : "Đã gắn nhãn môn")}</small>
+                  {doc.courseId && " · Nhãn: " + (labelNames.get(doc.courseId) ?? (doc.courseId === label?.id ? label.name : "môn học không còn trong danh sách"))}</small>
               </div>
               <span className={"status-badge status-" + doc.uiStatus}><span className="status-dot" />{stateLabel(doc)}</span>
               <div className="personal-actions">
-                <Button icon="eye" aria-label={"Chi tiết " + doc.fileName} onClick={() => { setNotice(""); setSelected(doc.id); }}>Chi tiết</Button>
+                <Button icon="eye" aria-label={"Xem " + doc.fileName} onClick={() => { setNotice(""); setSelected(doc.id); }}>Xem</Button>
                 <Button icon="trash" variant="danger" aria-label={"Xóa " + doc.fileName} onClick={() => setConfirm(doc)}>Xóa</Button>
               </div>
             </li>)}</ul>}

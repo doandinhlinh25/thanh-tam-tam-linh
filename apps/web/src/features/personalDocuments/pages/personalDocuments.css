@@ -14,9 +14,9 @@
 .personal-upload .personal-actions { margin-block: 14px; }
 .personal-actions, .personal-label, .personal-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .personal-actions > * { min-width: 0; max-width: 100%; }
-.personal-library .select-field, .personal-library .search-field { border-color: #80889b; }
-.personal-library .select-field select, .personal-library .search-field input { font-size: 14px; min-height: 36px; }
-.personal-library .select-field:focus-within, .personal-library .search-field:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.personal-library .search-field { border-color: #80889b; }
+.personal-library .search-field input { font-size: 14px; min-height: 36px; }
+.personal-library .search-field:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
 .personal-chosen { flex: 1 1 270px; }
 .personal-picker { position: relative; margin-right: auto; text-align: center; padding: 10px 16px; border: 1px dashed var(--violet-dark); border-radius: 8px; color: #4138ab; background: var(--violet-soft); font-size: 14px; font-weight: 600; }
 .personal-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -54,4 +54,46 @@
   .personal-library .pagination { align-items: center; }
   .personal-library .live-search { min-width: 0; }
   .personal-library .status-badge { white-space: normal; }
+}
+
+/* Upload: file and optional course label side by side, actions below. */
+.personal-upload-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; margin-top: 14px; align-items: start; }
+.personal-upload-file, .personal-upload-grid .personal-label { display: grid; gap: 6px; align-content: start; }
+.personal-upload-step, .personal-upload-grid .personal-label > label { color: #1d2744; font-size: 14px; font-weight: 600; }
+.personal-upload-grid .personal-label > label span { color: #8a90a6; font-weight: 500; }
+.personal-upload-grid .personal-picker { margin: 0; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 10px; }
+.personal-chosen { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid #dcdfe8; border-radius: 10px; background: #f8f8fd; }
+.personal-chosen strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personal-chosen small { flex: none; }
+.personal-label-row { display: flex; gap: 8px; align-items: center; }
+.personal-label-row .select-field { flex: 1; min-width: 0; }
+.personal-upload-grid .personal-label small { font-size: 13px; line-height: 1.45; }
+.personal-upload-actions { margin-block: 14px 6px; }
+.personal-label.is-filter { display: flex; }
+.personal-label.is-filter .select-field { min-width: 200px; }
+@media (max-width: 720px) { .personal-upload-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Personal drop zone */
+.personal-upload-grid .personal-picker { flex-direction: column; gap: 8px; min-height: 96px; padding: 14px 16px; border: 1px dashed #b9b4ef; border-radius: 12px; background: #faf9ff; color: #4a43c4; font-weight: 600; transition: border-color .15s ease, background .15s ease; }
+.personal-upload-grid .personal-picker:hover, .personal-upload-grid .personal-picker.is-dragging { border-color: #5b54d6; background: #eeedff; }
+.personal-upload-grid .personal-picker:focus-within { outline: 0; border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); }
+.personal-picker-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px #d9d6f6; }
+.personal-picker-text { display: grid; gap: 2px; text-align: center; }
+.personal-picker-text small { color: #8a90a6; font-size: 12px; font-weight: 500; }
+.personal-upload { padding: 20px; }
+.personal-upload legend { font-size: 16px; }
+.personal-upload fieldset > p { font-size: 13px; }
+@media (max-width: 720px) {
+  .personal-upload { padding: 16px; }
+  .personal-upload-actions > * { flex: 1 1 100%; }
+  .personal-label-row { flex-wrap: wrap; }
+  .personal-label.is-filter, .personal-label.is-filter .select-field { width: 100%; min-width: 0; }
+}
+/* Same header type sizes as the course tab. */
+.personal-library .docs-header .page-description { font-size: 14px; }
+.personal-library .docs-tab small { font-size: 12px; }
+.personal-library .docs-tab strong { font-size: 14px; }
+@media (max-width: 720px) {
+  .personal-library .docs-tab small { font-size: 11px; }
+  .personal-label.is-filter .personal-label-row { width: 100%; }
 }

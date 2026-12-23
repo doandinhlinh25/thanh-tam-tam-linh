@@ -1,8 +1,12 @@
+import AcceptInvitationPage from "../features/management/pages/AcceptInvitationPage";
+import { invitationPath } from "../features/management/model/invitationToken";
+import { tenantManagementEnabled } from "../features/workspace/config/workspaceConfig";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, Outlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { SearchInput, Toast } from "../shared/ui/Primitives";
+import { demoEnabled } from "../features/demo/config/demoConfig";
 import { DemoAuthPage } from "../features/demo/components/DemoAuthPage";
 import { AuthSessionProvider } from "../features/auth/model/AuthSessionProvider";
 import { LoginPage } from "../features/auth/pages/LoginPage";
@@ -152,7 +156,7 @@ export function AdminWorkspace({ user, onLogout }: { user: DemoUser; onLogout: (
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }}>
-        <div className="brand"><span className="brand-mark"><Icon name="sparkles" size={20} /></span><span><strong>Minh Tâm</strong><small>AI Learning Assistant</small></span><span className="brand-demo">DEMO</span></div>
+        <div className="brand"><span className="brand-mark"><Icon name="sparkles" size={20} /></span><span><strong>EduAssist</strong><small>Trợ lý học tập AI</small></span><span className="brand-demo">DEMO</span></div>
         <div className="workspace-picker"><span className="workspace-avatar">TT</span><span><strong>Trường Thành Tâm</strong><small>Không gian quản trị</small></span><Icon name="chevron" size={15} className="workspace-chevron" /></div>
         <nav className="side-nav"><p className="nav-section-label">KHÔNG GIAN LÀM VIỆC</p>{navItems("workspace")}<p className="nav-section-label nav-section-admin">QUẢN TRỊ</p>{navItems("admin")}</nav>
         <div className="sidebar-bottom"><div className="sidebar-help"><span className="help-symbol">?</span><div><strong>Không gian quản trị</strong><small>Quản trị viên tổ chức</small></div><Icon name="arrow" size={15} /></div><div className="account-row"><span className="account-avatar">{user.name.split(" ").slice(-2).map((part) => part[0]).join("")}</span><div><strong>{user.name}</strong><small>{demoRoleLabels[user.role]}</small></div><button className="icon-button account-menu" type="button" aria-label="Đăng xuất phiên demo" title="Đăng xuất phiên demo" onClick={onLogout}><Icon name="logout" size={16} /></button></div></div>
@@ -161,7 +165,7 @@ export function AdminWorkspace({ user, onLogout }: { user: DemoUser; onLogout: (
       <div className="app-main" inert={sidebarOpen}>
         <header className="topbar"><div className="topbar-left"><button ref={menuButtonRef} className="mobile-menu icon-button" type="button" aria-label="Mở điều hướng" onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button><div className="breadcrumbs"><span>Không gian quản trị</span><Icon name="chevron" size={14} /><strong>{page ? titles[page] : "Không tìm thấy trang"}</strong></div></div><div className="topbar-actions"><SearchInput className="topbar-search" aria-label="Tìm nhanh tài liệu" placeholder="Tìm nhanh tài liệu..." value={quickSearch} onChange={(event) => { setQuickSearch(event.target.value); setPage("documents"); }} /><span className="topbar-status"><i /> Hệ thống demo</span><button type="button" className="topbar-avatar" aria-label={`Tài khoản ${user.name}`}>{user.name.split(" ").slice(-2).map((part) => part[0]).join("")}</button></div></header>
         <main className="main-content" id="main-content">{pageContent}</main>
-        <footer className="app-footer"><span>Minh Tâm AI Learning Assistant</span><span>Giao diện minh họa · 2026</span></footer>
+        <footer className="app-footer"><span>EduAssist — Trợ lý học tập AI</span><span>Giao diện minh họa · 2026</span></footer>
       </div>
       <Toast message={toast} onClose={dismissToast} />
     </div>
@@ -214,9 +218,10 @@ export default function App() {
       <Route path={routes.signup} element={<SignupPage />} />
       <Route path={routes.account} element={<AccountPage />} />
       <Route path={routes.notifications} element={<NotificationsPage />} />
+      {tenantManagementEnabled() && <Route path={invitationPath} element={<AcceptInvitationPage />} />}
       <Route path="/workspace/*" element={<WorkspacePage />} />
       {evaluationManagementEnabled() && <Route path={routes.admin.evaluation} element={<LiveEvaluationPage />} />}
     </Route>
-    <Route path="*" element={<DemoRoutes />} />
+    <Route path="*" element={demoEnabled() ? <DemoRoutes /> : <NotFoundPage />} />
   </Routes>;
 }

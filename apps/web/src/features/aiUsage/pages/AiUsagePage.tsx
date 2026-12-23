@@ -105,7 +105,7 @@ export default function AiUsagePage({ userId, tenant }: AiUsagePageProps) {
     <div className="page-stack ai-usage-page">
       <PageHeading
         title="Báo cáo tiêu thụ AI"
-        description={`Thống kê phản hồi trợ lý theo môn học (giờ UTC) cho tổ chức ${tenant.code} · ${tenant.name}.`}
+        description={`Theo dõi số lượt sử dụng trợ lý AI theo môn học của ${tenant.name}.`}
         action={
           <Button icon="refresh" disabled={reportQuery.isFetching} onClick={() => void reportQuery.refetch()}>
             Làm mới báo cáo
@@ -146,7 +146,7 @@ export default function AiUsagePage({ userId, tenant }: AiUsagePageProps) {
       ) : (
         <>
           <p className="muted-copy">
-            Cập nhật lúc {formatInstant(data.asOf)} · Múi giờ báo cáo: <strong>{data.timezone}</strong> · Phạm vi dữ liệu: phản hồi trợ lý theo môn học đã lưu.
+             Cập nhật lúc {formatInstant(data.asOf)} · Múi giờ báo cáo: <strong>{data.timezone}</strong> · Chỉ tính các phản hồi trợ lý đã được lưu.
           </p>
           <QuotaCards quota={data.quota} />
           <UsageTotals totals={data.totals} from={data.from} to={data.to} />

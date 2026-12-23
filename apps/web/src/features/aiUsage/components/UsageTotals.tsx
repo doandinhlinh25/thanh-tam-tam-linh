@@ -13,10 +13,10 @@ export function UsageTotals({ totals, from, to }: { totals: AiUsageMetrics; from
       </p>
       <div className="stats-grid">
         <StatCard label="Tổng lượt phản hồi" value={formatNumber(totals.requestCount)} hint="Phản hồi trợ lý đã lưu" icon="sparkles" tone="violet" />
-        <StatCard label="Số lần gọi LLM" value={formatNumber(totals.llmCallCount)} hint="Tách riêng phản hồi không gọi LLM" icon="overview" tone="blue" />
-        <StatCard label="Prompt tokens" value={formatNumber(totals.promptTokens)} hint="Chỉ cộng bản ghi hợp lệ" icon="file" tone="green" />
-        <StatCard label="Completion tokens" value={formatNumber(totals.completionTokens)} hint="Chỉ cộng bản ghi hợp lệ" icon="feedback" tone="amber" />
-        <StatCard label="Tổng tokens" value={formatNumber(totals.totalTokens)} hint="Theo trường totalTokens đã ghi" icon="course" tone="violet" />
+        <StatCard label="Lần gọi mô hình AI" value={formatNumber(totals.llmCallCount)} hint="Không tính phản hồi không gọi AI" icon="overview" tone="blue" />
+        <StatCard label="Token đầu vào" value={formatNumber(totals.promptTokens)} hint="Chỉ cộng bản ghi hợp lệ" icon="file" tone="green" />
+        <StatCard label="Token đầu ra" value={formatNumber(totals.completionTokens)} hint="Chỉ cộng bản ghi hợp lệ" icon="feedback" tone="amber" />
+        <StatCard label="Tổng token" value={formatNumber(totals.totalTokens)} hint="Theo số liệu đã ghi nhận" icon="course" tone="violet" />
       </div>
       {hasQualityNotes && (
         <div className="ai-usage-quality-notice" role="status">

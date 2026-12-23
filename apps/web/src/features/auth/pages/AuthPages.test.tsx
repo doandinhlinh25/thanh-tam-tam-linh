@@ -200,3 +200,46 @@ it.each([
   else expect(await screen.findByLabelText("Mật khẩu")).toBeVisible();
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(operation === "read" ? "/me" : "/logout"))).toHaveLength(2);
 });
+
+it("filters admin links on AccountPage by selected tenant role and preserves tenantId", async () => {
+  vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
+  vi.stubEnv("VITE_DOCUMENT_READS_ENABLED", "true");
+  vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
+  vi.stubEnv("VITE_AI_USAGE_REPORTS_ENABLED", "true");
+  vi.stubEnv("VITE_ACTIVITY_AUDIT_ENABLED", "true");
+  vi.stubEnv("VITE_CONVERSATION_LIBRARY_ENABLED", "true");
+  const studentTenantId = "507f1f77bcf86cd799439011";
+  const adminTenantId = "507f1f77bcf86cd799439012";
+  const ts = "2026-12-12T08:00:00.000Z";
+  const tenantsPayload = {
+    successful: true,
+    error: null,
+    data: {
+      tenants: [
+        { id: studentTenantId, name: "Khoa CNTT", code: "CNTT", description: "", status: "active", role: "student", createdAt: ts, updatedAt: ts },
+        { id: adminTenantId, name: "Khoa Toán", code: "TOAN", description: "", status: "active", role: "tenant_admin", createdAt: ts, updatedAt: ts },
+      ],
+      pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input: URL | RequestInfo) => {
+    const url = String(input);
+    if (url.endsWith("/api/v1/auth/me")) return new Response(JSON.stringify({ code: "success", account }));
+    if (url.endsWith("/api/v1/auth/csrf")) return new Response(JSON.stringify({ code: "success", csrfToken: "synthetic-csrf" }));
+    if (url.includes("/api/v1/tenants?")) return new Response(JSON.stringify(tenantsPayload));
+    return new Response(JSON.stringify({ successful: true, error: null, data: { items: [], unreadCount: 0, pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } } }));
+  }));
+
+  const studentView = renderApp(<App />, `/account?tenantId=${studentTenantId}`);
+  expect(await screen.findByText(account.fullName)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Mở không gian tài liệu" })).toHaveAttribute("href", `/workspace?tenantId=${studentTenantId}`);
+  expect(screen.queryByRole("link", { name: "Đánh giá AI" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Báo cáo AI" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Nhật ký hoạt động" })).not.toBeInTheDocument();
+  studentView.unmount();
+
+  renderApp(<App />, `/account?tenantId=${adminTenantId}`);
+  expect(await screen.findByRole("link", { name: "Đánh giá AI" })).toHaveAttribute("href", `/admin/evaluation?tenantId=${adminTenantId}`);
+  expect(screen.getByRole("link", { name: "Báo cáo AI" })).toHaveAttribute("href", `/workspace/ai-usage?tenantId=${adminTenantId}`);
+  expect(screen.getByRole("link", { name: "Nhật ký hoạt động" })).toHaveAttribute("href", `/workspace/activity?tenantId=${adminTenantId}`);
+});

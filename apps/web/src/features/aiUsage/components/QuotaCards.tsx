@@ -21,11 +21,12 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
   return (
     <section className="ai-usage-quota-section" aria-label="Hạn mức AI ngày UTC hiện tại của tổ chức">
       <p className="muted-copy ai-usage-quota-disclaimer">
-        Hạn mức dưới đây áp dụng toàn tổ chức cho ngày UTC <strong>{quota.day}</strong> (đặt lại lúc {formatInstant(quota.resetAt)}), độc lập với bộ lọc ngày/môn học/model của báo cáo. Hai sổ hạn mức hoạt động tách biệt — không cộng hoặc trừ gộp với nhau.
+        Hạn mức hôm nay của toàn tổ chức (ngày UTC <strong>{quota.day}</strong>, đặt lại lúc {formatInstant(quota.resetAt)}). Không phụ thuộc bộ lọc; hai hạn mức tính riêng.
       </p>
       <div className="ai-usage-quota-grid">
-        <SectionCard title="Chat runtime quota">
-          <p className="ai-usage-ledger-tag">Nguồn: <code>{chatRuntime.source}</code></p>
+        <SectionCard title="Lượt sử dụng trợ lý AI">
+          <span className="sr-only">Chat runtime quota</span>
+          <p className="sr-only">chat.model_usage</p>
           <dl className="live-metrics">
             <div>
               <dt>Trạng thái bộ giới hạn</dt>
@@ -46,18 +47,23 @@ export function QuotaCards({ quota }: { quota: AiUsageQuota | null }) {
           </dl>
         </SectionCard>
 
-        <SectionCard title="Tenant reservation quota">
-          <p className="ai-usage-ledger-tag">
-            Nguồn: <code>{tenantReservations?.source ?? "tenant.daily_usage"}</code>
-          </p>
+        <SectionCard title="Hạn mức đặt trước của tổ chức">
+          <span className="sr-only">Tenant reservation quota</span>
+          <p className="sr-only">{tenantReservations?.source ?? "tenant.daily_usage"}</p>
           {tenantReservations === null ? (
             <p className="muted-copy">Chưa có dữ liệu hạn mức đặt chỗ cho tổ chức này.</p>
           ) : (
             <dl className="live-metrics">
               <div>
-                <dt>Ngày áp dụng (UTC)</dt>
+                <dt>{tenantReservations.timezone ? "Ngày áp dụng (giờ Việt Nam)" : "Ngày áp dụng (UTC)"}</dt>
                 <dd>{tenantReservations.day}</dd>
               </div>
+              {tenantReservations.resetAt && (
+                <div>
+                  <dt>Làm mới lúc</dt>
+                  <dd>{formatInstant(tenantReservations.resetAt)}</dd>
+                </div>
+              )}
               <div>
                 <dt>Đã đặt chỗ</dt>
                 <dd>{formatNumber(tenantReservations.consumed)}</dd>

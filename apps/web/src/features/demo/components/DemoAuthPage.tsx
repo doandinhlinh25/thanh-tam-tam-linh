@@ -81,10 +81,10 @@ export function DemoAuthPage({ initialMode = "login", onModeChange, onLogin, onS
 
   return (
     <main className="auth-page">
-      <section className="auth-showcase" aria-label="Giới thiệu Minh Tâm">
+      <section className="auth-showcase" aria-label="Giới thiệu EduAssist">
         <div className="auth-showcase-glow auth-showcase-glow-one" />
         <div className="auth-showcase-glow auth-showcase-glow-two" />
-        <div className="auth-brand"><span className="auth-brand-mark"><Icon name="sparkles" size={21} /></span><span><strong>Minh Tâm</strong><small>AI Learning Assistant</small></span></div>
+        <div className="auth-brand"><span className="auth-brand-mark"><Icon name="sparkles" size={21} /></span><span><strong>EduAssist</strong><small>Trợ lý học tập AI</small></span></div>
         <div className="auth-showcase-copy">
           <span className="auth-overline"><i /> KHÔNG GIAN HỌC TẬP THÔNG MINH</span>
           <h1>Tri thức của bạn,<br /><span>luôn trong tầm tay.</span></h1>
@@ -100,7 +100,7 @@ export function DemoAuthPage({ initialMode = "login", onModeChange, onLogin, onS
       </section>
 
       <section className="auth-form-side">
-        <div className="auth-mobile-brand"><span className="auth-brand-mark"><Icon name="sparkles" size={19} /></span><span><strong>Minh Tâm</strong><small>AI Learning Assistant</small></span></div>
+        <div className="auth-mobile-brand"><span className="auth-brand-mark"><Icon name="sparkles" size={19} /></span><span><strong>EduAssist</strong><small>Trợ lý học tập AI</small></span></div>
         <div className="auth-card">
           <div className="auth-form-heading">
             <span className="auth-kicker">CHÀO MỪNG BẠN</span>
@@ -141,9 +141,9 @@ export function DemoAuthPage({ initialMode = "login", onModeChange, onLogin, onS
             })}</div>
             <p className="demo-password-hint">Hoặc nhập thủ công: email tài khoản demo + mật khẩu <code>{demoPassword}</code></p>
           </div>}
-          <p className="auth-terms">Bằng cách tiếp tục, bạn đang trải nghiệm <strong>bản demo nội bộ</strong> của Minh Tâm.</p>
+          <p className="auth-terms">Bằng cách tiếp tục, bạn đang trải nghiệm <strong>bản demo nội bộ</strong> của EduAssist.</p>
         </div>
-        <footer className="auth-copyright"><span>© 2026 Minh Tâm AI Learning Assistant</span><span>Trợ giúp <span aria-hidden="true">·</span> Quyền riêng tư</span></footer>
+        <footer className="auth-copyright"><span>© 2026 EduAssist — Trợ lý học tập AI</span><span>Trợ giúp <span aria-hidden="true">·</span> Quyền riêng tư</span></footer>
       </section>
     </main>
   );

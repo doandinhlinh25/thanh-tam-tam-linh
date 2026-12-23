@@ -1,13 +1,18 @@
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
-import { workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import { tenantFromSearchParams } from "../../workspace/model/tenantScope";
+import { useShellTenant } from "../../workspace/model/useShellTenant";
+import { LiveShell } from "../../../shared/layout/LiveShell";
 import { notificationsEnabled } from "../config/notificationsConfig";
 import { NotificationsInboxPanel } from "../components/NotificationsInboxPanel";
 
 export function NotificationsPage({ enabled }: { enabled?: boolean }) {
   const { state, session } = useAuthSession();
+  const [searchParams] = useSearchParams();
+  const tenantId = tenantFromSearchParams(searchParams);
   const active = enabled ?? notificationsEnabled();
+  const { tenant, navRole } = useShellTenant(state.phase === "authenticated" ? state.account?.id : undefined, tenantId);
 
   if (!active) {
     return (
@@ -56,38 +61,17 @@ export function NotificationsPage({ enabled }: { enabled?: boolean }) {
   }
 
   return (
-    <div className="live-workspace">
-      <a className="skip-link" href="#notif-main">
-        Đến nội dung chính
-      </a>
-      <header className="live-header">
-        <Link className="real-auth-brand" to="/account">
-          Minh Tâm
-        </Link>
-        <span>{state.account.fullName}</span>
-        {workspaceEnabled() && <Link to="/workspace">Không gian tài liệu</Link>}
-        <Link to="/account">Tài khoản</Link>
-        <RetryAction retryAt={state.retryAt} onRetry={session.logout}>
-          Đăng xuất
-        </RetryAction>
-      </header>
-      <main id="notif-main" className="live-main notif-page-main">
-        <div className="notif-page-header">
-          <h1>Hộp thông báo</h1>
-          <p className="muted-copy">
-            Cảnh báo xử lý tài liệu và lời mời tham gia tổ chức dành cho tài
-            khoản của bạn.
-          </p>
-        </div>
-        <section className="panel notif-page-panel" aria-label="Hộp thông báo">
-          <NotificationsInboxPanel
-            key={state.account.id}
-            userId={state.account.id}
-            enabled={active}
-            variant="page"
-          />
-        </section>
-      </main>
-    </div>
+    <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role} navRole={navRole} sectionLabel="Hộp thông báo"
+      retryAt={state.retryAt} onLogout={session.logout} mainId="notif-main" mainClassName="notif-page-main">
+      <div className="notif-page-header">
+        <h1>Hộp thông báo</h1>
+        <p className="muted-copy">
+          Cảnh báo xử lý tài liệu và lời mời tham gia tổ chức dành cho tài khoản của bạn.
+        </p>
+      </div>
+      <section className="panel notif-page-panel" aria-label="Hộp thông báo">
+        <NotificationsInboxPanel key={state.account.id} userId={state.account.id} enabled={active} variant="page" />
+      </section>
+    </LiveShell>
   );
 }

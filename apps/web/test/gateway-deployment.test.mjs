@@ -178,6 +178,7 @@ test("Nginx template preserves runtime variables, normalizes origin slash and re
   assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/tenants\/\[a-f0-9\]\{24\}\/activity\(\/\(export\|\[a-f0-9\]\{24\}\)\)\?\$"[\s\S]*proxy_read_timeout 25s;/);
   assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/courses\/\[a-f0-9\]\{24\}\/documents\/\[A-Za-z0-9_-\]\{1,128\}\/versions/);
   assert.match(parsed.stdout, /proxy_read_timeout 185s;/); assert.match(parsed.stdout, /proxy_send_timeout 185s;/);
+  assert.match(parsed.stdout, /location ~ "\^\/api\/v1\/courses\/\[a-f0-9\]\{24\}\/chat\$"[\s\S]*?client_max_body_size 64k;[\s\S]*?proxy_read_timeout 95s;/);
   for (const value of ["ftp://127.0.0.1", "https://user:synthetic-secret@gateway.example.test", "http://127.0.0.1/api", "http://127.0.0.1:70000", "http://127.0.0.1\n;return 200", "http://127.0.0.1/?query"]) {
     const failed = docker(["run", "--rm", "--network", "none", "-e", `GATEWAY_UPSTREAM=${value}`, image, "nginx", "-t"]);
     assert.notEqual(failed.status, 0); assert.doesNotMatch(failed.stdout + failed.stderr, /synthetic-secret/);
