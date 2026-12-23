@@ -187,6 +187,45 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", "invalid", 1, 20, null, null));
     }
 
+    @Test void reportingSummaryExcludesDeletedDocuments() {
+        Date deletedAt = new Date(5000);
+        for (String id : List.of("queued", "completed", "explicit-null", "deleting", "deleted", "other-course")) {
+            var row = new Document("_id", tenant + id).append("tenantId", tenant)
+                    .append("uploaderUserId", "test-uploader").append("idempotencyKey", id)
+                    .append("storageKey", tenant + "/" + id + ".pdf")
+                    .append("courseId", "other-course".equals(id) ? "unassigned" : "course")
+                    .append("fileName", id + ".pdf").append("createdAt", new Date(1000 + id.length()))
+                    .append("status", switch (id) {
+                        case "queued" -> "QUEUED";
+                        case "deleting" -> "DELETING";
+                        case "deleted" -> "DELETED";
+                        default -> "COMPLETED";
+                    });
+            if (id.startsWith("delet")) row.append("deletedAt", deletedAt).append("updatedAt", deletedAt);
+            if ("deleted".equals(id)) row.put("fileName", null);
+            if ("explicit-null".equals(id)) row.append("deletedAt", null);
+            mongo.insert(row, "documents");
+        }
+        String otherTenant = tenant + "-other";
+        mongo.insert(new Document("_id", otherTenant + "doc").append("tenantId", otherTenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "other-tenant")
+                .append("storageKey", otherTenant + "/doc.pdf").append("fileName", "doc.pdf")
+                .append("createdAt", new Date(1000)).append("status", "COMPLETED"), "documents");
+        try {
+            var summary = operations.reportingSummary(tenant, List.of("course"), null, null, 10);
+            assertEquals(3L, summary.get("total"));
+            assertEquals(Map.of("pending", 1L, "processing", 0L, "completed", 2L, "failed", 0L), summary.get("byStatus"));
+            var recent = (List<?>) summary.get("recentDocuments");
+            assertEquals(Set.of(tenant + "queued", tenant + "completed", tenant + "explicit-null"),
+                    recent.stream().map(item -> ((Map<?, ?>) item).get("id")).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(recent.stream().allMatch(item -> ((Map<?, ?>) item).get("fileName") != null));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of("course"), java.time.Instant.ofEpochMilli(2000), null, 10).get("total"));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of(), null, null, 10).get("total"));
+        } finally {
+            mongo.remove(Query.query(Criteria.where("tenantId").is(otherTenant)), "documents");
+        }
+    }
+
     @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {
         failed();
         var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
@@ -195,7 +234,7 @@ class DocumentOperationsMongoTest {
         var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
                 "{\"scopeFingerprint\":\"test-scope\",\"courses\":[{\"id\":\"course\"}]}");
         org.mockito.Mockito.when(gateway.authorize(request, tenant, null, false)).thenReturn(scope);
-        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "");
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, "");
         var response = controller.tenantList(tenant, request, null, "original", "failed", 1, 10);
         assertEquals(200, response.getStatusCode().value());
         assertEquals("no-store", response.getHeaders().getCacheControl());
