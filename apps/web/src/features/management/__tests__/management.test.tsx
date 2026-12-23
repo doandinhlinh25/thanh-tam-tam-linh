@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +88,14 @@ describe("MembersPage", () => {
     expect(await screen.findByLabelText("Mã tài khoản")).toHaveValue("abc123");
   });
 
+  it("resets a form that was rebuilt while its draft was still being submitted", async () => {
+    show(<MembersPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Thêm bằng mã tài khoản" }));
+    await userEvent.type(screen.getByLabelText("Mã tài khoản"), "abc");
+    act(() => clearDrafts(`${me}:${tenantId}:person`));
+    expect(screen.queryByLabelText("Mã tài khoản")).not.toBeInTheDocument();
+  });
+
   it("loads every page of members before listing them", async () => {
     const page = (n: number) => ok({ members: [member(n === 1 ? student : lecturer, "student", n + 5)], pagination: { page: n, limit: 100, total: 2, totalPages: 2 } });
     const paged = vi.fn<typeof fetch>().mockImplementation(async input => page(Number(new URL(String(input), "http://x").searchParams.get("page"))));
@@ -128,6 +136,15 @@ describe("CoursesPage", () => {
     fireEvent(confirm, new Event("cancel", { bubbles: false, cancelable: true }));
     expect(screen.getByRole("dialog", { name: "Chi tiết môn học" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Tên môn")).toBeInTheDocument();
+  });
+
+  it("keeps the opened course and its half-edited name when the workspace is rebuilt", async () => {
+    const view = show(<CoursesPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));
+    await userEvent.type(await screen.findByLabelText("Tên môn"), " mới");
+    view.unmount();
+    show(<CoursesPage {...props("tenant_owner")} />);
+    expect(await screen.findByLabelText("Tên môn")).toHaveValue("Nhập môn mới");
   });
 
   it("is read only for a lecturer and never asks for the member list", async () => {

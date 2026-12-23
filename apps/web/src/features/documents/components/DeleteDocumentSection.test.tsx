@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,7 +25,7 @@ async function show(api: CourseDeletionApi, onDeleted = vi.fn()) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AuthSessionProvider api={auth} enabled>
-        <DeleteDocumentSection scope={{ userId: account.id, tenantId, courseId }} reference={reference} fileName="Chuong-1.pdf" onDeleted={onDeleted} api={api} pollMs={20} />
+        <StrictMode><DeleteDocumentSection scope={{ userId: account.id, tenantId, courseId }} reference={reference} fileName="Chuong-1.pdf" onDeleted={onDeleted} api={api} pollMs={20} /></StrictMode>
       </AuthSessionProvider>
     </QueryClientProvider>,
   );

@@ -1,23 +1,26 @@
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../shared/ui/Primitives";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { managementApi as defaultApi, type ManagementApi } from "../api/managementApi";
 import { Feedback, type TenantProps } from "../components/common";
+import { clearDrafts, useDraft } from "../model/drafts";
 import { useAction } from "../model/useAction";
 import "../management.css";
 
 export default function OrganizationPage({ userId, tenant, api = defaultApi }: TenantProps & { api?: ManagementApi }) {
   const { state } = useAuthSession();
   const action = useAction(userId);
-  const [name, setName] = useState(tenant.name);
-  const [description, setDescription] = useState("");
+  const draftKey = `${userId}:${tenant.id}:settings`;
+  const [name, setName] = useDraft(`${draftKey}:name`, tenant.name);
+  const [description, setDescription] = useDraft(`${draftKey}:description`, "");
   const owner = tenant.role === "tenant_owner";
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
     // An empty description is left out so it does not erase the stored one.
-    void action.run(csrf => api.updateSettings(tenant.id, { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf), "Đã lưu thông tin tổ chức.");
+    void action.run(csrf => api.updateSettings(tenant.id, { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf), "Đã lưu thông tin tổ chức.")
+      .then(ok => { if (ok) clearDrafts(draftKey); });
   };
   return <div className="page-stack manage-page">
     <header className="manage-header"><div><h1 tabIndex={-1}>Tổ chức</h1><p className="page-description">Thông tin của {tenant.name}.</p></div></header>
@@ -38,14 +41,18 @@ export default function OrganizationPage({ userId, tenant, api = defaultApi }: T
 /** Platform administrators only; the server checks the role again. */
 export function CreateTenant({ userId, api = defaultApi }: { userId: string; api?: ManagementApi }) {
   const client = useQueryClient();
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
+  const draftKey = `${userId}:new-organisation`;
+  const [name, setName] = useDraft(`${draftKey}:name`, "");
+  const [code, setCode] = useDraft(`${draftKey}:code`, "");
   const action = useAction(userId);
   const create = async (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
-    const ok = await action.run(csrf => api.createTenant({ name: name.trim(), ...(code.trim() ? { code: code.trim() } : {}) }, csrf), `Đã tạo tổ chức ${name.trim()}. Chọn tổ chức mới ở menu bên trái.`);
-    if (ok) { setName(""); setCode(""); void client.invalidateQueries({ queryKey: ["workspace", userId, "tenants"] }); }
+    const ok = await action.run(csrf => api.createTenant({ name: name.trim(), ...(code.trim() ? { code: code.trim() } : {}) }, csrf), `Đã tạo tổ chức ${name.trim()}. Tổ chức mới có trong danh sách tổ chức của không gian làm việc.`);
+    if (!ok) return;
+    clearDrafts(draftKey);
+    // The workspace and the account page each cache their own organisation list.
+    for (const scope of ["workspace", "account"]) void client.invalidateQueries({ queryKey: [scope, userId, "tenants"] });
   };
   return <section className="panel manage-panel">
     <form className="manage-form" aria-label="Tạo tổ chức mới" onSubmit={event => void create(event)}>

@@ -39,7 +39,8 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, o
   const [step, setStep] = useState<"idle" | "confirm" | "sending" | "cleaning" | "stalled">("idle");
   const [error, setError] = useState("");
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  // Set again on every mount: StrictMode mounts, cleans up and mounts once more.
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const finish = () => { if (alive.current) onDeleted(); };
 

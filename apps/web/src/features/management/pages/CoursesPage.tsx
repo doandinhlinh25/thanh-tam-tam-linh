@@ -14,10 +14,11 @@ const isManager = (role: TenantRole) => role === "tenant_owner" || role === "ten
 
 export default function CoursesPage({ userId, userName, tenant, api = defaultApi }: TenantProps & { api?: ManagementApi }) {
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useDraft(`${userId}:${tenant.id}:opened-course`, "");
   const draftKey = `${userId}:${tenant.id}:course`;
   const [creating, setCreating] = useDraft(`${draftKey}:open`, false);
   const closeCreate = () => { setCreating(false); clearDrafts(draftKey); };
+  const closeCourse = () => { setSelected(""); clearDrafts(`${userId}:${tenant.id}:edit-course:`); };
   const manager = isManager(tenant.role);
   const action = useAction(userId);
   const courses = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "courses", page),
@@ -50,8 +51,8 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
         if (await action.run(csrf => api.createCourse(tenant.id, input, csrf), `Đã tạo môn ${input.code}.`)) closeCreate();
       }} />}
     </Modal>
-    <Modal open={Boolean(selected)} title="Chi tiết môn học" size="large" onClose={() => setSelected("")}>
-      {selected && <CoursePanel key={selected} courseId={selected} userId={userId} userName={userName} tenant={tenant} api={api} onDeleted={() => setSelected("")} />}
+    <Modal open={Boolean(selected)} title="Chi tiết môn học" size="large" onClose={closeCourse}>
+      {selected && <CoursePanel key={selected} courseId={selected} userId={userId} userName={userName} tenant={tenant} api={api} onDeleted={closeCourse} />}
     </Modal>
   </div>;
 }
@@ -101,8 +102,8 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
 
   return <div className="manage-course">
     <Feedback error={action.error} notice={action.notice} />
-    {manager ? <CourseEditForm key={`${course.name}|${course.status}|${course.description}`} course={course} busy={action.busy}
-      onSubmit={input => void action.run(csrf => api.editCourse(tenant.id, courseId, input, csrf), "Đã lưu môn học.")} />
+    {manager ? <CourseEditForm draftKey={`${userId}:${tenant.id}:edit-course:${courseId}`} key={`${course.name}|${course.status}|${course.description}`} course={course} busy={action.busy}
+      onSubmit={(input, draftKey) => void action.run(csrf => api.editCourse(tenant.id, courseId, input, csrf), "Đã lưu môn học.").then(ok => { if (ok) clearDrafts(draftKey); })} />
       : <div><h3>{course.code} · {course.name}</h3>{course.description && <p>{course.description}</p>}</div>}
 
     <PeopleSection title="Giảng viên" empty="Chưa phân công giảng viên." ids={course.lecturerIds} name={name} busy={action.busy}
@@ -126,9 +127,9 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
   </div>;
 }
 
-function CourseEditForm({ course, busy, onSubmit }: { course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }) => void }) {
-  const [input, setInput] = useState({ name: course.name, description: course.description, status: course.status });
-  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={event => { event.preventDefault(); if (input.name.trim()) onSubmit({ ...input, name: input.name.trim() }); }}>
+function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }, draftKey: string) => void }) {
+  const [input, setInput] = useDraft<{ name: string; description: string; status: CourseStatus }>(draftKey, { name: course.name, description: course.description, status: course.status });
+  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={event => { event.preventDefault(); if (input.name.trim()) onSubmit({ ...input, name: input.name.trim() }, draftKey); }}>
     <h3>{course.code}</h3>
     <label htmlFor="edit-course-name">Tên môn</label>
     <input id="edit-course-name" className="manage-input" maxLength={150} required value={input.name} onChange={e => setInput({ ...input, name: e.target.value })} />
