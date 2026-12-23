@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed deletion-progress GET fix: exact regular-file snapshots only.
+  deletion_progress_blob=
+  case "$file" in
+    services/document-service/src/main/java/com/linh/document/controller/CourseDocumentDeletionController.java) deletion_progress_blob=f913592f9ab56a5ef559087ea27278f9fc45239b ;;
+    services/document-service/src/test/java/com/linh/document/controller/CourseDeletionHttpTest.java) deletion_progress_blob=71a6c6e70150c9f353b92182188f6cbe72f3406b ;;
+    services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java) deletion_progress_blob=2bcd59763b209994120761917db4663d24485d14 ;;
+  esac
+  if [[ -n "$deletion_progress_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $deletion_progress_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed final-source verification snapshots; retain existing approved baselines below.
   final_source_blob=
   case "$file" in

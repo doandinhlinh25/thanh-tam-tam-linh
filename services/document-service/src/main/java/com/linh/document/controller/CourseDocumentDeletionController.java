@@ -27,7 +27,7 @@ public class CourseDocumentDeletionController {
     }
 
     private String authorize(HttpServletRequest request, String course, String id, boolean requireCsrf) {
-        DocumentVersionAuthorization.requireBrowser(request, requireCsrf);
+        DocumentVersionAuthorization.requireBrowser(request, true, requireCsrf);
         String tenant = request.getHeader("x-tenant-id");
         if (!tenant.matches("[a-f0-9]{24}") || !course.matches("[a-f0-9]{24}")
                 || !id.matches("[A-Za-z0-9_-]{1,128}") || request.getQueryString() != null
