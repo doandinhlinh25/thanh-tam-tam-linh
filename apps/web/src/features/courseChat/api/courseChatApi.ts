@@ -117,6 +117,15 @@ function cursorOf(value: unknown) {
   return cursor;
 }
 
+/** `my_feedback` is null for unrated and user messages, and absent on older Chat builds. */
+function decodeFeedback(raw: unknown): AnswerFeedback | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const item = object(raw);
+  if (item.rating !== "positive" && item.rating !== "negative") throw invalid();
+  if (item.reason !== null && typeof item.reason !== "string") throw invalid();
+  return item.rating === "negative" && item.reason === "wrong_source" ? { rating: "negative", wrongSource: true } : { rating: item.rating };
+}
+
 function decodeMessage(raw: unknown): ChatMessage {
   const item = object(raw);
   const role = item.role;
@@ -128,6 +137,7 @@ function decodeMessage(raw: unknown): ChatMessage {
     status: item.status === null || item.status === undefined ? null : status(item.status),
     citations: array(item.citations, decodeCitation),
     createdAt: instant(item.created_at),
+    ...(role === "assistant" && decodeFeedback(item.my_feedback) ? { feedback: decodeFeedback(item.my_feedback) } : {}),
   };
 }
 

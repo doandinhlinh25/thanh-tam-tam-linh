@@ -3,6 +3,8 @@ import { FeedbackBar } from "./FeedbackBar";
 
 export interface ThreadMessage {
   key: string;
+  /** Stored rating from the server; a rating made in this session takes precedence. */
+  feedback?: AnswerFeedback;
   role: "user" | "assistant";
   content: string;
   status: AnswerStatus | null;
@@ -52,7 +54,7 @@ export function MessageBubble({ message, feedback, onRate }: {
       <p>{message.content}</p>
       {refused && <p className="chat-msg-hint">Gợi ý: hỏi cụ thể về nội dung có trong tài liệu, ví dụ nêu tên chương hoặc khái niệm. Câu hỏi kiến thức nằm ngoài tài liệu sẽ không được trả lời.</p>}
       {message.citations.length > 0 && <CitationList citations={message.citations} />}
-      <FeedbackBar value={feedback} canReportSource={message.citations.length > 0} onRate={next => onRate(message.key, next)} />
+      <FeedbackBar value={feedback ?? message.feedback} canReportSource={message.citations.length > 0} onRate={next => onRate(message.key, next)} />
     </article>
   );
 }

@@ -88,7 +88,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
 
   const messages: ThreadMessage[] = useMemo(() => {
     if (showingLocal) return local.messages;
-    return (detail.data?.messages ?? []).map(m => ({ key: m.messageId, role: m.role, content: m.content, status: m.status, citations: m.citations }));
+    return (detail.data?.messages ?? []).map(m => ({ key: m.messageId, role: m.role, content: m.content, status: m.status, citations: m.citations, feedback: m.feedback }));
   }, [showingLocal, local.messages, detail.data]);
 
   useEffect(() => { threadEnd.current?.scrollIntoView?.({ block: "end" }); }, [messages.length, pending]);

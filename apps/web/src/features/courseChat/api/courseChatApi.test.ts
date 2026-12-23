@@ -53,6 +53,16 @@ describe("courseChatApi.ask", () => {
     expect(result.messages.at(-1)).toMatchObject({ status: "conversational", citations: [] });
   });
 
+  it("restores the caller's stored rating and ignores it on user messages", async () => {
+    const mine = { rating: "negative", reason: "wrong_source" };
+    const messages = detail.messages.map(m => ({ ...m, my_feedback: m.role === "assistant" ? mine : null }));
+    const { api } = setup(json(shared({ ...detail, messages })));
+    const opened = await api.conversation(tenantId, conversationId);
+    expect(opened.messages.map(m => m.feedback)).toEqual(opened.messages.map(m => m.role === "assistant" ? { rating: "negative", wrongSource: true } : undefined));
+    const bad = setup(json(shared({ ...detail, messages: messages.map(m => m.role === "assistant" ? { ...m, my_feedback: { rating: "meh", reason: null } } : m) })));
+    await expect(bad.api.conversation(tenantId, conversationId)).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+
   it("rejects an answer without citations and a refusal with citations", async () => {
     await expect(setup(json(shared({ ...answered, citations: [] }))).api.ask(ask)).rejects.toMatchObject({ kind: "invalid-response" });
     await expect(setup(json(shared({ ...refused, citations: [citation] }))).api.ask(ask)).rejects.toMatchObject({ kind: "invalid-response" });

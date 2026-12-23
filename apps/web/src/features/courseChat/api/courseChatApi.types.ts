@@ -43,6 +43,8 @@ export interface ChatMessage {
   status: AnswerStatus | null;
   citations: ChatCitation[];
   createdAt: string;
+  /** The caller's own stored rating, restored after a reload. */
+  feedback?: AnswerFeedback;
 }
 
 export interface ConversationDetail {
