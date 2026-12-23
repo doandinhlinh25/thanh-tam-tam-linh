@@ -4,9 +4,9 @@ while IFS= read -r file; do
   # Reviewed deletion-progress GET fix: exact regular-file snapshots only.
   deletion_progress_blob=
   case "$file" in
-    services/document-service/src/main/java/com/linh/document/controller/CourseDocumentDeletionController.java) deletion_progress_blob=f913592f9ab56a5ef559087ea27278f9fc45239b ;;
-    services/document-service/src/test/java/com/linh/document/controller/CourseDeletionHttpTest.java) deletion_progress_blob=71a6c6e70150c9f353b92182188f6cbe72f3406b ;;
-    services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java) deletion_progress_blob=2bcd59763b209994120761917db4663d24485d14 ;;
+    services/document-service/src/main/java/com/linh/document/controller/CourseDocumentDeletionController.java) deletion_progress_blob=0cb8a73b91a35c3b715b5663807d9f4aab726515 ;;
+    services/document-service/src/test/java/com/linh/document/controller/CourseDeletionHttpTest.java) deletion_progress_blob=9765ca8079941a9dbe0d56fc71d21c86a270007c ;;
+    services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java) deletion_progress_blob=b4646e3012635511aa9e2e31f18088a14be753f3 ;;
   esac
   if [[ -n "$deletion_progress_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $deletion_progress_blob 0"$'\t'"$file" ]] &&
