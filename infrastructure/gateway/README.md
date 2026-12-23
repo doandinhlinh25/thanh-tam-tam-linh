@@ -66,8 +66,14 @@ Kong chuyển nguyên path tới `auth-service:8080`, chỉ qua HTTPS:
 | POST | `/api/v1/auth/login` | Origin, password, session/MFA |
 | POST | `/api/v1/auth/login/2fa` | Challenge/factor; 202 chưa cấp session |
 | POST | `/api/v1/auth/logout` | Origin, session-bound CSRF, revoke/clear cookie |
+| POST | `/api/v1/auth/password/forgot` | Origin, rate limit theo IP và email; luôn trả cùng thông điệp (thời gian xử lý không cố định) |
+| POST | `/api/v1/auth/password/reset` | Origin, rate limit, token một lần; thu hồi phiên, xóa cookie |
 | GET/HEAD | `/api/v1/auth/me` | JWT và current server-side session |
 | GET/HEAD | `/api/v1/auth/csrf` | JWT và current server-side session |
+
+`password/forgot` và `password/reset` giới hạn tốc độ theo IP client: đặt
+`AUTH_TRUSTED_PROXY_CIDRS` đúng IP Kong, nếu không mọi người dùng chung một bộ đếm của IP Kong
+(10 lần quên mật khẩu/15 phút cho cả hệ thống).
 
 OPTIONS được route trên đúng các path trên, do Auth CORS xử lý. Không mở blanket
 Auth prefix, `/admin/**`, `/internal/**` hoặc health. Alias admin vẫn tồn tại nội bộ.

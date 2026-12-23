@@ -7,7 +7,8 @@ info:
     Admin. Public browser mutations validate Origin and session-bound CSRF.
     Password reset never disables MFA. Internal introspection remains in the
     existing Auth–Tenant contract.
-    Kong exposes only register, login, login/2fa, logout, me and csrf over HTTPS.
+    Kong exposes only register, login, login/2fa, logout, password/forgot,
+    password/reset, me and csrf over HTTPS.
     Auth still validates current sessions, Origin and CSRF; the gateway neither
     issues JWTs nor bypasses revocation. Legacy admin aliases are not exposed
     through Kong. Other account/security endpoints remain direct-service APIs.
@@ -19,7 +20,7 @@ x-gateway-exposure:
   connectTimeoutMs: 3000
   readTimeoutMs: 10000
   writeTimeoutMs: 10000
-  mutationPaths: [register, login, login/2fa, logout]
+  mutationPaths: [register, login, login/2fa, logout, password/forgot, password/reset]
   sessionPaths: [me, csrf]
   preflight: OPTIONS on those exact paths, handled by Auth CORS
   edgeErrors: Kong JSON 404 (no route), 426 (HTTPS required), 502/503 (upstream unavailable), 504 (upstream timeout); never interpreted as SESSION_INVALID
@@ -197,6 +198,87 @@ paths:
           $ref: "#/components/responses/Failure404"
         "409":
           $ref: "#/components/responses/Failure409"
+        "429":
+          $ref: "#/components/responses/Failure429"
+        "500":
+          $ref: "#/components/responses/Failure500"
+        "503":
+          $ref: "#/components/responses/Failure503"
+  /password/forgot:
+    post:
+      operationId: forgotPassword
+      summary: Email a one-time password reset link
+      description: Always answers with the same status and body whether or not the
+        email belongs to an account (and for the environment Super Admin), and
+        mail delivery failures are not reported to the caller. Response timing
+        is not constant, so this is not a guarantee against account discovery;
+        rate limits per client and per email bound it. The email is trimmed and
+        lowercased before lookup.
+      security: []
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Must match configured allowed origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPassword"
+      responses:
+        "200":
+          description: Generic success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+        "400":
+          $ref: "#/components/responses/Failure400"
+        "403":
+          $ref: "#/components/responses/Failure403"
+        "429":
+          $ref: "#/components/responses/Failure429"
+        "500":
+          $ref: "#/components/responses/Failure500"
+        "503":
+          $ref: "#/components/responses/Failure503"
+  /password/reset:
+    post:
+      operationId: resetPassword
+      summary: Set a new password with a one-time token
+      description: The token comes from the emailed link `/reset-password#token=...`
+        and is consumed exactly once. Success revokes all sessions, clears the
+        cookie and activates an account still in the initial state (invitation
+        flow); it never disables MFA. An expired or already used token is 400, as
+        is a password over 72 UTF-8 bytes.
+      security: []
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Must match configured allowed origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPassword"
+      responses:
+        "200":
+          description: Password changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Success"
+        "400":
+          $ref: "#/components/responses/Failure400"
+        "403":
+          $ref: "#/components/responses/Failure403"
         "429":
           $ref: "#/components/responses/Failure429"
         "500":
@@ -822,6 +904,33 @@ components:
             - success
         message:
           type: string
+    ForgotPassword:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    ResetPassword:
+      type: object
+      additionalProperties: false
+      required: [token, password, confirmPassword]
+      properties:
+        token:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          writeOnly: true
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+          description: Also limited to 72 UTF-8 bytes; never trimmed
+        confirmPassword:
+          type: string
+          format: password
+          writeOnly: true
+          description: Must equal password
     Login:
       type: object
       additionalProperties: false
@@ -1231,7 +1340,8 @@ components:
             pagination: *a6
   responses:
     Failure400:
-      description: Invalid body, query, session ID, setup/email token or token expired
+      description: Invalid body, query, session ID, setup/email/reset token or token expired,
+        or password over 72 UTF-8 bytes
       content:
         application/json:
           schema:
