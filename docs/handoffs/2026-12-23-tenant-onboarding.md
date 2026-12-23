@@ -46,3 +46,10 @@ Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-2.md`. M
 - N7: phát hành lại cho tenant không `active` → 409.
 - N8: JSDoc về đúng `tenantEdit`; mô tả accept trong hợp đồng nêu cả `owner-invitation/{id}`.
 - Còn lại (không chặn): chưa có test riêng "Auth sập → 503" và > 100 id.
+
+## Review (độc lập, vòng 3) — APPROVE
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-3.md`. N1–N8 đã xử lý; không còn Critical/High/Medium. Reviewer xác nhận reissue/accept/đổi trạng thái tuần tự hóa qua xung đột ghi trên document tenant (`withTransaction` thử lại).
+Chấp nhận (Low, không sửa):
+- Gửi mail lỗi khi phát hành lại: lời mời cũ đã bị thu hồi trong transaction → không còn lời mời pending; platform admin phát hành lại lần nữa.
+- Hai lần phát hành lại đồng thời: bên thua vẫn có thể gửi mail với token đã bị thu hồi (link trả 403); không ảnh hưởng bảo mật.
+- Test 409 chưa kiểm nội dung lỗi; test đồng thời chỉ yêu cầu ít nhất một 200.
