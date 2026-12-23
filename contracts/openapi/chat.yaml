@@ -1035,6 +1035,26 @@ components:
         created_at:
           type: string
           format: date-time
+        my_feedback:
+          description: The caller's own feedback on this assistant message (rating and
+            reason only; comments are never returned), so clients can restore the rating
+            state after reload. Always null for user messages and for assistant messages
+            the caller has not rated. Never contains another user's feedback.
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/MyFeedback'
+    MyFeedback:
+      type: object
+      additionalProperties: false
+      required: [rating, reason]
+      properties:
+        rating:
+          type: string
+          enum: [positive, negative]
+        reason:
+          type: string
+          nullable: true
+          maxLength: 255
     ConversationDetail:
       type: object
       required: [conversation_id, course_id, source_scope, title, messages, next_cursor, created_at, updated_at]

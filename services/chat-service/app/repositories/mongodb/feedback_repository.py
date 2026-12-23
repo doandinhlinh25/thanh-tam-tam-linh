@@ -295,6 +295,33 @@ class MongoFeedbackRepository:
             raise RuntimeError("Feedback transaction retry limit exhausted")
         feedback.updated_at = now
 
+    async def list_by_messages(
+        self, message_ids: list[str], tenant_id: str, owner_user_id: str
+    ) -> dict[str, Feedback]:
+        """Owner-scoped feedback for one history page; never returns other users' feedback."""
+        if not message_ids:
+            return {}
+        cursor = self.collection.find(
+            {
+                "messageId": {"$in": list(message_ids)},
+                "tenantId": tenant_id,
+                "ownerUserId": owner_user_id,
+                "userId": owner_user_id,
+            },
+            {
+                "messageId": 1,
+                "userId": 1,
+                "rating": 1,
+                "reason": 1,
+                "comment": 1,
+                "tenantId": 1,
+                "createdAt": 1,
+                "updatedAt": 1,
+            },
+            **self.uow.session_option(),
+        )
+        return {d["messageId"]: self._entity(d) async for d in cursor}
+
     async def delete_by_conversation(
         self, conversation_id: str, tenant_id: str, owner_user_id: str
     ) -> int:
