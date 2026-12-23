@@ -105,3 +105,37 @@ so accounts created in the same second differ and the same owner has different
 labels across tenants. These labels are pseudonymous, not anonymized identities;
 no real name, email or raw owner ID is returned. Previously published labels are
 not reused when rebuilding an explicitly shared snapshot.
+
+
+### Runtime final source authority
+
+`CHAT_REQUIRE_FINAL_AUTHORITY=true` installs the Document HTTP adapter for the app
+lifetime. Configure `DOCUMENT_SERVICE_URL`, a dedicated matching
+`CHAT_TO_DOCUMENT_SERVICE_TOKEN` in both services (distinct from Chat->Auth/Tenant
+and Chat->Retrieval credentials), and `DOCUMENT_FINAL_AUTHORITY_TIMEOUT_SECONDS`
+(default5, maximum10). Enabled configuration is validated before database startup.
+Deploy Document's embedding/delegation-enabled verifier before enabling Chat.
+Existing default is false for coordinated rollout; enabling it fails closed.
+
+After inference and usage recording, Chat checks **every** candidate supplied to
+the LLM, including uncited candidates. A fresh issue/use/revoke delegation rechecks
+the session rather than reusing the already revoked Retrieval proof. Document gets
+only service credential, opaque proof and source identity/hash; browser cookies and
+CSRF travel to Auth only. The server verifies tenant/course, document/version,
+active publication, chunk/pages/index and SHA256 of exact UTF8 source text.
+No cached allow, embedding call or repeat search substitutes for this operation.
+
+The entire issue/check/revoke lifecycle uses the remaining pipeline deadline and
+configured verifier budget. Cleanup is owned across cancellation but cannot extend
+that budget. A proof whose revoke cannot complete is left to its existing short
+Auth expiry; Chat fails closed and returns no answer. Revoked/changed source gives
+`FINAL_SOURCE_AUTHORITY_DENIED`403; malformed dependency response, service credential
+failure, timeout or cleanup failure gives `FINAL_SOURCE_AUTHORITY_UNAVAILABLE`503.
+Caller cancellation propagates. Inference usage remains recorded even when the
+answer is suppressed. Verification is point-in-time, not a distributed lock with
+final response delivery. This change does not add safe replay of completed
+idempotent answers; that existing fail-closed policy remains unchanged.
+
+Contract/examples: `contracts/openapi/document-source-verification.v1.yaml` and
+`contracts/examples/document-source-verification.v1.json`. Internal only: no
+Gateway/public route or frontend change, no new database indexes/migration.

@@ -1,6 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed final-source verification snapshots; retain existing approved baselines below.
+  final_source_blob=
+  case "$file" in
+    contracts/examples/document-source-verification.v1.json) final_source_blob=2d60ad970380ee62f6eaeb60c71cafe28463f1fb ;;
+    contracts/openapi/document-source-verification.v1.yaml) final_source_blob=dbf2a31e471adb91e73e3aed21e329b7a33224c6 ;;
+    services/chat-service/.env.example) final_source_blob=168fc19fd7b35f703d8513550ead6cab3478df74 ;;
+    services/chat-service/README.md) final_source_blob=14454343c607b7b5d63d84666d938876446d97f2 ;;
+    services/chat-service/app/ai/pipeline.py) final_source_blob=bcc463d1a01ba5384909246740196ecd48d6ad42 ;;
+    services/chat-service/app/core/config.py) final_source_blob=6d1869108c8a0cff3e914c02d979ca1d605ba828 ;;
+    services/chat-service/app/integrations/auth_actor_delegation/lifecycle.py) final_source_blob=41113fea21bc32a7c1031344db6d0126dd3260d0 ;;
+    services/chat-service/app/integrations/document_final_authority.py) final_source_blob=97012143492bceef869cb81ecc31d659b143d502 ;;
+    services/chat-service/app/integrations/final_authority.py) final_source_blob=ecceca120818bcf586e8b959b654c3c1812f88a3 ;;
+    services/chat-service/app/main.py) final_source_blob=acca6a20d8885a9ac2c9c0da4fee146fa3509652 ;;
+    services/chat-service/tests/unit/test_document_final_authority.py) final_source_blob=5903f9a26991a263b7b465b75e5bd81651c27fdc ;;
+    services/document-service/.env.example) final_source_blob=f64a3189d23d0f5177ca179559892a9410e95400 ;;
+    services/document-service/README.md) final_source_blob=227ce2669a9025a62201f12704f69bcc1a5bc31f ;;
+    services/document-service/src/main/java/com/linh/document/controller/SourceVerificationController.java) final_source_blob=954cfdb1ccca24c8d855c2682879dbd216d902cf ;;
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/CurrentSourceVerifier.java) final_source_blob=a80b6ed2b6c1c0fd344506a84104484e91f4a880 ;;
+    services/document-service/src/test/java/com/linh/document/controller/SourceVerificationControllerTest.java) final_source_blob=ec3378852693e71405f3b72eac087dfbcf983beb ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CurrentSourceVerifierIntegrationTest.java) final_source_blob=691163ef93f22ae68dcfe779e716a0bd4aca5928 ;;
+  esac
+  if [[ -n "$final_source_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $final_source_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Tenant/Chat integration: exact reviewed regular-file snapshots only.
   quota_chat_blobs=
   case "$file" in

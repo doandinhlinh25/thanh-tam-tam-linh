@@ -1,0 +1,63 @@
+{
+  "request": {
+    "requestId": "request-final",
+    "tenantId": "111111111111111111111111",
+    "courseId": "222222222222222222222222",
+    "actorUserId": "333333333333333333333333",
+    "action": "chat:ask",
+    "sources": [
+      {
+        "documentId": "document-1",
+        "documentVersion": 2,
+        "chunkId": "chunk-1",
+        "pageFrom": 1,
+        "pageTo": 2,
+        "indexVersion": "idx-v1",
+        "textSha256": "72f7e65d57b87904015854ebe0f335c359d99c372af5f3a8004620db4bc95572",
+        "evidenceId": "ev1_3ada37f11e340d1be7de01db2f0d86b90ec4ca366da266c5fba3d732c8fec6b6"
+      }
+    ]
+  },
+  "success": {
+    "successful": true,
+    "data": {
+      "requestId": "request-final",
+      "tenantId": "111111111111111111111111",
+      "courseId": "222222222222222222222222",
+      "actorUserId": "333333333333333333333333",
+      "action": "chat:ask",
+      "sources": [
+        {
+          "documentId": "document-1",
+          "documentVersion": 2,
+          "chunkId": "chunk-1",
+          "pageFrom": 1,
+          "pageTo": 2,
+          "indexVersion": "idx-v1",
+          "textSha256": "72f7e65d57b87904015854ebe0f335c359d99c372af5f3a8004620db4bc95572",
+          "evidenceId": "ev1_3ada37f11e340d1be7de01db2f0d86b90ec4ca366da266c5fba3d732c8fec6b6"
+        }
+      ],
+      "allowed": true
+    },
+    "error": null
+  },
+  "sourceDenied": {
+    "successful": false,
+    "data": null,
+    "error": {
+      "errorCode": "SOURCE_ACCESS_DENIED",
+      "errorMessage": "Cannot verify current sources",
+      "fieldErrors": {}
+    }
+  },
+  "credentialInvalid": {
+    "successful": false,
+    "data": null,
+    "error": {
+      "errorCode": "SERVICE_CREDENTIAL_INVALID",
+      "errorMessage": "Cannot verify current sources",
+      "fieldErrors": {}
+    }
+  }
+}

@@ -1,7 +1,6 @@
 """Typed boundary for a Document-owned, current exact-source check.
 
-This repository does not implement the external verification operation. Production
-Chat must fail closed until an approved provider adapter is supplied.
+Document owns publication state; Chat supplies exact source identities only.
 """
 
 from collections.abc import Sequence
@@ -19,6 +18,11 @@ class ExposedSourceRef:
     document_id: str
     document_version: int
     evidence_id: str
+    chunk_id: str = ""
+    page_from: int = 0
+    page_to: int = 0
+    index_version: str = ""
+    text_sha256: str = ""
 
 
 class FinalAuthorityVerifier(Protocol):

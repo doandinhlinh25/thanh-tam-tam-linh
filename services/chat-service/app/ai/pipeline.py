@@ -1,6 +1,7 @@
 """Canonical, fail-closed Retrieval-to-answer pipeline."""
 
 import asyncio
+import hashlib
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -398,6 +399,13 @@ class AIPipeline:
                     document_id=candidate.document_id,
                     document_version=candidate.document_version,
                     evidence_id=candidate.evidence_id,
+                    chunk_id=candidate.chunk_id,
+                    page_from=candidate.page_from,
+                    page_to=candidate.page_to,
+                    index_version=batch.index_version,
+                    text_sha256=hashlib.sha256(
+                        candidate.text.encode("utf-8")
+                    ).hexdigest(),
                 )
                 for candidate in candidates
             )
