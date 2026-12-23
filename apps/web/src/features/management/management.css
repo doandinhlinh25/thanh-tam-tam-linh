@@ -13,7 +13,7 @@
 .manage-rows li { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto; align-items: center; gap: 14px; padding: 12px 4px; border-bottom: 1px solid #eef0f5; }
 .manage-person { display: grid; gap: 3px; min-width: 0; }
 .manage-person strong { overflow-wrap: anywhere; font-size: 14px; }
-.manage-person small { color: #6b7288; font-size: 12px; }
+.manage-person small { color: #6b7288; font-size: 12px; overflow-wrap: anywhere; }
 .manage-copy { margin-left: 6px; border: 0; background: none; padding: 0; color: #5b54d6; font: inherit; font-size: 12px; cursor: pointer; }
 .manage-tag { justify-self: start; padding: 3px 10px; border-radius: 999px; background: #eeedff; color: #4a43c4; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .manage-tag.is-draft { background: #fff4df; color: #865315; }

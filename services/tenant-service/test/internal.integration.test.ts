@@ -398,3 +398,66 @@ test("quota retry is idempotent and conflicts or limits do not increment usage",
   assert.equal((await DailyUsage.findOne({ tenantId: IDs.tenantA }))?.chatCount, 2);
   assert.equal(await QuotaRequest.countDocuments({ tenantId: IDs.tenantA }), 2);
 });
+
+test("member, student and lecturer lists carry account names and survive Auth being down", async () => {
+  const asked: string[][] = [];
+  let lecturerNamedByEmail = false;
+  const auth = createServer((req, res) => {
+    let raw = "";
+    req.on("data", chunk => (raw += chunk));
+    req.on("end", () => {
+      const { userIds } = JSON.parse(raw) as { userIds: string[] };
+      asked.push(userIds);
+      res.setHeader("Content-Type", "application/json");
+      // The outsider-style case: Auth knows every id except the owner.
+      // The admin has no email (as the super admin); the lecturer may be named after theirs.
+      res.end(JSON.stringify({ code: "success", accounts: userIds.filter(id => id !== String(IDs.owner))
+        .map(id => ({ id, ...(id === String(IDs.admin) ? {} : { email: `${id}@example.test` }),
+          fullName: id === String(IDs.lecturer) && lecturerNamedByEmail ? id : `Name ${id}` })) }));
+    });
+  });
+  auth.listen(0, "127.0.0.1");
+  await once(auth, "listening");
+  const address = auth.address();
+  assert.ok(address && typeof address !== "string");
+  const previous = process.env.AUTH_SERVICE_URL;
+  const course = ["/admin/tenant/", IDs.tenantA, "/courses/"].join("");
+  const members = ["/admin/tenant/", IDs.tenantA, "/members/list"].join("");
+  try {
+    process.env.AUTH_SERVICE_URL = `http://127.0.0.1:${address.port}`;
+    const listed = await request("GET", members, "owner");
+    assert.equal(listed.status, 200);
+    const byUser = new Map(listed.body.members.map((m: { userId: string; account?: unknown }) => [m.userId, m.account]));
+    assert.deepEqual(byUser.get(String(IDs.student)), { email: `${IDs.student}@example.test`, fullName: `Name ${IDs.student}` });
+    assert.equal(byUser.get(String(IDs.owner)), undefined);
+    assert.deepEqual(byUser.get(String(IDs.admin)), { fullName: `Name ${IDs.admin}` });
+    assert.ok(listed.body.pagination.total >= 4);
+
+    const students = await request("GET", course + IDs.activeCourse + "/students", "lecturer");
+    assert.equal(students.status, 200);
+    assert.equal(students.body.students[0].account.email, `${IDs.student}@example.test`);
+
+    // Enrolled students may read the detail, so lecturers carry a name only.
+    const detail = await request("GET", course + "detail/" + IDs.activeCourse, "student");
+    assert.equal(detail.status, 200);
+    assert.deepEqual(detail.body.course.lecturers[0].account, { fullName: `Name ${IDs.lecturer}` });
+
+    lecturerNamedByEmail = true;
+    const hidden = await request("GET", course + "detail/" + IDs.activeCourse, "student");
+    assert.equal(hidden.body.course.lecturers[0].account, undefined, "an email-derived name is part of the email");
+
+    const before = asked.length;
+    assert.equal((await request("GET", members, "student")).status, 403);
+    assert.equal(asked.length, before, "a refused caller must not trigger an account lookup");
+
+    process.env.AUTH_SERVICE_URL = "http://127.0.0.1:1";
+    const degraded = await request("GET", members, "owner");
+    assert.equal(degraded.status, 200);
+    assert.ok(degraded.body.members.length >= 4);
+    assert.ok(degraded.body.members.every((m: { account?: unknown }) => m.account === undefined));
+  } finally {
+    if (previous === undefined) delete process.env.AUTH_SERVICE_URL;
+    else process.env.AUTH_SERVICE_URL = previous;
+    await new Promise<void>(done => auth.close(() => done()));
+  }
+});

@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed member names (docs/reports/2026-12-23/2026-12-23-tenant-member-names-review.md): exact regular-file snapshots only.
+  member_names_blob=
+  case "$file" in
+    apps/web/src/features/management/__tests__/management.test.tsx) member_names_blob=58abbb85acf11584fb693ef87a32e1f710b82739 ;;
+    apps/web/src/features/management/api/managementApi.ts) member_names_blob=09222a3f9de07f1d51cc9e849ab0c5111912cd75 ;;
+    apps/web/src/features/management/management.css) member_names_blob=2742a80d70eca2a497e157d23a66d5f451e8948a ;;
+    apps/web/src/features/management/model/labels.ts) member_names_blob=09f7f55acefa402f57ef8c9f5ccba4b7238105a2 ;;
+    apps/web/src/features/management/pages/CoursesPage.tsx) member_names_blob=48f1a5d433c71d23d1ee1059e0362f3859a9fba6 ;;
+    apps/web/src/features/management/pages/MembersPage.tsx) member_names_blob=5ea2242fcf61b7edd8bc07e7266607786525ffa1 ;;
+    apps/web/src/features/management/pages/OrganizationPage.tsx) member_names_blob=be1f40ad5821f5a2f17e224680edfaf16504cf44 ;;
+    contracts/openapi/tenant-management.v1.yaml) member_names_blob=cf638f4a2f9a21d6b66af3e33702d74cc2eab4bf ;;
+    services/tenant-service/controllers/admin/course.controller.ts) member_names_blob=9544312c0c7d9dc734e581411b14e2fdb036cb2e ;;
+    services/tenant-service/controllers/admin/tenantMembership.controller.ts) member_names_blob=e011b28692f0c0e0d499a9f60745cd407d33f3b6 ;;
+  esac
+  if [[ -n "$member_names_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $member_names_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed web live workspace (PR #98, docs/reports/2026-12-23/2026-12-23-web-live-workspace-review.md): exact regular-file snapshots only.
   web_live_blob=
   case "$file" in

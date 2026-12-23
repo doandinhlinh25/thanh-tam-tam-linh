@@ -47,6 +47,19 @@ export const lookupAccount = async (req: Request, res: Response) => {
   }
 };
 
+/** Names and emails for a page of memberships; unknown or deleted ids are left out. */
+export const lookupAccounts = async (req: Request, res: Response) => {
+  try {
+    const ids: unknown = req.body.userIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 ||
+        !ids.every(id => typeof id === "string" && mongoose.Types.ObjectId.isValid(id)))
+      throw new ServiceError("Danh sách ID tài khoản không hợp lệ!");
+    res.json({ code: "success", accounts: await AccountService.getDisplayAccounts(ids as string[]) });
+  } catch (error) {
+    errorResponse(res, error);
+  }
+};
+
 export const provisionAccount = async (req: Request, res: Response) => {
   try {
     const account = await AuthService.provisionAccount(req.body.email);

@@ -92,29 +92,31 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
     queryFn: ({ signal }) => api.allMembers(tenant.id, signal) });
   const invitations = useQuery({ ...readOptions, enabled: manager, queryKey: manageKey(userId, tenant.id, "invitations"),
     queryFn: ({ signal }) => api.allInvitations(tenant.id, signal) });
-  const name = personNames(invitations.data ?? [], { id: userId, name: userName });
+  const name = personNames([...(members.data ?? []), ...(students.data ?? []), ...(detail.data?.lecturers ?? [])], invitations.data ?? [], { id: userId, name: userName });
 
   if (detail.isError) return <ReadError error={detail.error} onRetry={() => void detail.refetch()} />;
   if (!detail.data) return <LoadingSkeleton label="Đang tải môn học…" lines={3} />;
   const course = detail.data;
   const current = activeMembers(members.data ?? []).filter(m => m.status === "active");
-  const lecturerChoices = current.filter(m => m.role !== "student" && !course.lecturerIds.includes(m.userId)).map(m => m.userId);
-  const studentChoices = current.filter(m => m.role === "student" && !(students.data ?? []).includes(m.userId)).map(m => m.userId);
+  const lecturerIds = course.lecturers.map(l => l.userId);
+  const studentIds = (students.data ?? []).map(s => s.userId);
+  const lecturerChoices = current.filter(m => m.role !== "student" && !lecturerIds.includes(m.userId)).map(m => m.userId);
+  const studentChoices = current.filter(m => m.role === "student" && !studentIds.includes(m.userId)).map(m => m.userId);
 
   return <div className="manage-course">
     <Feedback error={action.error} notice={action.notice} />
-    {manager ? <CourseEditForm draftKey={`${userId}:${tenant.id}:edit-course:${courseId}`} key={`${course.name}|${course.status}|${course.description}`} course={course} busy={action.busy}
+    {manager ? <CourseEditForm draftKey={`${userId}:${tenant.id}:edit-course:${courseId}`} course={course} busy={action.busy}
       onSubmit={input => void action.run(csrf => api.editCourse(tenant.id, courseId, input, csrf), "Đã lưu môn học.")} />
       : <div><h3>{course.code} · {course.name}</h3>{course.description && <p>{course.description}</p>}</div>}
 
-    <PeopleSection title="Giảng viên" empty="Chưa phân công giảng viên." ids={course.lecturerIds} name={name} busy={action.busy}
+    <PeopleSection title="Giảng viên" empty="Chưa phân công giảng viên." ids={lecturerIds} name={name} busy={action.busy}
       removeLabel="Gỡ" onRemove={manager ? id => void action.run(csrf => api.removeLecturer(tenant.id, courseId, id, csrf), "Đã gỡ giảng viên.") : undefined}
       choices={manager ? lecturerChoices : undefined} addLabel="Phân công"
       onAdd={id => void action.run(csrf => api.assignLecturer(tenant.id, courseId, id, csrf), "Đã phân công giảng viên.")} />
 
     {students.isError ? <ReadError error={students.error} onRetry={() => void students.refetch()} />
       : <PeopleSection title={`Sinh viên (${students.data?.length ?? course.studentCount})`} empty={students.isPending ? "Đang tải danh sách…" : "Chưa có sinh viên nào."}
-        ids={students.data ?? []} name={name} busy={action.busy}
+        ids={studentIds} name={name} busy={action.busy}
         removeLabel="Bỏ ghi danh" onRemove={manager ? id => void action.run(csrf => api.unenroll(tenant.id, courseId, id, csrf), "Đã bỏ ghi danh.") : undefined}
         choices={manager ? studentChoices : undefined} addLabel="Ghi danh"
         onAdd={id => void action.run(csrf => api.enroll(tenant.id, courseId, id, csrf), "Đã ghi danh sinh viên.")} />}
@@ -129,8 +131,19 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
 }
 
 function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }) => void }) {
-  const [input, setInput] = useDraft<{ name: string; description: string; status: CourseStatus }>(draftKey, { name: course.name, description: course.description, status: course.status });
-  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={event => { event.preventDefault(); if (input.name.trim()) onSubmit({ ...input, name: input.name.trim() }); }}>
+  // Only an edit is stored: without one the form follows the course, including others' changes.
+  const [edited, setInput] = useDraft<{ name: string; description: string; status: CourseStatus } | null>(draftKey, null);
+  const input = edited ?? { name: course.name, description: course.description, status: course.status };
+  const saved = edited !== null && edited.name === course.name && edited.description === course.description && edited.status === course.status;
+  useEffect(() => { if (saved) clearDrafts(draftKey); }, [saved, draftKey]);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const next = { name: input.name.trim(), description: input.description.trim(), status: input.status };
+    if (!next.name) return;
+    setInput(next);
+    onSubmit(next);
+  };
+  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={submit}>
     <h3>{course.code}</h3>
     <label htmlFor="edit-course-name">Tên môn</label>
     <input id="edit-course-name" className="manage-input" maxLength={150} required value={input.name} onChange={e => setInput({ ...input, name: e.target.value })} />
@@ -145,7 +158,7 @@ function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string
 }
 
 function PeopleSection({ title, empty, ids, name, busy, removeLabel, onRemove, choices, addLabel, onAdd }: {
-  title: string; empty: string; ids: string[]; name: (id: string) => string; busy: boolean;
+  title: string; empty: string; ids: string[]; name: ReturnType<typeof personNames>; busy: boolean;
   removeLabel: string; onRemove?: (id: string) => void; choices?: string[]; addLabel: string; onAdd: (id: string) => void;
 }) {
   const [picked, setPicked] = useState("");
@@ -153,13 +166,13 @@ function PeopleSection({ title, empty, ids, name, busy, removeLabel, onRemove, c
   return <section aria-label={title}>
     <h3>{title}</h3>
     {ids.length === 0 ? <p className="muted-copy">{empty}</p> : <ul className="manage-people">{ids.map(id => <li key={id}>
-      <span>{name(id)}</span>
+      <span className="manage-person"><span>{name(id)}</span>{name.email(id) && <small>{name.email(id)}</small>}</span>
       {onRemove && <Button variant="ghost" aria-label={`${removeLabel} ${name(id)}`} disabled={busy} onClick={() => onRemove(id)}>{removeLabel}</Button>}
     </li>)}</ul>}
     {choices && <div className="manage-add">
       <SelectField aria-label={`Chọn người để ${addLabel.toLowerCase()}`} value={value} disabled={choices.length === 0} onChange={e => setPicked(e.target.value)}>
         <option value="">{choices.length ? "Chọn thành viên" : "Không còn ai phù hợp"}</option>
-        {choices.map(id => <option key={id} value={id}>{name(id)}</option>)}
+        {choices.map(id => <option key={id} value={id}>{name.email(id) ? `${name(id)} · ${name.email(id)}` : name(id)}</option>)}
       </SelectField>
       <Button disabled={busy || !value} onClick={() => { onAdd(value); setPicked(""); }}>{addLabel}</Button>
     </div>}

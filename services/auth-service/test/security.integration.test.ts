@@ -302,6 +302,26 @@ test("introspection requires the service credential and a verified current cooki
   assert.equal(expired.status, 401);
 });
 
+test("batch account lookup returns display fields only, to the Tenant credential only", async () => {
+  const path = "/internal/account/lookup-many";
+  const unknown = "0123456789abcdef01234567";
+  const headers = { Authorization: `Bearer ${SERVICE_TOKEN}` };
+  const found = await request(path, "POST", { userIds: [accountId, unknown, accountId] }, headers);
+  assert.equal(found.status, 200);
+  const accounts = found.body?.accounts as Record<string, unknown>[];
+  assert.equal(accounts.length, 1);
+  assert.deepEqual(Object.keys(accounts[0]).sort(), ["email", "fullName", "id"]);
+  assert.equal(accounts[0].id, accountId);
+  assert.equal((await request(path, "POST", { userIds: [accountId] })).status, 401);
+  const { default: AccountAdmin } = await import("../models/account-admin.model");
+  const gone = await AccountAdmin.create({ fullName: "Deleted Person", email: "deleted.lookup@example.test", password: "x".repeat(60), status: "active", deleted: true });
+  const hidden = await request(path, "POST", { userIds: [String(gone._id)] }, headers);
+  assert.deepEqual(hidden.body?.accounts, []);
+  await AccountAdmin.deleteOne({ _id: gone._id });
+  for (const userIds of [[], ["nope"], Array(101).fill(unknown), undefined])
+    assert.equal((await request(path, "POST", { userIds }, headers)).status, 400);
+});
+
 test("disabled accounts cannot reuse an existing session", async () => {
   const { default: AccountAdmin } = await import("../models/account-admin.model");
   await AccountAdmin.updateOne({ _id: accountId }, { $set: { status: "inactive" } });

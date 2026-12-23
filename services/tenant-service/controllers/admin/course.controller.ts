@@ -1,3 +1,4 @@
+import { AuthClient } from "../../helpers/auth.helper";
 import { errorResponse } from "../../helpers/error.helper";
 import { Response } from "express";
 import { AccountRequest } from "../../interfaces/request.interface";
@@ -69,7 +70,8 @@ export const courseDetail = async (req: AccountRequest, res: Response) => {
     res.json({
       code: "success",
       message: "Lấy chi tiết môn học thành công!",
-      course
+      // Enrolled students can read this too, so lecturers carry a name but never an email.
+      course: { ...course, lecturers: await AuthClient.withAccounts(course.lecturers, ["fullName"]) }
     });
   } catch (error) {
     errorResponse(res, error);
@@ -221,7 +223,7 @@ export const courseStudents = async (req: AccountRequest, res: Response) => {
     res.json({
       code: "success",
       message: "Lấy danh sách sinh viên thành công!",
-      students
+      students: await AuthClient.withAccounts(students)
     });
   } catch (error) {
     errorResponse(res, error);
