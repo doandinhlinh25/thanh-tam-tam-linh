@@ -9,14 +9,17 @@ const accountSchema = Joi.object({
   fullName: Joi.string().required()
 }).unknown(true);
 
-interface DisplayAccount { id: string; email: string; fullName: string }
+interface DisplayAccount { id: string; email?: string; fullName: string }
+
+/** Longest a list waits for names, however many batches it needs. */
+const DISPLAY_LOOKUP_MS = 4000;
 
 const displayAccountsSchema = Joi.object({
   code: Joi.string().valid("success").required(),
   accounts: Joi.array()
     .items(Joi.object({
       id: Joi.string().hex().length(24).required(),
-      email: Joi.string().required(),
+      email: Joi.string(),
       fullName: Joi.string().allow("").required()
     }).unknown(true))
     .required()
@@ -139,15 +142,18 @@ export class AuthClient {
     const accounts = await this.displayAccounts(rows.map(row => String(row.userId)));
     return rows.map(row => {
       const found = accounts.get(String(row.userId));
-      return found
-        ? { ...row, account: Object.fromEntries(fields.map(field => [field, found[field]])) }
-        : row;
+      if (!found) return row;
+      // A provisioned account is named after its email until renamed; without email access, omit it.
+      if (!fields.includes("email") && found.email &&
+          found.fullName.toLowerCase() === found.email.split("@")[0].toLowerCase()) return row;
+      return { ...row, account: Object.fromEntries(fields.map(field => [field, found[field]])) };
     });
   }
 
   private static async displayAccounts(userIds: string[]): Promise<Map<string, DisplayAccount>> {
     const ids = [...new Set(userIds)];
     const found = new Map<string, DisplayAccount>();
+    const deadline = AbortSignal.timeout(DISPLAY_LOOKUP_MS);
     try {
       for (let start = 0; start < ids.length; start += 100) {
         const response = await fetch(new URL("/internal/account/lookup-many", process.env.AUTH_SERVICE_URL), {
@@ -157,15 +163,16 @@ export class AuthClient {
             Authorization: "Bearer " + process.env.AUTH_TENANT_TOKEN
           },
           body: JSON.stringify({ userIds: ids.slice(start, start + 100) }),
-          signal: AbortSignal.timeout(3000)
+          signal: deadline
         });
-        if (!response.ok) break;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const { error, value } = displayAccountsSchema.validate(await response.json());
-        if (error) break;
+        if (error) throw new Error("unexpected response");
         for (const account of value.accounts as DisplayAccount[]) found.set(account.id, account);
       }
-    } catch {
-      // Auth unreachable or slow: the caller keeps the ids.
+    } catch (error) {
+      // Auth unreachable, slow or refusing: the caller keeps the ids.
+      console.warn("Account names unavailable:", error instanceof Error ? error.message : "unknown error");
     }
     return found;
   }

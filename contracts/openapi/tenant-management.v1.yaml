@@ -1584,7 +1584,7 @@ components:
     AccountSummary:
       type: object
       additionalProperties: true
-      description: Name and email from Auth for display. Left out when Auth cannot answer or the account is deleted.
+      description: Name and email from Auth for display. Left out when Auth cannot answer or the account is deleted; the platform super admin has no email here.
       properties:
         fullName:
           type: string
@@ -1594,7 +1594,7 @@ components:
     AccountName:
       type: object
       additionalProperties: true
-      description: Lecturer name in course detail. Never carries an email because enrolled students can read it.
+      description: Lecturer name in course detail. Never carries an email, nor a name that is only the start of it, because enrolled students can read it.
       properties:
         fullName:
           type: string

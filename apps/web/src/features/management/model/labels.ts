@@ -1,5 +1,5 @@
 import { ApiError } from "../../../shared/api/apiError";
-import { ManagementError, type CourseStatus, type Member, type Person, type TenantRole, type Invitation } from "../api/managementApi";
+import { ManagementError, type Account, type CourseStatus, type Member, type Person, type TenantRole, type Invitation } from "../api/managementApi";
 
 export const ROLE_LABELS: Record<TenantRole, string> = { tenant_owner: "Chủ sở hữu", tenant_admin: "Quản trị viên", lecturer: "Giảng viên", student: "Sinh viên" };
 export const COURSE_STATUS_LABELS: Record<CourseStatus, string> = { active: "Đang mở", draft: "Bản nháp", archived: "Đã lưu trữ" };
@@ -16,7 +16,9 @@ export const invitableRoles = (actor: TenantRole): TenantRole[] => manageableRol
  * Tenant sends neither name nor email). The id ending is the last resort.
  */
 export function personNames(people: Person[], invitations: Invitation[], self: { id: string; name: string }) {
-  const accounts = new Map(people.filter(p => p.account).map(p => [p.userId, p.account!]));
+  // One person can come from several lists and not every list sends both fields, so merge them.
+  const accounts = new Map<string, Account>();
+  for (const p of people) if (p.account) accounts.set(p.userId, { ...accounts.get(p.userId), ...p.account });
   const invited = new Map(invitations.filter(i => i.acceptedBy).map(i => [i.acceptedBy!, i.email]));
   const email = (userId: string) => accounts.get(userId)?.email ?? invited.get(userId);
   const name = (userId: string) => userId === self.id ? `${self.name} (bạn)`

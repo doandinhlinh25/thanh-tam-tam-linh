@@ -313,6 +313,11 @@ test("batch account lookup returns display fields only, to the Tenant credential
   assert.deepEqual(Object.keys(accounts[0]).sort(), ["email", "fullName", "id"]);
   assert.equal(accounts[0].id, accountId);
   assert.equal((await request(path, "POST", { userIds: [accountId] })).status, 401);
+  const { default: AccountAdmin } = await import("../models/account-admin.model");
+  const gone = await AccountAdmin.create({ fullName: "Deleted Person", email: "deleted.lookup@example.test", password: "x".repeat(60), status: "active", deleted: true });
+  const hidden = await request(path, "POST", { userIds: [String(gone._id)] }, headers);
+  assert.deepEqual(hidden.body?.accounts, []);
+  await AccountAdmin.deleteOne({ _id: gone._id });
   for (const userIds of [[], ["nope"], Array(101).fill(unknown), undefined])
     assert.equal((await request(path, "POST", { userIds }, headers)).status, 400);
 });

@@ -401,6 +401,7 @@ test("quota retry is idempotent and conflicts or limits do not increment usage",
 
 test("member, student and lecturer lists carry account names and survive Auth being down", async () => {
   const asked: string[][] = [];
+  let lecturerNamedByEmail = false;
   const auth = createServer((req, res) => {
     let raw = "";
     req.on("data", chunk => (raw += chunk));
@@ -409,8 +410,10 @@ test("member, student and lecturer lists carry account names and survive Auth be
       asked.push(userIds);
       res.setHeader("Content-Type", "application/json");
       // The outsider-style case: Auth knows every id except the owner.
+      // The admin has no email (as the super admin); the lecturer may be named after theirs.
       res.end(JSON.stringify({ code: "success", accounts: userIds.filter(id => id !== String(IDs.owner))
-        .map(id => ({ id, email: `${id}@example.test`, fullName: `Name ${id}` })) }));
+        .map(id => ({ id, ...(id === String(IDs.admin) ? {} : { email: `${id}@example.test` }),
+          fullName: id === String(IDs.lecturer) && lecturerNamedByEmail ? id : `Name ${id}` })) }));
     });
   });
   auth.listen(0, "127.0.0.1");
@@ -427,6 +430,7 @@ test("member, student and lecturer lists carry account names and survive Auth be
     const byUser = new Map(listed.body.members.map((m: { userId: string; account?: unknown }) => [m.userId, m.account]));
     assert.deepEqual(byUser.get(String(IDs.student)), { email: `${IDs.student}@example.test`, fullName: `Name ${IDs.student}` });
     assert.equal(byUser.get(String(IDs.owner)), undefined);
+    assert.deepEqual(byUser.get(String(IDs.admin)), { fullName: `Name ${IDs.admin}` });
     assert.ok(listed.body.pagination.total >= 4);
 
     const students = await request("GET", course + IDs.activeCourse + "/students", "lecturer");
@@ -437,6 +441,10 @@ test("member, student and lecturer lists carry account names and survive Auth be
     const detail = await request("GET", course + "detail/" + IDs.activeCourse, "student");
     assert.equal(detail.status, 200);
     assert.deepEqual(detail.body.course.lecturers[0].account, { fullName: `Name ${IDs.lecturer}` });
+
+    lecturerNamedByEmail = true;
+    const hidden = await request("GET", course + "detail/" + IDs.activeCourse, "student");
+    assert.equal(hidden.body.course.lecturers[0].account, undefined, "an email-derived name is part of the email");
 
     const before = asked.length;
     assert.equal((await request("GET", members, "student")).status, 403);

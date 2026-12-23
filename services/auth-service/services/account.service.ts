@@ -33,15 +33,16 @@ export class AccountService {
   }
 
   /** Display fields only, for any account that is not deleted, whatever its status. */
-  static async getDisplayAccounts(ids: string[]): Promise<{ id: string; email: string; fullName: string }[]> {
+  static async getDisplayAccounts(ids: string[]): Promise<{ id: string; email?: string; fullName: string }[]> {
     const wanted = [...new Set(ids.map(id => id.toLowerCase()))];
     const superAdmin = getSuperAdminConfig();
     const stored = await AccountAdmin.find({ _id: { $in: wanted.filter(id => id !== superAdmin?.id) }, deleted: false })
       .select("email fullName")
       .lean();
-    const accounts = stored.map(account => ({ id: String(account._id), email: account.email, fullName: account.fullName }));
+    const accounts: { id: string; email?: string; fullName: string }[] = stored.map(account => ({ id: String(account._id), email: account.email, fullName: account.fullName }));
     if (superAdmin && wanted.includes(superAdmin.id))
-      accounts.push({ id: superAdmin.id, email: superAdmin.email, fullName: "SuperAdmin" });
+      // Its login email is platform configuration, not something tenant managers should read.
+      accounts.push({ id: superAdmin.id, fullName: "SuperAdmin" });
     return accounts;
   }
 

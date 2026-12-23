@@ -55,6 +55,10 @@ describe("role rules", () => {
     const name = personNames([{ userId: student, account: { fullName: "Lan", email: "lan@example.com" } }], [], { id: me, name: "An" });
     expect([name(student), name.email(student), name.email(lecturer)]).toEqual(["Lan", "lan@example.com", ""]);
   });
+  it("keeps the email when a later list only sends the name", () => {
+    const name = personNames([{ userId: lecturer, account: { fullName: "Lan", email: "lan@example.com" } }, { userId: lecturer, account: { fullName: "Lan" } }], [], { id: me, name: "An" });
+    expect(name.email(lecturer)).toBe("lan@example.com");
+  });
   it("names people from accepted invitations and otherwise by account id", () => {
     const name = personNames([], invitations as never, { id: me, name: "An" });
     expect([name(me), name(lecturer), name(student)]).toEqual(["An (bạn)", "gv@example.com", "Tài khoản …cccccc"]);
@@ -109,6 +113,8 @@ describe("MembersPage", () => {
     expect(await screen.findByText("Trần Thị Lan")).toBeInTheDocument();
     expect(screen.getByText("lan@example.com")).toBeInTheDocument();
     expect(screen.queryByText(/Tài khoản …/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Thu hồi Trần Thị Lan" }));
+    expect(screen.getByRole("dialog", { name: "Thu hồi thành viên" })).toHaveTextContent("Trần Thị Lan (lan@example.com)");
   });
 
   it("loads every page of members before listing them", async () => {
