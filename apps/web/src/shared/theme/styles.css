@@ -1913,3 +1913,95 @@ body:has(.real-auth-page) { min-width: 0; }
 .live-shell .page-heading { padding-inline: 0; }
 .live-shell .conversation-library input:not([type="checkbox"]) { min-height: 38px; padding: 0 12px; border: 1px solid #dfe3ee; border-radius: 8px; font-size: 13px; }
 .notif-detail-link { display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 600; color: #4c3fa3; }
+
+/* ---- Select boxes: one definition for every screen and role ----
+   Earlier rules set different heights (35–42px) and font sizes (9–14px) per
+   page; these win over all of them. Chrome 135+ also gets a styled option list
+   (customizable <select>); other browsers keep their native list. */
+.select-field,
+.live-side-scope .select-field,
+.live-toolbar > .select-field,
+.personal-library .select-field {
+  height: auto;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid #dcdfe8;
+  border-radius: 10px;
+  background: #fff;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.select-field:hover { border-color: #c4c8da; }
+.select-field:focus-within,
+.personal-library .select-field:focus-within { border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); outline: 0; }
+.select-field:has(select:disabled) { background: #f5f6f9; border-color: #e5e7ee; }
+.select-field select,
+.live-side-scope .select-field select,
+.live-toolbar .select-field select,
+.personal-library .select-field select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 36px 0 12px;
+  border: 0;
+  background: transparent;
+  color: #1d2744;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.live-side-scope .select-field select { font-weight: 600; }
+.select-field select:disabled { color: #9aa0b2; cursor: not-allowed; }
+.select-chevron { right: 12px; color: #8a90a6; transition: transform .15s ease; }
+
+@supports (appearance: base-select) {
+  .select-field select,
+  .select-field select::picker(select),
+  select.form-control,
+  select.form-control::picker(select) { appearance: base-select; }
+  .select-field select { display: flex; align-items: center; }
+  .select-field select::picker-icon { display: none; }
+  .select-field:has(select:open) { border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); }
+  .select-field:has(select:open) .select-chevron { transform: rotate(-90deg); }
+  .select-field select::picker(select),
+  select.form-control::picker(select) {
+    min-width: anchor-size(width);
+    max-width: min(420px, calc(100vw - 24px));
+    max-height: min(320px, 50vh);
+    margin-block: 6px;
+    padding: 6px;
+    overflow-y: auto;
+    border: 1px solid #e3e5ee;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 14px 34px rgba(29, 39, 68, .14), 0 2px 6px rgba(29, 39, 68, .06);
+  }
+  .select-field option,
+  select.form-control option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: #1d2744;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: normal;
+    cursor: pointer;
+  }
+  .select-field option:hover,
+  .select-field option:focus-visible,
+  select.form-control option:hover,
+  select.form-control option:focus-visible { background: #f4f3ff; outline: 0; }
+  .select-field option:checked,
+  select.form-control option:checked { background: #eeedff; color: #4a43c4; font-weight: 600; }
+  .select-field option::checkmark,
+  select.form-control option::checkmark { order: 1; margin-left: auto; color: #5b54d6; }
+  .select-field option:disabled,
+  select.form-control option:disabled { color: #a3a8b7; background: transparent; cursor: not-allowed; }
+}
+

@@ -14,9 +14,9 @@
 .personal-upload .personal-actions { margin-block: 14px; }
 .personal-actions, .personal-label, .personal-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .personal-actions > * { min-width: 0; max-width: 100%; }
-.personal-library .select-field, .personal-library .search-field { border-color: #80889b; }
-.personal-library .select-field select, .personal-library .search-field input { font-size: 14px; min-height: 36px; }
-.personal-library .select-field:focus-within, .personal-library .search-field:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.personal-library .search-field { border-color: #80889b; }
+.personal-library .search-field input { font-size: 14px; min-height: 36px; }
+.personal-library .search-field:focus-within { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
 .personal-chosen { flex: 1 1 270px; }
 .personal-picker { position: relative; margin-right: auto; text-align: center; padding: 10px 16px; border: 1px dashed var(--violet-dark); border-radius: 8px; color: #4138ab; background: var(--violet-soft); font-size: 14px; font-weight: 600; }
 .personal-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

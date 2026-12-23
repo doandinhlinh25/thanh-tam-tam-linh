@@ -5,11 +5,13 @@
 .activity-filters { display: grid; gap: 14px; }
 .activity-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .activity-preset-label { font-size: 14px; font-weight: 600; color: #393274; }
-.activity-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; align-items: start; }
+.activity-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; align-items: start; }
 .activity-field { display: grid; gap: 6px; min-width: 0; }
 .activity-field label { font-size: 14px; font-weight: 600; }
-.activity-field input { font-size: 14px; min-height: 38px; padding: 6px 10px; border: 1px solid #80889b; border-radius: 8px; background: #fff; color: #1b2234; width: 100%; box-sizing: border-box; }
-.activity-field input:focus { outline: 3px solid var(--violet-dark); outline-offset: 2px; }
+.activity-field input { min-height: 40px; padding: 0 12px; border: 1px solid #dcdfe8; border-radius: 10px; background: #fff; color: #1d2744; font-size: 14px; width: 100%; box-sizing: border-box; transition: border-color .15s ease, box-shadow .15s ease; }
+.activity-field input:hover { border-color: #c4c8da; }
+.activity-field input[aria-invalid="true"] { border-color: #c9434f; }
+.activity-field input:focus { border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); outline: 0; }
 .activity-field small { color: #535f77; font-size: 13px; }
 .activity-field-error { color: #972833; font-size: 14px; font-weight: 600; margin: 0; }
 .activity-filter-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

@@ -229,7 +229,7 @@ export function EvaluationSetModal({
                 }}
                 disabled={submitting || courses.length === 0}
               >
-                <option value="">Chọn môn học</option>
+                <option value="" disabled>Chọn môn học</option>
                 {courses.map((course) => (
                   <option key={course.id} value={course.id}>
                     {course.code} · {course.name}
