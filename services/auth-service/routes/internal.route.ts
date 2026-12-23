@@ -7,6 +7,7 @@ const router = Router();
 router.use(verifyService("AUTH_TENANT_TOKEN"));
 router.post("/auth/introspect", internalController.introspect);
 router.post("/account/lookup", internalController.lookupAccount);
+router.post("/account/lookup-many", internalController.lookupAccounts);
 router.post(
   "/account/provision",
   (req, res, next) => {

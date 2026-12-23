@@ -9,6 +9,19 @@ const accountSchema = Joi.object({
   fullName: Joi.string().required()
 }).unknown(true);
 
+interface DisplayAccount { id: string; email: string; fullName: string }
+
+const displayAccountsSchema = Joi.object({
+  code: Joi.string().valid("success").required(),
+  accounts: Joi.array()
+    .items(Joi.object({
+      id: Joi.string().hex().length(24).required(),
+      email: Joi.string().required(),
+      fullName: Joi.string().allow("").required()
+    }).unknown(true))
+    .required()
+}).unknown(true);
+
 /** Tenant chỉ gọi API Auth, không kết nối database tài khoản. */
 export class AuthClient {
   private static isTransportFailure(error: unknown): boolean {
@@ -113,6 +126,48 @@ export class AuthClient {
 
   static async getAccount(userId: string): Promise<AccountIdentity> {
     return this.request("/internal/account/lookup", { userId });
+  }
+
+  /**
+   * Adds `account` (name and email) to each row that has a `userId`. Names are only decoration:
+   * when Auth cannot answer, the rows are returned unchanged instead of failing the list.
+   */
+  static async withAccounts<T extends { userId: unknown }>(
+    rows: T[],
+    fields: ReadonlyArray<"fullName" | "email"> = ["fullName", "email"]
+  ): Promise<(T & { account?: Partial<DisplayAccount> })[]> {
+    const accounts = await this.displayAccounts(rows.map(row => String(row.userId)));
+    return rows.map(row => {
+      const found = accounts.get(String(row.userId));
+      return found
+        ? { ...row, account: Object.fromEntries(fields.map(field => [field, found[field]])) }
+        : row;
+    });
+  }
+
+  private static async displayAccounts(userIds: string[]): Promise<Map<string, DisplayAccount>> {
+    const ids = [...new Set(userIds)];
+    const found = new Map<string, DisplayAccount>();
+    try {
+      for (let start = 0; start < ids.length; start += 100) {
+        const response = await fetch(new URL("/internal/account/lookup-many", process.env.AUTH_SERVICE_URL), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + process.env.AUTH_TENANT_TOKEN
+          },
+          body: JSON.stringify({ userIds: ids.slice(start, start + 100) }),
+          signal: AbortSignal.timeout(3000)
+        });
+        if (!response.ok) break;
+        const { error, value } = displayAccountsSchema.validate(await response.json());
+        if (error) break;
+        for (const account of value.accounts as DisplayAccount[]) found.set(account.id, account);
+      }
+    } catch {
+      // Auth unreachable or slow: the caller keeps the ids.
+    }
+    return found;
   }
 
   static async provisionAccount(email: string): Promise<AccountIdentity> {
