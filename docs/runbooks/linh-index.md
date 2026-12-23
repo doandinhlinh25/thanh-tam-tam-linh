@@ -159,4 +159,15 @@ Chỉ bật DOCUMENT_VERSION_VECTOR_CLEANUP_READY cùng worker DOCUMENT_VERSION_
 và token riêng khi xác nhận có xử lý vector. Purge một version thử, kiểm 0 vector
 của version đó và version hiện tại vẫn tìm thấy. Tắt cờ khi gặp lỗi, đối soát job
 đang chạy, giữ hàng đợi và dữ liệu. Tắt cờ không khôi phục object đã xóa.
-Giữ NOTIFICATION_EVENTS_ENABLED=false tới khi chủ Notification duyệt document.deleted.
+
+Sự kiện document.deleted đã được Notification duyệt và tách cờ (#101): khi worker chạy
+(NOTIFICATION_WORKER_ENABLED=true), Notification nhận và xác nhận document.deleted bất kể
+cờ hiển thị; việc hiển thị cho người dùng do NOTIFICATION_DOCUMENT_DELETED_ENABLED (mặc
+định false) quyết định. Vì vậy có thể bật NOTIFICATION_EVENTS_ENABLED=true cho Document
+cùng với DOCUMENT_COURSE_DELETION_ENABLED, sau khi đã nâng cấp Tenant và thay mọi
+reader/worker Notification theo thứ tự trong
+[README Notification](../../services/notification-service/README.md) (tạm dừng worker cũ
+trước). Cờ này cũng phát document.completed và document.failed; sự kiện xảy ra trước khi
+bật cờ không được phát bù. Chỉ đặt NOTIFICATION_DOCUMENT_DELETED_ENABLED=true khi bản FE
+đang triển khai đã hiển thị được loại document.deleted; tắt lại cờ này không mất thông báo
+đã lưu.
