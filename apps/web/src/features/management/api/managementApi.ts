@@ -18,6 +18,12 @@ export interface Page<T> { items: T[]; page: number; totalPages: number; total: 
 /** Upper bound for "load everything": 100 per page, far above any tenant quota in use. */
 const MAX_PAGES = 50;
 
+export type TenantStatus = "active" | "inactive" | "suspended";
+export interface PlatformTenant { id: string; name: string; code: string; status: TenantStatus; plan: string }
+export interface TenantStats { members: number; byRole: Record<string, number>; memberQuotaLeft?: number; courses: number; courseQuotaLeft?: number; enrollments: number }
+/** A member's view of their organisation; plan and quota are sent to owners and admins only. */
+export interface TenantProfile { name: string; description: string; domain: string; plan?: string; maxUsers?: number; maxStorageMB?: number; maxCourses?: number }
+
 const ROLES: readonly string[] = ["tenant_owner", "tenant_admin", "lecturer", "student"];
 const BASE = "/api/v1/admin/tenant";
 
@@ -47,6 +53,12 @@ const course = (raw: unknown): Course => {
   const c = object(raw);
   return { id: id(c._id), code: text(c.code), name: text(c.name), description: optionalText(c.description), status: courseStatus(c.status) };
 };
+const tenantStatus = (v: unknown): TenantStatus => { if (v !== "active" && v !== "inactive" && v !== "suspended") throw invalid(); return v; };
+const platformTenant = (raw: unknown): PlatformTenant => {
+  const t = object(raw);
+  return { id: id(t._id), name: text(t.name), code: text(t.code), status: tenantStatus(t.status), plan: optionalText(t.plan) };
+};
+const optionalCount = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined);
 const paged = <T>(v: Record<string, unknown>, items: T[]): Page<T> => {
   const p = v.pagination === undefined ? undefined : object(v.pagination);
   const number = (x: unknown, fallback: number) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : fallback);
@@ -169,10 +181,37 @@ export function createManagementApi(options: HttpOptions = {}) {
     async unenroll(tenantId: string, courseId: string, userId: string, csrf: string) {
       await call("DELETE", `${t(tenantId)}/courses/${id(courseId)}/unenroll/${id(userId)}`, { csrf });
     },
-    async updateSettings(tenantId: string, input: { name?: string; description?: string }, csrf: string) {
+    async profile(tenantId: string, signal?: AbortSignal): Promise<TenantProfile> {
+      const t = object((await call("GET", `${BASE}/${id(tenantId)}/detail`, { signal })).tenant);
+      const quota = t.quota && typeof t.quota === "object" ? object(t.quota) : {};
+      return { name: text(t.name), description: optionalText(t.description), domain: optionalText(t.domain),
+        ...(typeof t.plan === "string" ? { plan: t.plan } : {}),
+        maxUsers: optionalCount(quota.maxUsers), maxStorageMB: optionalCount(quota.maxStorageMB), maxCourses: optionalCount(quota.maxCourses) };
+    },
+    async platformTenants(filter: { search?: string; status?: TenantStatus | ""; page?: number }, signal?: AbortSignal) {
+      const v = await call("GET", `${BASE}/list${query({ search: filter.search, status: filter.status, page: filter.page, limit: 10 })}`, { signal });
+      return paged(v, array(v.tenants, platformTenant));
+    },
+    async tenantStats(tenantId: string, signal?: AbortSignal): Promise<TenantStats> {
+      const stats = object((await call("GET", `${BASE}/stats/${id(tenantId)}`, { signal })).stats);
+      const members = object(stats.members), courses = object(stats.courses), enrollments = object(stats.enrollments);
+      const byRole = Object.fromEntries(array(members.byRole, raw => { const r = object(raw); return [text(r._id), optionalCount(r.count) ?? 0] as const; }));
+      return { members: optionalCount(members.total) ?? 0, byRole, memberQuotaLeft: optionalCount(members.quotaRemaining),
+        courses: optionalCount(courses.total) ?? 0, courseQuotaLeft: optionalCount(courses.quotaRemaining), enrollments: optionalCount(enrollments.active) ?? 0 };
+    },
+    async changeTenantStatus(tenantId: string, status: TenantStatus, csrf: string) {
+      await call("PATCH", `${BASE}/change-status/${id(tenantId)}`, { csrf, body: { status } });
+    },
+    async deleteTenant(tenantId: string, csrf: string) {
+      await call("PATCH", `${BASE}/delete/${id(tenantId)}`, { csrf });
+    },
+    async inviteOwner(tenantId: string, email: string, csrf: string) {
+      await call("POST", `${BASE}/owner-invitation/${id(tenantId)}`, { csrf, body: { email: email.trim().toLowerCase() } });
+    },
+    async updateSettings(tenantId: string, input: { name?: string; description?: string; domain?: string }, csrf: string) {
       await call("PATCH", `${t(tenantId)}/settings`, { csrf, body: input });
     },
-    async createTenant(input: { name: string; code?: string; description?: string }, csrf: string) {
+    async createTenant(input: { name: string; code?: string; ownerEmail?: string }, csrf: string) {
       const v = await call("POST", `${BASE}/create`, { csrf, body: input });
       return { tenantId: id(object(v.tenant)._id) };
     },

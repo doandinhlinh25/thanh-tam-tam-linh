@@ -128,7 +128,7 @@ function AuthenticatedEvaluation({ userId, name }: { userId: string; name: strin
 
   return (
     <LiveShell name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
-      sectionLabel="Đánh giá AI" scope={scope} retryAt={state.retryAt} onLogout={session.logout} mainId="eval-main">
+      sectionLabel="Đánh giá AI" platformAdmin={state.account?.platformRole === "platform_admin"} scope={scope} retryAt={state.retryAt} onLogout={session.logout} mainId="eval-main">
       {state.message && <p role="alert">{state.message}</p>}
       {tenant && !tenants.isError ? (
         <TenantEvaluation key={tenant.id} tenant={tenant} userId={userId} />

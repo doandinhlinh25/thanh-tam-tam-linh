@@ -4,7 +4,6 @@ import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
 import { tenantManagementEnabled, workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { Button } from "../../../shared/ui/Primitives";
-import { CreateTenant } from "../../management/pages/OrganizationPage";
 import { pathWithTenant, tenantFromSearchParams } from "../../workspace/model/tenantScope";
 import { useShellTenant } from "../../workspace/model/useShellTenant";
 import { demoEnabled } from "../../demo/config/demoConfig";
@@ -50,7 +49,7 @@ export function AccountPage() {
 
   return (
     <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId}
-      tenantName={selectedTenant?.name} tenantRole={selectedTenant?.role} navRole={navRole} sectionLabel="Tài khoản" mainClassName="live-account-main">
+      tenantName={selectedTenant?.name} tenantRole={selectedTenant?.role} navRole={navRole} platformAdmin={state.account.platformRole === "platform_admin"} sectionLabel="Tài khoản" mainClassName="live-account-main">
       <section className="panel live-account-card">
         <div className="live-account-hero">
           <div className="live-account-avatar" aria-hidden="true">{initialsOf(state.account.fullName)}</div>
@@ -89,7 +88,6 @@ export function AccountPage() {
             </dd>
           </div>
         </dl>
-        {tenantManagementEnabled() && state.account.platformRole === "platform_admin" && <CreateTenant userId={state.account.id} />}
 
         {state.message && <p className="auth-error" role="alert">{state.message}</p>}
 

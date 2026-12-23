@@ -61,7 +61,7 @@ export function NotificationsPage({ enabled }: { enabled?: boolean }) {
   }
 
   return (
-    <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role} navRole={navRole} sectionLabel="Hộp thông báo"
+    <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role} platformAdmin={state.account.platformRole === "platform_admin"} navRole={navRole} sectionLabel="Hộp thông báo"
       retryAt={state.retryAt} onLogout={session.logout} mainId="notif-main" mainClassName="notif-page-main">
       <div className="notif-page-header">
         <h1>Hộp thông báo</h1>

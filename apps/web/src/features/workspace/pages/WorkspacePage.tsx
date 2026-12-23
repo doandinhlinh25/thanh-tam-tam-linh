@@ -27,6 +27,7 @@ import {
   coursesPath,
   membersPath,
   organizationPath,
+  platformPath,
   tenantManagementEnabled,
   personalPath,
   workspaceEnabled,
@@ -46,8 +47,8 @@ const CourseChatPage = lazy(() => import("../../courseChat/pages/CourseChatPage"
 const MembersPage = lazy(() => import("../../management/pages/MembersPage"));
 const CoursesPage = lazy(() => import("../../management/pages/CoursesPage"));
 const OrganizationPage = lazy(() => import("../../management/pages/OrganizationPage"));
-const CreateTenant = lazy(() => import("../../management/pages/OrganizationPage").then(module => ({ default: module.CreateTenant })));
-const managementLabels: Record<string, string> = { [membersPath]: "Thành viên", [coursesPath]: "Môn học", [organizationPath]: "Tổ chức" };
+const PlatformPage = lazy(() => import("../../management/pages/PlatformPage"));
+const managementLabels: Record<string, string> = { [membersPath]: "Thành viên", [coursesPath]: "Môn học", [organizationPath]: "Tổ chức", [platformPath]: "Quản trị nền tảng" };
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -126,16 +127,22 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
     {tenants.isError ? <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} /> : tenants.isPending ? <LoadingSkeleton label="Đang tải tổ chức…" lines={1} /> : tenants.data.tenants.length === 0 ? <p className="muted-copy">Không có tổ chức nào</p> : <SelectField id="live-tenant" value={tenantId} onChange={event => select(event.target.value)}><option value="" hidden>Chọn tổ chức</option>{tenants.data.tenants.map(item => <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>)}</SelectField>}
     {tenants.isSuccess && tenants.data.pagination.totalPages > 1 && <Pagination page={page} pageSize={tenants.data.pagination.limit} total={tenants.data.pagination.total} onPageChange={next => { select(""); setPage(next); }} />}
   </section>;
-  return <LiveShell name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
+  const platformAdmin = state.account?.platformRole === "platform_admin";
+  // The platform page is about every organisation, so it does not wait for one to be selected.
+  const platform = pathname === platformPath;
+  return <LiveShell platformAdmin={platformAdmin} name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
     sectionLabel={sectionLabel} scope={scope} retryAt={state.retryAt} onLogout={session.logout}>
     {state.message && <p role="alert">{state.message}</p>}
     {notice && <p role="alert">{notice}</p>}
-    {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} name={name} page={page}
+    {platform ? platformAdmin ? <Suspense fallback={<LoadingSkeleton label="Đang mở quản trị nền tảng…" lines={3} />}>
+      <PlatformPage userId={userId} />
+    </Suspense> : <p role="alert">Bạn không có quyền mở trang này.</p>
+      : tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} name={name} page={page}
       memory={memory} remember={remember} onDenied={message => { select(""); setNotice(message); void tenants.refetch(); }} />
       : tenants.data?.tenants.length ? <EmptyState title="Chọn tổ chức" description={personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : conversations ? "Chọn tổ chức để mở lịch sử hội thoại." : assistant ? "Chọn tổ chức để bắt đầu hỏi đáp." : "Chọn tổ chức để xem tài liệu và báo cáo."} />
       : tenants.isSuccess ? <>
         <EmptyState title="Chưa có tổ chức" description="Tài khoản của bạn chưa thuộc tổ chức nào. Hãy gửi mã tài khoản ở trang Tài khoản cho quản trị viên để được thêm vào." />
-        {tenantManagementEnabled() && state.account?.platformRole === "platform_admin" && <Suspense fallback={null}><CreateTenant userId={userId} /></Suspense>}
+        {tenantManagementEnabled() && platformAdmin && <Link to={platformPath}>Mở trang quản trị nền tảng</Link>}
       </> : null}
   </LiveShell>;
 }
