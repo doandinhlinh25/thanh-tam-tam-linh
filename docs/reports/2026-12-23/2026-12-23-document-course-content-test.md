@@ -16,6 +16,14 @@
 | YAML parse của `document-operations.v1.yaml` | OK; path mới có responses 200/400/401/403/404/409/503 |
 | `git diff --cached --no-renames --name-only origin/main \| bash .github/scripts/check-auth-scope.sh` | OK (không cần pin) |
 
+## Sau fix review
+| Lệnh | Kết quả |
+| - | - |
+| `mvn ... test -Dtest=DocumentOperationsMongoTest` | pass 24/24 (thêm assert: `X-Actor-Delegation` → `ACCESS_DENIED` và không gọi Tenant; object thiếu trong storage → `DOCUMENT_STORAGE_UNAVAILABLE`) |
+| `mvn -f services/document-service/pom.xml test` (toàn bộ, trên nội dung cuối) | pass: 243 run, 0 failure, 43 skipped |
+| Node 6 file test cấu hình gateway/scope | pass 54/54; `operations-config` 14/14 trên nội dung cuối |
+| scope check | OK (không cần pin; thay đổi CORS đã hoàn tác vì file bị pin) |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |

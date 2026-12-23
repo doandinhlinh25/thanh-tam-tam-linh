@@ -244,6 +244,15 @@ class DocumentOperationsMongoTest {
         query.addHeader("X-Tenant-Id", tenant); query.setQueryString("download=1");
         assertEquals("VALIDATION_FAILED", code.apply(() -> controller.content(course, tenant + "src", query)));
 
+        var delegated = new org.springframework.mock.web.MockHttpServletRequest();
+        delegated.addHeader("X-Tenant-Id", tenant); delegated.addHeader("X-Actor-Delegation", "ad1_" + "a".repeat(43));
+        assertEquals("ACCESS_DENIED", code.apply(() -> controller.content(course, tenant + "src", delegated)));
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.never()).authorize(delegated, tenant, course, false);
+
+        stored.remove(row.getString("storageKey"));
+        assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", code.apply(() -> controller.content(course, tenant + "src", request)));
+        stored.put(row.getString("storageKey"), pdf);
+
         stored.put(row.getString("storageKey"), "%PDF-1.7 course tampered".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", code.apply(() -> controller.content(course, tenant + "src", request)));
         stored.put(row.getString("storageKey"), pdf);

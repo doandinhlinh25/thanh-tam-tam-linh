@@ -45,6 +45,9 @@ public class DocumentOperationsController {
         operations.requireEnabled();
         if (request.getQueryString() != null)
             throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Không nhận tham số truy vấn");
+        // Originals are for the signed-in reader only; delegated reporting actors keep metadata-only access.
+        if (request.getHeader("x-actor-delegation") != null)
+            throw DocumentOperationsService.error(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Không hỗ trợ ủy quyền cho tệp gốc");
         String tenant = request.getHeader("x-tenant-id");
         var scope = authorization.authorize(request, tenant, courseId, false);
         var row = operations.document(tenant, courseId, documentId);

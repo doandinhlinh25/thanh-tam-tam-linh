@@ -369,7 +369,15 @@ paths:
         stored bytes are verified against the recorded SHA-256 before they are returned.
         Available for any non-deleted document whose original was stored, including
         documents whose processing failed. HEAD returns the same headers without a body.
-        No query parameters are accepted.
+        No query parameters are accepted. Because X-Tenant-Id is a required header, a
+        plain link, iframe src or window.open cannot load this URL; clients fetch it with
+        credentials and the header, then display a blob/object URL. Content-Disposition
+        is not exposed to cross-origin callers; such clients take the name from the
+        detail fileName (same-origin deployments behind the web proxy can read it).
+        Actor delegation (X-Actor-Delegation)
+        is rejected; only the signed-in reader may download originals. Error responses
+        use the usual JSON error envelope, so clients should accept application/json as
+        well as application/pdf.
       security:
       - sessionCookie: []
       parameters:
@@ -391,12 +399,13 @@ paths:
                 type: string
                 format: binary
         '400':
-          description: VALIDATION_FAILED (query parameters supplied)
+          description: VALIDATION_FAILED (query parameters supplied, missing or invalid
+            X-Tenant-Id or courseId)
         '401':
           description: SESSION_INVALID
         '403':
-          description: ACCESS_DENIED / FEATURE_DISABLED; also when course access changed
-            during the read
+          description: ACCESS_DENIED / FEATURE_DISABLED / CSRF_INVALID; also when course
+            access changed during the read or X-Actor-Delegation is sent
         '404':
           description: RESOURCE_NOT_FOUND (unknown, deleted or other course/tenant) /
             DOCUMENT_SOURCE_MISSING (no stored original or it exceeds the configured
