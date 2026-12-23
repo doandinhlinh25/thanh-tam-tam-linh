@@ -102,7 +102,7 @@ while IFS= read -r file; do
   # Reviewed Tenant management contract for the Kong-published admin routes: exact snapshot only.
   tenant_management_blob=
   case "$file" in
-    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=47bd655db7d3762e7c53cbee2bc77f9a83afe51a ;;
+    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=53834f4d73a3474ce49abe58990d5c3e7cccb40b ;;
   esac
   if [[ -n "$tenant_management_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_management_blob 0"$'\t'"$file" ]] &&

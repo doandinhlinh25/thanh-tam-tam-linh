@@ -14,8 +14,7 @@ info:
     24-hex ObjectIds (400 otherwise). Query keys outside page, limit, search, role, status and plan
     are rejected (400); valid keys not listed for an operation are ignored.
 
-    Not published through Kong (internal only): GET my-tenants, {tenantId}/detail, list,
-    detail/{id}, stats/{id}; Auth account administration (/admin/account-admin/*). Member
+    Not published through Kong: Auth account administration (/admin/account-admin/*). Member
     lookup by email is not available: add people by email through invitations; members, students
     and lecturers carry their Auth display account. Entity schemas list the stable fields; documents may carry
     additional storage fields (_id, timestamps, revision), so clients must ignore unknown keys.
@@ -24,6 +23,236 @@ servers:
 security:
 - sessionCookie: []
 paths:
+  /api/v1/admin/tenant/my-tenants:
+    get:
+      operationId: listMyManagedTenants
+      summary: List the caller's tenants with role
+      description: |
+        Requires a signed-in session.
+        Active memberships of the caller in non-deleted tenants, newest first, each with role and effective quota. Same data as /api/v1/tenants plus role. Default page size 20.
+      parameters:
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenants
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TenantWithRole'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/detail:
+    get:
+      operationId: getMyTenant
+      summary: Tenant detail and the caller's role
+      description: |
+        Requires an active membership in an active tenant.
+        The tenant (effective quota) and the caller's role in it.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      responses:
+        '200':
+          description: Detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+                  role:
+                    $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/list:
+    get:
+      operationId: listTenants
+      summary: List all tenants (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Non-deleted tenants with effective quota. search, status and plan filter the list. Default page size 20.
+      parameters:
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/status'
+      - $ref: '#/components/parameters/plan'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenants
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Tenant'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/detail/{id}:
+    get:
+      operationId: getTenant
+      summary: Tenant detail (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Effective quota included; 404 for unknown or deleted tenants.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/stats/{id}:
+    get:
+      operationId: getTenantStats
+      summary: Tenant resource usage (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Active members by role, courses by status, active enrollments, and remaining quota.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Stats
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - stats
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  stats:
+                    $ref: '#/components/schemas/TenantStats'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/create:
     post:
       operationId: createTenant
@@ -1458,6 +1687,17 @@ components:
       schema:
         type: string
         maxLength: 100
+    plan:
+      name: plan
+      in: query
+      required: false
+      description: Plan filter.
+      schema:
+        type: string
+        enum:
+        - free
+        - pro
+        - enterprise
     status:
       name: status
       in: query
@@ -1659,6 +1899,46 @@ components:
         email:
           type: string
           format: email
+    TenantWithRole:
+      allOf:
+      - $ref: '#/components/schemas/Tenant'
+      - type: object
+        additionalProperties: true
+        properties:
+          role:
+            $ref: '#/components/schemas/Role'
+        required:
+        - role
+    TenantStats:
+      type: object
+      additionalProperties: true
+      properties:
+        members:
+          type: object
+          additionalProperties: true
+          properties:
+            total:
+              type: integer
+            byRole:
+              type: object
+            quotaRemaining:
+              type: integer
+        courses:
+          type: object
+          additionalProperties: true
+          properties:
+            total:
+              type: integer
+            byStatus:
+              type: object
+            quotaRemaining:
+              type: integer
+        enrollments:
+          type: object
+          additionalProperties: true
+          properties:
+            active:
+              type: integer
     Membership:
       type: object
       additionalProperties: true

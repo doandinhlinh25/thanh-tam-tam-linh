@@ -1511,6 +1511,22 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.equal((await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/courses/${courseId}/enroll`,
     { userId: String(u.student._id) }, s.owner)).status, 200);
 
+  // Management reads are served on the Kong-facing /api/v1/admin prefix too.
+  const platformList = await request(tenantUrl, "GET", "/api/v1/admin/tenant/list?search=onboarding", undefined, s.admin);
+  assert.equal(platformList.status, 200, JSON.stringify(platformList.body));
+  assert.ok(platformList.body.tenants.some((t: any) => t._id === tenantId));
+  assert.equal((await request(tenantUrl, "GET", `/api/v1/admin/tenant/detail/${tenantId}`, undefined, s.admin)).status, 200);
+  const stats = await request(tenantUrl, "GET", `/api/v1/admin/tenant/stats/${tenantId}`, undefined, s.admin);
+  assert.equal(stats.status, 200, JSON.stringify(stats.body));
+  assert.equal(stats.body.stats.members.total, 3);
+  assert.equal((await request(tenantUrl, "GET", "/api/v1/admin/tenant/list", undefined, s.owner)).status, 403);
+  const mine = await request(tenantUrl, "GET", "/api/v1/admin/tenant/my-tenants", undefined, s.lecturer);
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assert.equal(mine.body.tenants.find((t: any) => t._id === tenantId)?.role, "lecturer");
+  const myDetail = await request(tenantUrl, "GET", `/api/v1/admin/tenant/${tenantId}/detail`, undefined, s.student);
+  assert.equal(myDetail.status, 200, JSON.stringify(myDetail.body));
+  assert.equal(myDetail.body.role, "student");
+
   // 1.3: members, students and lecturers carry the directory account.
   const members = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.owner);
   assert.equal(members.status, 200, JSON.stringify(members.body));
