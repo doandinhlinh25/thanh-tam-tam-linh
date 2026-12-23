@@ -72,7 +72,7 @@ public class DocumentOperationsController {
         String tenant = request.getHeader("x-tenant-id");
         var scope = authorization.authorize(request, tenant, courseId, false);
         var row = operations.document(tenant, courseId, id);
-        Object data = processing ? operations.processing(row) : DocumentOperationsService.publicDocument(row);
+        Object data = processing ? operations.processing(row) : operations.detail(row);
         unchanged(request, scope, tenant, courseId);
         return publicResponse(HttpStatus.OK, data);
     }

@@ -61,7 +61,7 @@ class DocumentOperationsMongoTest {
         if (factory != null) factory.destroy();
     }
     @AfterEach void cleanup() {
-        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit", "notification_outbox"))
+        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit", "notification_outbox", "extracted_pages"))
             mongo.remove(Query.query(Criteria.where("notification_outbox".equals(collection) ? "event.tenantId" : "tenantId").is(tenant)), collection);
     }
     Document failed() {
@@ -185,6 +185,48 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", null, 0, 20, null, null));
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", null, 1, 101, null, null));
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", "invalid", 1, 20, null, null));
+    }
+
+    @Test void detailReadsExcerptFromActiveGenerationExtractedPages() {
+        var row = new Document("_id", tenant + "doc").append("tenantId", tenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "excerpt")
+                .append("storageKey", tenant + "/excerpt.pdf").append("fileName", "excerpt.pdf")
+                .append("status", "COMPLETED").append("documentVersion", 2).append("activeGeneration", "op-active")
+                .append("createdAt", new Date());
+        mongo.insert(row, "documents");
+        java.util.function.BiConsumer<Integer, Document> page = (number, fields) -> {
+            var stored = new Document("tenantId", tenant).append("documentId", tenant + "doc").append("pageNumber", number)
+                    .append("jobId", "job").append("createdAt", new Date());
+            stored.putAll(fields);
+            mongo.insert(stored, "extracted_pages");
+        };
+        page.accept(1, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "  Chương 1: Tham lam  "));
+        page.accept(2, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "   "));
+        page.accept(3, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "Bài toán đổi tiền"));
+        page.accept(1, new Document("documentVersion", 1).append("extractionOperationId", "op-active").append("extractedText", "OLD VERSION"));
+        page.accept(4, new Document("documentVersion", 2).append("extractionOperationId", "op-stale").append("extractedText", "STALE"));
+
+        var detail = operations.detail(operations.document(tenant, "course", tenant + "doc"));
+        assertEquals("Chương 1: Tham lam\n\nBài toán đổi tiền", detail.get("extractedText"));
+        assertEquals(true, detail.get("excerptAvailable"));
+        assertNull(DocumentOperationsService.publicDocument(row).get("extractedText"), "list/summary rows stay excerpt-free");
+
+        mongo.remove(Query.query(Criteria.where("tenantId").is(tenant).and("documentVersion").is(2)), "extracted_pages");
+        page.accept(1, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "a".repeat(3999) + "\uD83D\uDE00tail"));
+        var bounded = (String) operations.detail(row).get("extractedText");
+        assertEquals(3999, bounded.length(), "surrogate pair is not split at the limit");
+
+        for (var status : List.of("PROCESSING", "FAILED")) {
+            var other = new Document(row).append("status", status);
+            assertNull(operations.detail(other).get("extractedText"));
+            assertEquals(false, operations.detail(other).get("excerptAvailable"));
+        }
+        assertNull(operations.detail(new Document(row).append("activeGeneration", "op-other")).get("extractedText"));
+        assertNull(operations.detail(new Document(row).append("deletedAt", new Date())).get("extractedText"));
+        assertNull(operations.detail(new Document(row).append("tenantId", tenant + "x")).get("extractedText"));
+
+        var worker = new Document(row).append("currentAttemptId", "op-active").append("artifactExcerpt", "worker excerpt");
+        assertEquals("worker excerpt", operations.detail(worker).get("extractedText"), "trusted worker excerpt still wins");
     }
 
     @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {
