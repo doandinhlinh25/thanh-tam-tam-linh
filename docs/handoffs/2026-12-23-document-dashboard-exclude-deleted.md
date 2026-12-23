@@ -34,7 +34,7 @@ Chưa chạy: e2e qua tenant-service/Kong (không đụng stack đang chạy). R
 Báo cáo: `docs/reports/2026-12-23/2026-12-23-document-dashboard-exclude-deleted-review.md` (reviewer read-only độc lập, không có finding Critical/High).
 
 ## Fix sau review
-- F1 (test Mongo bị skip trong CI vì không workflow nào đặt `DOCUMENT_TEST_MONGODB_URI` cho `mvn test`; có từ trước): ghi rõ trong PR body; đề xuất follow-up chạy replica set trong CI.
+- F1 (lo test Mongo bị skip trong CI): **không đúng**. Job `document-r1` chạy `mvn test` với replica set qua `infrastructure/sandbox/verify-mongo.mjs`; log CI ở `cbf457b`: `DocumentOperationsMongoTest` 24 run, 0 skipped. Không cần sửa.
 - F2: thay phần review tự viết bằng kết quả review độc lập (mục này).
 - F3: test thêm dòng `deletedAt: null` tường minh và dòng của tenant khác cùng `courseId`. Chạy lại: `DocumentOperationsMongoTest` 24/24 pass; toàn bộ `mvn test` 243 run, 0 failure, 43 skipped.
 - F4: plan §5 ghi chú lệch về pin CI.
