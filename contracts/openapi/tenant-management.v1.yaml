@@ -716,7 +716,7 @@ paths:
       summary: List members
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Each member carries account {fullName, email} from Auth (null when Auth no longer has the account); Auth being unavailable is 503, never a partial list. search matches an exact userId (ObjectId); any other text returns an empty page.
+        Each member carries account {fullName, email} from Auth when available; it is left out when Auth cannot answer or the account is deleted (the list itself still succeeds). search matches an exact userId (ObjectId); any other text returns an empty page.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/role'
@@ -1190,7 +1190,7 @@ paths:
       summary: Course detail with lecturers and student count
       description: |
         Requires an active membership in an active tenant.
-        A missing or deleted course, or one the member may not access, returns 403 (not 404). Each lecturer carries account: {fullName, email} for managers and lecturers, {fullName} only for students.
+        A missing or deleted course, or one the member may not access, returns 403 (not 404). Each lecturer may carry account {fullName} (never an email), for every viewer.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/id'
@@ -1548,7 +1548,7 @@ paths:
       summary: List active enrollments of a course
       description: |
         Requires an active membership in an active tenant.
-        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403. Each enrollment carries account {fullName, email}.
+        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403. Each enrollment carries account {fullName, email} when Auth can answer.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/courseId'
@@ -1884,21 +1884,25 @@ components:
       - code
       - status
       - plan
-    Account:
+    AccountSummary:
       type: object
-      nullable: true
-      additionalProperties: false
-      required:
-      - fullName
-      description: Display identity from Auth; email is omitted where the caller may not see it. Present
-        (possibly null) on members/list items, course students and course detail lecturers; absent on
-        the responses of members/add, members/{memberId}/role, assign-lecturer and enroll.
+      additionalProperties: true
+      description: Name and email from Auth for display. Left out when Auth cannot answer or the account
+        is deleted; the platform super admin has no email here.
       properties:
         fullName:
           type: string
         email:
           type: string
           format: email
+    AccountName:
+      type: object
+      additionalProperties: true
+      description: Lecturer name in course detail. Never carries an email, nor a name that is only the
+        start of it, because enrolled students can read it.
+      properties:
+        fullName:
+          type: string
     TenantWithRole:
       allOf:
       - $ref: '#/components/schemas/Tenant'
@@ -1957,7 +1961,7 @@ components:
           type: string
           format: date-time
         account:
-          $ref: '#/components/schemas/Account'
+          $ref: '#/components/schemas/AccountSummary'
       required:
       - _id
       - tenantId
@@ -2031,7 +2035,7 @@ components:
           type: string
           format: date-time
         account:
-          $ref: '#/components/schemas/Account'
+          $ref: '#/components/schemas/AccountName'
       required:
       - tenantId
       - courseId
@@ -2058,7 +2062,7 @@ components:
           format: date-time
           nullable: true
         account:
-          $ref: '#/components/schemas/Account'
+          $ref: '#/components/schemas/AccountSummary'
       required:
       - tenantId
       - courseId

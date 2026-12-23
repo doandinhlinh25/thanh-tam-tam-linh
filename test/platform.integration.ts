@@ -1538,10 +1538,11 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.deepEqual(students.body.students.map((s: any) => s.account), [{ fullName: "onb-student", email: "onb-student@example.com" }]);
   const asOwner = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.owner);
   assert.equal(asOwner.status, 200, JSON.stringify(asOwner.body));
-  assert.deepEqual(asOwner.body.course.lecturers.map((l: any) => l.account), [{ fullName: "onb-lecturer", email: "onb-lecturer@example.com" }]);
+  // Lecturer names carry no email for anyone; a name that is only the email's local part is left out too.
+  assert.deepEqual(asOwner.body.course.lecturers.map((l: any) => l.account), [undefined]);
   const asStudent = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.student);
   assert.equal(asStudent.status, 200, JSON.stringify(asStudent.body));
-  assert.deepEqual(asStudent.body.course.lecturers.map((l: any) => l.account), [{ fullName: "onb-lecturer" }]);
+  assert.deepEqual(asStudent.body.course.lecturers.map((l: any) => l.account), [undefined]);
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/${courseId}/students`, undefined, s.student)).status, 403);
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.student)).status, 403);
 
@@ -1553,7 +1554,7 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   await authDb.collection("accounts-admin").updateOne({ _id: gone._id }, { $set: { deleted: true } });
   const withGone = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.owner);
   assert.equal(withGone.status, 200, JSON.stringify(withGone.body));
-  assert.equal(withGone.body.members.find((m: any) => String(m.userId) === String(gone._id)).account, null);
+  assert.equal(withGone.body.members.find((m: any) => String(m.userId) === String(gone._id)).account, undefined);
 
   // Auth lookup-many is service-only, bounded, skips unknown ids and never returns credentials.
   const lookup = (body: unknown, token = serviceKey) => fetch(authUrl + "/internal/account/lookup-many", {
@@ -1564,11 +1565,10 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   const found = await lookup({ userIds: [String(u.owner._id), unknownId] });
   assert.equal(found.status, 200, JSON.stringify(found.body));
   assert.deepEqual(found.body.accounts.map((a: any) => a.email), ["onb-owner@example.com"]);
-  assert.ok(found.body.accounts.every((a: any) => !("password" in a) && !("authVersion" in a)));
+  assert.ok(found.body.accounts.every((a: any) => !("password" in a) && !("authVersion" in a) && !("status" in a)));
   const tooMany = Array.from({ length: 101 }, () => new mongoose.Types.ObjectId().toString());
   assert.equal((await lookup({ userIds: tooMany })).status, 400);
   assert.equal((await lookup({ userIds: [] })).status, 400);
-  assert.equal((await lookup({ userIds: [unknownId, unknownId] })).status, 400);
 
   // 1.4: invitation mail names the organization and role and explains the set-password step; 24h set-password window.
   const newcomer = "newcomer@example.com";

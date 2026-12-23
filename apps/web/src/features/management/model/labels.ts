@@ -1,5 +1,5 @@
 import { ApiError } from "../../../shared/api/apiError";
-import { ManagementError, type CourseStatus, type Member, type TenantRole, type Invitation } from "../api/managementApi";
+import { ManagementError, type Account, type CourseStatus, type Member, type Person, type TenantRole, type Invitation } from "../api/managementApi";
 
 export const ROLE_LABELS: Record<TenantRole, string> = { tenant_owner: "Chủ sở hữu", tenant_admin: "Quản trị viên", lecturer: "Giảng viên", student: "Sinh viên" };
 export const COURSE_STATUS_LABELS: Record<CourseStatus, string> = { active: "Đang mở", draft: "Bản nháp", archived: "Đã lưu trữ" };
@@ -12,12 +12,21 @@ export const manageableRoles = (actor: TenantRole): TenantRole[] =>
 export const invitableRoles = (actor: TenantRole): TenantRole[] => manageableRoles(actor).filter(r => r !== "tenant_owner");
 
 /**
- * The member list carries account ids only. An email is known when the person joined through an
- * invitation; everyone else is shown by the end of their account id.
+ * Names people from the account fields the lists carry, then from accepted invitations (an older
+ * Tenant sends neither name nor email). The id ending is the last resort.
  */
-export function personNames(invitations: Invitation[], self: { id: string; name: string }) {
-  const emails = new Map(invitations.filter(i => i.acceptedBy).map(i => [i.acceptedBy!, i.email]));
-  return (userId: string) => userId === self.id ? `${self.name} (bạn)` : emails.get(userId) ?? `Tài khoản …${userId.slice(-6)}`;
+export function personNames(people: Person[], invitations: Invitation[], self: { id: string; name: string }) {
+  // One person can come from several lists and not every list sends both fields, so merge them.
+  const accounts = new Map<string, Account>();
+  for (const p of people) if (p.account) accounts.set(p.userId, { ...accounts.get(p.userId), ...p.account });
+  const invited = new Map(invitations.filter(i => i.acceptedBy).map(i => [i.acceptedBy!, i.email]));
+  const email = (userId: string) => accounts.get(userId)?.email ?? invited.get(userId);
+  const name = (userId: string) => userId === self.id ? `${self.name} (bạn)`
+    : accounts.get(userId)?.fullName ?? email(userId) ?? `Tài khoản …${userId.slice(-6)}`;
+  return Object.assign(name, {
+    /** Shown under the name when it says something the name does not. */
+    email: (userId: string) => { const value = email(userId); return value && value !== name(userId) ? value : ""; },
+  });
 }
 
 export const activeMembers = (members: Member[]) => members.filter(m => m.status !== "revoked");

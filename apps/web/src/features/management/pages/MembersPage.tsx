@@ -25,12 +25,14 @@ export default function MembersPage({ userId, userName, tenant, api = defaultApi
     queryFn: ({ signal }) => api.allMembers(tenant.id, signal) });
   const invitations = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "invitations"),
     queryFn: ({ signal }) => api.allInvitations(tenant.id, signal) });
-  const name = personNames(invitations.data ?? [], { id: userId, name: userName });
+  const name = personNames(members.data ?? [], invitations.data ?? [], { id: userId, name: userName });
   // Filtered and paged here: the server's list also counts revoked memberships.
   const matching = activeMembers(members.data ?? []).filter(m => !roleFilter || m.role === roleFilter);
   const current = Math.min(page, Math.max(1, Math.ceil(matching.length / PAGE_SIZE)));
   const shown = matching.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const closeDialog = () => { setDialog(null); clearDrafts(draftKey); };
+  // Names are chosen by their owners and can repeat; confirmations add the email.
+  const who = (id: string) => name.email(id) ? `${name(id)} (${name.email(id)})` : name(id);
   const manageable = manageableRoles(tenant.role);
   const open = (next: "invite" | "add") => { action.clear(); clearDrafts(draftKey); setDialog(next); };
 
@@ -63,6 +65,7 @@ export default function MembersPage({ userId, userName, tenant, api = defaultApi
           const editable = !self && manageable.includes(member.role);
           return <li key={member.id}>
             <div className="manage-person"><strong>{name(member.userId)}</strong>
+              {name.email(member.userId) && <small>{name.email(member.userId)}</small>}
               <small>{MEMBER_STATUS_LABELS[member.status] ?? member.status} <CopyId value={member.userId} /></small></div>
             {editable ? <SelectField aria-label={`Vai trò của ${name(member.userId)}`} value={member.role} disabled={action.busy}
               onChange={e => { action.clear(); setChanging({ member, role: e.target.value as TenantRole }); }}>
@@ -100,11 +103,11 @@ export default function MembersPage({ userId, userName, tenant, api = defaultApi
         submit="Thêm thành viên" onSubmit={async (accountId, role) => { if (await action.run(csrf => api.addMember(tenant.id, accountId, role, csrf), "Đã thêm thành viên.")) closeDialog(); }} />}
     </Modal>
     <ConfirmDialog open={Boolean(changing)} title="Đổi vai trò" confirmLabel="Đổi vai trò" busy={action.busy}
-      message={changing ? `Đổi ${name(changing.member.userId)} thành ${ROLE_LABELS[changing.role]}? Mọi phân công giảng dạy và ghi danh môn học của người này sẽ bị xóa, đổi lại vai trò cũ cũng không khôi phục.` : ""}
+      message={changing ? `Đổi ${who(changing.member.userId)} thành ${ROLE_LABELS[changing.role]}? Mọi phân công giảng dạy và ghi danh môn học của người này sẽ bị xóa, đổi lại vai trò cũ cũng không khôi phục.` : ""}
       onClose={() => setChanging(null)}
       onConfirm={() => { const target = changing!; void action.run(csrf => api.changeRole(tenant.id, target.member.id, target.role, csrf), "Đã đổi vai trò.").then(() => setChanging(null)); }} />
     <ConfirmDialog open={Boolean(revoking)} title="Thu hồi thành viên" confirmLabel="Thu hồi" busy={action.busy}
-      message={revoking ? `${name(revoking.userId)} sẽ mất quyền truy cập tổ chức này, gồm cả tài liệu và hỏi đáp của các môn.` : ""}
+      message={revoking ? `${who(revoking.userId)} sẽ mất quyền truy cập tổ chức này, gồm cả tài liệu và hỏi đáp của các môn.` : ""}
       onClose={() => setRevoking(null)}
       onConfirm={() => { const target = revoking!; void action.run(csrf => api.revokeMember(tenant.id, target.id, csrf), "Đã thu hồi.").then(() => setRevoking(null)); }} />
   </div>;

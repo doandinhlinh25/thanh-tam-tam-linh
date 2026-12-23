@@ -3,7 +3,7 @@ import TenantMembership, { TenantRole } from "../models/tenant-membership.model"
 import TenantInvitation from "../models/tenant-invitation.model";
 import LecturerAssignment from "../models/lecturer-assignment.model";
 import CourseEnrollment from "../models/course-enrollment.model";
-import { AuthClient, withAccounts } from "../helpers/auth.helper";
+import { AuthClient } from "../helpers/auth.helper";
 import { createToken, hashToken } from "../helpers/token.helper";
 import { sendMail } from "../helpers/mail.helper";
 import { ServiceError } from "../helpers/error.helper";
@@ -147,10 +147,7 @@ export class MembershipService {
         .lean(),
       TenantMembership.countDocuments(filter)
     ]);
-    return {
-      members: await withAccounts(members),
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
-    };
+    return { members, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
   static async updateMemberRole(
