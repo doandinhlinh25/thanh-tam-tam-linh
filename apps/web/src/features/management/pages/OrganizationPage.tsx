@@ -5,7 +5,7 @@ import { ReadError } from "../../workspace/components/ReadError";
 import { readOptions } from "../../workspace/model/readQueries";
 import { managementApi as defaultApi, type ManagementApi, type TenantProfile } from "../api/managementApi";
 import { Feedback, type TenantProps } from "../components/common";
-import { clearDrafts, useDraft } from "../model/drafts";
+import { changedFields, clearDrafts, useDraft } from "../model/drafts";
 import { manageKey, useAction } from "../model/useAction";
 import "../management.css";
 
@@ -37,19 +37,20 @@ type Fields = Pick<TenantProfile, "name" | "domain" | "description">;
 function SettingsForm({ userId, tenantId, profile, api }: { userId: string; tenantId: string; profile: TenantProfile; api: ManagementApi }) {
   const action = useAction(userId);
   const draftKey = `${userId}:${tenantId}:settings`;
-  // Only an edit is stored: without one the fields follow the saved organisation.
-  const [edited, setEdited] = useDraft<Fields | null>(draftKey, null);
-  const value: Fields = edited ?? { name: profile.name, domain: profile.domain, description: profile.description };
-  const saved = edited !== null && edited.name === profile.name && edited.domain === profile.domain && edited.description === profile.description;
+  // Only the fields being changed are stored; the rest follow the saved organisation.
+  const [edited, setEdited] = useDraft<Partial<Fields>>(draftKey, {});
+  const stored: Fields = { name: profile.name, domain: profile.domain, description: profile.description };
+  const value: Fields = { ...stored, ...edited };
+  const saved = Object.keys(edited).length > 0 && Object.keys(changedFields(stored, edited)).length === 0;
   useEffect(() => { if (saved) clearDrafts(draftKey); }, [saved, draftKey]);
-  const change = (patch: Partial<Fields>) => setEdited({ ...value, ...patch });
+  const change = (patch: Partial<Fields>) => setEdited(current => changedFields(stored, { ...current, ...patch }));
   const save = (event: FormEvent) => {
     event.preventDefault();
-    const next = { name: value.name.trim(), domain: value.domain.trim(), description: value.description.trim() };
-    if (!next.name) return;
-    setEdited(next);
-    // Send only what changed; an empty domain or description clears it.
-    const patch = Object.fromEntries(Object.entries(next).filter(([key, text]) => text !== profile[key as keyof Fields]));
+    if (!value.name.trim()) return;
+    // An empty domain or description clears it.
+    const trimmed = Object.fromEntries(Object.entries(edited).map(([key, text]) => [key, text.trim()])) as Partial<Fields>;
+    setEdited(trimmed);
+    const patch = changedFields(stored, trimmed);
     if (Object.keys(patch).length === 0) return;
     void action.run(csrf => api.updateSettings(tenantId, patch, csrf), "Đã lưu thông tin tổ chức.");
   };

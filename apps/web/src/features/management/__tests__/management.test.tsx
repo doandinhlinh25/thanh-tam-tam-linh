@@ -233,6 +233,21 @@ describe("OrganizationPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
     expect(writes()).toHaveLength(1);
   });
+
+  it("never sends back a field someone else changed while another is being edited", async () => {
+    let saved = { _id: tenantId, name: "Minh Tâm", domain: "", description: "cũ", status: "active" };
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => String(input).includes(`/${tenantId}/detail`) ? ok({ tenant: saved }) : base(input, init));
+    const view = show(<OrganizationPage {...props("tenant_owner")} />);
+    await userEvent.type(await screen.findByLabelText(/Mô tả/), " và mới");
+    // Another person renames it; returning to the tab rebuilds the page and reloads the profile.
+    saved = { ...saved, name: "Tên người khác đặt" };
+    view.unmount();
+    show(<OrganizationPage {...props("tenant_owner")} />);
+    expect(await screen.findByLabelText("Tên tổ chức")).toHaveValue("Tên người khác đặt");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(writes().map(w => w.body)).toEqual([{ description: "cũ và mới" }]));
+  });
 });
 
 describe("PlatformPage", () => {

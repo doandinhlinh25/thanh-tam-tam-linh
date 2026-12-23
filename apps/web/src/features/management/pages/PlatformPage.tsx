@@ -63,9 +63,10 @@ export default function PlatformPage({ userId, api = defaultApi }: { userId: str
       }} />}
     </Modal>
     <Modal open={Boolean(selected)} title={selected?.name ?? "Tổ chức"} size="large" onClose={() => setSelected(null)}>
-      {selected && <TenantPanel key={selected.id} userId={userId} tenant={selected} api={api}
-        onStatus={next => setSelected({ ...selected, status: next })}
-        onDeleted={name => { setSelected(null); setRemoved(`Đã xóa tổ chức ${name}.`); }} />}
+      {selected && <TenantPanel key={selected.id} userId={userId} api={api}
+        tenant={tenants.data?.items.find(item => item.id === selected.id) ?? selected}
+        onStatus={next => setSelected(open => open?.id === selected.id ? { ...open, status: next } : open)}
+        onDeleted={name => { setSelected(open => open?.id === selected.id ? null : open); setRemoved(`Đã xóa tổ chức ${name}.`); }} />}
     </Modal>
   </div>;
 }
@@ -79,7 +80,7 @@ function CreateTenantForm({ userId, busy, error, onSubmit }: {
     event.preventDefault();
     const name = input.name.trim(), code = input.code.trim(), ownerEmail = input.ownerEmail.trim().toLowerCase();
     if (!name) return setProblem("Hãy nhập tên tổ chức.");
-    if (code && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)) return setProblem("Mã chỉ gồm chữ thường không dấu, số và gạch nối.");
+    if (code && !(code.length >= 2 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code))) return setProblem("Mã gồm ít nhất 2 ký tự: chữ thường không dấu, số và gạch nối.");
     if (ownerEmail && !EMAIL.test(ownerEmail)) return setProblem("Email chủ sở hữu chưa đúng định dạng.");
     setProblem("");
     onSubmit({ name, ...(code ? { code } : {}), ...(ownerEmail ? { ownerEmail } : {}) });
@@ -93,6 +94,7 @@ function CreateTenantForm({ userId, busy, error, onSubmit }: {
     <input id="new-org-owner" className="manage-input" type="email" autoComplete="off" maxLength={254} value={input.ownerEmail} aria-describedby="new-org-owner-hint" onChange={e => setInput({ ...input, ownerEmail: e.target.value })} />
     <p id="new-org-owner-hint" className="muted-copy">{OWNER_HINT}</p>
     {(problem || error) && <p role="alert" className="live-notice manage-error">{problem || error}</p>}
+    {error && input.ownerEmail && <p className="muted-copy">Gửi thư có thể chậm: hãy tìm tổ chức trong danh sách trước khi tạo lại.</p>}
     <div className="manage-actions"><Button type="submit" variant="primary" disabled={busy}>Tạo tổ chức</Button></div>
   </form>;
 }
@@ -155,7 +157,7 @@ function TenantPanel({ userId, tenant, api, onStatus, onDeleted }: {
       onClose={() => setConfirm(null)}
       onConfirm={() => void action.run(csrf => api.changeTenantStatus(tenant.id, status, csrf), "Đã đổi trạng thái.").then(ok => { setConfirm(null); if (ok) onStatus(status); })} />
     <ConfirmDialog open={confirm === "delete"} title={`Xóa ${tenant.code}`} confirmLabel="Xác nhận xóa" busy={action.busy}
-      message={`Xóa tổ chức “${tenant.name}”? Thành viên, môn học và tài liệu của tổ chức sẽ không còn truy cập được.`}
+      message={`Xóa tổ chức “${tenant.name}”? Mọi tư cách thành viên và lời mời bị thu hồi; môn học và tài liệu không còn truy cập được. Không khôi phục được, và mã ${tenant.code} không dùng lại được.`}
       onClose={() => setConfirm(null)}
       onConfirm={() => void action.run(csrf => api.deleteTenant(tenant.id, csrf), "Đã xóa tổ chức.").then(ok => { setConfirm(null); if (ok) onDeleted(tenant.name); })} />
   </div>;

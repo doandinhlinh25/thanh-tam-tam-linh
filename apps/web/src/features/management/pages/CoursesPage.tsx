@@ -6,7 +6,7 @@ import { readOptions } from "../../workspace/model/readQueries";
 import { managementApi as defaultApi, type CourseDetail, type CourseStatus, type ManagementApi, type TenantRole } from "../api/managementApi";
 import { ConfirmDialog, Feedback, type TenantProps } from "../components/common";
 import { activeMembers, COURSE_STATUS_LABELS, personNames } from "../model/labels";
-import { clearDrafts, useDraft } from "../model/drafts";
+import { changedFields, clearDrafts, useDraft } from "../model/drafts";
 import { manageKey, useAction } from "../model/useAction";
 import "../management.css";
 
@@ -130,18 +130,24 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
   </div>;
 }
 
-function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }) => void }) {
-  // Only an edit is stored: without one the form follows the course, including others' changes.
-  const [edited, setInput] = useDraft<{ name: string; description: string; status: CourseStatus } | null>(draftKey, null);
-  const input = edited ?? { name: course.name, description: course.description, status: course.status };
-  const saved = edited !== null && edited.name === course.name && edited.description === course.description && edited.status === course.status;
+function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name?: string; description?: string; status?: CourseStatus }) => void }) {
+  // Only the fields being changed are stored; the rest follow the course, including others' changes.
+  type Fields = { name: string; description: string; status: CourseStatus };
+  const [edited, setEdited] = useDraft<Partial<Fields>>(draftKey, {});
+  const stored: Fields = { name: course.name, description: course.description, status: course.status };
+  const input: Fields = { ...stored, ...edited };
+  const saved = Object.keys(edited).length > 0 && Object.keys(changedFields(stored, edited)).length === 0;
   useEffect(() => { if (saved) clearDrafts(draftKey); }, [saved, draftKey]);
+  const setInput = (next: Fields) => setEdited(current => changedFields(stored, { ...current, ...changedFields(input, next) }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const next = { name: input.name.trim(), description: input.description.trim(), status: input.status };
-    if (!next.name) return;
-    setInput(next);
-    onSubmit(next);
+    if (!input.name.trim()) return;
+    const trimmed: Partial<Fields> = { ...edited,
+      ...(edited.name !== undefined ? { name: edited.name.trim() } : {}),
+      ...(edited.description !== undefined ? { description: edited.description.trim() } : {}) };
+    setEdited(trimmed);
+    const patch = changedFields(stored, trimmed);
+    if (Object.keys(patch).length) onSubmit(patch);
   };
   return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={submit}>
     <h3>{course.code}</h3>
