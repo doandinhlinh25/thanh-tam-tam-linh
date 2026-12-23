@@ -48,6 +48,11 @@ npm run start --workspace @saas/identity-service
 
 `PORT` là cổng Node.js lắng nghe. `HOST_PORT` chỉ dùng khi chạy Docker Compose.
 
+## Chạy toàn bộ hệ thống trên máy
+
+Web, gateway, mọi service và cơ sở dữ liệu trong một lệnh: xem
+[infrastructure/local-full](infrastructure/local-full/README.md).
+
 ## Containers
 
 Khởi động gateway trước để tạo network `saas-gateway`, rồi khởi động toàn bộ
