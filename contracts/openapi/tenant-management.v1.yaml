@@ -29,7 +29,7 @@ paths:
       summary: List the caller's tenants with role
       description: |
         Requires a signed-in session.
-        Active memberships of the caller in non-deleted tenants, newest first, each with role and effective quota. Same data as /api/v1/tenants plus role. Default page size 20.
+        Tenants where the caller has an active membership (any tenant status), newest first. Each item is a member view: display fields, status and role; plan and effective quota only for tenant_owner and tenant_admin. Internal fields are never returned. Default page size 20.
       parameters:
       - $ref: '#/components/parameters/page'
       - $ref: '#/components/parameters/limit'
@@ -56,7 +56,7 @@ paths:
                   tenants:
                     type: array
                     items:
-                      $ref: '#/components/schemas/TenantWithRole'
+                      $ref: '#/components/schemas/MemberTenant'
                   pagination:
                     $ref: '#/components/schemas/Pagination'
         '400':
@@ -77,7 +77,7 @@ paths:
       summary: Tenant detail and the caller's role
       description: |
         Requires an active membership in an active tenant.
-        The tenant (effective quota) and the caller's role in it.
+        Member view of the tenant (display fields, status; plan and effective quota only for tenant_owner and tenant_admin) and the caller's role in it.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       responses:
@@ -101,7 +101,7 @@ paths:
                   message:
                     type: string
                   tenant:
-                    $ref: '#/components/schemas/Tenant'
+                    $ref: '#/components/schemas/MemberTenant'
                   role:
                     $ref: '#/components/schemas/Role'
         '400':
@@ -122,7 +122,7 @@ paths:
       summary: List all tenants (platform)
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        Non-deleted tenants with effective quota. search, status and plan filter the list. Default page size 20.
+        Non-deleted tenants with effective quota. search, status and plan filter the list. Default page size 10.
       parameters:
       - $ref: '#/components/parameters/search'
       - $ref: '#/components/parameters/status'
@@ -1903,20 +1903,61 @@ components:
       properties:
         fullName:
           type: string
-    TenantWithRole:
-      allOf:
-      - $ref: '#/components/schemas/Tenant'
-      - type: object
-        additionalProperties: true
-        properties:
-          role:
-            $ref: '#/components/schemas/Role'
-        required:
-        - role
+    MemberTenant:
+      type: object
+      additionalProperties: false
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        domain:
+          type: string
+          nullable: true
+        description:
+          type: string
+        logo:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+          - suspended
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        role:
+          $ref: '#/components/schemas/Role'
+        plan:
+          type: string
+          enum:
+          - free
+          - pro
+          - enterprise
+          description: tenant_owner and tenant_admin only
+        quota:
+          type: object
+          description: Effective quota; tenant_owner and tenant_admin only
+      required:
+      - _id
+      - name
+      - code
+      - status
+      - role
     TenantStats:
       type: object
       additionalProperties: true
       properties:
+        tenant:
+          type: object
+          description: The tenant summary as returned by the service
         members:
           type: object
           additionalProperties: true
@@ -1924,7 +1965,15 @@ components:
             total:
               type: integer
             byRole:
-              type: object
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  _id:
+                    type: string
+                  count:
+                    type: integer
             quotaRemaining:
               type: integer
         courses:
@@ -1934,7 +1983,15 @@ components:
             total:
               type: integer
             byStatus:
-              type: object
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  _id:
+                    type: string
+                  count:
+                    type: integer
             quotaRemaining:
               type: integer
         enrollments:

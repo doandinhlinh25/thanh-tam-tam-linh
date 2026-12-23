@@ -57,6 +57,14 @@ Người dùng yêu cầu bổ sung route Kong cho các API chưa đi qua gatewa
 | **Kong thật (tạm `onb-kong` với `kong.yml` của nhánh, trên network gateway của stack)** | `my-tenants` 200, `{tenantId}/detail` 200 (giảng viên thử); `list`/`stats`/`detail` 403 từ tenant-service (chỉ platform); `POST owner-invitation` 403 CSRF từ tenant-service (đã tới service); `account-admin/list` 404 Kong "no Route matched" (đúng, không mở) |
 | Kong đang chạy của stack | không đổi (dùng `kong.yml` của worktree FE; route `owner-invitation` có khi FE đồng bộ `main`) |
 
+## Sau review vòng 4
+| Lệnh | Kết quả |
+| - | - |
+| Platform test: `my-tenants` và `{tenantId}/detail` không có trường nội bộ; student không có `plan`/`quota`, owner có; tên giảng viên "Onb Lecturer" hiện `{fullName}` không email cho owner và student | pass |
+| Mutation: `my-tenants` trả document thô | **FAIL** như mong đợi |
+| `npm test` toàn bộ + build + typecheck | pass; 0 fail (13 nhóm) |
+| Scope check (pin lại hợp đồng, `tenant.service.ts`) | OK |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |

@@ -1482,7 +1482,7 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   const hash = await argon2.hash(password, { type: argon2.argon2id });
   const u: Record<string, any> = {}, s: Record<string, any> = {};
   for (const name of ["admin", "owner", "lecturer", "student"]) {
-    u[name] = { _id: new mongoose.Types.ObjectId(), email: "onb-" + name + "@example.com", fullName: "onb-" + name, password: hash,
+    u[name] = { _id: new mongoose.Types.ObjectId(), email: "onb-" + name + "@example.com", fullName: name === "lecturer" ? "Onb Lecturer" : "onb-" + name, password: hash,
       platformRole: name === "admin" ? "platform_admin" : "user", status: "active", emailVerifiedAt: new Date(), deleted: false, authVersion: 0 };
   }
   await authDb.collection("accounts-admin").insertMany(Object.values(u));
@@ -1522,10 +1522,20 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.equal((await request(tenantUrl, "GET", "/api/v1/admin/tenant/list", undefined, s.owner)).status, 403);
   const mine = await request(tenantUrl, "GET", "/api/v1/admin/tenant/my-tenants", undefined, s.lecturer);
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
-  assert.equal(mine.body.tenants.find((t: any) => t._id === tenantId)?.role, "lecturer");
+  const mineItem = mine.body.tenants.find((t: any) => t._id === tenantId);
+  assert.equal(mineItem?.role, "lecturer");
+  // Member views carry display fields only; plan and quota for owners and admins.
+  const internal = ["quotaOverrides", "quotaPolicyVersion", "createdBy", "search", "revision", "deleted", "deletedAt"];
+  assert.ok(internal.every((key) => !(key in mineItem)), JSON.stringify(Object.keys(mineItem)));
+  assert.ok(!("plan" in mineItem) && !("quota" in mineItem));
   const myDetail = await request(tenantUrl, "GET", `/api/v1/admin/tenant/${tenantId}/detail`, undefined, s.student);
   assert.equal(myDetail.status, 200, JSON.stringify(myDetail.body));
   assert.equal(myDetail.body.role, "student");
+  assert.ok(internal.every((key) => !(key in myDetail.body.tenant)) && !("quota" in myDetail.body.tenant));
+  const ownerDetail = await request(tenantUrl, "GET", `/api/v1/admin/tenant/${tenantId}/detail`, undefined, s.owner);
+  assert.equal(ownerDetail.status, 200, JSON.stringify(ownerDetail.body));
+  assert.ok(ownerDetail.body.tenant.plan && ownerDetail.body.tenant.quota.maxUsers >= 1);
+  assert.ok(internal.every((key) => !(key in ownerDetail.body.tenant)));
 
   // 1.3: members, students and lecturers carry the directory account.
   const members = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.owner);
@@ -1538,11 +1548,11 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.deepEqual(students.body.students.map((s: any) => s.account), [{ fullName: "onb-student", email: "onb-student@example.com" }]);
   const asOwner = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.owner);
   assert.equal(asOwner.status, 200, JSON.stringify(asOwner.body));
-  // Lecturer names carry no email for anyone; a name that is only the email's local part is left out too.
-  assert.deepEqual(asOwner.body.course.lecturers.map((l: any) => l.account), [undefined]);
+  // Lecturer names carry no email, for any viewer.
+  assert.deepEqual(asOwner.body.course.lecturers.map((l: any) => l.account), [{ fullName: "Onb Lecturer" }]);
   const asStudent = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/detail/${courseId}`, undefined, s.student);
   assert.equal(asStudent.status, 200, JSON.stringify(asStudent.body));
-  assert.deepEqual(asStudent.body.course.lecturers.map((l: any) => l.account), [undefined]);
+  assert.deepEqual(asStudent.body.course.lecturers.map((l: any) => l.account), [{ fullName: "Onb Lecturer" }]);
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/${courseId}/students`, undefined, s.student)).status, 403);
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.student)).status, 403);
 

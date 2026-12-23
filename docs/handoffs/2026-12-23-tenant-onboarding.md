@@ -58,3 +58,10 @@ Chấp nhận (Low, không sửa):
 - Kong: route `tenant-management-reads` cho `GET my-tenants`, `{tenantId}/detail`, `list`, `detail/{id}`, `stats/{id}`; hợp đồng thêm 5 operation (30); test gateway/platform cập nhật. Kiểm chứng qua Kong thật tạm (xem báo cáo test).
 - Merge `main` có #115 (mục 1.3 do nhánh FE làm): giữ `lookup-many`/`withAccounts` của #115 (không lỗi danh sách khi Auth không trả lời; giảng viên chỉ có `fullName`); bỏ bản trùng của nhánh này (route Joi, `getAccounts`, làm giàu trong service, stub test). Hợp đồng dùng `AccountSummary`/`AccountName` của #115; README auth và test onboarding chỉnh theo.
 - Phần còn lại của PR: mục 1.4 (email mời, `SET_PASSWORD_TOKEN_SECONDS`), mục 1.5 (`ownerEmail`, `owner-invitation`), route đọc Kong.
+
+## Review (độc lập, vòng 4) — APPROVE WITH CONDITIONS → đã sửa
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-4.md`.
+- F1 (Medium): `my-tenants` và `{tenantId}/detail` (mới mở qua Kong) trả document tenant thô cho mọi thành viên → thêm `memberTenantView`: chỉ `_id, name, code, domain, description, logo, status, createdAt, updatedAt, role`; `plan`/`quota` hiệu lực chỉ cho owner/admin; không trả `quotaOverrides`, `createdBy`, `search`, `revision`, `deleted`… Hợp đồng: schema `MemberTenant`, bỏ câu "Same data as /api/v1/tenants". FE chưa gọi hai route này.
+- F2: `TenantStats` có `tenant`; `byRole`/`byStatus` là mảng `[{_id, count}]`.
+- F3: `list` mặc định 10 bản ghi.
+- F4: fixture giảng viên tên "Onb Lecturer" → test kiểm `{fullName}` không email.

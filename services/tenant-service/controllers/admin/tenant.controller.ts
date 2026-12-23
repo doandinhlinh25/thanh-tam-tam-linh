@@ -1,7 +1,7 @@
 import { errorResponse } from "../../helpers/error.helper";
 import { Response } from "express";
 import { AccountRequest } from "../../interfaces/request.interface";
-import { TenantService } from "../../services/tenant.service";
+import { TenantService, memberTenantView } from "../../services/tenant.service";
 
 /**
  * Tạo mới Tenant
@@ -176,7 +176,7 @@ export const myTenants = async (req: AccountRequest, res: Response) => {
 export const memberTenantDetail = async (req: AccountRequest, res: Response) => {
   try {
     const tenant = await TenantService.getTenantById(req.tenantId!);
-    res.json({ code: "success", tenant, role: req.tenantRole });
+    res.json({ code: "success", tenant: memberTenantView(tenant, req.tenantRole), role: req.tenantRole });
   } catch (error) {
     errorResponse(res, error);
   }

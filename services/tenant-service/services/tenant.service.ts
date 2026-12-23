@@ -39,6 +39,24 @@ export interface OwnerInvitationSummary {
   expiresAt: Date;
 }
 
+/**
+ * What a member may read about their own tenant: display fields, status and role; plan and effective quota
+ * only for owners and admins. Internal fields (quotaOverrides, createdBy, search, revision…) never leave.
+ */
+export const memberTenantView = (tenant: Record<string, any>, role: string | undefined) => ({
+  _id: tenant._id,
+  name: tenant.name,
+  code: tenant.code,
+  domain: tenant.domain ?? null,
+  description: tenant.description ?? "",
+  logo: tenant.logo ?? null,
+  status: tenant.status,
+  createdAt: tenant.createdAt,
+  updatedAt: tenant.updatedAt,
+  role,
+  ...(role === "tenant_owner" || role === "tenant_admin" ? { plan: tenant.plan, quota: effectiveQuota(tenant as any) } : {})
+});
+
 export class TenantService {
   /** Danh sách tenant của user, không cấp quyền từ tenantId do client tự khai. */
   static async getMyTenants(userId: string, page = 1, limit = 20) {
@@ -58,7 +76,7 @@ export class TenantService {
     ]);
     const roles = new Map(memberships.map((member) => [String(member.tenantId), member.role]));
     return {
-      tenants: records.map((tenant) => ({ ...tenant, quota: effectiveQuota(tenant), role: roles.get(String(tenant._id)) })),
+      tenants: records.map((tenant) => memberTenantView(tenant, roles.get(String(tenant._id)))),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
     };
   }
