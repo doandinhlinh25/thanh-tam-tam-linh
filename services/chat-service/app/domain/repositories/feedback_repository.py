@@ -23,6 +23,12 @@ class IFeedbackRepository(ABC):
         """Fetch existing feedback for a specific message and user."""
 
     @abstractmethod
+    async def list_by_messages(
+        self, message_ids: list[str], tenant_id: str, owner_user_id: str
+    ) -> dict[str, Feedback]:
+        """Return the owner's own feedback keyed by message id for the given messages."""
+
+    @abstractmethod
     async def delete_by_conversation(
         self, conversation_id: str, tenant_id: str, owner_user_id: str
     ) -> int:

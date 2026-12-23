@@ -1297,6 +1297,7 @@ async def test_conversation_service_unit_crud_and_isolation():
     mock_msg_repo = AsyncMock()
     mock_msg_repo.list_by_conversation.return_value = [msg]
     mock_fb_repo = AsyncMock()
+    mock_fb_repo.list_by_messages.return_value = {}
     mock_uow = AsyncMock()
 
     service = ConversationService(
@@ -1341,6 +1342,121 @@ async def test_conversation_service_unit_crud_and_isolation():
         hard_delete=True,
     )
     mock_uow.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_conversation_history_returns_callers_own_feedback_only():
+    """my_feedback restores the caller's rating after reload; no comment, no other users."""
+    from app.domain.entities.conversation import Conversation
+    from app.domain.entities.feedback import Feedback
+    from app.domain.entities.message import Message
+    from app.schemas.conversation.response import ConversationDetailEnvelope
+    from app.services.conversation_service import ConversationService
+
+    now = datetime.now(UTC)
+    conv = Conversation(
+        id="conv-fb",
+        tenant_id="t-fb",
+        user_id="user-fb",
+        course_id="c-fb",
+        source_scope="course_only",
+        title="QA",
+        created_at=now,
+        updated_at=now,
+    )
+    messages = [
+        Message(
+            id="q-1",
+            conversation_id="conv-fb",
+            role="user",
+            content="Q1",
+            created_at=now,
+        ),
+        Message(
+            id="a-neg",
+            conversation_id="conv-fb",
+            role="assistant",
+            content="A1",
+            created_at=now,
+        ),
+        Message(
+            id="a-pos",
+            conversation_id="conv-fb",
+            role="assistant",
+            content="A2",
+            created_at=now,
+        ),
+        Message(
+            id="a-legacy",
+            conversation_id="conv-fb",
+            role="assistant",
+            content="A3",
+            created_at=now,
+        ),
+        Message(
+            id="a-none",
+            conversation_id="conv-fb",
+            role="assistant",
+            content="A4",
+            created_at=now,
+        ),
+    ]
+    mock_conv_repo = AsyncMock()
+    mock_conv_repo.get_by_id.return_value = conv
+    mock_msg_repo = AsyncMock()
+    mock_msg_repo.list_by_conversation.return_value = messages
+    mock_fb_repo = AsyncMock()
+    mock_fb_repo.list_by_messages.return_value = {
+        "a-neg": Feedback(
+            "f1",
+            "a-neg",
+            "user-fb",
+            "negative",
+            comment="private note",
+            reason="wrong_source",
+        ),
+        "a-pos": Feedback("f2", "a-pos", "user-fb", "positive"),
+        "a-legacy": Feedback("f3", "a-legacy", "user-fb", 2),
+        "a-none": Feedback("f4", "a-none", "user-fb", True),
+    }
+    service = ConversationService(
+        conversation_repo=mock_conv_repo,
+        message_repo=mock_msg_repo,
+        feedback_repo=mock_fb_repo,
+    )
+
+    res = await service.get_conversation(
+        tenant_id="t-fb", user_id="user-fb", conversation_id="conv-fb"
+    )
+
+    mock_fb_repo.list_by_messages.assert_awaited_once_with(
+        ["a-neg", "a-pos", "a-legacy", "a-none"], "t-fb", "user-fb"
+    )
+    by_id = {m["message_id"]: m for m in res["data"]["messages"]}
+    assert by_id["q-1"]["my_feedback"] is None
+    assert by_id["a-neg"]["my_feedback"] == {
+        "rating": "negative",
+        "reason": "wrong_source",
+    }
+    assert by_id["a-pos"]["my_feedback"] == {"rating": "positive", "reason": None}
+    assert by_id["a-legacy"]["my_feedback"] == {"rating": "negative", "reason": None}
+    assert by_id["a-none"]["my_feedback"] is None
+    body = ConversationDetailEnvelope.model_validate(res).model_dump(mode="json")
+    dumped = {m["message_id"]: m for m in body["data"]["messages"]}
+    assert dumped["a-neg"]["my_feedback"] == {
+        "rating": "negative",
+        "reason": "wrong_source",
+    }
+    assert "private note" not in str(body)
+
+    # Without a feedback repository (or with no assistant messages) history still renders.
+    bare = ConversationService(
+        conversation_repo=mock_conv_repo, message_repo=mock_msg_repo
+    )
+    bare_res = await bare.get_conversation(
+        tenant_id="t-fb", user_id="user-fb", conversation_id="conv-fb"
+    )
+    assert all(m["my_feedback"] is None for m in bare_res["data"]["messages"])
 
 
 @pytest.mark.asyncio
