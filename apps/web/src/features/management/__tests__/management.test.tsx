@@ -299,6 +299,20 @@ describe("PlatformPage", () => {
     await waitFor(() => expect(writes()).toEqual([{ path: `/change-status/${tenantId}`, method: "PATCH", body: { status: "suspended" }, csrf: "csrf-1" }]));
   });
 
+  it("shows a status changed elsewhere instead of offering to revert it", async () => {
+    let status = "active";
+    const base = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => String(input).includes("/admin/tenant/list") ? ok({ tenants: [{ ...org, status }] }) : base(input, init));
+    const view = show(<PlatformPage userId={me} api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Quản lý Minh Tâm" }));
+    status = "suspended";
+    view.unmount();
+    show(<PlatformPage userId={me} api={api} />);
+    const panel = await screen.findByRole("dialog", { name: "Minh Tâm" });
+    await waitFor(() => expect(within(panel).getByRole("combobox", { name: "Trạng thái tổ chức" })).toHaveValue("suspended"));
+    expect(within(panel).getByRole("button", { name: "Đổi trạng thái" })).toBeDisabled();
+  });
+
   it("deletes only after the code is typed and confirmed", async () => {
     const panel = await open();
     const button = within(panel).getByRole("button", { name: "Xóa tổ chức" });

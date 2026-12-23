@@ -104,7 +104,9 @@ function TenantPanel({ userId, tenant, api, onStatus, onDeleted }: {
 }) {
   const action = useAction(userId);
   const stats = useQuery({ ...readOptions, queryKey: manageKey(userId, "platform", "stats", tenant.id), queryFn: ({ signal }) => api.tenantStats(tenant.id, signal) });
-  const [status, setStatus] = useState(tenant.status);
+  // Only the administrator's pick is kept; without one the box follows the organisation.
+  const [picked, setStatus] = useState<TenantStatus | null>(null);
+  const status = picked ?? tenant.status;
   const [email, setEmail] = useState("");
   const [typed, setTyped] = useState("");
   const [confirm, setConfirm] = useState<"status" | "delete" | null>(null);
@@ -155,7 +157,7 @@ function TenantPanel({ userId, tenant, api, onStatus, onDeleted }: {
     <ConfirmDialog open={confirm === "status"} title="Đổi trạng thái" confirmLabel="Xác nhận" busy={action.busy}
       message={status === "active" ? `Mở lại ${tenant.name}: thành viên dùng được tổ chức như trước.` : `Chuyển ${tenant.name} sang “${TENANT_STATUS_LABELS[status]}”: thành viên sẽ không dùng được tổ chức cho tới khi mở lại.`}
       onClose={() => setConfirm(null)}
-      onConfirm={() => void action.run(csrf => api.changeTenantStatus(tenant.id, status, csrf), "Đã đổi trạng thái.").then(ok => { setConfirm(null); if (ok) onStatus(status); })} />
+      onConfirm={() => void action.run(csrf => api.changeTenantStatus(tenant.id, status, csrf), "Đã đổi trạng thái.").then(ok => { setConfirm(null); if (ok) { onStatus(status); setStatus(null); } })} />
     <ConfirmDialog open={confirm === "delete"} title={`Xóa ${tenant.code}`} confirmLabel="Xác nhận xóa" busy={action.busy}
       message={`Xóa tổ chức “${tenant.name}”? Mọi tư cách thành viên và lời mời bị thu hồi; môn học và tài liệu không còn truy cập được. Không khôi phục được, và mã ${tenant.code} không dùng lại được.`}
       onClose={() => setConfirm(null)}
