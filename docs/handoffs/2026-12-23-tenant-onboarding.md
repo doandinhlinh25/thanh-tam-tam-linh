@@ -65,3 +65,8 @@ Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-4.md`.
 - F2: `TenantStats` có `tenant`; `byRole`/`byStatus` là mảng `[{_id, count}]`.
 - F3: `list` mặc định 10 bản ghi.
 - F4: fixture giảng viên tên "Onb Lecturer" → test kiểm `{fullName}` không email.
+
+## Review (độc lập, vòng 5) — APPROVE WITH CONDITIONS → điều kiện đã xử lý
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review-5.md`. F1, F2, F4 đã giải quyết; F3 còn lại (tham số `limit` của `list` mặc định 20 trong hợp đồng) → `list` dùng tham số `courseLimit` (mặc định 10). S1: `TenantStats.tenant` trỏ `Tenant`. S2: test so đúng tập khóa của member view cho student.
+Ghi nhận để làm sau (có từ trước nhánh này): `PATCH {tenantId}/settings` trả document tenant thô cho owner; FE đang đọc phản hồi này nên không đổi trong PR này.
+Kiểm lại: gateway/scope 24/24, `test:platform` 16/16, scope check OK.

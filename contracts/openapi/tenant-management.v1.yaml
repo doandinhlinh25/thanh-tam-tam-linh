@@ -128,7 +128,7 @@ paths:
       - $ref: '#/components/parameters/status'
       - $ref: '#/components/parameters/plan'
       - $ref: '#/components/parameters/page'
-      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/courseLimit'
       responses:
         '200':
           description: Page
@@ -1956,8 +1956,7 @@ components:
       additionalProperties: true
       properties:
         tenant:
-          type: object
-          description: The tenant summary as returned by the service
+          $ref: '#/components/schemas/Tenant'
         members:
           type: object
           additionalProperties: true

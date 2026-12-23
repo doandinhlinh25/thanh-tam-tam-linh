@@ -1531,7 +1531,8 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   const myDetail = await request(tenantUrl, "GET", `/api/v1/admin/tenant/${tenantId}/detail`, undefined, s.student);
   assert.equal(myDetail.status, 200, JSON.stringify(myDetail.body));
   assert.equal(myDetail.body.role, "student");
-  assert.ok(internal.every((key) => !(key in myDetail.body.tenant)) && !("quota" in myDetail.body.tenant));
+  assert.ok(internal.every((key) => !(key in myDetail.body.tenant)) && !("quota" in myDetail.body.tenant) && !("plan" in myDetail.body.tenant));
+  assert.deepEqual(Object.keys(myDetail.body.tenant).sort(), ["_id", "code", "createdAt", "description", "domain", "logo", "name", "role", "status", "updatedAt"]);
   const ownerDetail = await request(tenantUrl, "GET", `/api/v1/admin/tenant/${tenantId}/detail`, undefined, s.owner);
   assert.equal(ownerDetail.status, 200, JSON.stringify(ownerDetail.body));
   assert.ok(ownerDetail.body.tenant.plan && ownerDetail.body.tenant.quota.maxUsers >= 1);
