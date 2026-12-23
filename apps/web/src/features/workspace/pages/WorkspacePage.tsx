@@ -204,7 +204,7 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
   return <>
     {(overview || !known || !courses.isSuccess) && courseToolbar}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
-      {overview ? dashboard ? <LiveOverviewPage scope={scope} canManage={tenant.role === "tenant_owner" || tenant.role === "tenant_admin"} onOpen={document => { setSelected(document); navigate(pathWithTenant("/workspace/documents", tenant.id)); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
+      {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate(pathWithTenant("/workspace/documents", tenant.id)); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
         : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} canManage={dashboard} selected={selected} onSelect={setSelected} courseFilter={courseToolbar} />}
     </div>}
     {known && (overview ? dashboard : true) && (
