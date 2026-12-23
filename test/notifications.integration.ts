@@ -58,7 +58,7 @@ before(async () => {
   source.post("/internal/notifications/pending", (_req, res) => res.json({ code: "success", data: { items: sourceItems } }));
   source.post("/internal/notifications/ack", (req, res) => { if (ackFails) { res.status(503).json({ code: "error" }); return; } acknowledged.push(req.body.id); res.json({ code: "success", data: { accepted: true } }); });
   sourceServer = await listen(source);
-  service = new NotificationService(repository, { tenantUrl: url(tenantServer), tenantToken: TOKEN, documentUrl: url(sourceServer), documentToken: TOKEN, enabled: true, workerEnabled: true, allowedOrigins: ["https://web.test"] });
+  service = new NotificationService(repository, { tenantUrl: url(tenantServer), tenantToken: TOKEN, documentUrl: url(sourceServer), documentToken: TOKEN, enabled: true, workerEnabled: true, documentDeletedEnabled: false, allowedOrigins: ["https://web.test"] });
   const inbox = express();
   inbox.use(express.json({ limit: "8kb" }));
   inbox.use(notificationRouter(service));
@@ -69,6 +69,7 @@ before(async () => {
 
 beforeEach(async () => {
   active = true; actor = USER; sourceItems = []; ackFails = false; acknowledged = [];
+  service.config.documentDeletedEnabled = false;
   for (const name of ["tenants", "tenant_memberships", "courses", "course_enrollments", "tenant_invitations", "notification_outbox", "tenant_audit_logs"]) await mongoose.connection.collection(name).deleteMany({});
   await notificationConnection.collection("notifications").deleteMany({});
   await mongoose.connection.collection("tenants").insertOne({ _id: new mongoose.Types.ObjectId(TENANT), status: "active", deleted: false, revision: 0, quota: { maxUsers: 100 } });
@@ -84,6 +85,7 @@ after(async () => {
 });
 
 test("document deletion is course-scoped, idempotent and visible only while authorized", async () => {
+  service.config.documentDeletedEnabled = true;
   const deletion = event("document:del-fixture", "document.deleted");
   assert.throws(() => eventRequest(deletion, "tenant"));
   assert.throws(() => eventRequest({ ...deletion, courseId: null }, "document"));
@@ -199,6 +201,112 @@ test("missing browser proof and wrong service credential retain distinct semanti
     assert.equal(response.status, 503);
     assert.equal((await response.json()).error.errorCode, "DEPENDENCY_UNAVAILABLE");
   } finally { service.config.tenantToken = token; }
+});
+
+test("deleted events drain and acknowledge while hidden from the legacy inbox", async () => {
+  const deleted = event("document:delete-attempt", "document.deleted");
+  const completed = event("document:later-completion");
+  sourceItems = [deleted, completed];
+  await service.drain("document");
+  assert.deepEqual(acknowledged, [deleted.id, completed.id]);
+  assert.equal(await notificationConnection.collection("notifications").countDocuments(), 2);
+  const page = (await (await api()).json()).data;
+  assert.deepEqual(page.items.map((item: any) => item.type), ["document.completed"]);
+  const id = await repository.insert("document", deleted);
+  assert.equal((await api("/" + id)).status, 404);
+  assert.equal((await api("/" + id, { method: "PATCH", body: '{"read":true}' })).status, 404);
+  assert.equal((await repository.get(id, USER)).readAt, null);
+  assert.equal((await api("?includeDeleted=true")).status, 400);
+});
+
+test("enabled deletion alerts display canonical message and preserve read state on replay", async () => {
+  service.config.documentDeletedEnabled = true;
+  sourceItems = [event("document:delete-replayed", "document.deleted")];
+  ackFails = true;
+  await assert.rejects(() => service.drain("document"));
+  const id = await repository.insert("document", sourceItems[0]);
+  const detail = await api("/" + id);
+  assert.equal(detail.status, 200, await detail.clone().text());
+  const item = (await detail.json()).data;
+  assert.equal(item.type, "document.deleted");
+  assert.equal(item.message, "Tài liệu đã được xóa");
+  assert.equal(item.resourceId, sourceItems[0].resourceId);
+  assert.equal(Object.hasOwn(item, "recipientUserId"), false);
+  const marked = await api("/" + id, { method: "PATCH", body: '{"read":true}' });
+  assert.equal(marked.status, 200);
+  const readAt = (await marked.json()).data.readAt;
+  ackFails = false;
+  await Promise.all([service.drain("document"), service.drain("document")]);
+  assert.equal(await notificationConnection.collection("notifications").countDocuments(), 1);
+  assert.equal((await (await api("/" + id)).json()).data.readAt, readAt);
+  assert.equal((await (await api("?unreadOnly=true")).json()).data.items.length, 0);
+  const unread = await api("/" + id, { method: "PATCH", body: '{"read":false}' });
+  assert.equal(unread.status, 200);
+  assert.equal((await (await api("?unreadOnly=true")).json()).data.items.length, 1);
+  service.config.documentDeletedEnabled = false;
+  assert.deepEqual((await (await api()).json()).data.items, []);
+  assert.equal((await api("/" + id)).status, 404);
+});
+
+test("deletion alerts reuse live course and tenant rights even though document no longer exists", async () => {
+  service.config.documentDeletedEnabled = true;
+  const courseId = await repository.insert("document", event("course-deletion", "document.deleted"));
+  const privateId = await repository.insert("document", { ...event("private-deletion", "document.deleted"), courseId: null });
+  const foreignId = await repository.insert("document", { ...event("foreign-deletion", "document.deleted"), tenantId: OTHER });
+  const otherOwnerId = await repository.insert("document", { ...event("other-owner-deletion", "document.deleted"), recipientUserId: OTHER });
+  assert.equal((await api("/" + courseId)).status, 200);
+  assert.equal((await api("/" + privateId)).status, 404);
+  assert.equal((await api("/" + foreignId)).status, 404);
+  assert.equal((await api("/" + otherOwnerId)).status, 404);
+  await mongoose.connection.collection("course_enrollments").updateMany({}, { $set: { status: "dropped" } });
+  assert.equal((await api("/" + courseId)).status, 404);
+  assert.equal((await api("/" + courseId, { method: "PATCH", body: '{"read":true}' })).status, 404);
+  assert.equal((await api("/" + privateId)).status, 404);
+  await mongoose.connection.collection("tenant_memberships").updateMany({}, { $set: { status: "revoked" } });
+  assert.equal((await api("/" + privateId)).status, 404);
+  assert.deepEqual((await (await api()).json()).data.items, []);
+  active = false;
+  assert.equal((await api("/" + privateId)).status, 401);
+});
+
+test("deletion alerts disappear with inactive course or tenant and retain CSRF checks", async () => {
+  service.config.documentDeletedEnabled = true;
+  const id = await repository.insert("document", event("delete-scope-change", "document.deleted"));
+  assert.equal((await api("/" + id, { method: "PATCH", headers: { "X-CSRF-Token": "wrong" }, body: '{"read":true}' })).status, 403);
+  assert.equal((await api("/" + id, { method: "PATCH", headers: { Origin: "https://evil.test" }, body: '{"read":true}' })).status, 403);
+  await mongoose.connection.collection("courses").updateMany({}, { $set: { status: "archived" } });
+  assert.equal((await api("/" + id)).status, 404);
+  await mongoose.connection.collection("courses").updateMany({}, { $set: { status: "active" } });
+  await mongoose.connection.collection("tenants").updateMany({}, { $set: { status: "suspended" } });
+  assert.equal((await api("/" + id)).status, 404);
+});
+
+test("notification cursor binds deletion visibility and accepts legacy cursors only while disabled", async () => {
+  await repository.insert("document", event("page-completed"));
+  await repository.insert("document", event("page-failed", "document.failed"));
+  await repository.insert("document", event("page-deleted", "document.deleted"));
+  const page = (await (await api("?limit=1")).json()).data;
+  assert.ok(page.nextCursor);
+  const legacy = Buffer.from(JSON.stringify(JSON.parse(Buffer.from(page.nextCursor, "base64url").toString()).slice(0, 4))).toString("base64url");
+  assert.equal((await api("?limit=1&cursor=" + legacy)).status, 200);
+  service.config.documentDeletedEnabled = true;
+  assert.equal((await api("?limit=1&cursor=" + legacy)).status, 400);
+  assert.equal((await api("?limit=1&cursor=" + page.nextCursor)).status, 400);
+  const enabled = (await (await api("?limit=1")).json()).data;
+  assert.ok(enabled.nextCursor);
+  assert.equal((await api("?limit=1&cursor=" + enabled.nextCursor)).status, 200);
+  service.config.documentDeletedEnabled = false;
+  assert.equal((await api("?limit=1&cursor=" + enabled.nextCursor)).status, 400);
+});
+
+test("deleted event remains Document-only with strict identity/content validation", () => {
+  const deleted = event("document:delete-validator", "document.deleted");
+  assert.equal(eventRequest(deleted, "document").kind, "document.deleted");
+  assert.throws(() => eventRequest(deleted, "tenant"));
+  assert.throws(() => eventRequest({ ...deleted, kind: "document.removed" }, "document"));
+  assert.throws(() => eventRequest({ ...deleted, body: "private content" }, "document"));
+  assert.throws(() => eventRequest({ ...deleted, recipientUserId: [USER] }, "document"));
+  assert.throws(() => eventRequest({ ...deleted, occurredAt: "2026-02-30T00:00:00Z" }, "document"));
 });
 
 test("additive migration checks real index options and rejects partial readiness", async () => {

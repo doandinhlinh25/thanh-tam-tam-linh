@@ -25,5 +25,25 @@ test("notification flags are default-off and migrations own only additive indexe
   const config = readFileSync("services/notification-service/.env.example", "utf8");
   assert.match(config, /NOTIFICATIONS_ENABLED=false/);
   assert.match(config, /NOTIFICATION_WORKER_ENABLED=false/);
+  assert.match(config, /NOTIFICATION_DOCUMENT_DELETED_ENABLED=false/);
+  const deployment = YAML.parse(readFileSync("services/notification-service/compose.yaml", "utf8"));
+  assert.equal(deployment.services["notification-service"].environment.NOTIFICATION_DOCUMENT_DELETED_ENABLED, "${NOTIFICATION_DOCUMENT_DELETED_ENABLED:-false}");
   for (const example of Object.values(JSON.parse(readFileSync("contracts/examples/notifications.v1.json", "utf8")))) assert.equal(typeof example, "object");
+});
+
+test("document deletion producer, context and public contract share the canonical kind", () => {
+  const contract = YAML.parse(readFileSync("contracts/openapi/notifications.v1.yaml", "utf8"));
+  const kinds = ["document.completed", "document.failed", "document.deleted", "tenant.invitation"];
+  assert.deepEqual(contract.components.schemas.Event.properties.kind.enum, kinds);
+  assert.deepEqual(contract.components.schemas.Notification.properties.type.enum, kinds);
+  assert.deepEqual(contract.paths["/internal/notifications/context"].post.requestBody.content["application/json"].schema.properties.resources.items.properties.kind.enum, kinds);
+  assert.equal(contract["x-document-deleted-visibility"].default, false);
+  assert.equal(contract["x-document-deleted-visibility"].environmentVariable, "NOTIFICATION_DOCUMENT_DELETED_ENABLED");
+  const producer = readFileSync("services/document-service/src/main/java/com/linh/document/services/business/NotificationOutbox.java", "utf8");
+  assert.match(producer, /case "DELETED" -> "document.deleted"/);
+  const examples = JSON.parse(readFileSync("contracts/examples/notifications.v1.json", "utf8"));
+  assert.equal(examples.deletedDocumentEvent.kind, "document.deleted");
+  assert.match(examples.deletedDocumentEvent.courseId, /^[a-f0-9]{24}$/);
+  assert.equal(examples.deletedDocumentNotification.type, "document.deleted");
+  assert.equal(examples.deletedDocumentNotification.message, "Tài liệu đã được xóa");
 });

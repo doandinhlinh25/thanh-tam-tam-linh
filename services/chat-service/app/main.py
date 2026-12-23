@@ -87,7 +87,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 service_token=app_settings.CHAT_SERVICE_TOKEN.get_secret_value(),
             )
             retrieval_client = RetrievalClient(settings=app_settings)
-            llm_provider = LLMFactory.get_provider(app_settings)
+            llm_provider = LLMFactory.get_chat_provider(app_settings)
             app.state.auth_actor_delegation_client = auth_client
             app.state.retrieval_client = retrieval_client
             app.state.llm_provider = llm_provider

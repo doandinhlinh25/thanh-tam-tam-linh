@@ -24,6 +24,12 @@ class IMessageRepository(ABC):
         """List chronological messages for a conversation."""
 
     @abstractmethod
+    async def list_recent(
+        self, conversation_id: str, tenant_id: str, owner_user_id: str, limit: int
+    ) -> list[Message]:
+        """List the newest messages, oldest first, without their citations."""
+
+    @abstractmethod
     async def save(self, message: Message) -> None:
         """Persist message with serialized citations and status/refusal metadata."""
 

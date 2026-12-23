@@ -1,12 +1,14 @@
 """OpenAI provider implementation."""
 
 import asyncio
+import re
 
 import httpx
 
 from app.ai.llm.base import BaseLLMProvider, ProviderResult
 from app.ai.llm.schemas import LLMRequest, LLMResponse
 from app.core.config import Settings, get_settings, secret_value
+from app.core.logging import logger
 from app.schemas.llm import GenerateRequest, Usage
 from app.services.errors import (
     LLMUnavailableError,
@@ -17,6 +19,66 @@ from app.services.errors import (
     ProviderTimeoutError,
     ProviderUnavailableError,
 )
+
+_SAFE_LOG_VALUE = re.compile(r"[A-Za-z0-9_.-]{1,40}")
+
+
+def _invalid_response_facts(response: httpx.Response) -> dict[str, object]:
+    """Content-free facts about an unusable HTTP 200, safe to log."""
+
+    def get(value: object, key: str) -> object:
+        return value.get(key) if isinstance(value, dict) else None
+
+    def safe(value: object) -> str | None:
+        text = str(value) if isinstance(value, (str, int)) else ""
+        return text if _SAFE_LOG_VALUE.fullmatch(text) else None
+
+    try:
+        data = response.json()
+    except ValueError:
+        return {"json": False}
+    choices = get(data, "choices")
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    content = get(get(choice, "message"), "content")
+    usage = get(data, "usage")
+    return {
+        "json": True,
+        "finish_reason": safe(get(choice, "finish_reason")),
+        "content_chars": len(content) if isinstance(content, str) else None,
+        "completion_tokens": safe(get(usage, "completion_tokens")),
+        "reasoning_tokens": safe(
+            get(get(usage, "completion_tokens_details"), "reasoning_tokens")
+        ),
+        "error_code": safe(get(get(data, "error"), "code")),
+    }
+
+
+def _discarded_usage(response: httpx.Response) -> Usage | None:
+    """Token usage of an unusable response, when the provider reported it."""
+    try:
+        raw = response.json()["usage"]
+        return Usage(
+            input_tokens=raw["prompt_tokens"],
+            output_tokens=raw["completion_tokens"],
+            total_tokens=raw["prompt_tokens"] + raw["completion_tokens"],
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _add_usage(first: Usage | None, second: Usage | None) -> Usage | None:
+    """Sum two calls; a count is kept only when both calls reported it."""
+    if first is None or second is None:
+        return None
+
+    def add(a: int | None, b: int | None) -> int | None:
+        return None if a is None or b is None else a + b
+
+    return Usage(
+        input_tokens=add(first.input_tokens, second.input_tokens),
+        output_tokens=add(first.output_tokens, second.output_tokens),
+        total_tokens=add(first.total_tokens, second.total_tokens),
+    )
 
 
 class OpenAIProvider(BaseLLMProvider):
@@ -52,6 +114,17 @@ class OpenAIProvider(BaseLLMProvider):
                 return raw
         return ""
 
+    def _capped_max_tokens(self, requested: int) -> int:
+        """Never ask the upstream for more output than LLM_MAX_OUTPUT_TOKENS allows.
+
+        Free tiers count the requested ``max_tokens`` against a tokens-per-minute
+        budget, so the pipeline's 2048 default must follow the configured cap.
+        """
+        configured = getattr(self.settings, "LLM_MAX_OUTPUT_TOKENS", None)
+        if isinstance(configured, int) and configured > 0:
+            return min(requested, configured)
+        return requested
+
     async def generate(
         self, request: GenerateRequest | LLMRequest
     ) -> ProviderResult | LLMResponse:
@@ -66,7 +139,7 @@ class OpenAIProvider(BaseLLMProvider):
                     }
                     for m in request.messages
                 ],
-                "max_tokens": request.max_tokens,
+                "max_tokens": self._capped_max_tokens(request.max_tokens),
                 "temperature": request.temperature,
             }
             if getattr(request, "output_format", "text") == "json_object":
@@ -121,7 +194,38 @@ class OpenAIProvider(BaseLLMProvider):
     async def _send_completion_request(
         self, payload: dict[str, object]
     ) -> ProviderResult:
-        """Gửi completion payload tới upstream LLM provider và xử lý kết quả."""
+        """Gửi completion payload, thử lại một lần nếu HTTP 200 không dùng được.
+
+        Reasoning models sometimes return an empty message or a malformed body.
+        This single retry does not depend on LLM_MAX_RETRIES, which covers HTTP
+        and network failures.
+        """
+        response = await self._post_completion(payload)
+        try:
+            return self._parse_completion(response, payload)
+        except ProviderInvalidResponseError:
+            logger.warning(
+                "LLM returned an unusable response, retrying once: %s",
+                _invalid_response_facts(response),
+            )
+        retried = await self._post_completion(payload)
+        try:
+            result = self._parse_completion(retried, payload)
+        except ProviderInvalidResponseError:
+            logger.warning(
+                "LLM returned an unusable response again: %s",
+                _invalid_response_facts(retried),
+            )
+            raise
+        return ProviderResult(
+            model=result.model,
+            text=result.text,
+            finish_reason=result.finish_reason,
+            usage=_add_usage(_discarded_usage(response), result.usage),
+        )
+
+    async def _post_completion(self, payload: dict[str, object]) -> httpx.Response:
+        """Gửi request và ánh xạ lỗi HTTP hoặc lỗi mạng."""
         raw_base_url = (
             getattr(self.settings, "LLM_BASE_URL", None)
             or getattr(self.settings, "llm_base_url", None)
@@ -154,7 +258,6 @@ class OpenAIProvider(BaseLLMProvider):
         )
 
         attempts = 0
-        response = None
         client = self._get_client(timeout)
         while True:
             attempts += 1
@@ -200,8 +303,13 @@ class OpenAIProvider(BaseLLMProvider):
                 raise ProviderUnavailableError
             if response.status_code >= 400:
                 raise ProviderUnavailableError
-            break
+            return response
 
+    @staticmethod
+    def _parse_completion(
+        response: httpx.Response, payload: dict[str, object]
+    ) -> ProviderResult:
+        """Chuẩn hóa HTTP 200; nội dung rỗng hoặc sai định dạng là lỗi."""
         try:
             data = response.json()
             choice = data["choices"][0]

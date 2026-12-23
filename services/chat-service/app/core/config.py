@@ -25,7 +25,12 @@ def secret_value(value: object) -> str:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        # A startup validation error must not print keys from the environment.
+        hide_input_in_errors=True,
+    )
 
     APP_ENV: str = "development"
     APP_NAME: str = "chat-service"
@@ -67,6 +72,13 @@ class Settings(BaseSettings):
     LLM_MAX_INPUT_CHARS: int = 20_000
     LLM_MAX_OUTPUT_TOKENS: int = 2_048
     LLM_MAX_RETRIES: int = 0
+
+    # Optional backup model for live chat, used when the main one fails or takes
+    # longer than LLM_FALLBACK_AFTER_SECONDS. Off while LLM_FALLBACK_MODEL is empty.
+    LLM_FALLBACK_BASE_URL: str = ""
+    LLM_FALLBACK_MODEL: str = ""
+    LLM_FALLBACK_API_KEY: SecretStr = SecretStr("")
+    LLM_FALLBACK_AFTER_SECONDS: float = Field(default=20.0, gt=0)
 
     RETRIEVAL_SERVICE_URL: str = "http://localhost:8002"
     RETRIEVAL_TIMEOUT_SECONDS: float = 10.0
@@ -270,6 +282,19 @@ class Settings(BaseSettings):
             raise ValueError("Deployed Chat requires CHAT_QUOTA_SOURCE=tenant")
         if self.CHAT_QUOTA_SOURCE == "tenant" and self.CHAT_TENANT_DAILY_REQUEST_LIMIT:
             raise ValueError("Tenant quota requires CHAT_TENANT_DAILY_REQUEST_LIMIT=0")
+        return self
+
+    @model_validator(mode="after")
+    def complete_llm_fallback(self) -> "Settings":
+        """A half-configured backup would only be noticed when it is needed."""
+        if self.LLM_FALLBACK_MODEL.strip() and not (
+            self.LLM_FALLBACK_BASE_URL.strip()
+            and self.LLM_FALLBACK_API_KEY.get_secret_value().strip()
+        ):
+            raise ValueError(
+                "LLM_FALLBACK_MODEL requires LLM_FALLBACK_BASE_URL and "
+                "LLM_FALLBACK_API_KEY"
+            )
         return self
 
     def is_ready(self) -> bool:

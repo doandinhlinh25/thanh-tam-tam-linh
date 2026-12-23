@@ -36,13 +36,15 @@ export class NotificationRepository {
   }
 
   /** Cursor binds to actor/filter; it never grants access to a row. */
-  async list(owner: string, unread: boolean, limit: number, cursor?: string): Promise<{ rows: NotificationRow[]; nextCursor: string | null }> {
-    const query: any = { recipientUserId: owner, ...(unread ? { readAt: null } : {}) };
+  async list(owner: string, unread: boolean, limit: number, cursor?: string, includeDeleted = false): Promise<{ rows: NotificationRow[]; nextCursor: string | null }> {
+    const query: any = { recipientUserId: owner, ...(unread ? { readAt: null } : {}),
+      ...(!includeDeleted ? { kind: { $ne: "document.deleted" } } : {}) };
     if (cursor !== undefined) {
       try {
         if (cursor.length > 512 || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error();
         const payload = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-        if (!Array.isArray(payload) || payload.length !== 4) throw new Error();
+        if (!Array.isArray(payload) || ![4, 5].includes(payload.length)) throw new Error();
+        if ((payload.length === 4 && includeDeleted) || (payload.length === 5 && payload[4] !== includeDeleted)) throw new Error();
         const [actor, filter, at, id] = payload;
         if (actor !== owner || filter !== unread || typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id) || typeof at !== "string" || new Date(at).toISOString() !== at) throw new Error();
         query.$or = [{ createdAt: { $lt: new Date(at) } }, { createdAt: new Date(at), _id: { $lt: id } }];
@@ -50,7 +52,7 @@ export class NotificationRepository {
     }
     const rows = await this.rows.find(query, { maxTimeMS: 2500 }).sort({ createdAt: -1, _id: -1 }).limit(limit + 1).toArray();
     const last = rows[Math.min(limit, rows.length) - 1];
-    const nextCursor = rows.length > limit ? Buffer.from(JSON.stringify([owner, unread, last.createdAt.toISOString(), last._id])).toString("base64url") : null;
+    const nextCursor = rows.length > limit ? Buffer.from(JSON.stringify([owner, unread, last.createdAt.toISOString(), last._id, includeDeleted])).toString("base64url") : null;
     return { rows: rows.slice(0, limit), nextCursor };
   }
 

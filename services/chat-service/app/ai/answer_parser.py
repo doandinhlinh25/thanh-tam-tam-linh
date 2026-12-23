@@ -16,7 +16,9 @@ class ParsedAnswer:
 _BRACKET_CHARS = re.compile(r"[\[\]【】［］]")
 _APOLOGY_PREFIXES = (
     "xin lỗi",
+    "tôi xin lỗi",
     "rất tiếc",
+    "tôi rất tiếc",
     "tôi không thể trả lời",
     "tôi không biết",
 )

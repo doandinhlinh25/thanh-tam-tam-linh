@@ -12,6 +12,7 @@ import { NotificationConfig, NotificationService } from "./services/notification
 async function start() {
   const config: NotificationConfig = {
     enabled: process.env.NOTIFICATIONS_ENABLED === "true", workerEnabled: process.env.NOTIFICATION_WORKER_ENABLED === "true",
+    documentDeletedEnabled: process.env.NOTIFICATION_DOCUMENT_DELETED_ENABLED === "true",
     tenantUrl: process.env.TENANT_SERVICE_URL || "", tenantToken: process.env.TENANT_NOTIFICATION_TOKEN || "",
     documentUrl: process.env.DOCUMENT_SERVICE_URL || "", documentToken: process.env.DOCUMENT_NOTIFICATION_TOKEN || "",
     allowedOrigins: (process.env.ALLOWED_ORIGINS || "").split(",").map((value) => value.trim()).filter(Boolean)

@@ -49,6 +49,22 @@ Course Chat returns one of three statuses:
 
 Obvious social messages skip retrieval. Any other message goes through retrieval first; the conversation call runs only when there is no evidence, or when the first answer is uncited or a refusal. The conversation prompt returns `KNOWLEDGE` for anything that needs facts, and Chat then keeps the refusal. Evaluation runs with `conversation_enabled=False`, so its metrics do not cover this path.
 
+## Follow-up questions
+
+In an existing conversation, one extra LLM call (`rewrite.md`) turns a message such as "giải thích kỹ hơn đi" into a standalone question, using the last three question/answer pairs. Retrieval and the answer prompt use the rewritten question; the stored history keeps the student's own words. Earlier answers reach the rewrite call only and are never evidence, so the answer still needs a citation from the documents retrieved for this turn.
+
+The original message is used unchanged if the rewrite fails, is unusable or takes over 30 seconds. The first question of a conversation, obvious social messages and messages over 1000 characters skip the call, and evaluation passes no history. The rewrite's tokens count toward the operation's usage, except when retrieval or the first answer call then fails: the operation keeps its previous failure state and those tokens are not recorded.
+
+## Unusable LLM responses
+
+If the LLM answers HTTP 200 with an empty message or a malformed body, Chat logs the reason (finish reason, token counts, provider error code; never content) and repeats the call once. A second unusable response returns `LLM_INVALID_RESPONSE`. This retry does not depend on `LLM_MAX_RETRIES`, which covers HTTP and network failures.
+
+### Backup model
+
+Set `LLM_FALLBACK_MODEL`, `LLM_FALLBACK_BASE_URL` and `LLM_FALLBACK_API_KEY` to let live chat switch to a second OpenAI-compatible model. Each call waits `LLM_FALLBACK_AFTER_SECONDS` (default 20) for the main model; if it is slower or returns any provider error, the backup answers the same request. For the next 60 seconds calls go to the backup first, so a stuck main model delays a chat turn only once. If both fail, the user gets the main model's error.
+
+The wait is below Kong's 90-second limit because one turn can make several LLM calls. The `model` in usage records names the model that answered. A turn that used both models has no cost estimate. Evaluation, both the CLI and the management API, never uses the backup.
+
 ## Idempotency, usage, and source authority
 
 `Idempotency-Key` is an optional UUIDv4 and is separate from `X-Request-Id`. Legacy callers without the key have no cross-request deduplication guarantee. Configure `CHAT_IDEMPOTENCY_HMAC_KEY_RING` as a JSON object mapping retained key versions to independently generated secrets of at least 32 characters, and set `CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION` to one version in that object. Keep old versions available until their operation records are eligible for deletion under an approved retention policy. Keyed calls fail closed if the ring is absent or malformed.

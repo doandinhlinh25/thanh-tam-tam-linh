@@ -933,6 +933,9 @@ components:
           type: string
           nullable: true
           description: Null when evidence gating rejects the question before generation.
+        question_rewritten:
+          type: boolean
+          description: Only in an existing conversation. True when the message was rewritten into a standalone question before retrieval.
         latency_ms:
           type: integer
           minimum: 0

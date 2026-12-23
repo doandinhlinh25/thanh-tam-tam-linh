@@ -12,9 +12,12 @@ Source requirements: `docs/architecture/document.pdf` §25 (Definition of Done) 
 | --- | --- |
 | `MONGODB_URI` | Connection string for the dedicated `tt_chat_app` principal. It must be a replica set, because transactions are used. |
 | `MONGODB_DATABASE` | `tt_chat_db` |
-| `CHAT_TENANT_DAILY_REQUEST_LIMIT` | Per-tenant answers per UTC day. `0` disables the limit (default). Usage is recorded either way. |
+| `CHAT_QUOTA_SOURCE` | `tenant`: Tenant quota v1 decides every chat question. This is the default in production and staging, which refuse to start with any other value. `local`: Chat's own UTC counter, for development only (the default there). |
+| `CHAT_TENANT_DAILY_REQUEST_LIMIT` | Used only with `CHAT_QUOTA_SOURCE=local`: per-tenant answers per UTC day, `0` disables it (default). Must be `0` with `tenant`. Usage is recorded either way. |
 | `TENANT_SERVICE_URL`, `AUTH_SERVICE_URL`, `RETRIEVAL_SERVICE_URL`, `CHAT_SERVICE_TOKEN`, `CHAT_TO_RETRIEVAL_SERVICE_TOKEN` | Upstream dependencies. These are validated at startup. |
 | `LLM_*` | Provider settings. `/health/ready` requires these. |
+
+The default LLM is `deepseek-v4.1-flash-free` through the 100milionseek relay (`LLM_BASE_URL=https://100milionseek.top/v1`), chosen on 2026-12-22. The relay is a third-party service, not DeepSeek itself, so send it synthetic or public course data only. Calls take about 13 s and the relay sometimes answers `503` when overloaded, which reaches users as `LLM_UNAVAILABLE`; unless a backup model is set with `LLM_FALLBACK_*` (see the Chat README); keep `LLM_TIMEOUT_SECONDS=120` and `LLM_MAX_OUTPUT_TOKENS=1024`. The model is not in the price table, so usage is stored with `costStatus=unpriced`.
 
 Secrets come from the secret store. Never commit real values; `.env.example` holds placeholders only.
 
@@ -76,8 +79,10 @@ Starting points for alerts (tune on real traffic):
 ## 4. Usage and quota operations
 
 - One document is written to `tt_chat_db.model_usage` per persisted answer. This includes `insufficient_evidence` answers. The write happens in the same transaction as the messages. Requests that fail upstream (retrieval or LLM errors) write nothing.
-- When the limit is on, a tenant that exceeds it receives `429 CHAT_QUOTA_EXCEEDED` with a `Retry-After` header (seconds until the next UTC day). Retrieval and the LLM are not called.
-- The limit is soft under concurrency: requests in flight at the same moment can overshoot it by up to the number of concurrent requests.
+- `model_usage` is for reporting only. With `CHAT_QUOTA_SOURCE=tenant` it never decides whether a question is allowed.
+- With `tenant`, Chat asks Tenant to consume one unit before retrieval and the LLM run. Tenant enforces a tenant cap and a per-user cap atomically per Vietnam day. Over the cap, the caller gets `429` with `Retry-After` (seconds until midnight in Vietnam): `CHAT_QUOTA_EXCEEDED` for the tenant cap, `CHAT_USER_QUOTA_EXCEEDED` for the user cap. An accepted unit is not refunded if the answer later fails.
+- **Before switching an environment to `tenant`**, run the Tenant quota migration, also on a new empty database: stop quota writers, back up, then `npm run quota:chat:migrate -- --dry-run` and `npm run quota:chat:migrate -- --apply --writers-stopped` with `TENANT_QUOTA_MIGRATION_URI` set. Until then Tenant answers `503 QUOTA_MIGRATION_REQUIRED` and every chat question fails with `503 AUTH_DEPENDENCY_FAILURE`. Full steps: [tenant-quota-policy-v1.md](../architecture/tenant-quota-policy-v1.md#offline-migration-and-rollout).
+- With `local` and a limit above `0`, a tenant over the limit receives `429 CHAT_QUOTA_EXCEEDED`, with `Retry-After` counting to the next UTC day. This limit is soft under concurrency: requests in flight at the same moment can overshoot it.
 - Daily usage for one tenant:
 
 ```javascript
@@ -138,7 +143,7 @@ Mapping rules:
 ## 7. Rollback
 
 - **Application:** redeploy the previous image. The schema changes are additive (new indexes, new `model_usage` documents), so the previous build ignores them.
-- **Quota:** set `CHAT_TENANT_DAILY_REQUEST_LIMIT=0` and restart. Enforcement stops immediately.
+- **Quota:** production and staging cannot fall back to the local counter. To relieve a tenant, raise its quota through the platform-admin tenant routes. To roll back the policy itself, follow the coordinated pause in [tenant-quota-policy-v1.md](../architecture/tenant-quota-policy-v1.md#offline-migration-and-rollout). In development, `CHAT_QUOTA_SOURCE=local` with `CHAT_TENANT_DAILY_REQUEST_LIMIT=0` turns enforcement off.
 - **Backfill:** every migrated document has `legacySource: "postgres"`. To undo the backfill in a non-production database, run `deleteMany({legacySource: "postgres"})` on `conversations`, `messages` and `feedback`. PostgreSQL stays untouched and remains the source until sign-off.
 - **Database:** restore from the latest archive (§5).
 

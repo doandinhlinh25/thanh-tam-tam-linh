@@ -6,11 +6,11 @@ Liên quan: [runbook chat-service](../chat-service.md) §2, §5, §8.
 
 Thư mục này chỉ là tài liệu. Không có file nào ở đây thay đổi hạ tầng. Mọi lệnh phải do người có quyền chạy trên đúng môi trường được ghi trong từng bước.
 
-| # | Điều kiện | Tài liệu chi tiết | Trạng thái tại `main` fbde8df |
+| # | Điều kiện | Tài liệu chi tiết | Trạng thái kiểm tra tại `main` 31ac1a5 |
 | --- | --- | --- | --- |
 | G1 | MongoDB user riêng cho Chat (`tt_chat_app`), chỉ `readWrite` trên `tt_chat_db`, có test âm chạy thật | [01-mongo-chat-principal.md](01-mongo-chat-principal.md) | Code và test có sẵn. Chưa có bằng chứng trên staging/production. |
 | G2 | Diễn tập restore trên staging và đối soát dữ liệu giữa các service | [02-restore-drill.md](02-restore-drill.md) | Chưa chạy lần nào (runbook chat §5 ghi rõ). |
-| G3 | E2E với hai tenant thật, chứng minh tenant A không thấy dữ liệu tenant B | [03-e2e-two-tenants.md](03-e2e-two-tenants.md) | Chưa chạy. Có hai điểm chặn, xem mục "Điểm chặn đã biết" bên dưới. |
+| G3 | E2E với hai tenant thật, chứng minh tenant A không thấy dữ liệu tenant B | [03-e2e-two-tenants.md](03-e2e-two-tenants.md) | Chưa có bằng chứng E2E staging. Xem điều kiện cần xác minh bên dưới. |
 
 ## Quy tắc quyết định
 
@@ -19,11 +19,17 @@ Thư mục này chỉ là tài liệu. Không có file nào ở đây thay đổ
 - Ca được đánh dấu "N/A có điều kiện" chỉ được chấp nhận khi người duyệt ký tên kèm lý do và ngày hết hạn. Hiện tại không có ca nào được miễn sẵn.
 - Ghi kết quả là PASS/FAIL theo đúng tiêu chí trong từng file. Không ghi "PASS một phần".
 
-## Điểm chặn đã biết (kiểm tại `main` fbde8df, 2026-12-17)
+## Điều kiện cần xác minh trên staging
 
-1. **Kong chưa có route công khai cho Chat hỏi đáp.** `infrastructure/gateway/kong/kong.yml` chỉ đưa ra ngoài các route evaluation và feedback-review của chat-service. Các route `POST /api/v1/courses/{courseId}/chat`, `GET|DELETE /api/v1/conversations[/{id}]`, `POST /api/v1/messages/{messageId}/feedback` và `POST /api/v1/feedback` chưa có trong Kong. Vì vậy phần Chat của G3 chưa thể chạy qua Gateway. Cách xử lý: thêm route (PR riêng, có review của chủ Gateway) rồi mới chạy G3. Nếu buộc phải chạy trước, chạy thẳng vào chat-service trong mạng staging và ghi rõ đây là sai lệch so với §26; khi đó G3 vẫn là No-Go cho tới khi chạy lại qua Gateway.
-2. **Document chưa có vector retrieval.** document-service chưa có endpoint `/internal/v1/retrieval/search` và chưa có embedding. Chuỗi `upload → S3 → outbox → Redis → worker → READY → vector retrieval` ở §26 chưa thể chạy hết. Các ca G3 kiểm tra cách ly dữ liệu vẫn chạy được (Chat từ chối trước khi gọi Retrieval), nhưng ca "câu trả lời có citation từ tài liệu của đúng tenant" sẽ chỉ ra `insufficient_evidence` hoặc lỗi kỹ thuật cho tới khi vector retrieval có.
-3. **F1 (đã ghi ở runbook chat §8):** với model thật, câu từ chối không có `[n]` bị trả 502 `LLM_INVALID_RESPONSE` thay vì `insufficient_evidence`. Không chặn G1–G3 nhưng vẫn là một dòng §26 chưa đạt.
+Ở baseline `31ac1a5`, cấu hình Kong đã khai báo route Chat hỏi đáp, hội thoại
+và feedback. Document có endpoint nội bộ `vector-search` và `index-status`.
+Cần xác nhận cấu hình đó đã triển khai, index và model sẵn sàng, rồi chạy đủ G3
+qua Gateway. Có mã trong repo chưa chứng minh staging hoạt động.
+
+Chưa có bằng chứng G1 và G2 trên môi trường yêu cầu. Kết quả cục bộ và các
+phụ thuộc còn thiếu được ghi trong [biên bản](../../reports/2026-12-22/linh-go-no-go-followup.md).
+F1 về phản hồi từ chối của model vẫn cần đối chiếu với runbook Chat và kiểm tra
+trên model triển khai trước khi kết luận đã xử lý.
 
 ## Thư mục bằng chứng
 

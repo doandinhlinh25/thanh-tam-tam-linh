@@ -6,7 +6,7 @@ Ca trong ma trận §20.2: TEN-01, TEN-02, DOC-01, RAG-01, RAG-02, RAG-05 (và m
 Người thực hiện: QA/DevOps trên staging. Người 04 chuẩn bị kịch bản; không chạy trên production.
 
 > [!IMPORTANT]
-> Trước khi chạy, đọc mục "Điểm chặn đã biết" ở [README](README.md). Ở `main` fbde8df, Kong chưa có route cho Chat hỏi đáp/hội thoại, và Document chưa có vector retrieval. Các ca phụ thuộc hai điểm này được đánh dấu **[cần route Chat]** và **[cần vector]**.
+> Trước khi chạy, kiểm tra [điều kiện staging](README.md). Baseline `31ac1a5` đã có cấu hình route Chat và endpoint vector của Document. Các nhãn **[cần route Chat]** và **[cần vector]** chỉ các phụ thuộc cần xác nhận hoạt động trên staging.
 
 ## 1. Fixture
 

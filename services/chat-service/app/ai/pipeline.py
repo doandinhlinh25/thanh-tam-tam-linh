@@ -3,7 +3,7 @@
 import asyncio
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, Self
@@ -18,6 +18,12 @@ from app.ai.conversational import (
     conversational_reply,
 )
 from app.ai.evidence_gate import EvidenceGate
+from app.ai.follow_up import (
+    MAX_QUESTION_LENGTH,
+    REWRITE_TIMEOUT_SECONDS,
+    accepted_question,
+    rewrite_prompt,
+)
 from app.ai.llm.base import BaseLLMProvider
 from app.ai.llm.factory import LLMFactory
 from app.ai.llm.schemas import LLMMessage, LLMRequest
@@ -80,7 +86,9 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
     """Usage facts for one inference operation, summed over its LLM calls.
 
     A count is kept only when every call reported it, so a partial sum is never
-    presented as the operation's real usage.
+    presented as the operation's real usage. ``model`` is the last call's, so pass
+    the call that produced the answer last. ``mixed_models`` means that a backup
+    model handled only some of the calls.
     """
     if not responses:
         # Every call failed, so the provider reported nothing.
@@ -91,6 +99,7 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
             "total_tokens": None,
             "usage_status": "unknown",
             "provider_outcome": "unknown",
+            "mixed_models": False,
         }
     per_call = [_token_counts(response) for response in responses]
     combined = []
@@ -112,6 +121,7 @@ def _combined_usage(responses: list[Any]) -> dict[str, Any]:
             "known" if present == 3 else "partial" if present else "not_returned"
         ),
         "provider_outcome": "success",
+        "mixed_models": len({getattr(r, "model", None) for r in responses}) > 1,
     }
 
 
@@ -193,6 +203,7 @@ class AIPipeline:
         tenant_context: TenantContext | dict[str, Any],
         delegation_context: DelegationIssueContext | None = None,
         *,
+        history: Sequence[Any] = (),
         inference_started: Callable[[], Awaitable[None]] | None = None,
         usage_recorded: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> PipelineResult:
@@ -239,6 +250,13 @@ class AIPipeline:
             from app.core.exceptions import ValidationException
 
             raise ValidationException("Question is invalid.")
+        # Earlier turns only make the question standalone; they are never evidence.
+        rewrite_responses: list[Any] = []
+        original_query = user_query
+        if history:
+            user_query = await self._standalone_question(
+                user_query, history, rewrite_responses
+            )
         request = SearchRequest(
             request_id=request_id,
             scope="course_only",
@@ -283,7 +301,10 @@ class AIPipeline:
             "llm_model": None,
             "prompt_version": None,
         }
-        chat_responses = []
+        if history:
+            common["question_rewritten"] = user_query != original_query
+        # Starts with the rewrite, so its tokens are part of this operation's usage.
+        chat_responses = [*rewrite_responses]
         if not candidates:
             if self.conversation_enabled:
                 if inference_started is not None:
@@ -296,6 +317,7 @@ class AIPipeline:
                         reply, chat_responses, started, provenance
                     )
                 common["llm_called"] = True
+                common["llm_attempts"] = len(chat_responses)
             return PipelineResult(
                 "insufficient_evidence",
                 RefusalPolicy.get_refusal("insufficient_evidence"),
@@ -341,7 +363,7 @@ class AIPipeline:
                 )
             except Exception:
                 if responses and usage_recorded is not None:
-                    await usage_recorded(_combined_usage([*responses, *chat_responses]))
+                    await usage_recorded(_combined_usage([*chat_responses, *responses]))
                 raise
             finally:
                 metrics.observe_step("llm", time.perf_counter() - llm_started)
@@ -366,7 +388,7 @@ class AIPipeline:
             if parsed is not None:
                 break
         if usage_recorded is not None:
-            await usage_recorded(_combined_usage([*responses, *chat_responses]))
+            await usage_recorded(_combined_usage([*chat_responses, *responses]))
         if self.require_final_authority:
             verifier = self.final_authority_verifier
             if verifier is None or delegation_context is None:
@@ -419,7 +441,7 @@ class AIPipeline:
             **common,
             "latency_ms": int((time.perf_counter() - started) * 1000),
             "llm_called": True,
-            "llm_attempts": len(responses),
+            "llm_attempts": len(responses) + len(chat_responses),
             "llm_model": model,
             "model": model,
             "prompt_version": "v1",
@@ -458,6 +480,35 @@ class AIPipeline:
             },
             provenance,
         )
+
+    async def _standalone_question(
+        self, user_query: str, history: Sequence[Any], responses: list[Any]
+    ) -> str:
+        """Rewrite a follow-up so it names its topic; fall back to it unchanged."""
+        if len(user_query) > MAX_QUESTION_LENGTH:
+            return user_query
+        llm_started = time.perf_counter()
+        try:
+            async with asyncio.timeout(REWRITE_TIMEOUT_SECONDS):
+                response = await self.llm_provider.generate(
+                    LLMRequest(
+                        messages=[
+                            LLMMessage(
+                                role="system", content=load_prompt("v1", "rewrite")
+                            ),
+                            LLMMessage(
+                                role="user", content=rewrite_prompt(history, user_query)
+                            ),
+                        ],
+                        temperature=0.0,
+                    )
+                )
+        except (LLMServiceError, TimeoutError):
+            return user_query
+        finally:
+            metrics.observe_step("llm", time.perf_counter() - llm_started)
+        responses.append(response)
+        return accepted_question(_raw_text(response)) or user_query
 
     async def _converse(self, user_query: str, responses: list[Any]) -> str | None:
         """Ask the LLM for a conversational reply, without any course evidence.

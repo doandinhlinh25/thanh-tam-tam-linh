@@ -120,6 +120,24 @@ class MongoMessageRepository:
             citations_by_msg[snap["messageId"]].append(self._citation(snap))
         return [self._build_entity(d, citations_by_msg[d["_id"]]) for d in docs]
 
+    async def list_recent(
+        self, conversation_id: str, tenant_id: str, owner_user_id: str, limit: int
+    ) -> list[Message]:
+        cur = (
+            self.collection.find(
+                {
+                    "conversationId": conversation_id,
+                    "tenantId": tenant_id,
+                    "ownerUserId": owner_user_id,
+                },
+                **self.uow.session_option(),
+            )
+            .sort([("createdAt", -1), ("_id", -1)])
+            .limit(limit)
+        )
+        newest_first = [self._build_entity(d, []) async for d in cur]
+        return newest_first[::-1]
+
     async def save(self, message: Message) -> None:
         session = await self.uow.ensure_transaction()
         parent = await self.uow.database["conversations"].find_one(

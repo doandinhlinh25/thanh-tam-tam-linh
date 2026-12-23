@@ -1,6 +1,6 @@
 # Notification service
 
-Backend inbox for document processing completion/failure and tenant invitations.
+Backend inbox for document processing completion/failure, deletion and tenant invitations.
 Uses MongoDB; owns its database and never queries Auth/Tenant/Document databases.
 Frontend is unchanged and must explicitly adopt these APIs later.
 
@@ -124,3 +124,41 @@ replica-set behavior, with external Auth identity/SMTP/Document delivery fixture
 Java native tests separately exercise real terminal/outbox transactions. Root
 `npm test`, `npm run typecheck`, and backend operations CI include these suites.
 This does not certify live ingestion, real email delivery or Notification Kong E2E.
+
+
+## Document deletion alerts
+
+Document already publishes `document.deleted` in its transactional outbox for the
+uploader/owner. Notification now validates, stores and acknowledges that event
+with the same majority-confirmed deduplication as processing events. Replay never
+resets read state. Public metadata uses canonical type `document.deleted` and
+message `Tài liệu đã được xóa`; no document text, filename or browser credential
+is copied into the notification. Tenant reuses current `course:read` for course
+alerts. Deletion events require a non-null courseId; private deletion events are
+rejected, consistent with the current main contract. A live document row
+is not required after deletion. Inactive tenant/course, dropped enrollment,
+revoked membership or session still remove access under the existing policy.
+
+The current frontend strictly accepts three older kinds. To preserve it,
+`NOTIFICATION_DOCUMENT_DELETED_ENABLED=false` is the default: deletion events
+are still durably ingested/acked, but public lists filter them before pagination
+and detail/read-state routes return404 for them. Other event types continue to
+flow, even if a deleted event preceded them in the source batch. There is no
+request parameter to override this server setting.
+
+For a rolling backend upgrade, pause all old Notification workers first, deploy
+Tenant's expanded context validator, replace every Notification reader/worker,
+then resume ingestion. Old reader versions do not know the new visibility filter
+or cursor format; do not let a new worker insert deletions while old readers still
+serve traffic. Source outbox rows remain pending during the pause and replay safely.
+The visibility flag protects current frontend clients on the upgraded backend;
+it does not retrofit old backend binaries.
+
+After the frontend owner supports the new canonical kind and rendering, set
+`NOTIFICATION_DOCUMENT_DELETED_ENABLED=true` in the real environment outside Git.
+This task changes no frontend files or actual .env secrets. Turning visibility
+off again retains all stored alerts/read states. Cursors bind the visibility mode;
+restart paging after a mode change. Existing four-field cursors remain accepted
+while the mode is off; new cursors are opaque and include the mode. No data/index
+migration, new service credential, public route or Document producer change is
+required.
