@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed web platform management (docs/reports/2026-12-23/2026-12-23-web-platform-admin-review.md): exact regular-file snapshots only.
+  web_platform_blob=
+  case "$file" in
+    apps/web/src/features/auth/pages/AccountPage.tsx) web_platform_blob=d509a9e75b167ae36d49d2388040965a5a1cd6fa ;;
+    apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) web_platform_blob=9e7eb92fcf7e43e7424165e6a27b0925ba8bdf86 ;;
+    apps/web/src/features/management/__tests__/management.test.tsx) web_platform_blob=680345086b420deb095246aaf10ebbe83ccca733 ;;
+    apps/web/src/features/management/api/managementApi.ts) web_platform_blob=628de1e4360477153b02b689a43055c438ea79a7 ;;
+    apps/web/src/features/management/management.css) web_platform_blob=b23b46322885fc2fb3fd6e9f10030a080da1bba5 ;;
+    apps/web/src/features/management/model/drafts.ts) web_platform_blob=c3d6dfbf14e127eca867656de688d7c44ce718ab ;;
+    apps/web/src/features/management/model/labels.ts) web_platform_blob=3baf37fb30fafdd92caa59e6220d79de9b7ee74f ;;
+    apps/web/src/features/management/model/useAction.ts) web_platform_blob=de878809a4aefee3c679e4a5ba6c0b682f1271e9 ;;
+    apps/web/src/features/management/pages/CoursesPage.tsx) web_platform_blob=edc6207d33ff8c61b739efd8317b5bd1f93b54c2 ;;
+    apps/web/src/features/management/pages/OrganizationPage.tsx) web_platform_blob=0bed034a6fb05123defb9ea014e91f3e4a1c0824 ;;
+    apps/web/src/features/management/pages/PlatformPage.tsx) web_platform_blob=2ae5f76cdf4aad15b8783f27bc6186ecf8b4c138 ;;
+    apps/web/src/features/notifications/pages/NotificationsPage.tsx) web_platform_blob=b7af3f49e6a95dda1b63e64feade4fe04e1c5413 ;;
+    apps/web/src/features/workspace/config/workspaceConfig.ts) web_platform_blob=ae244b959eef1bc36f9bdb146ca96baed24ff528 ;;
+    apps/web/src/features/workspace/pages/WorkspacePage.tsx) web_platform_blob=563e8f932564b0ea2ce5ad2e3dcebf1c8d70f428 ;;
+    apps/web/src/shared/layout/LiveShell.tsx) web_platform_blob=a4cb398f4de69ce4eb654b4c44e95f991e9cacba ;;
+  esac
+  if [[ -n "$web_platform_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $web_platform_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed tenant onboarding (owner by email, owner invitation reissue): exact regular-file snapshots only.
   tenant_onboarding_blob=
   case "$file" in
