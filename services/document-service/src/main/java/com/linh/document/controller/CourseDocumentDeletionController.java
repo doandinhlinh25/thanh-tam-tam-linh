@@ -26,8 +26,8 @@ public class CourseDocumentDeletionController {
         this.authorization = authorization;
     }
 
-    private String authorize(HttpServletRequest request, String course, String id) {
-        DocumentVersionAuthorization.requireBrowser(request, true);
+    private String authorize(HttpServletRequest request, String course, String id, boolean requireCsrf) {
+        DocumentVersionAuthorization.requireBrowser(request, true, requireCsrf);
         String tenant = request.getHeader("x-tenant-id");
         if (!tenant.matches("[a-f0-9]{24}") || !course.matches("[a-f0-9]{24}")
                 || !id.matches("[A-Za-z0-9_-]{1,128}") || request.getQueryString() != null
@@ -42,7 +42,7 @@ public class CourseDocumentDeletionController {
     @DeleteMapping
     public ResponseEntity<?> delete(@PathVariable String courseId, @PathVariable String documentId,
             HttpServletRequest request) {
-        String actor = authorize(request, courseId, documentId);
+        String actor = authorize(request, courseId, documentId, true);
         var result = deletion.accept(request.getHeader("x-tenant-id"), courseId, documentId, actor);
         return ResponseEntity.status("DELETED".equals(result.get("status")) ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .cacheControl(CacheControl.noStore()).body(ApiResponse.success(result));
@@ -51,7 +51,7 @@ public class CourseDocumentDeletionController {
     @GetMapping("/deletion")
     public ResponseEntity<?> progress(@PathVariable String courseId, @PathVariable String documentId,
             HttpServletRequest request) {
-        authorize(request, courseId, documentId);
+        authorize(request, courseId, documentId, false);
         var result = deletion.progress(request.getHeader("x-tenant-id"), courseId, documentId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(result));
     }

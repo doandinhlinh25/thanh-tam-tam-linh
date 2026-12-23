@@ -343,8 +343,15 @@ paths:
   /api/v1/courses/{courseId}/documents/{documentId}/deletion:
     get:
       summary: Read deletion progress with a fresh document:delete authorization
+      description: Same-origin GET may omit Origin; session cookie, tenant selector and CSRF token remain required.
       security: *deleteSecurity
-      parameters: *deleteParameters
+      parameters:
+      - *id003
+      - *id004
+      - name: documentId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}
       responses:
         '200':
           description: Current deletion status
@@ -354,6 +361,61 @@ paths:
         '403': {description: Access denied or invalid CSRF}
         '404': {description: Deletion unavailable}
         '503': {description: Authorization unavailable}
+  /api/v1/courses/{courseId}/documents/{documentId}/content:
+    get:
+      summary: Original course PDF for course readers; no public or presigned URL
+      description: Same Tenant course read authorization as document detail, rechecked
+        after the object read together with the tombstone and current version. The
+        stored bytes are verified against the recorded SHA-256 before they are returned.
+        Available for any non-deleted document whose original was stored, including
+        documents whose processing failed. HEAD returns the same headers without a body.
+        No query parameters are accepted. Because X-Tenant-Id is a required header, a
+        plain link, iframe src or window.open cannot load this URL; clients fetch it with
+        credentials and the header, then display a blob/object URL. Content-Disposition
+        is not exposed to cross-origin callers; such clients take the name from the
+        detail fileName (same-origin deployments behind the web proxy can read it).
+        Actor delegation (X-Actor-Delegation)
+        is rejected; only the signed-in reader may download originals. Error responses
+        use the usual JSON error envelope, so clients should accept application/json as
+        well as application/pdf.
+      security:
+      - sessionCookie: []
+      parameters:
+      - *id003
+      - *id004
+      - name: documentId
+        in: path
+        required: true
+        schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}
+      responses:
+        '200':
+          description: 'Private binary. Headers: Content-Type application/pdf,
+            Content-Disposition inline with the original file name (RFC 5987 filename*),
+            Cache-Control no-store, X-Content-Type-Options nosniff, Content-Security-Policy
+            "sandbox; default-src ''none''".'
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: VALIDATION_FAILED (query parameters supplied, missing or invalid
+            X-Tenant-Id or courseId)
+        '401':
+          description: SESSION_INVALID
+        '403':
+          description: ACCESS_DENIED / FEATURE_DISABLED / CSRF_INVALID; also when course
+            access changed during the read or X-Actor-Delegation is sent
+        '404':
+          description: RESOURCE_NOT_FOUND (unknown, deleted or other course/tenant) /
+            DOCUMENT_SOURCE_MISSING (no stored original or it exceeds the configured
+            limit)
+        '409':
+          description: VERSION_CONFLICT; a new version replaced the original during the
+            read, retry
+        '503':
+          description: DEPENDENCY_UNAVAILABLE / DOCUMENT_STORAGE_UNAVAILABLE (object store
+            unavailable or checksum mismatch); never user logout
   /api/v1/courses/{courseId}/documents/{documentId}/processing:
     get:
       summary: Current document/attempt state; progress/artifacts unknown are null,
@@ -959,8 +1021,11 @@ components:
           type: string
           nullable: true
           maxLength: 4000
-          description: Bounded excerpt committed by trusted worker for the active
-            generation; otherwise null.
+          description: Bounded excerpt for the active generation, from the trusted
+            worker when recorded, otherwise (detail only) from the committed extracted
+            pages of the active document version and extraction operation, in page
+            order with blank pages skipped. Null when neither exists or the document is
+            not COMPLETED; list and dashboard rows do not read extracted pages.
         excerptAvailable:
           type: boolean
     ProcessingAttempt:

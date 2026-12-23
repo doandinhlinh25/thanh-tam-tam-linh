@@ -203,6 +203,37 @@ services:
         protocols: [https]
         strip_path: false
         path_handling: v0
+  - name: tenant-management-service
+    host: tenant-service
+    port: 8080
+    protocol: http
+    connect_timeout: 3000
+    read_timeout: 20000
+    write_timeout: 20000
+    retries: 0
+    routes:
+      # Management writes stay behind the tenant service's cookie/session,
+      # Origin and CSRF checks. Keep this explicit list narrower than /admin.
+      - name: tenant-management-tenant
+        paths: ['~/api/v1/admin/tenant/(create|edit/[^/]+|change-status/[^/]+|delete/[^/]+|settings|[^/]+/settings)$']
+        methods: [POST, PATCH, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: tenant-management-members
+        paths: ['~/api/v1/admin/tenant/([^/]+/members/(add|list|[^/]+/(role|revoke))|invitations/accept)$']
+        methods: [GET, POST, PATCH, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: tenant-management-invitations
+        paths: ['~/api/v1/admin/tenant/[^/]+/invitations/(create|list|[^/]+/(revoke|resend))$']
+        methods: [GET, POST, PATCH, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      - name: tenant-management-courses
+        paths: ['~/api/v1/admin/tenant/[^/]+/courses/(create|list|detail/[^/]+|edit/[^/]+|delete/[^/]+|[^/]+/(assign-lecturer|enroll|students)|[^/]+/remove-lecturer/[^/]+|[^/]+/unenroll/[^/]+)$']
+        methods: [GET, POST, PATCH, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
   - name: personal-document-service
     host: document-service
     port: 8080
@@ -292,6 +323,12 @@ services:
       - name: course-document-deletion-status
         paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/deletion$']
         methods: [GET, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      # Original course PDF; Document re-checks Tenant course:read, tombstone, version and checksum.
+      - name: course-document-content
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/content$']
+        methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
       - name: document-reprocess

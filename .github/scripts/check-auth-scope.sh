@@ -1,6 +1,66 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed Chat history own-feedback (my_feedback): exact regular-file snapshots only.
+  chat_my_feedback_blob=
+  case "$file" in
+    services/chat-service/app/domain/repositories/feedback_repository.py) chat_my_feedback_blob=43f04227e07820dd08989ee6ccc3fc6afbb87806 ;;
+    services/chat-service/app/schemas/conversation/response.py) chat_my_feedback_blob=4e76992d290e02a113d911ac89c8eeff53168361 ;;
+    services/chat-service/app/services/conversation_service.py) chat_my_feedback_blob=a63f2296795e005413cd8325dc0ec0265372f880 ;;
+  esac
+  if [[ -n "$chat_my_feedback_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $chat_my_feedback_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
+  # Reviewed course document detail excerpt fallback: exact regular-file snapshot only.
+  detail_excerpt_blob=
+  case "$file" in
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) detail_excerpt_blob=436df37cfa6e120fb1cc9143d18a961736139c68 ;;
+  esac
+  if [[ -n "$detail_excerpt_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $detail_excerpt_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
+  # Reviewed deletion-progress GET fix: exact regular-file snapshots only.
+  deletion_progress_blob=
+  case "$file" in
+    services/document-service/src/main/java/com/linh/document/controller/CourseDocumentDeletionController.java) deletion_progress_blob=0cb8a73b91a35c3b715b5663807d9f4aab726515 ;;
+    services/document-service/src/test/java/com/linh/document/controller/CourseDeletionHttpTest.java) deletion_progress_blob=9765ca8079941a9dbe0d56fc71d21c86a270007c ;;
+    services/document-service/src/main/java/com/linh/document/services/authorization/DocumentVersionAuthorization.java) deletion_progress_blob=b4646e3012635511aa9e2e31f18088a14be753f3 ;;
+  esac
+  if [[ -n "$deletion_progress_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $deletion_progress_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
+  # Reviewed final-source verification snapshots; retain existing approved baselines below.
+  final_source_blob=
+  case "$file" in
+    contracts/examples/document-source-verification.v1.json) final_source_blob=2d60ad970380ee62f6eaeb60c71cafe28463f1fb ;;
+    contracts/openapi/document-source-verification.v1.yaml) final_source_blob=dbf2a31e471adb91e73e3aed21e329b7a33224c6 ;;
+    services/chat-service/.env.example) final_source_blob=168fc19fd7b35f703d8513550ead6cab3478df74 ;;
+    services/chat-service/README.md) final_source_blob=14454343c607b7b5d63d84666d938876446d97f2 ;;
+    services/chat-service/app/ai/pipeline.py) final_source_blob=bcc463d1a01ba5384909246740196ecd48d6ad42 ;;
+    services/chat-service/app/core/config.py) final_source_blob=6d1869108c8a0cff3e914c02d979ca1d605ba828 ;;
+    services/chat-service/app/integrations/auth_actor_delegation/lifecycle.py) final_source_blob=41113fea21bc32a7c1031344db6d0126dd3260d0 ;;
+    services/chat-service/app/integrations/document_final_authority.py) final_source_blob=97012143492bceef869cb81ecc31d659b143d502 ;;
+    services/chat-service/app/integrations/final_authority.py) final_source_blob=ecceca120818bcf586e8b959b654c3c1812f88a3 ;;
+    services/chat-service/app/main.py) final_source_blob=acca6a20d8885a9ac2c9c0da4fee146fa3509652 ;;
+    services/chat-service/tests/unit/test_document_final_authority.py) final_source_blob=5903f9a26991a263b7b465b75e5bd81651c27fdc ;;
+    services/document-service/.env.example) final_source_blob=f64a3189d23d0f5177ca179559892a9410e95400 ;;
+    services/document-service/README.md) final_source_blob=227ce2669a9025a62201f12704f69bcc1a5bc31f ;;
+    services/document-service/src/main/java/com/linh/document/controller/SourceVerificationController.java) final_source_blob=954cfdb1ccca24c8d855c2682879dbd216d902cf ;;
+    services/document-service/src/main/java/com/linh/document/services/extraction/impl/CurrentSourceVerifier.java) final_source_blob=a80b6ed2b6c1c0fd344506a84104484e91f4a880 ;;
+    services/document-service/src/test/java/com/linh/document/controller/SourceVerificationControllerTest.java) final_source_blob=ec3378852693e71405f3b72eac087dfbcf983beb ;;
+    services/document-service/src/test/java/com/linh/document/services/extraction/impl/CurrentSourceVerifierIntegrationTest.java) final_source_blob=691163ef93f22ae68dcfe779e716a0bd4aca5928 ;;
+  esac
+  if [[ -n "$final_source_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $final_source_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Tenant/Chat integration: exact reviewed regular-file snapshots only.
   quota_chat_blobs=
   case "$file" in

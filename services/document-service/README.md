@@ -132,3 +132,29 @@ versioning and quota, then enable `DOCUMENT_COURSE_DELETION_ENABLED` on the
 isolated sandbox. Keep notification production disabled pending owner approval.
 See [L09 results](../../docs/reports/2026-12-22/linh-l09.md) and
 [index, deletion and rollback procedures](../../docs/runbooks/linh-index.md).
+
+
+### Exact-source final authority for Chat
+
+`POST /internal/v1/documents/verify-sources` is an internal endpoint active with
+`document.embedding.enabled` and `document.delegation.enabled`. Configure a dedicated
+`CHAT_TO_DOCUMENT_SERVICE_TOKEN` shared only with Chat, separate from
+`RETRIEVAL_TO_DOCUMENT_TOKEN` and Document->Tenant credentials. It accepts no browser
+identity as authority: opaque `X-Actor-Delegation` is checked via the existing
+`IDelegatedCourseAuthorizationGateway` and live Tenant course policy. Cookies are
+not forwarded by Chat to this endpoint.
+
+The bounded request contains1–8 exact source tuples, no question or raw text.
+Document verifies all sources against current COURSE/COMPLETED/READY documents,
+version, active generation/profile, chunk, page range and UTF8 text SHA256.
+It repeats the database snapshot after a second live authorization check. Missing,
+replaced/deleted/private or changed sources deny the entire request. Service
+credential failure401 differs from actor/source denial403; dependency failure503
+never grants access. Responses are no-store, contain exact correlated identities
+only, and do not reveal per-source denial/existence or text.
+
+This is a current decision at verification time, not a cross-service transaction
+with Chat's response delivery. No re-embedding, ranking, migration or new indexes.
+Deploy this endpoint and both matching credentials before enabling Chat's existing
+`CHAT_REQUIRE_FINAL_AUTHORITY` flag. See the new source-verification OpenAPI/JSON
+contract for request, response and sanitized errors.

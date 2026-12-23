@@ -18,6 +18,7 @@ from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.integrations.auth_actor_delegation.client import AuthActorDelegationClient
 from app.integrations.database.session import close_database, initialize_database
+from app.integrations.document_final_authority import DocumentFinalAuthorityVerifier
 from app.integrations.tenant_authorization.client import TenantAuthorizationClient
 
 _CLEANUP_TIMEOUT_SECONDS = 5.0
@@ -63,6 +64,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         tenant_http: httpx.AsyncClient | None = None
         auth_client: AuthActorDelegationClient | None = None
         retrieval_client: RetrievalClient | None = None
+        final_verifier: DocumentFinalAuthorityVerifier | None = None
         llm_provider = None
         primary_error: BaseException | None = None
         app.state.tenant_authorization_client = None
@@ -91,6 +93,14 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             app.state.auth_actor_delegation_client = auth_client
             app.state.retrieval_client = retrieval_client
             app.state.llm_provider = llm_provider
+            if app_settings.CHAT_REQUIRE_FINAL_AUTHORITY:
+                final_verifier = DocumentFinalAuthorityVerifier(
+                    base_url=app_settings.DOCUMENT_SERVICE_URL,
+                    service_token=app_settings.CHAT_TO_DOCUMENT_SERVICE_TOKEN.get_secret_value(),
+                    auth_client=auth_client,
+                    timeout=app_settings.DOCUMENT_FINAL_AUTHORITY_TIMEOUT_SECONDS,
+                )
+                app.state.final_authority_verifier = final_verifier
             yield
         except BaseException as exc:
             # Preserve startup, request, and cancellation errors through cleanup.
@@ -103,6 +113,10 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             app.state.llm_provider = None
             app.state.final_authority_verifier = None
             resources: list[tuple[str, Callable[[], Awaitable[None]]]] = []
+            if final_verifier is not None:
+                resources.append(
+                    ("Document final authority client", final_verifier.close)
+                )
             if llm_provider is not None:
                 resources.append(("LLM provider", llm_provider.aclose))
             if retrieval_client is not None:

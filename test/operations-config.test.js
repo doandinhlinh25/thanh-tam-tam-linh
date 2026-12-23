@@ -134,10 +134,10 @@ test("course deletion and progress share a browser-only authorization contract",
   assert.ok(spec.paths[path].get);
   assert.deepEqual(Object.keys(spec.paths[path + "/deletion"]), ["get"]);
   assert.ok(spec.paths[path].delete.responses["202"]);
-  for (const operation of [spec.paths[path].delete, spec.paths[path + "/deletion"].get]) {
+  for (const [method, operation] of [["DELETE", spec.paths[path].delete], ["GET", spec.paths[path + "/deletion"].get]]) {
     assert.deepEqual(operation.security, [{ sessionCookie: [], csrf: [] }]);
     assert.deepEqual(operation.parameters.filter((p) => p.required).map((p) => p.name),
-      ["courseId", "X-Tenant-Id", "documentId", "Origin"]);
+      method === "DELETE" ? ["courseId", "X-Tenant-Id", "documentId", "Origin"] : ["courseId", "X-Tenant-Id", "documentId"]);
     assert.equal(operation.responses["200"].content["application/json"].schema.$ref,
       "#/components/schemas/CourseDeletionResponse");
   }
@@ -213,4 +213,25 @@ test("course deletion has separate exact HTTPS delete and progress routes", () =
   for (const method of ["POST", "PUT", "PATCH", "HEAD"]) {
     assert.equal(matches(root, method), false); assert.equal(matches(root + "/deletion", method), false);
   }
+});
+
+test("course document content is one exact HTTPS read route on the Document operations service", () => {
+  const kong = YAML.parse(readFileSync("infrastructure/gateway/kong/kong.yml", "utf8"));
+  const service = kong.services.find(s => s.name === "document-operations-service");
+  const route = service.routes.find(r => r.name === "course-document-content");
+  assert.ok(route);
+  assert.deepEqual(route.methods, ["GET", "HEAD", "OPTIONS"]);
+  assert.deepEqual(route.protocols, ["https"]); assert.equal(route.strip_path, false); assert.equal(route.plugins, undefined);
+  const allRoutes = kong.services.flatMap(s => (s.routes ?? []).map(r => ({ ...r, service: s.name })));
+  const owners = (path, method) => allRoutes.filter(r => (r.methods ?? [method]).includes(method) && (r.paths ?? []).some(p => p.startsWith("~/")
+    ? new RegExp("^" + p.slice(1)).test(path) : path.startsWith(p))).map(r => r.name);
+  const root = "/api/v1/courses/" + "a".repeat(24) + "/documents/doc-one";
+  for (const method of ["GET", "HEAD", "OPTIONS"]) assert.deepEqual(owners(root + "/content", method), ["course-document-content"]);
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.deepEqual(owners(root + "/content", method), []);
+  for (const bad of [root + "/content/", root + "/content/extra", root + "/content.pdf", "/prefix" + root + "/content",
+    root.replace("doc-one", "bad.pdf") + "/content", root.replace("a".repeat(24), "invalid") + "/content",
+    root.replace("doc-one", "x".repeat(129)) + "/content"])
+    assert.equal(owners(bad, "GET").includes("course-document-content"), false, bad);
+  const cors = readFileSync("services/document-service/src/main/java/com/linh/document/configuration/DocumentOperationsCors.java", "utf8");
+  assert.match(cors, /"\/api\/v1\/courses\/\*\/documents\/\*\*"/);
 });

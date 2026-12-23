@@ -627,6 +627,65 @@ async def test_feedback_upsert_is_idempotent_and_keeps_id(mongo_uow):
 
 
 @pytest.mark.asyncio
+async def test_feedback_list_by_messages_returns_only_owner_feedback(mongo_uow):
+    conv = conversation()
+    await mongo_uow.conversations.save(conv)
+    for message_id in ("msg-rated", "msg-unrated"):
+        await mongo_uow.messages.save(
+            Message(message_id, conv.id, "assistant", "answer", datetime.now(UTC))
+        )
+    await mongo_uow.feedbacks.save(
+        Feedback(
+            "fb-own",
+            "msg-rated",
+            "u1",
+            "negative",
+            reason="wrong_source",
+            tenant_id="t1",
+        )
+    )
+    await mongo_uow.commit()
+    # A row written under the owner's conversation by someone else, and a malformed
+    # legacy row, must neither leak nor break the history page.
+    await mongo_uow.database["feedback"].insert_many(
+        [
+            {
+                "_id": "fb-foreign",
+                "messageId": "msg-unrated",
+                "userId": "intruder",
+                "ownerUserId": "u1",
+                "tenantId": "t1",
+                "rating": "positive",
+                "createdAt": datetime.now(UTC),
+            },
+            {
+                "_id": "fb-malformed",
+                "messageId": "msg-unrated",
+                "userId": "u1",
+                "ownerUserId": "u1",
+                "tenantId": "t1",
+            },
+        ]
+    )
+
+    own = await mongo_uow.feedbacks.list_by_messages(
+        ["msg-rated", "msg-unrated"], "t1", "u1"
+    )
+    assert list(own) == ["msg-rated"]
+    assert own["msg-rated"].rating == "negative"
+    assert own["msg-rated"].reason == "wrong_source"
+    assert (
+        await mongo_uow.feedbacks.list_by_messages(["msg-rated"], "other-tenant", "u1")
+        == {}
+    )
+    assert (
+        await mongo_uow.feedbacks.list_by_messages(["msg-rated"], "t1", "other-user")
+        == {}
+    )
+    assert await mongo_uow.feedbacks.list_by_messages([], "t1", "u1") == {}
+
+
+@pytest.mark.asyncio
 async def test_feedback_concurrent_upsert_is_atomic_and_keeps_single_id(mongo_uow):
     from app.integrations.database.unit_of_work import UnitOfWork
 

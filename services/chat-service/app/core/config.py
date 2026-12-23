@@ -99,9 +99,11 @@ class Settings(BaseSettings):
     CHAT_IDEMPOTENCY_HMAC_KEY_RING: SecretStr = SecretStr("")
     CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION: str = "v1"
     # Re-verify cited sources with Document before releasing an answer. Keep
-    # false until Document exposes the exact-source verifier; when true and no
-    # verifier is configured, answers fail closed after inference.
+    # false until both services and their dedicated credential are configured.
     CHAT_REQUIRE_FINAL_AUTHORITY: bool = False
+    DOCUMENT_SERVICE_URL: str = ""
+    CHAT_TO_DOCUMENT_SERVICE_TOKEN: SecretStr = SecretStr("")
+    DOCUMENT_FINAL_AUTHORITY_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0, le=10)
 
     def idempotency_key_ring(self) -> dict[str, str]:
         """Load the optional versioned idempotency fingerprint key ring."""
@@ -246,6 +248,42 @@ class Settings(BaseSettings):
             or self.TENANT_AUTHORIZATION_TIMEOUT_SECONDS <= 0
         ):
             raise ValueError("TENANT_AUTHORIZATION_TIMEOUT_SECONDS must be positive")
+
+        if self.CHAT_REQUIRE_FINAL_AUTHORITY:
+            document_url = self.DOCUMENT_SERVICE_URL.strip()
+            parsed_document = urlsplit(document_url)
+            try:
+                _ = parsed_document.port
+            except ValueError:
+                raise ValueError(
+                    "DOCUMENT_SERVICE_URL must have a valid port"
+                ) from None
+            if (
+                not document_url
+                or parsed_document.scheme not in {"http", "https"}
+                or not parsed_document.hostname
+                or parsed_document.username
+                or parsed_document.password
+                or parsed_document.path not in {"", "/"}
+                or parsed_document.query
+                or parsed_document.fragment
+            ):
+                raise ValueError(
+                    "DOCUMENT_SERVICE_URL must be an absolute HTTP(S) service origin"
+                )
+            document_token = self.CHAT_TO_DOCUMENT_SERVICE_TOKEN.get_secret_value()
+            if (
+                len(document_token) < 32
+                or not is_token68(document_token)
+                or document_token in {token, retrieval_token}
+            ):
+                raise ValueError(
+                    "CHAT_TO_DOCUMENT_SERVICE_TOKEN must be a distinct Bearer token of at least 32 characters"
+                )
+            if not math.isfinite(self.DOCUMENT_FINAL_AUTHORITY_TIMEOUT_SECONDS):
+                raise ValueError(
+                    "DOCUMENT_FINAL_AUTHORITY_TIMEOUT_SECONDS must be finite"
+                )
 
         if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
             raise ValueError(

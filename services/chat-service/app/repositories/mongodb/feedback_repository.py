@@ -295,6 +295,47 @@ class MongoFeedbackRepository:
             raise RuntimeError("Feedback transaction retry limit exhausted")
         feedback.updated_at = now
 
+    async def list_by_messages(
+        self, message_ids: list[str], tenant_id: str, owner_user_id: str
+    ) -> dict[str, Feedback]:
+        """Owner-scoped feedback for one history page; never returns other users' feedback."""
+        if not message_ids:
+            return {}
+        cursor = self.collection.find(
+            {
+                "messageId": {"$in": list(message_ids)},
+                "tenantId": tenant_id,
+                "ownerUserId": owner_user_id,
+                "userId": owner_user_id,
+            },
+            {
+                "messageId": 1,
+                "userId": 1,
+                "rating": 1,
+                "reason": 1,
+                "tenantId": 1,
+                "createdAt": 1,
+                "updatedAt": 1,
+            },
+            **self.uow.session_option(),
+        )
+        found: dict[str, Feedback] = {}
+        async for d in cursor:
+            # History must not fail on one malformed legacy row; skip it instead.
+            if "rating" not in d or not isinstance(d.get("messageId"), str):
+                continue
+            found[d["messageId"]] = Feedback(
+                id=d["_id"],
+                message_id=d["messageId"],
+                user_id=d.get("userId", owner_user_id),
+                rating=d["rating"],
+                reason=d.get("reason"),
+                tenant_id=d.get("tenantId", tenant_id),
+                created_at=d.get("createdAt"),
+                updated_at=d.get("updatedAt"),
+            )
+        return found
+
     async def delete_by_conversation(
         self, conversation_id: str, tenant_id: str, owner_user_id: str
     ) -> int:

@@ -24,6 +24,29 @@ def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
+def _normalized_rating(value: Any) -> str | None:
+    """Same rule as FeedbackRequest.validate_rating (and the Postgres backfill)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return "positive" if value >= 3 else "negative"
+    text = str(value).strip().lower()
+    if text.lstrip("-").isdigit():
+        return "positive" if int(text) >= 3 else "negative"
+    return text if text in ("positive", "negative") else None
+
+
+def _my_feedback(feedback: Any) -> dict[str, Any] | None:
+    """Public view of the caller's own feedback: rating and reason only, no comment."""
+    if feedback is None:
+        return None
+    rating = _normalized_rating(feedback.rating)
+    if rating is None:
+        return None
+    reason = feedback.reason if isinstance(feedback.reason, str) else None
+    return {"rating": rating, "reason": reason}
+
+
 class ConversationService:
     def __init__(
         self,
@@ -123,6 +146,18 @@ class ConversationService:
                 next_cursor = encode_cursor(last_msg.created_at, last_msg.id)
             messages = messages[:limit]
 
+        assistant_ids = [
+            m.id
+            for m in messages
+            if (m.role.value if hasattr(m.role, "value") else str(m.role))
+            == "assistant"
+        ]
+        own_feedback = (
+            await self.feedback_repo.list_by_messages(assistant_ids, tenant_id, user_id)
+            if self.feedback_repo is not None and assistant_ids
+            else {}
+        )
+
         formatted_messages = []
         for m in messages:
             citations = []
@@ -172,6 +207,9 @@ class ConversationService:
                     "status": getattr(m, "status", None),
                     "citations": citations,
                     "created_at": m.created_at,
+                    "my_feedback": _my_feedback(own_feedback.get(m.id))
+                    if role_str == "assistant"
+                    else None,
                 }
             )
 
