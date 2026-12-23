@@ -29,7 +29,7 @@ function path(courseId: string, documentId: string) {
   return `/api/v1/courses/${courseId}/documents/${documentId}`;
 }
 
-/** The service checks Origin and CSRF on both calls (DocumentVersionAuthorization.requireBrowser). */
+/** Both calls need the CSRF token; the browser adds Origin to DELETE itself. */
 function headers(tenantId: string, csrf: string) {
   if (!OBJECT_ID.test(tenantId)) throw new WorkspaceError("api", 400, "VALIDATION_FAILED");
   if (!csrf.trim() || csrf.length > 256 || /[\r\n]/.test(csrf)) throw new WorkspaceError("api", 403, "CSRF_INVALID");
@@ -48,10 +48,7 @@ export function createCourseDeletionApi(options: HttpOptions = {}): CourseDeleti
       const response = await sendHttp(path(courseId, documentId), { method: "DELETE", cache: "no-store", signal, headers: headers(tenantId, csrf) }, options);
       return decode(await readWorkspaceResponse(response, "shared", signal, [200, 202]), documentId);
     },
-    /**
-     * Not used by the UI yet: Document requires an Origin header here, which browsers omit on
-     * same-origin GET requests, so a browser call is refused with 403 CSRF_INVALID.
-     */
+    /** Cleanup status; CSRF is required and, since #108, no Origin header on this GET. */
     async progress(tenantId, courseId, documentId, csrf, signal) {
       const response = await sendHttp(`${path(courseId, documentId)}/deletion`, { method: "GET", cache: "no-store", signal, headers: headers(tenantId, csrf) }, options);
       return decode(await readWorkspaceResponse(response, "shared", signal), documentId);

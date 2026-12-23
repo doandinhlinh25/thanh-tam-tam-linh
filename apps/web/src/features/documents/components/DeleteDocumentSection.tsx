@@ -12,7 +12,11 @@ interface Props {
   /** Called once Document accepted the deletion, so lists can refresh and the panel can close. */
   onDeleted: () => void;
   api?: CourseDeletionApi;
+  pollMs?: number;
 }
+
+/** Progress reads that may fail in a row, and reads in total, before the panel stops asking. */
+const MAX_FAILURES = 3, MAX_POLLS = 40;
 
 /** Document's own "no such document or deletion"; a missing route or a proxy 404 must not read as success. */
 const gone = (error: unknown) => error instanceof ApiError && error.status === 404 && error.errorCode === "RESOURCE_NOT_FOUND";
@@ -28,19 +32,47 @@ function describe(error: unknown): string {
   return "Không xóa được tài liệu. Hãy thử lại.";
 }
 
-export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, api = defaultApi }: Props) {
+export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, api = defaultApi, pollMs = 3000 }: Props) {
   const { session } = useAuthSession();
-  const [step, setStep] = useState<"idle" | "confirm" | "sending">("idle");
+  const [step, setStep] = useState<"idle" | "confirm" | "sending" | "cleaning" | "stalled">("idle");
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+
+  const finish = () => { if (alive.current) onDeleted(); };
+
+  // The document has already left the course and search; this only follows the storage cleanup.
+  useEffect(() => {
+    if (step !== "cleaning") return;
+    let polls = 0, failures = 0, busy = false;
+    const timer = window.setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const next = await session.withCsrf(scope.userId, csrf => api.progress(scope.tenantId, reference.courseId, reference.id, csrf));
+        if (!alive.current) return;
+        failures = 0;
+        if (next.status === "DELETED" && next.cleanupStatus === "DONE") return finish();
+      } catch (failure) {
+        if (!alive.current) return;
+        if (gone(failure)) return finish();
+        failures += 1;
+      } finally {
+        busy = false;
+        polls += 1;
+      }
+      if (alive.current && (failures >= MAX_FAILURES || polls >= MAX_POLLS)) setStep("stalled");
+    }, pollMs);
+    return () => window.clearInterval(timer);
+  }, [step]);
 
   async function confirm() {
     setStep("sending");
     setError("");
     try {
-      // 202 means the document already left the course and search; Document cleans up storage in the background.
-      await session.withCsrf(scope.userId, csrf => api.remove(scope.tenantId, reference.courseId, reference.id, csrf));
+      const accepted = await session.withCsrf(scope.userId, csrf => api.remove(scope.tenantId, reference.courseId, reference.id, csrf));
+      if (!alive.current) return;
+      if (accepted.status !== "DELETED" || accepted.cleanupStatus !== "DONE") { setStep("cleaning"); return; }
     } catch (failure) {
       if (!alive.current) return;
       if (!gone(failure)) {
@@ -50,13 +82,18 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
         return;
       }
     }
-    if (alive.current) onDeleted();
+    finish();
   }
 
   return (
     <section className="detail-section document-delete">
       <h4>Xóa tài liệu</h4>
-      {step === "idle" ? (
+      {step === "cleaning" || step === "stalled" ? (
+        <div className="document-delete-confirm">
+          <p role="status">Đã xóa khỏi môn học và trợ lý AI. {step === "cleaning" ? "Đang dọn tệp và dữ liệu tìm kiếm…" : "Tệp còn lại sẽ được dọn trong nền."}</p>
+          <div className="live-detail-actions"><Button onClick={finish}>Đóng</Button></div>
+        </div>
+      ) : step === "idle" ? (
         <Button variant="danger" icon="trash" onClick={() => setStep("confirm")}>Xóa tài liệu</Button>
       ) : (
         <div className="document-delete-confirm" role="group" aria-label="Xác nhận xóa tài liệu">

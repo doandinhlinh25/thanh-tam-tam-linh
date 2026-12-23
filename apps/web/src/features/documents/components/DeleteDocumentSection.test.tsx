@@ -24,7 +24,7 @@ async function show(api: CourseDeletionApi, onDeleted = vi.fn()) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AuthSessionProvider api={auth} enabled>
-        <DeleteDocumentSection scope={{ userId: account.id, tenantId, courseId }} reference={reference} fileName="Chuong-1.pdf" onDeleted={onDeleted} api={api} />
+        <DeleteDocumentSection scope={{ userId: account.id, tenantId, courseId }} reference={reference} fileName="Chuong-1.pdf" onDeleted={onDeleted} api={api} pollMs={20} />
       </AuthSessionProvider>
     </QueryClientProvider>,
   );
@@ -33,18 +33,33 @@ async function show(api: CourseDeletionApi, onDeleted = vi.fn()) {
 }
 
 describe("DeleteDocumentSection", () => {
-  it("asks for confirmation, then reports the accepted deletion", async () => {
-    const api: CourseDeletionApi = { remove: vi.fn().mockResolvedValue(state("DELETING", "PENDING")), progress: vi.fn() };
+  it("asks for confirmation, then follows cleanup until it is done", async () => {
+    const api: CourseDeletionApi = {
+      remove: vi.fn().mockResolvedValue(state("DELETING", "PENDING")),
+      progress: vi.fn().mockResolvedValueOnce(state("DELETING", "PENDING")).mockResolvedValue(state("DELETED", "DONE")),
+    };
     const { user, onDeleted } = await show(api);
     await user.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
     expect(screen.getByRole("group", { name: "Xác nhận xóa tài liệu" })).toHaveTextContent("Chuong-1.pdf");
     expect(api.remove).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã xóa khỏi môn học");
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
     expect(api.remove).toHaveBeenCalledWith(tenantId, courseId, "doc-1", "csrf-token-test");
-    // Browsers cannot send the Origin the progress route requires on GET.
-    expect(api.progress).not.toHaveBeenCalled();
+    expect(api.progress).toHaveBeenCalledWith(tenantId, courseId, "doc-1", "csrf-token-test");
+  });
+
+  it("stops asking after repeated progress failures and can still be closed", async () => {
+    const api: CourseDeletionApi = { remove: vi.fn().mockResolvedValue(state("DELETING", "PENDING")), progress: vi.fn().mockRejectedValue(new Error("down")) };
+    const { user, onDeleted } = await show(api);
+    await user.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
+    await screen.findByText(/sẽ được dọn trong nền/);
+    expect(api.progress).toHaveBeenCalledTimes(3);
+    expect(onDeleted).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Đóng" }));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 
   it("can be cancelled without sending anything", async () => {
