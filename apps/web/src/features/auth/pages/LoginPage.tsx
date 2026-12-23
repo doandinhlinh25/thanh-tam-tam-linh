@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { signedInPath } from "../model/signedInPath";
+import { forgotPasswordPath } from "../model/passwordToken";
 import { demoEnabled } from "../../demo/config/demoConfig";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { LoginForm } from "../components/LoginForm";
@@ -23,6 +24,7 @@ export function LoginPage() {
       : state.phase === "error" ? <><p role="alert">{state.message}</p><RetryAction retryAt={state.retryAt} onRetry={session.refresh}>Thử lại</RetryAction></>
       : state.challenge ? <MfaForm pending={state.phase === "factor-pending"} expiresAt={state.challenge.expiresAt} message={state.message} retryAt={state.retryAt} onSubmit={session.completeFactor} onRestart={session.restart} />
       : <><p>Sử dụng tài khoản đã được cấp để tiếp tục.</p><LoginForm defaultEmail={emailDraft} onEmailChange={setEmailDraft} pending={state.phase === "login-pending"} message={state.message} retryAt={state.retryAt} onSubmit={session.login} /></>}
+    {state.phase === "anonymous" && !state.challenge && <Link className="real-auth-demo-link" to={forgotPasswordPath} state={{ email: emailDraft }}>Quên mật khẩu?</Link>}
     {state.phase === "anonymous" && <Link className="real-auth-demo-link" to="/signup">Tạo tài khoản</Link>}
     {demoEnabled() && <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>}
   </section></main>;

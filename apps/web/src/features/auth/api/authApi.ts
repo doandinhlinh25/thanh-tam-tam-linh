@@ -14,9 +14,8 @@ const invalid = (status: number) => new AuthError("Phản hồi xác thực khô
 /** Only a decoded Auth failure from a session read proves an anonymous session. */
 export const isAnonymous = (error: unknown) => error instanceof AuthError && error.kind === "api" && error.status === 401;
 
-/** Operation-specific decoder for the checked-in Auth account contract. */
-export function createAuthApi(options: HttpOptions = {}): AuthApi {
-  async function request(path: string, init: RequestInit = {}) {
+function createRequest(options: HttpOptions) {
+  return async function request(path: string, init: RequestInit = {}) {
     const response = await sendHttp(`/api/v1/auth${path}`, { ...init, cache: "no-store" }, options);
     let body: unknown;
     try { body = await response.json(); }
@@ -33,8 +32,13 @@ export function createAuthApi(options: HttpOptions = {}): AuthApi {
     if (!response.ok) throw new AuthError("Dịch vụ xác thực chưa khả dụng.", "http", response.status);
     if (!record(body) || body.code !== "success") throw invalid(response.status);
     return { body, status: response.status };
-  }
-  const post = (data: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  };
+}
+const post = (data: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+
+/** Operation-specific decoder for the checked-in Auth account contract. */
+export function createAuthApi(options: HttpOptions = {}): AuthApi {
+  const request = createRequest(options);
   const sessionResult = ({ body, status }: { body: Record<string, unknown>; status: number }) => {
     if (status !== 200 || !text(body.message) || !text(body.csrfToken)) throw invalid(status);
     return { csrfToken: body.csrfToken };
@@ -80,5 +84,20 @@ export function createAuthApi(options: HttpOptions = {}): AuthApi {
       const { body, status } = await request("/logout", { method: "POST", headers: { "X-CSRF-Token": csrfToken } });
       if (status !== 200 || !text(body.message)) throw invalid(status);
     },
+  };
+}
+
+/** The two signed-out password operations. Neither needs a session or a CSRF token. */
+export interface PasswordApi {
+  forgotPassword(email: string): Promise<void>;
+  resetPassword(token: string, password: string): Promise<void>;
+}
+
+export function createPasswordApi(options: HttpOptions = {}): PasswordApi {
+  const request = createRequest(options);
+  return {
+    async forgotPassword(email) { await request("/password/forgot", post({ email })); },
+    // The server also requires the confirmation; the form only calls this once both entries match.
+    async resetPassword(token, password) { await request("/password/reset", post({ token, password, confirmPassword: password })); },
   };
 }
