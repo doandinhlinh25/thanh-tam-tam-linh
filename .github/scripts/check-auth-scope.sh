@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed Tenant management contract for the Kong-published admin routes: exact snapshot only.
+  tenant_management_blob=
+  case "$file" in
+    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=284c13c997260f6389efebc8499e174c9e825b12 ;;
+  esac
+  if [[ -n "$tenant_management_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_management_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed Chat history own-feedback (my_feedback): exact regular-file snapshots only.
   chat_my_feedback_blob=
   case "$file" in
