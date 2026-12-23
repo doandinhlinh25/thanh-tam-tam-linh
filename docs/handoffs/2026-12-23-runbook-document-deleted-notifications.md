@@ -19,5 +19,12 @@ Giá trị cờ thực tế cho môi trường triển khai vẫn do chủ tri�
 | `node --test test/ci-approved-d03-scope.test.js test/notifications-config.test.js` | 21/21 pass |
 | Link `../../services/notification-service/README.md` từ `docs/runbooks/` | tồn tại |
 
-## Review
-(chờ reviewer độc lập)
+## Review (độc lập) — APPROVE
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-runbook-document-deleted-notifications-review.md`. Không có Critical/High/Medium; mọi khẳng định khớp nguồn, link hợp lệ.
+
+## Fix sau review
+- R1: ghi rõ "khi worker chạy (`NOTIFICATION_WORKER_ENABLED=true`) … bất kể cờ hiển thị".
+- R2: thêm câu cờ cũng phát `document.completed`/`document.failed` và không phát bù sự kiện trước khi bật (`NotificationOutbox.java:34-36`, README Notification "No backfill…").
+- R3: thêm dòng trống để đoạn không dính vào đoạn purge khi render.
+- Ghi nhận ngoài phạm vi: `services/notification-service/README.md:142` còn nói FE chỉ nhận 3 loại; không sửa trong PR này.
+- Sau fix: scope check OK; `git diff --check` sạch.
