@@ -45,6 +45,7 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
   useEffect(() => {
     if (step !== "cleaning") return;
     let polls = 0, failures = 0, busy = false;
+    const done = () => { window.clearInterval(timer); finish(); };
     const timer = window.setInterval(async () => {
       if (busy) return;
       busy = true;
@@ -52,10 +53,10 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, a
         const next = await session.withCsrf(scope.userId, csrf => api.progress(scope.tenantId, reference.courseId, reference.id, csrf));
         if (!alive.current) return;
         failures = 0;
-        if (next.status === "DELETED" && next.cleanupStatus === "DONE") return finish();
+        if (next.status === "DELETED" && next.cleanupStatus === "DONE") return done();
       } catch (failure) {
         if (!alive.current) return;
-        if (gone(failure)) return finish();
+        if (gone(failure)) return done();
         failures += 1;
       } finally {
         busy = false;
