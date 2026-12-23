@@ -72,3 +72,28 @@
 .personal-label.is-filter { display: flex; }
 .personal-label.is-filter .select-field { min-width: 200px; }
 @media (max-width: 720px) { .personal-upload-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Personal drop zone */
+.personal-upload-grid .personal-picker { flex-direction: column; gap: 8px; min-height: 96px; padding: 14px 16px; border: 1px dashed #b9b4ef; border-radius: 12px; background: #faf9ff; color: #4a43c4; font-weight: 600; transition: border-color .15s ease, background .15s ease; }
+.personal-upload-grid .personal-picker:hover, .personal-upload-grid .personal-picker.is-dragging { border-color: #5b54d6; background: #eeedff; }
+.personal-upload-grid .personal-picker:focus-within { outline: 0; border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); }
+.personal-picker-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px #d9d6f6; }
+.personal-picker-text { display: grid; gap: 2px; text-align: center; }
+.personal-picker-text small { color: #8a90a6; font-size: 12px; font-weight: 500; }
+.personal-upload { padding: 20px; }
+.personal-upload legend { font-size: 16px; }
+.personal-upload fieldset > p { font-size: 13px; }
+@media (max-width: 720px) {
+  .personal-upload { padding: 16px; }
+  .personal-upload-actions > * { flex: 1 1 100%; }
+  .personal-label-row { flex-wrap: wrap; }
+  .personal-label.is-filter, .personal-label.is-filter .select-field { width: 100%; min-width: 0; }
+}
+/* Same header type sizes as the course tab. */
+.personal-library .docs-header .page-description { font-size: 14px; }
+.personal-library .docs-tab small { font-size: 12px; }
+.personal-library .docs-tab strong { font-size: 14px; }
+@media (max-width: 720px) {
+  .personal-library .docs-tab small { font-size: 11px; }
+  .personal-label.is-filter .personal-label-row { width: 100%; }
+}

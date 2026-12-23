@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError } from "../../../shared/api/apiError";
 import { Button } from "../../../shared/ui/Primitives";
+import { Icon } from "../../../shared/ui/Icon";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
@@ -46,6 +47,7 @@ export function UploadForm({ api, memory, update, onDenied, onAccepted }: Props)
   const [pending, setPending] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const chosen = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
   useLayoutEffect(() => { if (file) chosen.current?.focus(); }, [file]);
@@ -77,17 +79,26 @@ export function UploadForm({ api, memory, update, onDenied, onAccepted }: Props)
   }
   return <form className="panel personal-upload" aria-label="Tải tài liệu cá nhân" onSubmit={submit}>
     <fieldset disabled={pending}>
-      <legend>Tải tệp lên</legend>
-      <p id="personal-limit">Một tệp PDF hoặc DOCX, tối đa 20 MiB. Dịch vụ có thể giới hạn thấp hơn.</p>
+      <legend>Tải lên cho riêng tôi</legend>
+      <p id="personal-limit">Một tệp PDF hoặc DOCX, tối đa 20 MiB. Chỉ bạn xem được; AI không dùng tệp này.</p>
       <div className="personal-upload-grid">
         <div className="personal-upload-file">
           <span className="personal-upload-step">Tệp</span>
           {file ? <div className="personal-chosen" tabIndex={-1} ref={chosen}>
             <strong>{file.name}</strong><small>{formatBytes(file.size)}</small>
           </div> :
-            <label className="personal-picker">
-              Chọn tệp PDF hoặc DOCX
-              <input type="file" id="personal-file" ref={input} accept=".pdf,.docx"
+            <label className={`personal-picker${dragging ? " is-dragging" : ""}`}
+              onDragOver={event => { event.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={event => {
+                event.preventDefault(); setDragging(false);
+                const files = event.dataTransfer.files;
+                const issue = fileProblem(files);
+                update({ label, file: issue ? undefined : files[0], message: issue });
+              }}>
+              <span className="personal-picker-icon" aria-hidden="true"><Icon name="upload" size={18} /></span>
+              <span className="personal-picker-text">Chọn tệp PDF hoặc DOCX<small aria-hidden="true">hoặc kéo thả tệp vào đây</small></span>
+              <input type="file" id="personal-file" aria-label="Chọn tệp PDF hoặc DOCX" ref={input} accept=".pdf,.docx"
                 aria-required="true" aria-invalid={!!message} aria-describedby="personal-limit" aria-errormessage={message ? "personal-problem" : undefined}
                 onChange={event => {
                   const files = event.target.files ?? [];

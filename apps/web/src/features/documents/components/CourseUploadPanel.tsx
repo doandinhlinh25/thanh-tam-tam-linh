@@ -13,11 +13,13 @@ export function CourseUploadPanel({
   courses,
   onUploaded,
   onInspect,
+  onClose,
 }: {
   scope: Scope;
   courses: CourseSummary[];
   onUploaded: (document: UploadedCourseDocument) => void;
   onInspect: (reference: DocumentReference) => void;
+  onClose?: () => void;
 }) {
   const { session } = useAuthSession();
   const [targetCourseId, setTargetCourseId] = useState(scope.courseId ?? (courses.length === 1 ? courses[0].id : ""));
@@ -72,8 +74,9 @@ export function CourseUploadPanel({
     idempotencyKeyRef.current = null;
   };
 
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] ?? null;
+  const [dragging, setDragging] = useState(false);
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => acceptFile(event.target.files?.[0] ?? null);
+  const acceptFile = (file: File | null) => {
     setSelectedFile(file);
     setValidationError(null);
     setServerError(null);
@@ -139,10 +142,13 @@ export function CourseUploadPanel({
   return (
     <section className="panel live-upload-panel" aria-label="Tải tài liệu PDF cho môn học">
       <div className="live-upload-header">
-        <h2>Tải lên tài liệu PDF khóa học</h2>
-        <p id="course-upload-hint" className="muted-copy">
-          Chỉ chấp nhận tệp PDF có lớp văn bản, tối đa 10 MB. Tệp sau khi tiếp nhận sẽ chuyển sang "Chờ xử lý".
-        </p>
+        <div>
+          <h2>Tải lên cho cả lớp</h2>
+          <p id="course-upload-hint" className="muted-copy">
+            PDF có lớp văn bản, tối đa 10 MB. Giảng viên và sinh viên của môn xem được; Hỏi đáp AI dùng tệp sau khi xử lý xong.
+          </p>
+        </div>
+        {onClose && <Button variant="ghost" icon="close" onClick={onClose} disabled={submitting}>Đóng</Button>}
       </div>
       <form className="live-upload-form" onSubmit={handleSubmit} noValidate>
         <div className="live-upload-field">
@@ -162,7 +168,10 @@ export function CourseUploadPanel({
         </div>
         <div className="live-upload-field">
           <label htmlFor="course-upload-file">Tệp PDF</label>
-          <div className={`file-picker${selectedFile ? " has-file" : ""}${submitting ? " is-disabled" : ""}`}>
+          <div className={`file-picker is-drop${selectedFile ? " has-file" : ""}${submitting ? " is-disabled" : ""}${dragging ? " is-dragging" : ""}`}
+            onDragOver={event => { if (!submitting) { event.preventDefault(); setDragging(true); } }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={event => { event.preventDefault(); setDragging(false); if (!submitting) acceptFile(event.dataTransfer.files?.[0] ?? null); }}>
             <input
               ref={fileInputRef}
               id="course-upload-file"
@@ -175,7 +184,7 @@ export function CourseUploadPanel({
               onChange={handleFileChange}
             />
             <span className="file-picker-button" aria-hidden="true"><Icon name="file" size={15} />{selectedFile ? "Đổi tệp" : "Chọn tệp PDF"}</span>
-            <span className="file-picker-name" id="course-upload-file-name">{selectedFile ? `${selectedFile.name} · ${formatBytes(selectedFile.size)}` : "Chưa chọn tệp"}</span>
+            <span className="file-picker-name" id="course-upload-file-name">{selectedFile ? `${selectedFile.name} · ${formatBytes(selectedFile.size)}` : "hoặc kéo thả tệp vào đây"}</span>
           </div>
         </div>
         <div className="live-upload-actions">

@@ -2090,3 +2090,66 @@ body:has(.real-auth-page) { min-width: 0; }
 .file-picker.has-file .file-picker-button { background: #f4f3ff; }
 .file-picker-name { min-width: 0; overflow: hidden; color: #5d6479; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .file-picker.has-file .file-picker-name { color: #1d2744; font-weight: 500; }
+
+/* ---- Documents hub: one "Tài liệu" page, tabs Môn học / Của tôi ---- */
+.docs-header { display: grid; gap: 16px; }
+.docs-header-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.docs-header-top h1 { margin: 0; font-size: 24px; }
+.docs-header-top h1:focus { outline: 0; }
+.docs-header-top .page-description { margin: 4px 0 0; max-width: 640px; }
+.docs-header-actions { display: flex; flex: none; gap: 8px; }
+.docs-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 8px; padding: 4px; border-radius: 14px; background: #eef0f6; width: fit-content; max-width: 100%; }
+.docs-tab { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 14px; border-radius: 10px; color: #5d6479; text-decoration: none; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+.docs-tab:hover { color: #1d2744; background: rgba(255, 255, 255, .6); }
+.docs-tab[aria-current="page"] { background: #fff; color: #4a43c4; box-shadow: 0 1px 3px rgba(29, 39, 68, .1); }
+.docs-tab span { display: grid; min-width: 0; }
+.docs-tab strong { font-size: 14px; }
+.docs-tab small { overflow: hidden; color: #8a90a6; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.docs-tab[aria-current="page"] small { color: #6b66c9; }
+.upload-choices { display: grid; gap: 10px; }
+.upload-choice { display: flex; gap: 14px; align-items: flex-start; width: 100%; padding: 16px; border: 1px solid #dcdfe8; border-radius: 12px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+.upload-choice:hover, .upload-choice:focus-visible { border-color: #8f89ea; background: #faf9ff; box-shadow: 0 0 0 3px rgba(102, 95, 225, .12); outline: 0; }
+.upload-choice-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #eeedff; color: #4a43c4; }
+.upload-choice-icon.is-private { background: #e8f6ef; color: #1c6a4d; }
+.upload-choice-text { display: grid; gap: 4px; }
+.upload-choice-text strong { color: #1d2744; font-size: 15px; }
+.upload-choice-text span { color: #47526b; font-size: 14px; line-height: 1.45; }
+.upload-choice-text small { color: #8a90a6; font-size: 12px; }
+
+/* Course upload panel: course | drop zone | button */
+.live-upload-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.live-upload-form { grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr) auto; align-items: start; }
+.live-upload-actions { padding-top: 24px; }
+.file-picker.is-drop { flex-direction: column; justify-content: center; gap: 6px; min-height: 96px; padding: 14px; text-align: center; }
+.file-picker.is-drop .file-picker-name { white-space: normal; overflow-wrap: anywhere; }
+.file-picker.is-dragging { border-color: #5b54d6; background: #eeedff; }
+
+@media (max-width: 720px) {
+  .docs-header-top { flex-direction: column; align-items: stretch; }
+  .docs-header-actions > * { flex: 1; }
+  .docs-tabs { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .docs-tab { padding: 8px 10px; }
+  .docs-tab small { font-size: 11px; }
+  .live-upload-form { grid-template-columns: minmax(0, 1fr); }
+  .live-upload-actions { padding-top: 0; }
+  .live-upload-actions > * { flex: 1; }
+  .live-upload-panel { padding: 16px; }
+}
+@media (max-width: 420px) { .docs-tab svg { display: none; } }
+
+/* Course documents on phones: each row becomes a card instead of a sideways-scrolling table. */
+@media (max-width: 720px) {
+  .documents-table { min-width: 0; }
+  .documents-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .documents-table, .documents-table tbody { display: block; width: 100%; }
+  .documents-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name status" "course course" "meta meta" "action action"; gap: 4px 10px; padding: 14px 4px; border-bottom: 1px solid #eef0f5; }
+  .documents-table td { display: block; padding: 0 !important; border: 0; }
+  .documents-table td:nth-child(1) { grid-area: name; min-width: 0; }
+  .documents-table td:nth-child(1) strong { overflow-wrap: anywhere; }
+  .documents-table td:nth-child(2) { grid-area: course; color: #5d6479; font-size: 13px; }
+  .documents-table td:nth-child(3) { grid-area: meta; color: #8a90a6; font-size: 12px; }
+  .documents-table td:nth-child(5) { grid-area: meta; justify-self: end; color: #8a90a6; font-size: 12px; }
+  .documents-table td:nth-child(4) { grid-area: status; }
+  .documents-table td:nth-child(6) { grid-area: action; margin-top: 6px; }
+  .documents-table td:nth-child(6) .button { width: 100%; justify-content: center; border: 1px solid #dcdfe8; }
+}
