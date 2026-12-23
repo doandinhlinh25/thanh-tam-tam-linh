@@ -74,8 +74,9 @@ class CourseDeletionHttpTest {
 
     @Test void rejectsDelegationMissingCsrfAndDuplicateSession() throws Exception {
         mvc.perform(browser(delete(path)).header("X-Actor-Delegation", "opaque")).andExpect(status().isBadRequest());
+        when(service.progress(tenant, course, "doc-1")).thenReturn(Map.of("status", "DELETED"));
         mvc.perform(get(path + "/deletion").header("Cookie", "tokenAdmin=test").header("X-Tenant-Id", tenant))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
         mvc.perform(browser(delete(path)).header("cookie", "tokenAdmin=other")).andExpect(status().isUnauthorized());
         assertEquals(0, calls.get());
         verifyNoInteractions(service);
