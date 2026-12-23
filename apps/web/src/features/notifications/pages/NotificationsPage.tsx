@@ -1,7 +1,7 @@
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
-import { tenantFromSearchParams } from "../../workspace/model/tenantScope";
+import { useSelectedTenant } from "../../workspace/model/tenantScope";
 import { useShellTenant } from "../../workspace/model/useShellTenant";
 import { LiveShell } from "../../../shared/layout/LiveShell";
 import { notificationsEnabled } from "../config/notificationsConfig";
@@ -9,8 +9,7 @@ import { NotificationsInboxPanel } from "../components/NotificationsInboxPanel";
 
 export function NotificationsPage({ enabled }: { enabled?: boolean }) {
   const { state, session } = useAuthSession();
-  const [searchParams] = useSearchParams();
-  const tenantId = tenantFromSearchParams(searchParams);
+  const tenantId = useSelectedTenant();
   const active = enabled ?? notificationsEnabled();
   const { tenant, navRole } = useShellTenant(state.phase === "authenticated" ? state.account?.id : undefined, tenantId);
 
@@ -61,7 +60,7 @@ export function NotificationsPage({ enabled }: { enabled?: boolean }) {
   }
 
   return (
-    <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role} platformAdmin={state.account.platformRole === "platform_admin"} navRole={navRole} sectionLabel="Hộp thông báo"
+    <LiveShell name={state.account.fullName} userId={state.account.id} tenantName={tenant?.name} tenantRole={tenant?.role} platformAdmin={state.account.platformRole === "platform_admin"} navRole={navRole} sectionLabel="Hộp thông báo"
       retryAt={state.retryAt} onLogout={session.logout} mainId="notif-main" mainClassName="notif-page-main">
       <div className="notif-page-header">
         <h1>Hộp thông báo</h1>

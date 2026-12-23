@@ -23,7 +23,6 @@ import {
   personalPath,
   workspaceEnabled,
 } from "../../features/workspace/config/workspaceConfig";
-import { pathWithTenant } from "../../features/workspace/model/tenantScope";
 import { Icon, type IconName } from "../ui/Icon";
 
 const TENANT_ROLE_LABELS: Record<TenantSummary["role"], string> = {
@@ -73,7 +72,6 @@ function navGroups(role?: TenantSummary["role"], platformAdmin = false): { title
 export function LiveShell({
   name,
   userId,
-  tenantId,
   tenantName,
   tenantRole,
   navRole = tenantRole,
@@ -88,7 +86,6 @@ export function LiveShell({
 }: {
   name: string;
   userId: string;
-  tenantId: string;
   tenantName?: string;
   tenantRole?: TenantSummary["role"];
   /** Role used to build the menu when no single tenant is confirmed yet. */
@@ -120,7 +117,7 @@ export function LiveShell({
       <a className="skip-link" href={`#${mainId}`}>Đến nội dung chính</a>
       <aside id="live-nav" className={`live-side${open ? " is-open" : ""}`} aria-label="Điều hướng không gian làm việc">
         <div className="live-side-head">
-          <Link className="live-brand" to={pathWithTenant(workspaceEnabled() ? "/workspace" : "/account", tenantId)}>
+          <Link className="live-brand" to={workspaceEnabled() ? "/workspace" : "/account"}>
             <span className="live-brand-mark" aria-hidden="true"><Icon name="sparkles" size={18} /></span>
             <span className="live-brand-text"><strong>EduAssist</strong><small>Trợ lý học tập AI</small></span>
           </Link>
@@ -136,7 +133,7 @@ export function LiveShell({
             <div key={group.title}>
               <p className="live-side-label">{group.title}</p>
               {group.items.map(item => (
-                <Link key={item.path} to={pathWithTenant(item.path, tenantId)} aria-current={pathname === item.path || (item.path === "/workspace/documents" && pathname === personalPath) ? "page" : undefined} onClick={() => setOpen(false)}>
+                <Link key={item.path} to={item.path} aria-current={pathname === item.path || (item.path === "/workspace/documents" && pathname === personalPath) ? "page" : undefined} onClick={() => setOpen(false)}>
                   <Icon name={item.icon} size={18} />
                   <span>{item.label}</span>
                 </Link>
@@ -146,7 +143,7 @@ export function LiveShell({
         </nav>
 
         <div className="live-side-foot">
-          <Link className="live-side-user" to={pathWithTenant("/account", tenantId)} aria-label="Tài khoản" aria-current={pathname === "/account" ? "page" : undefined}>
+          <Link className="live-side-user" to="/account" aria-label="Tài khoản" aria-current={pathname === "/account" ? "page" : undefined}>
             <span className="live-side-avatar" aria-hidden="true">{initialsOf(name)}</span>
             <span className="live-side-user-text">{pathname === "/account" ? <strong>Tài khoản</strong> : <strong>{name}</strong>}<small>{roleLabel ?? "Đang đăng nhập"}</small></span>
           </Link>

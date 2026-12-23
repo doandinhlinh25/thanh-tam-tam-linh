@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Navigate, Link, useSearchParams } from "react-router-dom";
+import { Navigate, Link } from "react-router-dom";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
 import { tenantManagementEnabled, workspaceEnabled } from "../../workspace/config/workspaceConfig";
 import { Button } from "../../../shared/ui/Primitives";
-import { pathWithTenant, tenantFromSearchParams } from "../../workspace/model/tenantScope";
+import { useSelectedTenant } from "../../workspace/model/tenantScope";
 import { useShellTenant } from "../../workspace/model/useShellTenant";
 import { demoEnabled } from "../../demo/config/demoConfig";
 import { LiveShell, formatTenantRole, initialsOf } from "../../../shared/layout/LiveShell";
@@ -12,8 +12,7 @@ import { LiveShell, formatTenantRole, initialsOf } from "../../../shared/layout/
 export function AccountPage() {
   const { state, session } = useAuthSession();
   const [copied, setCopied] = useState(false);
-  const [searchParams] = useSearchParams();
-  const tenantId = tenantFromSearchParams(searchParams);
+  const tenantId = useSelectedTenant();
   const heading = useRef<HTMLHeadingElement>(null);
   const { tenant: selectedTenant, navRole } = useShellTenant(state.phase === "authenticated" ? state.account?.id : undefined, tenantId);
   const activeRoleLabel = formatTenantRole(selectedTenant?.role);
@@ -28,7 +27,7 @@ export function AccountPage() {
       <main className="real-auth-page">
         <section className="real-auth-card">
           <div className="real-account-topbar">
-            <Link className="real-auth-brand" to={pathWithTenant("/account", tenantId)}>
+            <Link className="real-auth-brand" to="/account">
               EduAssist <small>Trợ lý học tập AI</small>
             </Link>
           </div>
@@ -48,7 +47,7 @@ export function AccountPage() {
   }
 
   return (
-    <LiveShell name={state.account.fullName} userId={state.account.id} tenantId={tenantId}
+    <LiveShell name={state.account.fullName} userId={state.account.id}
       tenantName={selectedTenant?.name} tenantRole={selectedTenant?.role} navRole={navRole} platformAdmin={state.account.platformRole === "platform_admin"} sectionLabel="Tài khoản" mainClassName="live-account-main">
       <section className="panel live-account-card">
         <div className="live-account-hero">
@@ -93,7 +92,7 @@ export function AccountPage() {
 
         <div className="live-account-footer">
           {workspaceEnabled() && (
-            <Link className="button button-primary" to={pathWithTenant("/workspace", tenantId)}>
+            <Link className="button button-primary" to="/workspace">
               Mở không gian tài liệu
             </Link>
           )}

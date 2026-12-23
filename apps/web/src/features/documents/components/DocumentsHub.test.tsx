@@ -9,7 +9,7 @@ function Where() { const l = useLocation(); return <output aria-label="where">{l
 function renderHeader(props: Partial<Parameters<typeof DocumentsHeader>[0]> = {}) {
   const onUploadHere = vi.fn();
   render(<MemoryRouter initialEntries={["/workspace/documents"]}>
-    <Routes><Route path="*" element={<><DocumentsHeader active="course" tenantId="507f1f77bcf86cd799439011" canUploadCourse onUploadHere={onUploadHere} {...props} /><Where /></>} /></Routes>
+    <Routes><Route path="*" element={<><DocumentsHeader active="course" canUploadCourse onUploadHere={onUploadHere} {...props} /><Where /></>} /></Routes>
   </MemoryRouter>);
   return { onUploadHere };
 }
@@ -41,7 +41,7 @@ describe("DocumentsHeader", () => {
     renderHeader();
     await userEvent.click(screen.getByRole("button", { name: "Tải tài liệu lên" }));
     await userEvent.click(screen.getByRole("button", { name: /Chỉ mình tôi/ }));
-    expect(screen.getByLabelText("where")).toHaveTextContent("/workspace/personal-documents?upload=1&tenantId=507f1f77bcf86cd799439011");
+    expect(screen.getByLabelText("where")).toHaveTextContent("/workspace/personal-documents?upload=1");
   });
 
   it("skips the question for a student, who can only upload privately", async () => {

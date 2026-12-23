@@ -12,4 +12,8 @@ if (typeof HTMLDialogElement !== "undefined") {
   HTMLDialogElement.prototype.close ??= function close() { this.removeAttribute("open"); };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // The selected organisation is kept per browser tab; each test starts with a fresh one.
+  window.sessionStorage.clear();
+});

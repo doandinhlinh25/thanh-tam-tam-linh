@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
@@ -32,7 +32,8 @@ import { EvaluationRunPanel } from "../components/EvaluationRunPanel";
 import { EvaluationSetModal } from "../components/EvaluationSetModal";
 import { mapEvaluationError } from "../model/evaluationHelpers";
 import {
-  tenantFromSearchParams,
+  rememberTenant,
+  useSelectedTenant,
   useClearTenantOnAccountChange,
   useSyncTenantParam,
 } from "../../workspace/model/tenantScope";
@@ -77,9 +78,8 @@ export function LiveEvaluationPage() {
 
 function AuthenticatedEvaluation({ userId, name }: { userId: string; name: string }) {
   const { state, session } = useAuthSession();
-  const [searchParams, setSearchParams] = useSearchParams();
   const [tenantPage, setTenantPage] = useState(1);
-  const tenantId = tenantFromSearchParams(searchParams);
+  const tenantId = useSelectedTenant();
   const tenants = useQuery({
     ...readOptions,
     queryKey: ["workspace", userId, "tenants", tenantPage],
@@ -87,11 +87,11 @@ function AuthenticatedEvaluation({ userId, name }: { userId: string; name: strin
   });
   const tenant = tenants.data?.tenants.find((item) => item.id === tenantId);
   const selectTenant = useCallback(
-    (id: string, replace = false) => {
+    (id: string) => {
       if (id === tenantId) return;
-      setSearchParams(id ? { tenantId: id } : {}, { replace });
+      rememberTenant(id);
     },
-    [tenantId, setSearchParams],
+    [tenantId],
   );
   useSyncTenantParam(tenantId, tenant, tenants, selectTenant);
 
@@ -127,7 +127,7 @@ function AuthenticatedEvaluation({ userId, name }: { userId: string; name: strin
   );
 
   return (
-    <LiveShell name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
+    <LiveShell name={name} userId={userId} tenantName={tenant?.name} tenantRole={tenant?.role}
       sectionLabel="Đánh giá AI" platformAdmin={state.account?.platformRole === "platform_admin"} scope={scope} retryAt={state.retryAt} onLogout={session.logout} mainId="eval-main">
       {state.message && <p role="alert">{state.message}</p>}
       {tenant && !tenants.isError ? (
