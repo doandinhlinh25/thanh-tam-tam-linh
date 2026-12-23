@@ -126,3 +126,45 @@ test('fixture setup removes generated files when OpenSSL cannot create TLS mater
     await rm(parent, { recursive: true, force: true });
   }
 });
+
+test('tenant management contract and Kong management routes describe the same operations', () => {
+  const contract = YAML.parse(read('contracts/openapi/tenant-management.v1.yaml'));
+  const service = kong.services.find((item) => item.name === 'tenant-management-service');
+  assert.equal(service.host, 'tenant-service');
+  assert.equal(service.port, 8080);
+  assert.equal(service.retries, 0);
+  assert.equal(service.plugins, undefined);
+  for (const route of service.routes) {
+    assert.deepEqual(route.protocols, ['https']);
+    assert.equal(route.strip_path, false);
+    assert.equal(route.plugins, undefined);
+    assert.ok(route.paths.every((p) => p.startsWith('~/api/v1/admin/tenant/') && p.endsWith('$')));
+  }
+  const allRoutes = kong.services.flatMap((s) => (s.routes ?? []).map((r) => ({ ...r, service: s.name })));
+  const owners = (path, method) => allRoutes.filter((r) => (r.methods ?? [method]).includes(method) &&
+    (r.paths ?? []).some((p) => (p.startsWith('~') ? new RegExp('^' + p.slice(1)).test(path) : path.startsWith(p))))
+    .map((r) => r.service);
+  const id = 'a'.repeat(24);
+  const operations = Object.entries(contract.paths).flatMap(([path, item]) =>
+    Object.keys(item).map((method) => [path.replace(/\{[^}]+\}/g, id), method.toUpperCase()]));
+  assert.equal(operations.length, 24);
+  for (const [path, method] of operations) {
+    assert.deepEqual(owners(path, method), ['tenant-management-service'], `${method} ${path}`);
+    assert.deepEqual(owners(path, 'OPTIONS'), ['tenant-management-service'], `OPTIONS ${path}`);
+    const op = contract.paths[Object.keys(contract.paths).find((p) => p.replace(/\{[^}]+\}/g, id) === path)][method.toLowerCase()];
+    const headers = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+    if (method === 'GET') assert.equal(headers.includes('#/components/parameters/csrf'), false, path);
+    else assert.ok(headers.includes('#/components/parameters/origin') && headers.includes('#/components/parameters/csrf'), path);
+  }
+  const base = '/api/v1/admin/tenant';
+  for (const path of [`${base}/my-tenants`, `${base}/${id}/detail`, `${base}/list`, `${base}/detail/${id}`, `${base}/stats/${id}`,
+    '/api/v1/admin/account-admin/create', `${base}/${id}/members/add/extra`, `/prefix${base}/create`, `${base}/create/`])
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) assert.deepEqual(owners(path, method), [], `${method} ${path}`);
+  const tenantIndex = read('services/tenant-service/index.ts');
+  assert.match(tenantIndex, /app\.use\("\/api\/v1\/admin", adminRoutes\)/);
+  const express = ['tenant', 'membership', 'course'].flatMap((name) =>
+    [...read(`services/tenant-service/routes/admin/${name}.route.ts`).matchAll(/router\.(get|post|patch|delete)\(\s*"([^"]+)"/g)]
+      .map(([, method, path]) => `${method.toUpperCase()} ${base}${path.replace(/:(\w+)/g, '{$1}')}`));
+  for (const [path, item] of Object.entries(contract.paths))
+    for (const method of Object.keys(item)) assert.ok(express.includes(`${method.toUpperCase()} ${path}`), `${method} ${path} has no handler`);
+});
