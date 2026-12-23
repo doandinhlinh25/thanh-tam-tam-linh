@@ -1,6 +1,93 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed web live workspace (PR #98, docs/reports/2026-12-23/2026-12-23-web-live-workspace-review.md): exact regular-file snapshots only.
+  web_live_blob=
+  case "$file" in
+    apps/web/.env.example) web_live_blob=011628edb33034dda1b4ad10fd417b9dcd344b2c ;;
+    apps/web/Dockerfile) web_live_blob=90b0136efa14b31466e93e4739185d11532713e0 ;;
+    apps/web/nginx/default.conf.template) web_live_blob=dec43e9dd33252d1510fd38ad3f5a328682c19a8 ;;
+    apps/web/src/app/App.tsx) web_live_blob=3b8e1de559a537780ab7490ab2b9c949a5c2772a ;;
+    apps/web/src/features/activityAudit/components/ActivityFilters.tsx) web_live_blob=aeb6fa006981b254b5877265afd47472fa3850fc ;;
+    apps/web/src/features/activityAudit/model/filters.ts) web_live_blob=c612e640c0c76444153c613f8728beaf695b89d6 ;;
+    apps/web/src/features/activityAudit/pages/activityAudit.css) web_live_blob=72b3bb2fa08da14e5eed241a487603a3d0f75bbd ;;
+    apps/web/src/features/admin/components/OverviewCharts.test.tsx) web_live_blob=8129ba4488801bca071a731bbf6c51b4392cfee1 ;;
+    apps/web/src/features/admin/components/OverviewCharts.tsx) web_live_blob=28ae5bc252aa75a3f8d6619ff17a7bb58a6a9c67 ;;
+    apps/web/src/features/admin/pages/LiveOverviewPage.tsx) web_live_blob=e62d63926f02d49ef1d982520566f6b64535b348 ;;
+    apps/web/src/features/aiUsage/api/aiUsageApi.test.ts) web_live_blob=2d184a1eaf147c77250731fa2c98102ca34f1516 ;;
+    apps/web/src/features/aiUsage/api/aiUsageApi.ts) web_live_blob=86c0adbfc04ab9cbc01d741790d8ac9875ca32c0 ;;
+    apps/web/src/features/aiUsage/api/aiUsageApi.types.ts) web_live_blob=02e2422ee0b1f3f3c1235de6b00aff46eae91703 ;;
+    apps/web/src/features/aiUsage/components/AiUsageFilters.tsx) web_live_blob=45f179d1df39284cea8cdfd416ca6cbe729cd13d ;;
+    apps/web/src/features/aiUsage/components/QuotaCards.tsx) web_live_blob=7608350bb81bb52e5e0c570e1c7153c1fc6d7ab4 ;;
+    apps/web/src/features/aiUsage/pages/aiUsage.css) web_live_blob=c076dc0748273b4fbf92fc8e467326b2dded7538 ;;
+    apps/web/src/features/auth/model/AuthSessionProvider.tsx) web_live_blob=d2e1b6cf3f2a63208535d05f50e3586847c5d28c ;;
+    apps/web/src/features/auth/model/signedInPath.ts) web_live_blob=0fc9490e83278faee019228ab842a8847e3514c3 ;;
+    apps/web/src/features/auth/pages/AccountPage.tsx) web_live_blob=9d95cb9b3ef9063a796b79babc46726ab85e8e39 ;;
+    apps/web/src/features/courseChat/api/courseChatApi.test.ts) web_live_blob=591f8aa5e4a1f2b85c1bb5c7fe36c5138effa42c ;;
+    apps/web/src/features/courseChat/api/courseChatApi.ts) web_live_blob=22a5012f8dc3f240547cdd833ccc423e0197c204 ;;
+    apps/web/src/features/courseChat/api/courseChatApi.types.ts) web_live_blob=cd36d426020dcffb12861de92907441006549e3a ;;
+    apps/web/src/features/courseChat/components/ChatMessages.tsx) web_live_blob=5ad37cbfdd449b1d9a86bfdd2eaeda08e2d3f1be ;;
+    apps/web/src/features/courseChat/components/CourseSources.test.tsx) web_live_blob=3d2ee8cc5af97b3df66169878758eab0995205d4 ;;
+    apps/web/src/features/courseChat/components/CourseSources.tsx) web_live_blob=d638b47bf3e6eb136b4c0d7c664500644697dc34 ;;
+    apps/web/src/features/courseChat/components/DeleteConversationDialog.tsx) web_live_blob=0d164cc7b9542279092e0c6567ccc32efa06c952 ;;
+    apps/web/src/features/courseChat/components/FeedbackBar.tsx) web_live_blob=76f25267feb8f544a93f972d01d8fbbbc681b5d3 ;;
+    apps/web/src/features/courseChat/components/courseChat.css) web_live_blob=d0fc88d5383555eab91ccbfc05838775eb779002 ;;
+    apps/web/src/features/courseChat/model/chatErrors.test.ts) web_live_blob=695b6aa3c248ac34f8e3d87ce0267b1e59f6b988 ;;
+    apps/web/src/features/courseChat/model/chatErrors.ts) web_live_blob=73b6d6cf0d0bca129dddb2e1afcb2c05adc8f4ec ;;
+    apps/web/src/features/courseChat/model/chatStore.ts) web_live_blob=2aef7374afff0d323737ce8646e02c88de428f28 ;;
+    apps/web/src/features/courseChat/model/uuid.ts) web_live_blob=4b272c690ce783cc295671a029c218a18899b68b ;;
+    apps/web/src/features/courseChat/pages/CourseChatPage.test.tsx) web_live_blob=4da6582695684e54cdb7d35bf8f83387b44ee9be ;;
+    apps/web/src/features/courseChat/pages/CourseChatPage.tsx) web_live_blob=0b18411a6146b2f0328c3b6d54c1e0e6a8b4c0ab ;;
+    apps/web/src/features/documents/api/courseContentApi.ts) web_live_blob=b47809418c3f38abcc97547ce4b7140f5c36f3a1 ;;
+    apps/web/src/features/documents/api/courseDeletionApi.test.ts) web_live_blob=3f488f3656640cf3465708847211500f87cb3075 ;;
+    apps/web/src/features/documents/api/courseDeletionApi.ts) web_live_blob=9dd795098e44aa8713f01fc32b6cf203327fc969 ;;
+    apps/web/src/features/documents/components/CourseOriginal.test.tsx) web_live_blob=84935fa4fb203aed38249ea93d0712591c08da2a ;;
+    apps/web/src/features/documents/components/CourseOriginal.tsx) web_live_blob=9c938c3e2481d82c08ed9585466dc2b447765379 ;;
+    apps/web/src/features/documents/components/CourseUploadPanel.tsx) web_live_blob=3d166209345b327b6fe780e02e47298aca9eec3f ;;
+    apps/web/src/features/documents/components/DeleteDocumentSection.test.tsx) web_live_blob=c2171f17d992abd4b0b4879835010c9d1637414e ;;
+    apps/web/src/features/documents/components/DeleteDocumentSection.tsx) web_live_blob=72e40bc11dd3525fdb15e1a4b35915dcf6bd6f9a ;;
+    apps/web/src/features/documents/components/DocumentDetails.tsx) web_live_blob=a94d23b2e741bfeb9f7980f8f20c4f1494c24ee2 ;;
+    apps/web/src/features/documents/components/DocumentsHub.test.tsx) web_live_blob=8490c4127c6cc9d78ff1fbfb88ecaab4b0cd9767 ;;
+    apps/web/src/features/documents/components/DocumentsHub.tsx) web_live_blob=5a76144f36a517474e604184f2a444849ba20453 ;;
+    apps/web/src/features/documents/pages/LiveDocumentsPage.tsx) web_live_blob=2aa6cea3d63daa048560670517e9b64ceeadc2d9 ;;
+    apps/web/src/features/evaluation/components/EvaluationSetModal.tsx) web_live_blob=74efbcd314d372a25f68c821f765f6aa7b2b7abf ;;
+    apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) web_live_blob=ba9161b5c687a6acbb3bc147ffd1491b240829c4 ;;
+    apps/web/src/features/management/__tests__/management.test.tsx) web_live_blob=5047e0dcdd7b9305c6eebc31b88ccea634395504 ;;
+    apps/web/src/features/management/api/managementApi.ts) web_live_blob=3dccedd83ef5443a1b21cac5ac22e3960942a52f ;;
+    apps/web/src/features/management/components/common.tsx) web_live_blob=fc273b65cd805e52607ea62280286637e05c8ce9 ;;
+    apps/web/src/features/management/management.css) web_live_blob=f534d1887f2ae44d07c5af86dd8ef3a555339ce2 ;;
+    apps/web/src/features/management/model/drafts.ts) web_live_blob=7055507283fa2bd3994b8773b2ae5a5aca0c1cbb ;;
+    apps/web/src/features/management/model/invitationToken.ts) web_live_blob=5e752763fadaa0db64db69eb1d077e50d47ef36e ;;
+    apps/web/src/features/management/model/labels.ts) web_live_blob=c674d0ebfdc761b575d2b8c13b513f2a2b92dd2c ;;
+    apps/web/src/features/management/model/useAction.ts) web_live_blob=ff2d249ab5bd8095909f6e471076c5544b7fe49f ;;
+    apps/web/src/features/management/pages/AcceptInvitationPage.tsx) web_live_blob=03533e022978f60627ae7572a25000a01be327ad ;;
+    apps/web/src/features/management/pages/CoursesPage.tsx) web_live_blob=948fcdc390ff450be7c19145629f4ae2966e1a39 ;;
+    apps/web/src/features/management/pages/MembersPage.tsx) web_live_blob=c31f66251244372b30f64f8035cfe227855c4692 ;;
+    apps/web/src/features/management/pages/OrganizationPage.tsx) web_live_blob=f84b00a3782d88ffc30ebca69348590b32da3340 ;;
+    apps/web/src/features/notifications/components/NotificationsInboxPanel.tsx) web_live_blob=bd0140700e0129ddadff1913a0dc2d143de764be ;;
+    apps/web/src/features/personalDocuments/components/CourseLabel.tsx) web_live_blob=cfa49db1e41e5349e09a1fa682527651fec710ea ;;
+    apps/web/src/features/personalDocuments/components/UploadForm.tsx) web_live_blob=93e21bde6220cf84407cd8d71c39c024dc264ff7 ;;
+    apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx) web_live_blob=5c8f57ba62a518e94cc750544f450caf4aa50114 ;;
+    apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx) web_live_blob=946f5f1a1ac7739b33fcc0ceafea48de896c4026 ;;
+    apps/web/src/features/personalDocuments/pages/personalDocuments.css) web_live_blob=b0c579a729dd36d9311972c217723c6e137b0209 ;;
+    apps/web/src/features/workspace/api/workspaceApi.test.ts) web_live_blob=4757a10c852861abcfd23ac8676a34ef44193647 ;;
+    apps/web/src/features/workspace/api/workspaceApi.ts) web_live_blob=832583d43923a219156bffe1db010ff6eb260bf9 ;;
+    apps/web/src/features/workspace/config/workspaceConfig.ts) web_live_blob=7350e10ba5148f124e5f8a77390a342650ea8051 ;;
+    apps/web/src/features/workspace/pages/WorkspacePage.tsx) web_live_blob=2eb1134e271687fe3985e252f272a22f6eca26d3 ;;
+    apps/web/src/shared/layout/LiveShell.tsx) web_live_blob=b5e09473670da652648ba559bfc38491b7dd6853 ;;
+    apps/web/src/shared/theme/styles.css) web_live_blob=10ef3d99a583de11b03efb3ba71ad640d6fd6510 ;;
+    apps/web/src/shared/ui/DateField.test.tsx) web_live_blob=402436537477d32814ad956325618ec34df0595c ;;
+    apps/web/src/shared/ui/DateField.tsx) web_live_blob=78b00585bbd45ae32664ba5394304df7f4f8d8c5 ;;
+    apps/web/src/shared/ui/Primitives.tsx) web_live_blob=bae27e982fa99ea49db4cd7638b9d23838dded92 ;;
+    apps/web/src/test/courseChatFixtures.ts) web_live_blob=2a381b1158140d5b8875673de951d3d51dcabb36 ;;
+    apps/web/src/vite-env.d.ts) web_live_blob=6f72ace7ece017a3e96f62cd7a5c5dfd23ad7fd5 ;;
+    apps/web/test/gateway-deployment.test.mjs) web_live_blob=12effe2bf43d65fea49a3fe02c4fe0c6c3658069 ;;
+  esac
+  if [[ -n "$web_live_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $web_live_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed Tenant management contract for the Kong-published admin routes: exact snapshot only.
   tenant_management_blob=
   case "$file" in
