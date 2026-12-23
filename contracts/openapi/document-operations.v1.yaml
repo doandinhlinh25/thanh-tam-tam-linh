@@ -966,8 +966,11 @@ components:
           type: string
           nullable: true
           maxLength: 4000
-          description: Bounded excerpt committed by trusted worker for the active
-            generation; otherwise null.
+          description: Bounded excerpt for the active generation, from the trusted
+            worker when recorded, otherwise (detail only) from the committed extracted
+            pages of the active document version and extraction operation, in page
+            order with blank pages skipped. Null when neither exists or the document is
+            not COMPLETED; list and dashboard rows do not read extracted pages.
         excerptAvailable:
           type: boolean
     ProcessingAttempt:

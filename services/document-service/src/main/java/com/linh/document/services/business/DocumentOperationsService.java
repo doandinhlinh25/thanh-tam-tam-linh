@@ -106,6 +106,49 @@ public class DocumentOperationsService {
         return result;
     }
 
+    /** Maximum excerpt length, matching {@code extractedText.maxLength} in the operations contract. */
+    static final int EXCERPT_LIMIT = 4000;
+    private static final int EXCERPT_MAX_PAGES = 50;
+
+    /**
+     * Document detail view. When no worker excerpt was recorded, the excerpt is read from the
+     * committed extracted pages of the active generation (same document version and extraction
+     * operation), so automatically indexed documents show their opening text.
+     */
+    public Map<String, Object> detail(Document row) {
+        var result = publicDocument(row);
+        if (!Boolean.TRUE.equals(result.get("excerptAvailable"))) {
+            String excerpt = committedExcerpt(row);
+            if (excerpt != null) {
+                result.put("extractedText", excerpt);
+                result.put("excerptAvailable", true);
+            }
+        }
+        return result;
+    }
+
+    String committedExcerpt(Document row) {
+        if (!"COMPLETED".equals(row.getString("status")) || row.get("deletedAt") != null
+                || !(row.get("activeGeneration") instanceof String generation) || generation.isBlank()
+                || !(row.get("documentVersion") instanceof Number version) || !(row.get("_id") instanceof String id))
+            return null;
+        var query = Query.query(Criteria.where("tenantId").is(row.getString("tenantId")).and("documentId").is(id)
+                .and("documentVersion").is(version.intValue()).and("extractionOperationId").is(generation))
+                .with(org.springframework.data.domain.Sort.by("pageNumber")).limit(EXCERPT_MAX_PAGES).cursorBatchSize(4);
+        query.fields().include("extractedText");
+        var text = new StringBuilder();
+        for (Document page : mongo.find(query, Document.class, "extracted_pages")) {
+            if (!(page.get("extractedText") instanceof String value) || value.isBlank()) continue;
+            if (!text.isEmpty()) text.append("\n\n");
+            text.append(value.strip());
+            if (text.length() >= EXCERPT_LIMIT) break;
+        }
+        if (text.isEmpty()) return null;
+        int end = Math.min(EXCERPT_LIMIT, text.length());
+        if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end);
+    }
+
     public Document document(String tenantId, String courseId, String documentId) {
         requireEnabled();
         var row = mongo.findOne(Query.query(Criteria.where("_id").is(documentId).and("tenantId").is(tenantId).and("courseId").is(courseId)

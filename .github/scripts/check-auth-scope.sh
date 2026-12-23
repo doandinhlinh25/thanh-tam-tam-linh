@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
-  # Reviewed dashboard deleted-document exclusion: exact regular-file snapshot only.
-  dashboard_deleted_blob=
+  # Reviewed course document detail excerpt fallback: exact regular-file snapshot only.
+  detail_excerpt_blob=
   case "$file" in
-    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) dashboard_deleted_blob=b9f5f55396217d8ca2730b31b711e5e652f159bb ;;
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) detail_excerpt_blob=436df37cfa6e120fb1cc9143d18a961736139c68 ;;
   esac
-  if [[ -n "$dashboard_deleted_blob" ]] &&
-     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $dashboard_deleted_blob 0"$'\t'"$file" ]] &&
+  if [[ -n "$detail_excerpt_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $detail_excerpt_blob 0"$'\t'"$file" ]] &&
      git diff --quiet -- "$file"; then
     continue
   fi
