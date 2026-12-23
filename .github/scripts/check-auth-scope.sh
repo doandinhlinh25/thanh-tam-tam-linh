@@ -1,6 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed web clean address and tab icon (docs/reports/2026-12-23/2026-12-23-web-clean-url-review.md): exact regular-file snapshots only.
+  clean_url_blob=
+  case "$file" in
+    apps/web/index.html) clean_url_blob=237389133fc52a80366d597e9fc78cac0d025f55 ;;
+    apps/web/public/favicon.svg) clean_url_blob=74e92317f05fdba1637e7e15e5ed644085609580 ;;
+    apps/web/src/features/auth/model/AuthSessionProvider.tsx) clean_url_blob=4b6ce4ba28f303e39613d43138d8789f0f1a928a ;;
+    apps/web/src/features/auth/pages/AccountPage.tsx) clean_url_blob=239b8b201898d0417ca033521ed17917c8c71032 ;;
+    apps/web/src/features/auth/pages/AuthPages.test.tsx) clean_url_blob=204d92e4f9a59d1577ad615927b2d46c622024ef ;;
+    apps/web/src/features/documents/components/DocumentsHub.test.tsx) clean_url_blob=dd0cd733fe5dfedab639eac843cc2b7420a350fb ;;
+    apps/web/src/features/documents/components/DocumentsHub.tsx) clean_url_blob=92c26564335308da8f2737a3e6af853fe5122f5e ;;
+    apps/web/src/features/documents/pages/LiveDocumentsPage.tsx) clean_url_blob=b9f575f2c31364f9a46e6d576595960f9e416c69 ;;
+    apps/web/src/features/evaluation/pages/LiveEvaluationPage.tsx) clean_url_blob=cfa51f1f79501cdd40d82c5cf2759ae8303aab60 ;;
+    apps/web/src/features/notifications/components/NotificationBell.tsx) clean_url_blob=5ca104b800556d75fd91bb7753c8432bb39c7d2c ;;
+    apps/web/src/features/notifications/pages/NotificationsPage.tsx) clean_url_blob=7bd80c881587ac2b543e5fe1ddfee4d85bad8f6c ;;
+    apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx) clean_url_blob=34a3061e3a27baad37a2d193a106ce8bbe63212b ;;
+    apps/web/src/features/workspace/model/tenantScope.test.tsx) clean_url_blob=104648d86a9f8071c59c73643cdc67b2a018d030 ;;
+    apps/web/src/features/workspace/model/tenantScope.ts) clean_url_blob=fd018f456bca60714b266c2feb89a5e5b8d9b049 ;;
+    apps/web/src/features/workspace/pages/WorkspacePage.test.tsx) clean_url_blob=9533006ae149f3f9895604245ca59f795e789d62 ;;
+    apps/web/src/features/workspace/pages/WorkspacePage.tsx) clean_url_blob=1e19f011014439f62439206a4adb1761d212ef57 ;;
+    apps/web/src/shared/layout/LiveShell.tsx) clean_url_blob=f86d87235adf163dc3980dec35dced969ddcc2f7 ;;
+    apps/web/src/test/setup.ts) clean_url_blob=bf11e8019cff33b751199a39b37093e5433327fd ;;
+  esac
+  if [[ -n "$clean_url_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $clean_url_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed web password forgot/reset and overview cleanup (docs/reports/2026-12-23/2026-12-23-web-password-reset-review.md): exact regular-file snapshots only.
   password_reset_blob=
   case "$file" in
