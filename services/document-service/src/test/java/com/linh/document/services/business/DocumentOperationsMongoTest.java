@@ -61,7 +61,7 @@ class DocumentOperationsMongoTest {
         if (factory != null) factory.destroy();
     }
     @AfterEach void cleanup() {
-        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit", "notification_outbox"))
+        for (String collection : List.of("documents", "ingestion_jobs", "ingestion_attempts", "ingestion_outbox", "document_operation_audit", "notification_outbox", "extracted_pages"))
             mongo.remove(Query.query(Criteria.where("notification_outbox".equals(collection) ? "event.tenantId" : "tenantId").is(tenant)), collection);
     }
     Document failed() {
@@ -187,6 +187,119 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", "invalid", 1, 20, null, null));
     }
 
+    @Test void detailReadsExcerptFromActiveGenerationExtractedPages() {
+        var row = new Document("_id", tenant + "doc").append("tenantId", tenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "excerpt")
+                .append("storageKey", tenant + "/excerpt.pdf").append("fileName", "excerpt.pdf")
+                .append("status", "COMPLETED").append("documentVersion", 2).append("activeGeneration", "op-active")
+                .append("createdAt", new Date());
+        mongo.insert(row, "documents");
+        java.util.function.BiConsumer<Integer, Document> page = (number, fields) -> {
+            var stored = new Document("tenantId", tenant).append("documentId", tenant + "doc").append("pageNumber", number)
+                    .append("jobId", "job").append("createdAt", new Date());
+            stored.putAll(fields);
+            mongo.insert(stored, "extracted_pages");
+        };
+        page.accept(1, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "  Chương 1: Tham lam  "));
+        page.accept(2, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "   "));
+        page.accept(3, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "Bài toán đổi tiền"));
+        page.accept(1, new Document("documentVersion", 1).append("extractionOperationId", "op-active").append("extractedText", "OLD VERSION"));
+        page.accept(4, new Document("documentVersion", 2).append("extractionOperationId", "op-stale").append("extractedText", "STALE"));
+
+        var detail = operations.detail(operations.document(tenant, "course", tenant + "doc"));
+        assertEquals("Chương 1: Tham lam\n\nBài toán đổi tiền", detail.get("extractedText"));
+        assertEquals(true, detail.get("excerptAvailable"));
+        assertNull(DocumentOperationsService.publicDocument(row).get("extractedText"), "list/summary rows stay excerpt-free");
+
+        mongo.remove(Query.query(Criteria.where("tenantId").is(tenant).and("documentVersion").is(2)), "extracted_pages");
+        page.accept(1, new Document("documentVersion", 2).append("extractionOperationId", "op-active").append("extractedText", "a".repeat(3999) + "\uD83D\uDE00tail"));
+        var bounded = (String) operations.detail(row).get("extractedText");
+        assertEquals(3999, bounded.length(), "surrogate pair is not split at the limit");
+
+        for (var status : List.of("PROCESSING", "FAILED")) {
+            var other = new Document(row).append("status", status);
+            assertNull(operations.detail(other).get("extractedText"));
+            assertEquals(false, operations.detail(other).get("excerptAvailable"));
+        }
+        assertNull(operations.detail(new Document(row).append("activeGeneration", "op-other")).get("extractedText"));
+        assertNull(operations.detail(new Document(row).append("deletedAt", new Date())).get("extractedText"));
+        assertNull(operations.detail(new Document(row).append("tenantId", tenant + "x")).get("extractedText"));
+
+        var worker = new Document(row).append("currentAttemptId", "op-active").append("artifactExcerpt", "worker excerpt");
+        assertEquals("worker excerpt", operations.detail(worker).get("extractedText"), "trusted worker excerpt still wins");
+
+        mongo.remove(Query.query(Criteria.where("tenantId").is(tenant).and("documentVersion").is(2)), "extracted_pages");
+        for (int number = 1; number <= 3; number++)
+            page.accept(number, new Document("documentVersion", 2).append("extractionOperationId", "op-active")
+                    .append("extractedText", String.valueOf(number).repeat(1500)));
+        var joined = (String) operations.detail(row).get("extractedText");
+        assertEquals(DocumentOperationsService.EXCERPT_LIMIT, joined.length());
+        assertEquals("1".repeat(1500) + "\n\n" + "2".repeat(1500) + "\n\n" + "3".repeat(996), joined);
+    }
+
+    @Test void courseDocumentDetailRouteReturnsCommittedExcerpt() throws Exception {
+        mongo.insert(new Document("_id", tenant + "route").append("tenantId", tenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "route")
+                .append("storageKey", tenant + "/route.pdf").append("fileName", "route.pdf").append("status", "COMPLETED")
+                .append("documentVersion", 1).append("activeGeneration", "op-route").append("createdAt", new Date()), "documents");
+        mongo.insert(new Document("tenantId", tenant).append("documentId", tenant + "route").append("documentVersion", 1)
+                .append("pageNumber", 1).append("jobId", "job").append("extractionOperationId", "op-route")
+                .append("extractedText", "Nội dung trang 1"), "extracted_pages");
+        var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Tenant-Id", tenant);
+        var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"scopeFingerprint\":\"test-scope\"}");
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, "course", false)).thenReturn(scope);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, "", null, 1024, 512);
+        var response = controller.detail("course", tenant + "route", request);
+        assertEquals(200, response.getStatusCode().value());
+        var data = (Map<?, ?>) ((com.linh.document.dto.response.ApiResponse<?>) response.getBody()).data();
+        assertEquals("Nội dung trang 1", data.get("extractedText"));
+        assertEquals(true, data.get("excerptAvailable"));
+        var processing = (Map<?, ?>) ((com.linh.document.dto.response.ApiResponse<?>) controller
+                .processing("course", tenant + "route", request).getBody()).data();
+        assertFalse(processing.containsKey("extractedText"), "processing view is unchanged");
+    }
+
+    @Test void reportingSummaryExcludesDeletedDocuments() {
+        Date deletedAt = new Date(5000);
+        for (String id : List.of("queued", "completed", "explicit-null", "deleting", "deleted", "other-course")) {
+            var row = new Document("_id", tenant + id).append("tenantId", tenant)
+                    .append("uploaderUserId", "test-uploader").append("idempotencyKey", id)
+                    .append("storageKey", tenant + "/" + id + ".pdf")
+                    .append("courseId", "other-course".equals(id) ? "unassigned" : "course")
+                    .append("fileName", id + ".pdf").append("createdAt", new Date(1000 + id.length()))
+                    .append("status", switch (id) {
+                        case "queued" -> "QUEUED";
+                        case "deleting" -> "DELETING";
+                        case "deleted" -> "DELETED";
+                        default -> "COMPLETED";
+                    });
+            if (id.startsWith("delet")) row.append("deletedAt", deletedAt).append("updatedAt", deletedAt);
+            if ("deleted".equals(id)) row.put("fileName", null);
+            if ("explicit-null".equals(id)) row.append("deletedAt", null);
+            mongo.insert(row, "documents");
+        }
+        String otherTenant = tenant + "-other";
+        mongo.insert(new Document("_id", otherTenant + "doc").append("tenantId", otherTenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "other-tenant")
+                .append("storageKey", otherTenant + "/doc.pdf").append("fileName", "doc.pdf")
+                .append("createdAt", new Date(1000)).append("status", "COMPLETED"), "documents");
+        try {
+            var summary = operations.reportingSummary(tenant, List.of("course"), null, null, 10);
+            assertEquals(3L, summary.get("total"));
+            assertEquals(Map.of("pending", 1L, "processing", 0L, "completed", 2L, "failed", 0L), summary.get("byStatus"));
+            var recent = (List<?>) summary.get("recentDocuments");
+            assertEquals(Set.of(tenant + "queued", tenant + "completed", tenant + "explicit-null"),
+                    recent.stream().map(item -> ((Map<?, ?>) item).get("id")).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(recent.stream().allMatch(item -> ((Map<?, ?>) item).get("fileName") != null));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of("course"), java.time.Instant.ofEpochMilli(2000), null, 10).get("total"));
+            assertEquals(0L, operations.reportingSummary(tenant, List.of(), null, null, 10).get("total"));
+        } finally {
+            mongo.remove(Query.query(Criteria.where("tenantId").is(otherTenant)), "documents");
+        }
+    }
+
     @Test void courseDocumentContentReturnsVerifiedOriginalPdfToCourseReaders() throws Exception {
         String course = "c".repeat(24);
         byte[] pdf = "%PDF-1.7 course original".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -217,7 +330,7 @@ class DocumentOperationsMongoTest {
         request.addHeader("X-Tenant-Id", tenant);
         var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"scopeFingerprint\":\"test-scope\"}");
         org.mockito.Mockito.when(gateway.authorize(request, tenant, course, false)).thenReturn(scope);
-        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "", store, 512, 1024);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, "", store, 512, 1024);
 
         var response = controller.content(course, tenant + "src", request);
         assertEquals(200, response.getStatusCode().value());
@@ -290,7 +403,7 @@ class DocumentOperationsMongoTest {
         var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
                 "{\"scopeFingerprint\":\"test-scope\",\"courses\":[{\"id\":\"course\"}]}");
         org.mockito.Mockito.when(gateway.authorize(request, tenant, null, false)).thenReturn(scope);
-        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "", null, 1024, 512);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, "", null, 1024, 512);
         var response = controller.tenantList(tenant, request, null, "original", "failed", 1, 10);
         assertEquals(200, response.getStatusCode().value());
         assertEquals("no-store", response.getHeaders().getCacheControl());
