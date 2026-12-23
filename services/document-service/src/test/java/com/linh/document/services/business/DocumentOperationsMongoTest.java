@@ -187,6 +187,92 @@ class DocumentOperationsMongoTest {
         assertThrows(DocumentException.class, () -> operations.list(tenant, List.of("course"), "", "invalid", 1, 20, null, null));
     }
 
+    @Test void courseDocumentContentReturnsVerifiedOriginalPdfToCourseReaders() throws Exception {
+        String course = "c".repeat(24);
+        byte[] pdf = "%PDF-1.7 course original".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String checksum = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(pdf));
+        var row = new Document("_id", tenant + "src").append("tenantId", tenant).append("courseId", course)
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "content")
+                .append("storageKey", tenant + "/" + course + "/src/1.pdf").append("fileName", "Bài 6 - Tham lam.pdf")
+                .append("byteSize", (long) pdf.length).append("checksumSha256", checksum).append("documentVersion", 1)
+                .append("status", "FAILED").append("createdAt", new Date());
+        mongo.insert(row, "documents");
+        var stored = new java.util.concurrent.ConcurrentHashMap<String, byte[]>(Map.of(row.getString("storageKey"), pdf));
+        java.util.function.Consumer<String> duringRead = key -> {};
+        var hook = new java.util.concurrent.atomic.AtomicReference<>(duringRead);
+        IDocumentObjectStore store = new IDocumentObjectStore() {
+            public void put(String key, byte[] data) { stored.put(key, data); }
+            public void remove(String key) { stored.remove(key); }
+            public byte[] get(String key, long expectedBytes, long maxBytes) {
+                assertTrue(expectedBytes <= maxBytes);
+                hook.get().accept(key);
+                byte[] value = stored.get(key);
+                if (value == null || value.length != expectedBytes) throw new DocumentException(
+                        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "DOCUMENT_STORAGE_UNAVAILABLE", "missing");
+                return value;
+            }
+        };
+        var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Tenant-Id", tenant);
+        var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"scopeFingerprint\":\"test-scope\"}");
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, course, false)).thenReturn(scope);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "", store, 512, 1024);
+
+        var response = controller.content(course, tenant + "src", request);
+        assertEquals(200, response.getStatusCode().value());
+        assertArrayEquals(pdf, response.getBody());
+        assertEquals("application/pdf", response.getHeaders().getContentType().toString());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertEquals("nosniff", response.getHeaders().getFirst("X-Content-Type-Options"));
+        assertEquals("sandbox; default-src 'none'", response.getHeaders().getFirst("Content-Security-Policy"));
+        var disposition = response.getHeaders().getContentDisposition();
+        assertTrue(disposition.isInline());
+        assertEquals("Bài 6 - Tham lam.pdf", disposition.getFilename());
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(2)).authorize(request, tenant, course, false);
+
+        java.util.function.Function<org.junit.jupiter.api.function.Executable, String> code = call -> assertThrows(DocumentException.class, call).code();
+        assertEquals("RESOURCE_NOT_FOUND", code.apply(() -> controller.content(course, tenant + "missing", request)));
+        assertEquals("RESOURCE_NOT_FOUND", code.apply(() -> controller.content("d".repeat(24), tenant + "src", request)));
+
+        var other = new org.springframework.mock.web.MockHttpServletRequest();
+        other.addHeader("X-Tenant-Id", tenant + "x");
+        org.mockito.Mockito.when(gateway.authorize(other, tenant + "x", course, false)).thenReturn(scope);
+        assertEquals("RESOURCE_NOT_FOUND", code.apply(() -> controller.content(course, tenant + "src", other)));
+
+        var query = new org.springframework.mock.web.MockHttpServletRequest();
+        query.addHeader("X-Tenant-Id", tenant); query.setQueryString("download=1");
+        assertEquals("VALIDATION_FAILED", code.apply(() -> controller.content(course, tenant + "src", query)));
+
+        stored.put(row.getString("storageKey"), "%PDF-1.7 course tampered".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("DOCUMENT_STORAGE_UNAVAILABLE", code.apply(() -> controller.content(course, tenant + "src", request)));
+        stored.put(row.getString("storageKey"), pdf);
+
+        hook.set(key -> mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")),
+                new Update().set("documentVersion", 2).set("storageKey", key + ".v2"), "documents"));
+        assertEquals("VERSION_CONFLICT", code.apply(() -> controller.content(course, tenant + "src", request)));
+        hook.set(key -> {});
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")),
+                new Update().set("documentVersion", 1).set("storageKey", row.getString("storageKey")), "documents");
+
+        hook.set(key -> mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")),
+                new Update().set("status", "DELETING").set("deletedAt", new Date()), "documents"));
+        assertEquals("RESOURCE_NOT_FOUND", code.apply(() -> controller.content(course, tenant + "src", request)));
+        hook.set(key -> {});
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")),
+                new Update().set("status", "FAILED").unset("deletedAt"), "documents");
+
+        var changed = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"scopeFingerprint\":\"other-scope\"}");
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, course, false)).thenReturn(scope, changed);
+        assertEquals("ACCESS_DENIED", code.apply(() -> controller.content(course, tenant + "src", request)));
+
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, course, false)).thenReturn(scope);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")), new Update().set("byteSize", 4096L), "documents");
+        assertEquals("DOCUMENT_SOURCE_MISSING", code.apply(() -> controller.content(course, tenant + "src", request)));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(tenant + "src")), new Update().unset("checksumSha256").set("byteSize", (long) pdf.length), "documents");
+        assertEquals("DOCUMENT_SOURCE_MISSING", code.apply(() -> controller.content(course, tenant + "src", request)));
+    }
+
     @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {
         failed();
         var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
@@ -195,7 +281,7 @@ class DocumentOperationsMongoTest {
         var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
                 "{\"scopeFingerprint\":\"test-scope\",\"courses\":[{\"id\":\"course\"}]}");
         org.mockito.Mockito.when(gateway.authorize(request, tenant, null, false)).thenReturn(scope);
-        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "");
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "", null, 1024, 512);
         var response = controller.tenantList(tenant, request, null, "original", "failed", 1, 10);
         assertEquals(200, response.getStatusCode().value());
         assertEquals("no-store", response.getHeaders().getCacheControl());

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.linh.document.dto.response.ApiResponse;
 import com.linh.document.services.authorization.ReportingAuthorizationGateway;
 import com.linh.document.services.business.DocumentOperationsService;
+import com.linh.document.services.storage.IDocumentObjectStore;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.security.MessageDigest;
@@ -23,10 +24,53 @@ public class DocumentOperationsController {
     private final ReportingAuthorizationGateway authorization;
     private final MongoTemplate mongo;
     private final String reportingToken;
+    private final IDocumentObjectStore objects;
+    private final long contentMaxBytes;
 
     public DocumentOperationsController(DocumentOperationsService operations, ReportingAuthorizationGateway authorization,
-            MongoTemplate mongo, @Value("${document.reporting.token:}") String reportingToken) {
+            MongoTemplate mongo, @Value("${document.reporting.token:}") String reportingToken, IDocumentObjectStore objects,
+            @Value("${MAX_UPLOAD_BYTES:10485760}") long uploadMaxBytes,
+            @Value("${document.versions.max-bytes:10485760}") long versionMaxBytes) {
         this.operations = operations; this.authorization = authorization; this.mongo = mongo; this.reportingToken = reportingToken;
+        // A stored original came from an initial upload or a new version; accept the larger of both limits.
+        this.objects = objects; this.contentMaxBytes = Math.max(uploadMaxBytes, versionMaxBytes);
+    }
+
+    /**
+     * Original course PDF for readers of the course: same Tenant course:read authorization as detail,
+     * no presigned URL, checksum verified, tombstone/version and scope rechecked after the read.
+     */
+    @GetMapping("/api/v1/courses/{courseId}/documents/{documentId}/content")
+    public ResponseEntity<byte[]> content(@PathVariable String courseId, @PathVariable String documentId, HttpServletRequest request) {
+        operations.requireEnabled();
+        if (request.getQueryString() != null)
+            throw DocumentOperationsService.error(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Không nhận tham số truy vấn");
+        String tenant = request.getHeader("x-tenant-id");
+        var scope = authorization.authorize(request, tenant, courseId, false);
+        var row = operations.document(tenant, courseId, documentId);
+        String key = row.getString("storageKey"), checksum = row.getString("checksumSha256");
+        long size = row.get("byteSize") instanceof Number number ? number.longValue() : -1;
+        if (key == null || key.isBlank() || checksum == null || size <= 0 || size > contentMaxBytes)
+            throw DocumentOperationsService.error(HttpStatus.NOT_FOUND, "DOCUMENT_SOURCE_MISSING", "Không có tệp gốc");
+        byte[] bytes = objects.get(key, size, contentMaxBytes);
+        if (!sha256(bytes).equalsIgnoreCase(checksum))
+            throw DocumentOperationsService.error(HttpStatus.SERVICE_UNAVAILABLE, "DOCUMENT_STORAGE_UNAVAILABLE", "Tệp gốc không khớp dữ liệu đã lưu");
+        var latest = operations.document(tenant, courseId, documentId);
+        if (!Objects.equals(latest.get("storageKey"), key) || !Objects.equals(latest.get("documentVersion"), row.get("documentVersion")))
+            throw DocumentOperationsService.error(HttpStatus.CONFLICT, "VERSION_CONFLICT", "Phiên bản tài liệu vừa thay đổi");
+        unchanged(request, scope, tenant, courseId);
+        String fileName = Objects.toString(row.getString("fileName"), documentId + ".pdf");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(fileName, StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff").header("Content-Security-Policy", "sandbox; default-src 'none'").body(bytes);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     @GetMapping("/api/v1/courses/{courseId}/documents")

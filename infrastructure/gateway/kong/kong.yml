@@ -325,6 +325,12 @@ services:
         methods: [GET, OPTIONS]
         protocols: [https]
         strip_path: false
+      # Original course PDF; Document re-checks Tenant course:read, tombstone, version and checksum.
+      - name: course-document-content
+        paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[A-Za-z0-9_-]{1,128}/content$']
+        methods: [GET, HEAD, OPTIONS]
+        protocols: [https]
+        strip_path: false
       - name: document-reprocess
         paths: ['~/api/v1/courses/[a-f0-9]{24}/documents/[^/]+/reprocess$']
         methods: [POST, OPTIONS]
