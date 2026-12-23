@@ -24,18 +24,27 @@ def _get_attr_or_key(obj: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
+def _normalized_rating(value: Any) -> str | None:
+    """Same rule as FeedbackRequest.validate_rating (and the Postgres backfill)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return "positive" if value >= 3 else "negative"
+    text = str(value).strip().lower()
+    if text.lstrip("-").isdigit():
+        return "positive" if int(text) >= 3 else "negative"
+    return text if text in ("positive", "negative") else None
+
+
 def _my_feedback(feedback: Any) -> dict[str, Any] | None:
     """Public view of the caller's own feedback: rating and reason only, no comment."""
     if feedback is None:
         return None
-    rating = feedback.rating
-    if isinstance(rating, int):
-        # Legacy numeric ratings follow the same rule as FeedbackRequest.validate_rating.
-        rating = "positive" if rating >= 3 else "negative"
-    rating = str(rating).strip().lower()
-    if rating not in ("positive", "negative"):
+    rating = _normalized_rating(feedback.rating)
+    if rating is None:
         return None
-    return {"rating": rating, "reason": feedback.reason}
+    reason = feedback.reason if isinstance(feedback.reason, str) else None
+    return {"rating": rating, "reason": reason}
 
 
 class ConversationService:

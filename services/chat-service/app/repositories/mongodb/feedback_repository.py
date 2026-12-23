@@ -313,14 +313,28 @@ class MongoFeedbackRepository:
                 "userId": 1,
                 "rating": 1,
                 "reason": 1,
-                "comment": 1,
                 "tenantId": 1,
                 "createdAt": 1,
                 "updatedAt": 1,
             },
             **self.uow.session_option(),
         )
-        return {d["messageId"]: self._entity(d) async for d in cursor}
+        found: dict[str, Feedback] = {}
+        async for d in cursor:
+            # History must not fail on one malformed legacy row; skip it instead.
+            if "rating" not in d or not isinstance(d.get("messageId"), str):
+                continue
+            found[d["messageId"]] = Feedback(
+                id=d["_id"],
+                message_id=d["messageId"],
+                user_id=d.get("userId", owner_user_id),
+                rating=d["rating"],
+                reason=d.get("reason"),
+                tenant_id=d.get("tenantId", tenant_id),
+                created_at=d.get("createdAt"),
+                updated_at=d.get("updatedAt"),
+            )
+        return found
 
     async def delete_by_conversation(
         self, conversation_id: str, tenant_id: str, owner_user_id: str

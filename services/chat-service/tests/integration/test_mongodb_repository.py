@@ -645,6 +645,28 @@ async def test_feedback_list_by_messages_returns_only_owner_feedback(mongo_uow):
         )
     )
     await mongo_uow.commit()
+    # A row written under the owner's conversation by someone else, and a malformed
+    # legacy row, must neither leak nor break the history page.
+    await mongo_uow.database["feedback"].insert_many(
+        [
+            {
+                "_id": "fb-foreign",
+                "messageId": "msg-unrated",
+                "userId": "intruder",
+                "ownerUserId": "u1",
+                "tenantId": "t1",
+                "rating": "positive",
+                "createdAt": datetime.now(UTC),
+            },
+            {
+                "_id": "fb-malformed",
+                "messageId": "msg-unrated",
+                "userId": "u1",
+                "ownerUserId": "u1",
+                "tenantId": "t1",
+            },
+        ]
+    )
 
     own = await mongo_uow.feedbacks.list_by_messages(
         ["msg-rated", "msg-unrated"], "t1", "u1"

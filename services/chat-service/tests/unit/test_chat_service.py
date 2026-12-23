@@ -1417,6 +1417,7 @@ async def test_conversation_history_returns_callers_own_feedback_only():
         ),
         "a-pos": Feedback("f2", "a-pos", "user-fb", "positive"),
         "a-legacy": Feedback("f3", "a-legacy", "user-fb", 2),
+        "a-none": Feedback("f4", "a-none", "user-fb", True),
     }
     service = ConversationService(
         conversation_repo=mock_conv_repo,

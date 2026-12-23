@@ -17,6 +17,16 @@
 | `node --test test/chat-contract.test.js test/gateway-chat-config.test.js test/ci-approved-d03-scope.test.js` | 24/24 pass |
 | scope check `check-auth-scope.sh` | OK sau khi pin 3 file chat |
 
+## Sau fix review
+| Lệnh | Kết quả |
+| - | - |
+| 2 test mới (unit + integration) | 2 passed; integration thêm dòng feedback của người khác và dòng hỏng thiếu `rating` |
+| Mutation: bỏ bước bỏ qua dòng hỏng | **FAIL** như mong đợi (trước đây một dòng hỏng làm trang lịch sử lỗi) |
+| `pytest -q tests` | 938 passed, 2 skipped, 16 errors (giống baseline, lỗi môi trường Node) |
+| `ruff check` / `ruff format --check` | sạch |
+| Node `chat-contract`, `gateway-chat-config`, `ci-approved-d03-scope` | 24/24 |
+| scope check | OK (pin `conversation_service.py` tính lại) |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |
