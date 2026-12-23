@@ -10,6 +10,7 @@ import { invitableRoles, manageableRoles, personNames } from "../model/labels";
 import AcceptInvitationPage from "../pages/AcceptInvitationPage";
 import CoursesPage from "../pages/CoursesPage";
 import MembersPage from "../pages/MembersPage";
+import OrganizationPage from "../pages/OrganizationPage";
 
 const auth = vi.hoisted(() => ({ state: { phase: "authenticated", account: { id: "a".repeat(24), email: "me@example.com", platformRole: "user" } } as Record<string, unknown> }));
 vi.mock("../../auth/model/AuthSessionProvider", () => ({
@@ -163,6 +164,27 @@ describe("CoursesPage", () => {
     await screen.findByText("Chưa có sinh viên nào.");
     for (const name of [/Tạo môn học/, /Ghi danh/, /Phân công/, /Xóa môn/, /Lưu thay đổi/]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     expect(fetcher.mock.calls.some(([url]) => /members|invitations/.test(String(url)))).toBe(false);
+  });
+});
+
+describe("OrganizationPage", () => {
+  it("keeps the new name after saving and never sends the old one back", async () => {
+    const client = new QueryClient();
+    const page = (name: string) => <QueryClientProvider client={client}><OrganizationPage {...props("tenant_owner")} tenant={{ id: tenantId, name, role: "tenant_owner" }} /></QueryClientProvider>;
+    const view = render(page("Minh Tâm"));
+    const field = screen.getByLabelText("Tên tổ chức");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Minh Tâm Mới");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await screen.findByText("Đã lưu thông tin tổ chức.");
+    expect(field).toHaveValue("Minh Tâm Mới");
+    view.rerender(page("Minh Tâm Mới"));
+    expect(field).toHaveValue("Minh Tâm Mới");
+    await userEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(writes().map(w => w.body)).toEqual([{ name: "Minh Tâm Mới" }, { name: "Minh Tâm Mới" }]));
+    // A later rename made elsewhere shows up, because no edit is left behind.
+    view.rerender(page("Đổi ở nơi khác"));
+    expect(field).toHaveValue("Đổi ở nơi khác");
   });
 });
 

@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useEffect, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../../shared/ui/Primitives";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
@@ -12,7 +12,11 @@ export default function OrganizationPage({ userId, tenant, api = defaultApi }: T
   const { state } = useAuthSession();
   const action = useAction(userId);
   const draftKey = `${userId}:${tenant.id}:settings`;
-  const [name, setName] = useDraft(`${draftKey}:name`, tenant.name);
+  // Only an edit is stored: without one the field follows the organisation's current name.
+  const [edited, setName] = useDraft<string | null>(`${draftKey}:name`, null);
+  const name = edited ?? tenant.name;
+  // The edit is dropped once the reloaded organisation carries it, so no old name can flash back.
+  useEffect(() => { if (edited !== null && edited === tenant.name) clearDrafts(`${draftKey}:name`); }, [edited, tenant.name, draftKey]);
   const [description, setDescription] = useDraft(`${draftKey}:description`, "");
   const owner = tenant.role === "tenant_owner";
   const save = (event: FormEvent) => {
@@ -20,7 +24,7 @@ export default function OrganizationPage({ userId, tenant, api = defaultApi }: T
     if (!name.trim()) return;
     // An empty description is left out so it does not erase the stored one.
     void action.run(csrf => api.updateSettings(tenant.id, { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }, csrf), "Đã lưu thông tin tổ chức.")
-      .then(ok => { if (ok) clearDrafts(draftKey); });
+      .then(ok => { if (ok) clearDrafts(`${draftKey}:description`); });
   };
   return <div className="page-stack manage-page">
     <header className="manage-header"><div><h1 tabIndex={-1}>Tổ chức</h1><p className="page-description">Thông tin của {tenant.name}.</p></div></header>

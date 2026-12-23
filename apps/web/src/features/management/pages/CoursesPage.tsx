@@ -104,7 +104,7 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
   return <div className="manage-course">
     <Feedback error={action.error} notice={action.notice} />
     {manager ? <CourseEditForm draftKey={`${userId}:${tenant.id}:edit-course:${courseId}`} key={`${course.name}|${course.status}|${course.description}`} course={course} busy={action.busy}
-      onSubmit={(input, draftKey) => void action.run(csrf => api.editCourse(tenant.id, courseId, input, csrf), "Đã lưu môn học.").then(ok => { if (ok) clearDrafts(draftKey); })} />
+      onSubmit={input => void action.run(csrf => api.editCourse(tenant.id, courseId, input, csrf), "Đã lưu môn học.")} />
       : <div><h3>{course.code} · {course.name}</h3>{course.description && <p>{course.description}</p>}</div>}
 
     <PeopleSection title="Giảng viên" empty="Chưa phân công giảng viên." ids={course.lecturerIds} name={name} busy={action.busy}
@@ -128,9 +128,9 @@ function CoursePanel({ courseId, userId, userName, tenant, api, onDeleted }: Ten
   </div>;
 }
 
-function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }, draftKey: string) => void }) {
+function CourseEditForm({ draftKey, course, busy, onSubmit }: { draftKey: string; course: CourseDetail; busy: boolean; onSubmit: (input: { name: string; description: string; status: CourseStatus }) => void }) {
   const [input, setInput] = useDraft<{ name: string; description: string; status: CourseStatus }>(draftKey, { name: course.name, description: course.description, status: course.status });
-  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={event => { event.preventDefault(); if (input.name.trim()) onSubmit({ ...input, name: input.name.trim() }, draftKey); }}>
+  return <form className="manage-form" aria-label="Thông tin môn học" onSubmit={event => { event.preventDefault(); if (input.name.trim()) onSubmit({ ...input, name: input.name.trim() }); }}>
     <h3>{course.code}</h3>
     <label htmlFor="edit-course-name">Tên môn</label>
     <input id="edit-course-name" className="manage-input" maxLength={150} required value={input.name} onChange={e => setInput({ ...input, name: e.target.value })} />
