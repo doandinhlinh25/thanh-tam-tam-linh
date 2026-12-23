@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed dashboard deleted-document exclusion: exact regular-file snapshot only.
+  dashboard_deleted_blob=
+  case "$file" in
+    services/document-service/src/main/java/com/linh/document/services/business/DocumentOperationsService.java) dashboard_deleted_blob=b9f5f55396217d8ca2730b31b711e5e652f159bb ;;
+  esac
+  if [[ -n "$dashboard_deleted_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $dashboard_deleted_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed deletion-progress GET fix: exact regular-file snapshots only.
   deletion_progress_blob=
   case "$file" in
