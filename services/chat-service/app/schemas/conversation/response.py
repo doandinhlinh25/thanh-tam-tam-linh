@@ -31,6 +31,13 @@ class ChatCitationSchema(BaseModel):
         return self
 
 
+class MyFeedbackSchema(BaseModel):
+    """The caller's own rating of an assistant message; never another user's feedback."""
+
+    rating: str
+    reason: str | None = None
+
+
 class ChatMessageResponse(BaseModel):
     message_id: str
     role: str
@@ -38,6 +45,7 @@ class ChatMessageResponse(BaseModel):
     status: str | None = None
     citations: list[ChatCitationSchema] = Field(default_factory=list)
     created_at: datetime
+    my_feedback: MyFeedbackSchema | None = None
 
 
 class ConversationSummaryResponse(BaseModel):

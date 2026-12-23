@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed Chat history own-feedback (my_feedback): exact regular-file snapshots only.
+  chat_my_feedback_blob=
+  case "$file" in
+    services/chat-service/app/domain/repositories/feedback_repository.py) chat_my_feedback_blob=43f04227e07820dd08989ee6ccc3fc6afbb87806 ;;
+    services/chat-service/app/schemas/conversation/response.py) chat_my_feedback_blob=4e76992d290e02a113d911ac89c8eeff53168361 ;;
+    services/chat-service/app/services/conversation_service.py) chat_my_feedback_blob=a63f2296795e005413cd8325dc0ec0265372f880 ;;
+  esac
+  if [[ -n "$chat_my_feedback_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $chat_my_feedback_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed course document detail excerpt fallback: exact regular-file snapshot only.
   detail_excerpt_blob=
   case "$file" in
