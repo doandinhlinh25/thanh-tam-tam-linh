@@ -29,15 +29,15 @@ paths:
       summary: Create a tenant
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        The tenant_owner membership goes to ownerId when given, otherwise to the creating platform admin; the account must exist in Auth. code defaults to a slug of name.
+        The tenant_owner membership goes to ownerId when given, otherwise to the creating platform admin; the account must be active in Auth (404 otherwise, e.g. a provisioned account that has not set its password yet). code defaults to a slug of name.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
       requestBody:
         required: true
         description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
-          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. Nested quota
-          can only be sent as JSON.
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. In multipart,
+          nested quota uses bracket keys such as quota[maxUsers].
         content:
           application/json:
             schema:
@@ -77,6 +77,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/edit/{id}:
     patch:
       operationId: editTenant
@@ -91,8 +97,8 @@ paths:
       requestBody:
         required: true
         description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
-          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. Nested quota
-          can only be sent as JSON.
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected. In multipart,
+          nested quota uses bracket keys such as quota[maxUsers].
         content:
           application/json:
             schema:
@@ -132,6 +138,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/change-status/{id}:
     patch:
       operationId: changeTenantStatus
@@ -183,6 +195,12 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/delete/{id}:
     patch:
       operationId: deleteTenant
@@ -221,6 +239,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/settings:
     patch:
       operationId: editTenantSettings
@@ -273,12 +295,18 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/invitations/accept:
     post:
       operationId: acceptInvitation
       summary: Accept an invitation
       description: |
-        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation (403 otherwise); an already used invitation is 409. Accounts for invited emails are provisioned by Auth when the invitation is created.
+        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -322,17 +350,21 @@ paths:
           $ref: '#/components/responses/E401'
         '403':
           $ref: '#/components/responses/E403'
-        '404':
-          $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/members/add:
     post:
       operationId: addMember
       summary: Add an existing account as member
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Takes userId only; there is no lookup by email (see handoff item 1.3).
+        Takes userId only; there is no lookup by email (see handoff item 1.3). The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -380,6 +412,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/members/list:
     get:
       operationId: listMembers
@@ -428,12 +466,17 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/members/{memberId}/role:
     patch:
       operationId: changeMemberRole
       summary: Change a member's role
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
+        tenant_admin callers cannot change owners or admins or grant those roles (403). Demoting the last tenant_owner is 409.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/memberId'
@@ -482,13 +525,19 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/members/{memberId}/revoke:
     patch:
       operationId: revokeMember
       summary: Revoke a membership
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        No request body.
+        No request body. tenant_admin callers cannot revoke owners or admins (403). Revoking the last tenant_owner is 409.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/memberId'
@@ -523,13 +572,17 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/invitations/create:
     post:
       operationId: createInvitation
       summary: Invite by email
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Sends the invitation email and provisions the account in Auth if needed. Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED).
+        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link) and sends the invitation email. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -577,8 +630,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
         '429':
           $ref: '#/components/responses/E429'
+        '500':
+          $ref: '#/components/responses/E500'
         '503':
           $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/invitations/list:
@@ -626,6 +683,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/invitations/{invitationId}/revoke:
     patch:
       operationId: revokeInvitation
@@ -667,13 +728,17 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/invitations/{invitationId}/resend:
     post:
       operationId: resendInvitation
       summary: Resend an invitation
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Creates a new invitation (new id, token and email) from a pending or expired one; admins cannot resend owner-level invitations (403). Rate limited like create.
+        Creates a new invitation (new id, token and email) from a pending or expired one; tenant_admin callers cannot resend owner or admin invitations (403). Rate limited per IP, sharing the counter with create.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/invitationId'
@@ -713,6 +778,8 @@ paths:
           $ref: '#/components/responses/E409'
         '429':
           $ref: '#/components/responses/E429'
+        '500':
+          $ref: '#/components/responses/E500'
         '503':
           $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/create:
@@ -768,18 +835,25 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/list:
     get:
       operationId: listCourses
       summary: List courses
       description: |
         Requires an active membership in an active tenant.
+        Managers see all courses. Lecturers see only courses assigned to them and students only courses they are enrolled in; for them the status filter is forced to active. Default page size 10.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/status'
       - $ref: '#/components/parameters/search'
       - $ref: '#/components/parameters/page'
-      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/courseLimit'
       responses:
         '200':
           description: Page
@@ -814,13 +888,17 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/detail/{id}:
     get:
       operationId: getCourse
       summary: Course detail with lecturers and student count
       description: |
         Requires an active membership in an active tenant.
-        Members without access to the course get 403.
+        A missing or deleted course, or one the member may not access, returns 403 (not 404).
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/id'
@@ -854,6 +932,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/edit/{id}:
     patch:
       operationId: editCourse
@@ -909,6 +991,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/delete/{id}:
     patch:
       operationId: deleteCourse
@@ -948,6 +1036,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/{courseId}/assign-lecturer:
     post:
       operationId: assignLecturer
@@ -1003,6 +1095,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/{courseId}/remove-lecturer/{userId}:
     delete:
       operationId: removeLecturer
@@ -1043,6 +1141,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/{courseId}/enroll:
     post:
       operationId: enrollStudent
@@ -1098,6 +1200,12 @@ paths:
           $ref: '#/components/responses/E404'
         '409':
           $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/{courseId}/unenroll/{userId}:
     delete:
       operationId: unenrollStudent
@@ -1138,13 +1246,17 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/{tenantId}/courses/{courseId}/students:
     get:
       operationId: listCourseStudents
       summary: List active enrollments of a course
       description: |
         Requires an active membership in an active tenant.
-        Only members with role tenant_owner, tenant_admin or lecturer (checked in CourseService); others get 403.
+        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/courseId'
@@ -1180,6 +1292,10 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
 components:
   securitySchemes:
     sessionCookie:
@@ -1261,6 +1377,16 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    courseLimit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
     search:
       name: search
       in: query
@@ -1338,6 +1464,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    E413:
+      description: JSON body larger than 32 KB
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     E429:
       description: Rate limited
       content:
@@ -1345,13 +1477,13 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     E500:
-      description: Server error
+      description: Server error, including invitation mail delivery or mail configuration failure
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     E503:
-      description: Auth or mail dependency unavailable
+      description: Auth unavailable or returned an unusable answer (session check, account lookup or provisioning)
       content:
         application/json:
           schema:
@@ -1415,10 +1547,12 @@ components:
           type: string
         domain:
           type: string
+          nullable: true
         description:
           type: string
         logo:
           type: string
+          nullable: true
         status:
           type: string
           enum:

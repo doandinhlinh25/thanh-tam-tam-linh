@@ -153,7 +153,7 @@ test('tenant management contract and Kong management routes describe the same op
     assert.deepEqual(owners(path, 'OPTIONS'), ['tenant-management-service'], `OPTIONS ${path}`);
     const op = contract.paths[Object.keys(contract.paths).find((p) => p.replace(/\{[^}]+\}/g, id) === path)][method.toLowerCase()];
     const headers = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
-    if (method === 'GET') assert.equal(headers.includes('#/components/parameters/csrf'), false, path);
+    if (method === 'GET') assert.ok(!headers.includes('#/components/parameters/csrf') && !headers.includes('#/components/parameters/origin'), path);
     else assert.ok(headers.includes('#/components/parameters/origin') && headers.includes('#/components/parameters/csrf'), path);
   }
   const base = '/api/v1/admin/tenant';
@@ -167,4 +167,15 @@ test('tenant management contract and Kong management routes describe the same op
       .map(([, method, path]) => `${method.toUpperCase()} ${base}${path.replace(/:(\w+)/g, '{$1}')}`));
   for (const [path, item] of Object.entries(contract.paths))
     for (const method of Object.keys(item)) assert.ok(express.includes(`${method.toUpperCase()} ${path}`), `${method} ${path} has no handler`);
+  // Reverse direction: every handler Kong publishes must be in the contract.
+  const contracted = new Set(Object.entries(contract.paths).flatMap(([path, item]) => Object.keys(item).map((m) => `${m.toUpperCase()} ${path}`)));
+  for (const entry of express) {
+    const [method, path] = entry.split(' ');
+    if (owners(path.replace(/\{[^}]+\}/g, id), method).includes('tenant-management-service'))
+      assert.ok(contracted.has(entry), `${entry} is published by Kong but missing from the contract`);
+  }
+  const adminIndex = read('services/tenant-service/routes/admin/index.route.ts');
+  assert.match(adminIndex, /router\.use\(verifyOrigin, verifyToken, verifyCsrf\)/);
+  for (const name of ['tenantRoutes', 'membershipRoutes', 'courseRoutes'])
+    assert.match(adminIndex, new RegExp(`router\\.use\\("/tenant", ${name}\\)`));
 });

@@ -16,6 +16,15 @@
 | `node --test` gateway-tenant-course, gateway-auth, gateway-chat, operations, notifications, tenant-course-contract, ci-approved-d03-scope | 58/58 pass |
 | Scope check (trước pin) | "Outside dependency scope: contracts/openapi/tenant-management.v1.yaml" → đã pin; sau pin OK |
 
+## Sau fix review
+| Lệnh | Kết quả |
+| - | - |
+| Tái hiện multipart `quota[maxUsers]=5` (express 5.3 + multer 2.5 + Joi) | 200, `quota: {maxUsers: 5}` |
+| Kiểm cấu trúc hợp đồng (refs, 24 operation; accept không có 404; mọi operation có 500/503; operation có body có 413) | OK |
+| `node --test test/gateway-tenant-course-config.test.js` | 6/6 |
+| Mutation: xóa `students` khỏi hợp đồng (chiều ngược) | **FAIL** như mong đợi |
+| Node 7 file gateway/contract/scope (sau pin lại) | 58/58 |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |
