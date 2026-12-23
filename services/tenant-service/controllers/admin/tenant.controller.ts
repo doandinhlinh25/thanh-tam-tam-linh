@@ -1,7 +1,7 @@
 import { errorResponse } from "../../helpers/error.helper";
 import { Response } from "express";
 import { AccountRequest } from "../../interfaces/request.interface";
-import { TenantService } from "../../services/tenant.service";
+import { TenantService, memberTenantView } from "../../services/tenant.service";
 
 /**
  * Tạo mới Tenant
@@ -9,15 +9,18 @@ import { TenantService } from "../../services/tenant.service";
 export const createTenant = async (req: AccountRequest, res: Response) => {
   try {
     const creatorId = req.adminId || req.userId;
-    const tenant = await TenantService.createTenant({
+    const { tenant, ownerInvitation } = await TenantService.createTenantWithOwner({
       ...req.body,
       createdBy: creatorId!
     });
 
     res.json({
       code: "success",
-      message: "Tạo Tenant thành công!",
-      tenant
+      message: ownerInvitation
+        ? "Tạo Tenant thành công! Đã gửi lời mời chủ sở hữu."
+        : "Tạo Tenant thành công!",
+      tenant,
+      ...(ownerInvitation ? { ownerInvitation } : {})
     });
   } catch (error) {
     errorResponse(res, error);
@@ -62,6 +65,15 @@ export const tenantDetail = async (req: AccountRequest, res: Response) => {
       message: "Lấy chi tiết Tenant thành công!",
       tenant
     });
+  } catch (error) {
+    errorResponse(res, error);
+  }
+};
+
+export const reissueOwnerInvitation = async (req: AccountRequest, res: Response) => {
+  try {
+    const invitation = await TenantService.issueOwnerInvitation(String(req.params.id), req.body.email, req.adminId!);
+    res.json({ code: "success", message: "Đã gửi lời mời chủ sở hữu!", invitation });
   } catch (error) {
     errorResponse(res, error);
   }
@@ -164,7 +176,7 @@ export const myTenants = async (req: AccountRequest, res: Response) => {
 export const memberTenantDetail = async (req: AccountRequest, res: Response) => {
   try {
     const tenant = await TenantService.getTenantById(req.tenantId!);
-    res.json({ code: "success", tenant, role: req.tenantRole });
+    res.json({ code: "success", tenant: memberTenantView(tenant, req.tenantRole), role: req.tenantRole });
   } catch (error) {
     errorResponse(res, error);
   }

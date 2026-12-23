@@ -14,22 +14,252 @@ info:
     24-hex ObjectIds (400 otherwise). Query keys outside page, limit, search, role, status and plan
     are rejected (400); valid keys not listed for an operation are ignored.
 
-    Not published through Kong (internal only): GET my-tenants, {tenantId}/detail, list,
-    detail/{id}, stats/{id}; Auth account administration (/admin/account-admin/*). Member
-    lookup by email is not available. Entity schemas list the stable fields; documents may carry
+    Not published through Kong: Auth account administration (/admin/account-admin/*). Member
+    lookup by email is not available: add people by email through invitations; members, students
+    and lecturers carry their Auth display account. Entity schemas list the stable fields; documents may carry
     additional storage fields (_id, timestamps, revision), so clients must ignore unknown keys.
 servers:
 - url: /
 security:
 - sessionCookie: []
 paths:
+  /api/v1/admin/tenant/my-tenants:
+    get:
+      operationId: listMyManagedTenants
+      summary: List the caller's tenants with role
+      description: |
+        Requires a signed-in session.
+        Tenants where the caller has an active membership (any tenant status), newest first. Each item is a member view: display fields, status and role; plan and effective quota only for tenant_owner and tenant_admin. Internal fields are never returned. Default page size 20.
+      parameters:
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenants
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MemberTenant'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/{tenantId}/detail:
+    get:
+      operationId: getMyTenant
+      summary: Tenant detail and the caller's role
+      description: |
+        Requires an active membership in an active tenant.
+        Member view of the tenant (display fields, status; plan and effective quota only for tenant_owner and tenant_admin) and the caller's role in it.
+      parameters:
+      - $ref: '#/components/parameters/tenantId'
+      responses:
+        '200':
+          description: Detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/MemberTenant'
+                  role:
+                    $ref: '#/components/schemas/Role'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/list:
+    get:
+      operationId: listTenants
+      summary: List all tenants (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Non-deleted tenants with effective quota. search, status and plan filter the list. Default page size 10.
+      parameters:
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/status'
+      - $ref: '#/components/parameters/plan'
+      - $ref: '#/components/parameters/page'
+      - $ref: '#/components/parameters/courseLimit'
+      responses:
+        '200':
+          description: Page
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenants
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenants:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Tenant'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/detail/{id}:
+    get:
+      operationId: getTenant
+      summary: Tenant detail (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Effective quota included; 404 for unknown or deleted tenants.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Detail
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - tenant
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  tenant:
+                    $ref: '#/components/schemas/Tenant'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/stats/{id}:
+    get:
+      operationId: getTenantStats
+      summary: Tenant resource usage (platform)
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        Active members by role, courses by status, active enrollments, and remaining quota.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Stats
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - stats
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  stats:
+                    $ref: '#/components/schemas/TenantStats'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/create:
     post:
       operationId: createTenant
       summary: Create a tenant
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        The tenant_owner membership goes to ownerId when given, otherwise to the creating platform admin; the account must be active in Auth (404 otherwise, e.g. a provisioned account that has not set its password yet). code defaults to a slug of name.
+        Owner, one of (not both, 400 otherwise): ownerId (an account active in Auth, 404 otherwise) or ownerEmail. Without either, the creating platform admin becomes the owner. With ownerId or the default, the tenant_owner membership is created at once. With ownerEmail, the tenant is created first and starts without an owner; then Auth provisions the account if needed (new accounts receive a set-password email valid 24 hours) and a platform-issued tenant_owner invitation is emailed; the response then includes ownerInvitation. Accepting it makes that account the owner; until then the platform admin manages the tenant through the lifecycle routes and can reissue the invitation with owner-invitation/{id}. If provisioning or the invitation email fails, the new tenant is removed and the call fails (500/503) so it can be retried with the same code. code defaults to a slug of name.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -67,6 +297,8 @@ paths:
                     type: string
                   tenant:
                     $ref: '#/components/schemas/Tenant'
+                  ownerInvitation:
+                    $ref: '#/components/schemas/InvitationCreated'
         '400':
           $ref: '#/components/responses/E400'
         '401':
@@ -201,6 +433,66 @@ paths:
           $ref: '#/components/responses/E500'
         '503':
           $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/owner-invitation/{id}:
+    post:
+      operationId: reissueOwnerInvitation
+      summary: Reissue the owner invitation of a tenant without an owner
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        For an active tenant with no active tenant_owner (409 if it has an owner or is not active; 404 if deleted or unknown): provisions the account in Auth if needed, then in one transaction revokes pending platform-issued owner invitations and creates a new one, and emails it. If Auth fails the previous invitation stays valid. The email may differ from the previous one.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitation'
+      responses:
+        '200':
+          description: Sent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - invitation
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  invitation:
+                    $ref: '#/components/schemas/InvitationCreated'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
   /api/v1/admin/tenant/delete/{id}:
     patch:
       operationId: deleteTenant
@@ -306,7 +598,7 @@ paths:
       operationId: acceptInvitation
       summary: Accept an invitation
       description: |
-        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
+        Only a signed-in session is needed. The invitation email links to {APP_URL}/accept-invitation#token=<token>; the client reads the fragment and posts the token. The signed-in account's verified email must match the invitation. A platform-issued tenant_owner invitation (from createTenant with ownerEmail or owner-invitation/{id}) needs no inviting member and makes the caller the tenant_owner; it returns 409 if the tenant already has an owner. Unknown, used, expired or revoked tokens, a mismatched email, an inactive tenant or an inviter who lost rights all return 403. 409 only when the caller is already a member, a concurrent accept won, or the user quota is exceeded. Accounts for invited emails are provisioned by Auth when the invitation is created.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -364,7 +656,7 @@ paths:
       summary: Add an existing account as member
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Takes userId only; there is no lookup by email (see handoff item 1.3). The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
+        Takes userId only (pick it from members/list); to add someone by email use invitations/create. The account must be active in Auth (404 otherwise). tenant_admin callers cannot grant tenant_owner or tenant_admin (403).
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -424,7 +716,7 @@ paths:
       summary: List members
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Members carry userId only, no name or email. search matches an exact userId (ObjectId); any other text returns an empty page.
+        Each member carries account {fullName, email} from Auth when available; it is left out when Auth cannot answer or the account is deleted (the list itself still succeeds). search matches an exact userId (ObjectId); any other text returns an empty page.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/role'
@@ -582,7 +874,7 @@ paths:
       summary: Invite by email
       description: |
         Requires an active membership with role tenant_owner or tenant_admin in an active tenant.
-        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link) and sends the invitation email. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
+        Revokes earlier pending invitations for the same email, then creates a new one, provisions the account in Auth if needed (Auth emails new accounts a set-password link valid 24 hours, SET_PASSWORD_TOKEN_SECONDS) and sends the invitation email, which names the organization, the role and the expiry and tells newcomers to set their password first. tenant_admin callers may invite only lecturer or student (403 for tenant_admin). Rate limited (30 per 15 minutes per IP and per email). Counts against the tenant user quota (409 QUOTA_USERS_EXCEEDED). Mail failure is 500.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/origin'
@@ -898,7 +1190,7 @@ paths:
       summary: Course detail with lecturers and student count
       description: |
         Requires an active membership in an active tenant.
-        A missing or deleted course, or one the member may not access, returns 403 (not 404).
+        A missing or deleted course, or one the member may not access, returns 403 (not 404). Each lecturer may carry account {fullName} (never an email), for every viewer.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/id'
@@ -1256,7 +1548,7 @@ paths:
       summary: List active enrollments of a course
       description: |
         Requires an active membership in an active tenant.
-        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403.
+        Only tenant_owner, tenant_admin, or a lecturer assigned to this active course (checked in CourseService); others, and missing courses, get 403. Each enrollment carries account {fullName, email} when Auth can answer.
       parameters:
       - $ref: '#/components/parameters/tenantId'
       - $ref: '#/components/parameters/courseId'
@@ -1395,6 +1687,17 @@ components:
       schema:
         type: string
         maxLength: 100
+    plan:
+      name: plan
+      in: query
+      required: false
+      description: Plan filter.
+      schema:
+        type: string
+        enum:
+        - free
+        - pro
+        - enterprise
     status:
       name: status
       in: query
@@ -1584,7 +1887,8 @@ components:
     AccountSummary:
       type: object
       additionalProperties: true
-      description: Name and email from Auth for display. Left out when Auth cannot answer or the account is deleted; the platform super admin has no email here.
+      description: Name and email from Auth for display. Left out when Auth cannot answer or the account
+        is deleted; the platform super admin has no email here.
       properties:
         fullName:
           type: string
@@ -1594,10 +1898,107 @@ components:
     AccountName:
       type: object
       additionalProperties: true
-      description: Lecturer name in course detail. Never carries an email, nor a name that is only the start of it, because enrolled students can read it.
+      description: Lecturer name in course detail. Never carries an email, nor a name that is only the
+        start of it, because enrolled students can read it.
       properties:
         fullName:
           type: string
+    MemberTenant:
+      type: object
+      additionalProperties: false
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+        code:
+          type: string
+        domain:
+          type: string
+          nullable: true
+        description:
+          type: string
+        logo:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - active
+          - inactive
+          - suspended
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        role:
+          $ref: '#/components/schemas/Role'
+        plan:
+          type: string
+          enum:
+          - free
+          - pro
+          - enterprise
+          description: tenant_owner and tenant_admin only
+        quota:
+          type: object
+          description: Effective quota; tenant_owner and tenant_admin only
+      required:
+      - _id
+      - name
+      - code
+      - status
+      - role
+    TenantStats:
+      type: object
+      additionalProperties: true
+      properties:
+        tenant:
+          $ref: '#/components/schemas/Tenant'
+        members:
+          type: object
+          additionalProperties: true
+          properties:
+            total:
+              type: integer
+            byRole:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  _id:
+                    type: string
+                  count:
+                    type: integer
+            quotaRemaining:
+              type: integer
+        courses:
+          type: object
+          additionalProperties: true
+          properties:
+            total:
+              type: integer
+            byStatus:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  _id:
+                    type: string
+                  count:
+                    type: integer
+            quotaRemaining:
+              type: integer
+        enrollments:
+          type: object
+          additionalProperties: true
+          properties:
+            active:
+              type: integer
     Membership:
       type: object
       additionalProperties: true
@@ -1754,6 +2155,9 @@ components:
           format: date-time
         acceptedBy:
           type: string
+        platformIssued:
+          type: boolean
+          description: Owner invitation issued by a platform admin when creating the tenant.
       required:
       - _id
       - tenantId
@@ -1835,6 +2239,11 @@ components:
         ownerId:
           type: string
           pattern: ^[a-fA-F0-9]{24}$
+        ownerEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: Lowercased. Mutually exclusive with ownerId.
       required:
       - name
     TenantEdit:
@@ -1905,6 +2314,16 @@ components:
           maxLength: 2000
           description: http(s) URL or empty
       minProperties: 1
+    OwnerInvitation:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+      required:
+      - email
     TenantStatus:
       type: object
       additionalProperties: false

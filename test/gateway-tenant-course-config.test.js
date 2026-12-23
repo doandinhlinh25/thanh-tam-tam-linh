@@ -147,7 +147,7 @@ test('tenant management contract and Kong management routes describe the same op
   const id = 'a'.repeat(24);
   const operations = Object.entries(contract.paths).flatMap(([path, item]) =>
     Object.keys(item).map((method) => [path.replace(/\{[^}]+\}/g, id), method.toUpperCase()]));
-  assert.equal(operations.length, 24);
+  assert.equal(operations.length, 30);
   for (const [path, method] of operations) {
     assert.deepEqual(owners(path, method), ['tenant-management-service'], `${method} ${path}`);
     assert.deepEqual(owners(path, 'OPTIONS'), ['tenant-management-service'], `OPTIONS ${path}`);
@@ -157,8 +157,8 @@ test('tenant management contract and Kong management routes describe the same op
     else assert.ok(headers.includes('#/components/parameters/origin') && headers.includes('#/components/parameters/csrf'), path);
   }
   const base = '/api/v1/admin/tenant';
-  for (const path of [`${base}/my-tenants`, `${base}/${id}/detail`, `${base}/list`, `${base}/detail/${id}`, `${base}/stats/${id}`,
-    '/api/v1/admin/account-admin/create', `${base}/${id}/members/add/extra`, `/prefix${base}/create`, `${base}/create/`])
+  for (const path of ['/api/v1/admin/account-admin/create', '/api/v1/admin/account-admin/list', `${base}/${id}/members/add/extra`,
+    `/prefix${base}/create`, `${base}/create/`, `${base}/list/extra`, `${base}/stats/${id}/x`])
     for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) assert.deepEqual(owners(path, method), [], `${method} ${path}`);
   const tenantIndex = read('services/tenant-service/index.ts');
   assert.match(tenantIndex, /app\.use\("\/api\/v1\/admin", adminRoutes\)/);

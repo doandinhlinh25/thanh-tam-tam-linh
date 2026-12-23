@@ -215,8 +215,14 @@ services:
       # Management writes stay behind the tenant service's cookie/session,
       # Origin and CSRF checks. Keep this explicit list narrower than /admin.
       - name: tenant-management-tenant
-        paths: ['~/api/v1/admin/tenant/(create|edit/[^/]+|change-status/[^/]+|delete/[^/]+|settings|[^/]+/settings)$']
+        paths: ['~/api/v1/admin/tenant/(create|edit/[^/]+|change-status/[^/]+|delete/[^/]+|owner-invitation/[^/]+|settings|[^/]+/settings)$']
         methods: [POST, PATCH, DELETE, OPTIONS]
+        protocols: [https]
+        strip_path: false
+      # Management reads: platform tenant list/detail/stats and the caller's own tenants and role.
+      - name: tenant-management-reads
+        paths: ['~/api/v1/admin/tenant/(my-tenants|list|detail/[^/]+|stats/[^/]+|[^/]+/detail)$']
+        methods: [GET, HEAD, OPTIONS]
         protocols: [https]
         strip_path: false
       - name: tenant-management-members

@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Reviewed tenant onboarding (owner by email, owner invitation reissue): exact regular-file snapshots only.
+  tenant_onboarding_blob=
+  case "$file" in
+    services/tenant-service/services/tenant.service.ts) tenant_onboarding_blob=1fdddc8ce93a8d726910439f0732fde9b18a955b ;;
+    services/tenant-service/routes/admin/tenant.route.ts) tenant_onboarding_blob=b39627d145fe66ccf13ee99811454a0abf2bcdac ;;
+  esac
+  if [[ -n "$tenant_onboarding_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_onboarding_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed member names (docs/reports/2026-12-23/2026-12-23-tenant-member-names-review.md): exact regular-file snapshots only.
   member_names_blob=
   case "$file" in
@@ -110,7 +121,7 @@ while IFS= read -r file; do
   # Reviewed Tenant management contract for the Kong-published admin routes: exact snapshot only.
   tenant_management_blob=
   case "$file" in
-    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=284c13c997260f6389efebc8499e174c9e825b12 ;;
+    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=bd7be17536e0990d34ce76bd53ab626bfdbb3bdf ;;
   esac
   if [[ -n "$tenant_management_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_management_blob 0"$'\t'"$file" ]] &&

@@ -14,6 +14,7 @@ export interface ITenantInvitation extends Document {
   expiresAt: Date;
   acceptedAt?: Date;
   acceptedBy?: mongoose.Types.ObjectId;
+  platformIssued?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -65,6 +66,11 @@ const tenantInvitationSchema = new Schema<ITenantInvitation>(
     acceptedBy: {
       type: Schema.Types.ObjectId,
       default: null
+    },
+    // Owner invitation issued by a platform admin while creating the tenant (no inviting member).
+    platformIssued: {
+      type: Boolean,
+      default: false
     }
   },
   {

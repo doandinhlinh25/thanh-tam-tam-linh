@@ -11,6 +11,11 @@ import { ServiceError } from "../helpers/error.helper";
 import { escapeRegex } from "../helpers/tenant.helper";
 import { effectiveQuota, planQuota, planRank, TenantQuota, TenantPlan, QUOTA_KEYS } from "../configs/quota-policy.config";
 import { receiptUsage } from "../helpers/chat-quota-history.helper";
+import { createToken, hashToken } from "../helpers/token.helper";
+import { sendMail } from "../helpers/mail.helper";
+import { invitationMail } from "./membership.service";
+import TenantAudit from "../models/tenant-audit.model";
+import { enqueueInvitationNotification } from "../helpers/notification-outbox.helper";
 
 interface TenantInput {
   name: string;
@@ -22,8 +27,35 @@ interface TenantInput {
   quota?: Partial<TenantQuota>;
   resetQuotaOverrides?: boolean;
   ownerId?: string;
+  ownerEmail?: string;
   createdBy?: string;
 }
+
+export interface OwnerInvitationSummary {
+  id: string;
+  tenantId: string;
+  email: string;
+  role: "tenant_owner";
+  expiresAt: Date;
+}
+
+/**
+ * What a member may read about their own tenant: display fields, status and role; plan and effective quota
+ * only for owners and admins. Internal fields (quotaOverrides, createdBy, search, revision…) never leave.
+ */
+export const memberTenantView = (tenant: Record<string, any>, role: string | undefined) => ({
+  _id: tenant._id,
+  name: tenant.name,
+  code: tenant.code,
+  domain: tenant.domain ?? null,
+  description: tenant.description ?? "",
+  logo: tenant.logo ?? null,
+  status: tenant.status,
+  createdAt: tenant.createdAt,
+  updatedAt: tenant.updatedAt,
+  role,
+  ...(role === "tenant_owner" || role === "tenant_admin" ? { plan: tenant.plan, quota: effectiveQuota(tenant as any) } : {})
+});
 
 export class TenantService {
   /** Danh sách tenant của user, không cấp quyền từ tenantId do client tự khai. */
@@ -44,7 +76,7 @@ export class TenantService {
     ]);
     const roles = new Map(memberships.map((member) => [String(member.tenantId), member.role]));
     return {
-      tenants: records.map((tenant) => ({ ...tenant, quota: effectiveQuota(tenant), role: roles.get(String(tenant._id)) })),
+      tenants: records.map((tenant) => memberTenantView(tenant, roles.get(String(tenant._id)))),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
     };
   }
@@ -71,18 +103,31 @@ export class TenantService {
 
   /** Tạo tenant và owner trong cùng transaction. */
   static async createTenant(data: TenantInput) {
+    return (await this.createTenantWithOwner(data)).tenant;
+  }
+
+  /**
+   * Creates a tenant. With ownerId (or the creator) the owner membership is created at once.
+   * With ownerEmail the account is provisioned in Auth and the tenant starts without an owner,
+   * holding a platform-issued tenant_owner invitation; accepting it makes that account the owner.
+   */
+  static async createTenantWithOwner(data: TenantInput): Promise<{ tenant: InstanceType<typeof Tenant>; ownerInvitation: OwnerInvitationSummary | null }> {
     if (!data.createdBy || !mongoose.Types.ObjectId.isValid(data.createdBy))
       throw new ServiceError("Cần actor để ghi nhật ký tạo tenant!", 400, "VALIDATION_FAILED");
-    const ownerId = data.ownerId || data.createdBy;
-    if (!ownerId || !mongoose.Types.ObjectId.isValid(ownerId))
+    if (data.ownerId && data.ownerEmail)
+      throw new ServiceError("Chỉ dùng ownerId hoặc ownerEmail!", 400, "VALIDATION_FAILED");
+    const ownerEmail = data.ownerEmail?.trim().toLowerCase();
+    const ownerId = ownerEmail ? undefined : data.ownerId || data.createdBy;
+    if (ownerId !== undefined && !mongoose.Types.ObjectId.isValid(ownerId))
       throw new ServiceError("Owner không hợp lệ!");
-    await AuthClient.getAccount(ownerId);
+    if (ownerId) await AuthClient.getAccount(ownerId);
     const code = (data.code || slugify(data.name, { lower: true, strict: true }))
       .trim()
       .toLowerCase();
     if (!code) throw new ServiceError("Mã Tenant không hợp lệ!");
 
-    return mongoose.connection.transaction(async (session) => {
+    // The tenant is written first; with ownerEmail, Auth provisioning and email happen only after it exists.
+    const tenant = await mongoose.connection.transaction(async (session) => {
       const quota = effectiveQuota({ plan: data.plan || "free", quota: data.quota });
       if (quota.maxUsers < 1) throw new ServiceError("Cần một chỗ cho owner của tenant!", 409, "QUOTA_USERS_EXCEEDED", { limit: quota.maxUsers, used: 1 });
       const tenant = new Tenant({
@@ -102,14 +147,101 @@ export class TenantService {
         })
       });
       await tenant.save({ session });
-      await TenantMembership.create(
-        [{ tenantId: tenant._id, userId: ownerId, role: "tenant_owner", status: "active" }],
-        { session }
-      );
+      if (ownerId)
+        await TenantMembership.create(
+          [{ tenantId: tenant._id, userId: ownerId, role: "tenant_owner", status: "active" }],
+          { session }
+        );
       if (data.createdBy) await recordActivity(String(tenant._id), data.createdBy,
         { action: "tenant:create", resourceType: "tenant", resourceId: String(tenant._id), targetUserId: ownerId }, session);
       return tenant;
     });
+    if (!ownerEmail) return { tenant, ownerInvitation: null };
+    try {
+      return { tenant, ownerInvitation: await this.issueOwnerInvitation(String(tenant._id), ownerEmail, data.createdBy) };
+    } catch (error) {
+      // Undo this request so the platform admin can retry with the same code: the tenant is brand new.
+      try {
+        await TenantInvitation.updateMany({ tenantId: tenant._id, status: "pending" }, { status: "revoked" });
+        if (!(await TenantMembership.exists({ tenantId: tenant._id }))) {
+          await Tenant.deleteOne({ _id: tenant._id });
+          await TenantAudit.deleteMany({ tenantId: tenant._id });
+        }
+      } catch (cleanupError) {
+        // Keep the original failure; a leftover owner-less tenant can still receive a reissued invitation.
+        console.error("Tenant create compensation failed", String(tenant._id), (cleanupError as Error)?.name || "Error");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Platform-issued tenant_owner invitation for a tenant that has no active owner (new tenant or a lost/expired
+   * invitation). Earlier pending platform owner invitations are revoked; the account is provisioned in Auth.
+   */
+  static async issueOwnerInvitation(tenantId: string, email: string, actorId: string): Promise<OwnerInvitationSummary> {
+    if (!mongoose.Types.ObjectId.isValid(tenantId)) throw new ServiceError("ID Tenant không hợp lệ!");
+    const seconds = Number(process.env.INVITATION_SECONDS || 604800);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0)
+      throw new ServiceError("Thời hạn lời mời không hợp lệ!", 500);
+    const ownerEmail = email.trim().toLowerCase();
+    // Cheap pre-check so a tenant that already has an owner never provisions accounts or sends mail.
+    await this.assertOwnerless(tenantId);
+    // Provision before touching existing invitations: an Auth failure leaves the previous invitation valid.
+    const account = await AuthClient.provisionAccount(ownerEmail);
+    const token = createToken();
+    const { invitation, tenantName } = await mongoose.connection.transaction(async (session) => {
+      // The revision bump serializes concurrent reissues and owner acceptance on this tenant.
+      const tenant = await this.assertOwnerless(tenantId, session);
+      await TenantInvitation.updateMany(
+        { tenantId, role: "tenant_owner", platformIssued: true, status: "pending" },
+        { status: "revoked" },
+        { session }
+      );
+      const [record] = await TenantInvitation.create(
+        [
+          {
+            tenantId,
+            email: ownerEmail,
+            role: "tenant_owner",
+            tokenHash: hashToken(token),
+            invitedBy: actorId,
+            platformIssued: true,
+            recipientUserId: account.id,
+            expiresAt: new Date(Date.now() + seconds * 1000)
+          }
+        ],
+        { session }
+      );
+      await recordActivity(tenantId, actorId, { action: "invitation:create", resourceType: "invitation", resourceId: String(record._id), targetUserId: account.id }, session);
+      return { invitation: record, tenantName: tenant.name };
+    });
+    try {
+      const mail = invitationMail(tenantName, "tenant_owner", invitation.expiresAt, token);
+      await sendMail(ownerEmail, mail.subject, mail.text);
+    } catch (error) {
+      await TenantInvitation.updateOne({ _id: invitation._id, status: "pending" }, { status: "revoked" });
+      throw error;
+    }
+    // Like createInvitation: the in-app notification is queued only once the email went out.
+    if (process.env.NOTIFICATION_EVENTS_ENABLED === "true")
+      await mongoose.connection.transaction(async (session) => {
+        const pending = await TenantInvitation.exists({ _id: invitation._id, status: "pending", expiresAt: { $gt: new Date() } }).session(session);
+        if (pending) await enqueueInvitationNotification({ id: invitation.id, tenantId: invitation.tenantId }, account.id, session);
+      });
+    return { id: invitation.id, tenantId: String(tenantId), email: invitation.email, role: "tenant_owner", expiresAt: invitation.expiresAt };
+  }
+
+  /** Active, non-deleted tenant without an active owner; with a session the tenant revision is bumped. */
+  private static async assertOwnerless(tenantId: string, session?: mongoose.ClientSession) {
+    const tenant = session
+      ? await Tenant.findOneAndUpdate({ _id: tenantId, deleted: false }, { $inc: { revision: 1 } }, { new: true, session })
+      : await Tenant.findOne({ _id: tenantId, deleted: false });
+    if (!tenant) throw new ServiceError("Không tìm thấy Tenant!", 404);
+    if (tenant.status !== "active") throw new ServiceError("Tenant không hoạt động, không thể mời chủ sở hữu!", 409);
+    const owner = TenantMembership.exists({ tenantId, role: "tenant_owner", status: "active", deleted: false });
+    if (await (session ? owner.session(session) : owner)) throw new ServiceError("Tenant đã có chủ sở hữu!", 409);
+    return tenant;
   }
 
   static async getTenants(params: {
