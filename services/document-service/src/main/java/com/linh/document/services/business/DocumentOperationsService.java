@@ -101,7 +101,7 @@ public class DocumentOperationsService {
             return null;
         var query = Query.query(Criteria.where("tenantId").is(row.getString("tenantId")).and("documentId").is(id)
                 .and("documentVersion").is(version.intValue()).and("extractionOperationId").is(generation))
-                .with(org.springframework.data.domain.Sort.by("pageNumber")).limit(EXCERPT_MAX_PAGES);
+                .with(org.springframework.data.domain.Sort.by("pageNumber")).limit(EXCERPT_MAX_PAGES).cursorBatchSize(4);
         query.fields().include("extractedText");
         var text = new StringBuilder();
         for (Document page : mongo.find(query, Document.class, "extracted_pages")) {

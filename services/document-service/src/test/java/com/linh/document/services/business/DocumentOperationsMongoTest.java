@@ -227,6 +227,38 @@ class DocumentOperationsMongoTest {
 
         var worker = new Document(row).append("currentAttemptId", "op-active").append("artifactExcerpt", "worker excerpt");
         assertEquals("worker excerpt", operations.detail(worker).get("extractedText"), "trusted worker excerpt still wins");
+
+        mongo.remove(Query.query(Criteria.where("tenantId").is(tenant).and("documentVersion").is(2)), "extracted_pages");
+        for (int number = 1; number <= 3; number++)
+            page.accept(number, new Document("documentVersion", 2).append("extractionOperationId", "op-active")
+                    .append("extractedText", String.valueOf(number).repeat(1500)));
+        var joined = (String) operations.detail(row).get("extractedText");
+        assertEquals(DocumentOperationsService.EXCERPT_LIMIT, joined.length());
+        assertEquals("1".repeat(1500) + "\n\n" + "2".repeat(1500) + "\n\n" + "3".repeat(996), joined);
+    }
+
+    @Test void courseDocumentDetailRouteReturnsCommittedExcerpt() throws Exception {
+        mongo.insert(new Document("_id", tenant + "route").append("tenantId", tenant).append("courseId", "course")
+                .append("uploaderUserId", "test-uploader").append("idempotencyKey", "route")
+                .append("storageKey", tenant + "/route.pdf").append("fileName", "route.pdf").append("status", "COMPLETED")
+                .append("documentVersion", 1).append("activeGeneration", "op-route").append("createdAt", new Date()), "documents");
+        mongo.insert(new Document("tenantId", tenant).append("documentId", tenant + "route").append("documentVersion", 1)
+                .append("pageNumber", 1).append("jobId", "job").append("extractionOperationId", "op-route")
+                .append("extractedText", "Nội dung trang 1"), "extracted_pages");
+        var gateway = org.mockito.Mockito.mock(com.linh.document.services.authorization.ReportingAuthorizationGateway.class);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Tenant-Id", tenant);
+        var scope = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"scopeFingerprint\":\"test-scope\"}");
+        org.mockito.Mockito.when(gateway.authorize(request, tenant, "course", false)).thenReturn(scope);
+        var controller = new com.linh.document.controller.DocumentOperationsController(operations, gateway, mongo, "");
+        var response = controller.detail("course", tenant + "route", request);
+        assertEquals(200, response.getStatusCode().value());
+        var data = (Map<?, ?>) ((com.linh.document.dto.response.ApiResponse<?>) response.getBody()).data();
+        assertEquals("Nội dung trang 1", data.get("extractedText"));
+        assertEquals(true, data.get("excerptAvailable"));
+        var processing = (Map<?, ?>) ((com.linh.document.dto.response.ApiResponse<?>) controller
+                .processing("course", tenant + "route", request).getBody()).data();
+        assertFalse(processing.containsKey("extractedText"), "processing view is unchanged");
     }
 
     @Test void tenantSearchUsesTrustedCourseScopeAndRequiresMatchingSelectedTenant() throws Exception {
