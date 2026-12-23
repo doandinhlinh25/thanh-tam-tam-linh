@@ -49,6 +49,10 @@ app.use((_req, res, next) => {
 
 // Thiết lập đường dẫn.
 app.use("/admin", adminRoutes);
+// Gateway-facing management namespace. It deliberately reuses the same
+// session, Origin and CSRF middleware as the legacy admin routes; this is only
+// a stable public prefix, not a second authorization implementation.
+app.use("/api/v1/admin", adminRoutes);
 app.use("/internal", actorDelegationRoutes);
 app.use("/internal", internalRoutes);
 app.use(reportingRoutes);
