@@ -138,6 +138,16 @@ describe("CoursesPage", () => {
     expect(await screen.findByLabelText("Tên môn")).toBeInTheDocument();
   });
 
+  it("says the course was deleted after its panel closes", async () => {
+    show(<CoursesPage {...props("tenant_owner")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Xóa môn học" }));
+    await userEvent.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
+    expect(await screen.findByText("Đã xóa môn học.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Chi tiết môn học" })).not.toBeInTheDocument();
+    expect(writes()).toEqual([{ path: `/${tenantId}/courses/delete/${courseId}`, method: "PATCH", body: undefined, csrf: "csrf-1" }]);
+  });
+
   it("keeps the opened course and its half-edited name when the workspace is rebuilt", async () => {
     const view = show(<CoursesPage {...props("tenant_owner")} />);
     await userEvent.click(await screen.findByRole("button", { name: "Mở môn CS101" }));

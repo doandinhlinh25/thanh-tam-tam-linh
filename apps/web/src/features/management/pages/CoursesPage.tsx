@@ -19,6 +19,7 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
   const [creating, setCreating] = useDraft(`${draftKey}:open`, false);
   const closeCreate = () => { setCreating(false); clearDrafts(draftKey); };
   const closeCourse = () => { setSelected(""); clearDrafts(`${userId}:${tenant.id}:edit-course:`); };
+  const [deleted, setDeleted] = useState(false);
   const manager = isManager(tenant.role);
   const action = useAction(userId);
   const courses = useQuery({ ...readOptions, queryKey: manageKey(userId, tenant.id, "courses", page),
@@ -31,9 +32,9 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
     <header className="manage-header">
       <div><h1 tabIndex={-1}>Môn học</h1>
         <p className="page-description">{manager ? "Tạo môn, phân công giảng viên và ghi danh sinh viên." : "Các môn bạn được phân công và sinh viên của từng môn."}</p></div>
-      {manager && <div className="manage-header-actions"><Button variant="primary" icon="plus" onClick={() => { action.clear(); clearDrafts(draftKey); setCreating(true); }}>Tạo môn học</Button></div>}
+      {manager && <div className="manage-header-actions"><Button variant="primary" icon="plus" onClick={() => { action.clear(); setDeleted(false); clearDrafts(draftKey); setCreating(true); }}>Tạo môn học</Button></div>}
     </header>
-    {!creating && <Feedback error={action.error} notice={action.notice} />}
+    {!creating && <Feedback error={action.error} notice={deleted ? "Đã xóa môn học." : action.notice} />}
     <section className="manage-cards" aria-label="Danh sách môn học">
       {courses.isError ? <ReadError error={courses.error} onRetry={() => void courses.refetch()} />
         : courses.isPending ? <LoadingSkeleton label="Đang tải môn học…" lines={3} />
@@ -42,7 +43,7 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
           <div><strong>{course.code}</strong><span className={`manage-tag is-${course.status}`}>{COURSE_STATUS_LABELS[course.status]}</span></div>
           <h2>{course.name}</h2>
           {course.description && <p>{course.description}</p>}
-          <Button aria-label={`Mở môn ${course.code}`} onClick={() => { action.clear(); setSelected(course.id); }}>{manager ? "Quản lý" : "Xem sinh viên"}</Button>
+          <Button aria-label={`Mở môn ${course.code}`} onClick={() => { action.clear(); setDeleted(false); setSelected(course.id); }}>{manager ? "Quản lý" : "Xem sinh viên"}</Button>
         </article>)}
     </section>
     {courses.data && courses.data.totalPages > 1 && <Pagination page={page} pageSize={20} total={courses.data.total} onPageChange={setPage} />}
@@ -52,7 +53,7 @@ export default function CoursesPage({ userId, userName, tenant, api = defaultApi
       }} />}
     </Modal>
     <Modal open={Boolean(selected)} title="Chi tiết môn học" size="large" onClose={closeCourse}>
-      {selected && <CoursePanel key={selected} courseId={selected} userId={userId} userName={userName} tenant={tenant} api={api} onDeleted={closeCourse} />}
+      {selected && <CoursePanel key={selected} courseId={selected} userId={userId} userName={userName} tenant={tenant} api={api} onDeleted={() => { closeCourse(); setDeleted(true); }} />}
     </Modal>
   </div>;
 }

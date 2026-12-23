@@ -51,6 +51,15 @@ describe("DeleteDocumentSection", () => {
     expect(api.progress).toHaveBeenCalledWith(tenantId, courseId, "doc-1", "csrf-token-test");
   });
 
+  it("closes at once when the progress read is refused", async () => {
+    const api: CourseDeletionApi = { remove: vi.fn().mockResolvedValue(state("DELETING", "PENDING")), progress: vi.fn().mockRejectedValue(new WorkspaceError("api", 403, "ACCESS_DENIED")) };
+    const { user, onDeleted } = await show(api);
+    await user.click(screen.getByRole("button", { name: "Xóa tài liệu" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(api.progress).toHaveBeenCalledTimes(1);
+  });
+
   it("stops asking after repeated progress failures and can still be closed", async () => {
     const api: CourseDeletionApi = { remove: vi.fn().mockResolvedValue(state("DELETING", "PENDING")), progress: vi.fn().mockRejectedValue(new Error("down")) };
     const { user, onDeleted } = await show(api);

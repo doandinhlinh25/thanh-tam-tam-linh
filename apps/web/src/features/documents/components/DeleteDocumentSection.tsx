@@ -59,7 +59,9 @@ export function DeleteDocumentSection({ scope, reference, fileName, onDeleted, o
         if (next.status === "DELETED" && next.cleanupStatus === "DONE") return done();
       } catch (failure) {
         if (!alive.current) return;
-        if (gone(failure)) return done();
+        // The deletion was accepted; a refused progress read cannot change that, so close as usual.
+        // Document still answers 403 here when the browser omits Origin on this GET.
+        if (gone(failure) || (failure instanceof ApiError && failure.status === 403)) return done();
         failures += 1;
       } finally {
         busy = false;
