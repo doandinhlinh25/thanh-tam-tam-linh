@@ -113,7 +113,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
             : "Tài liệu";
   const scope = <section className="live-side-scope" aria-label="Chọn tổ chức">
     <label htmlFor="live-tenant">Tổ chức</label>
-    {tenants.isError ? <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} /> : tenants.isPending ? <LoadingSkeleton label="Đang tải tổ chức…" lines={1} /> : tenants.data.tenants.length === 0 ? <p className="muted-copy">Không có tổ chức nào</p> : <SelectField id="live-tenant" value={tenantId} onChange={event => select(event.target.value)}><option value="" disabled>Chọn tổ chức</option>{tenants.data.tenants.map(item => <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>)}</SelectField>}
+    {tenants.isError ? <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} /> : tenants.isPending ? <LoadingSkeleton label="Đang tải tổ chức…" lines={1} /> : tenants.data.tenants.length === 0 ? <p className="muted-copy">Không có tổ chức nào</p> : <SelectField id="live-tenant" value={tenantId} onChange={event => select(event.target.value)}><option value="" hidden>Chọn tổ chức</option>{tenants.data.tenants.map(item => <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>)}</SelectField>}
     {tenants.isSuccess && tenants.data.pagination.totalPages > 1 && <Pagination page={page} pageSize={tenants.data.pagination.limit} total={tenants.data.pagination.total} onPageChange={next => { select(""); setPage(next); }} />}
   </section>;
   return <LiveShell name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}

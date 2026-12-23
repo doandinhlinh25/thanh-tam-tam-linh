@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Button, Pagination, SelectField } from "../../../shared/ui/Primitives";
+import { DateField } from "../../../shared/ui/DateField";
 import type { CourseSummary, PageInfo } from "../../workspace/api/workspaceApi.types";
 import type { AiUsageGroupBy } from "../api/aiUsageApi.types";
 import { PAGE_SIZE_OPTIONS, type AiUsageFilterDraft, type FilterValidationResult } from "../model/filters";
@@ -52,25 +53,25 @@ export function AiUsageFilters({
       <div className="ai-usage-filter-grid">
         <div className="ai-usage-field">
           <label htmlFor="ai-usage-from">Từ ngày (UTC)</label>
-          <input
+          <DateField
             id="ai-usage-from"
-            type="date"
+            utc
             value={draft.from}
             aria-invalid={Boolean(validation.dateError)}
             aria-describedby={validation.dateError ? "ai-usage-date-error" : "ai-usage-date-hint"}
-            onChange={e => onChange({ ...draft, from: e.target.value })}
+            onChange={value => onChange({ ...draft, from: value })}
           />
         </div>
 
         <div className="ai-usage-field">
           <label htmlFor="ai-usage-to">Đến ngày (UTC)</label>
-          <input
+          <DateField
             id="ai-usage-to"
-            type="date"
+            utc
             value={draft.to}
             aria-invalid={Boolean(validation.dateError)}
             aria-describedby={validation.dateError ? "ai-usage-date-error" : "ai-usage-date-hint"}
-            onChange={e => onChange({ ...draft, to: e.target.value })}
+            onChange={value => onChange({ ...draft, to: value })}
           />
         </div>
 

@@ -106,7 +106,7 @@ function AuthenticatedEvaluation({ userId, name }: { userId: string; name: strin
         <p className="muted-copy">Không có tổ chức nào</p>
       ) : (
         <SelectField id="eval-tenant" value={tenantId} onChange={(event) => selectTenant(event.target.value)}>
-          <option value="" disabled>Chọn tổ chức</option>
+          <option value="" hidden>Chọn tổ chức</option>
           {tenants.data.tenants.map((item) => (
             <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>
           ))}

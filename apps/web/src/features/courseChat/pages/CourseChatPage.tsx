@@ -187,7 +187,7 @@ export default function CourseChatPage({ userId, tenant, api = defaultApi, cours
       <aside className="chat-history" aria-label="Cuộc trò chuyện">
         <label htmlFor="chat-course">Môn học</label>
         <SelectField id="chat-course" value={courseId} disabled={Boolean(pending)} onChange={event => update({ courseId: event.target.value, activeId: null, thread: { conversationId: null, messages: [] }, failure: null })}>
-          <option value="" disabled>Chọn môn học</option>
+          <option value="" hidden>Chọn môn học</option>
           {courseList.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
         </SelectField>
         <Button variant="primary" icon="plus" disabled={!courseId || Boolean(pending)} onClick={() => { resetThread(null); update({ draft: "" }); input.current?.focus(); }}>Cuộc trò chuyện mới</Button>
