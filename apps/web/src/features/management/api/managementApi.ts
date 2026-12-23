@@ -1,0 +1,155 @@
+import { ApiError } from "../../../shared/api/apiError";
+import { sendHttp, type HttpOptions } from "../../../shared/api/httpTransport";
+import { array, id, invalid, object, text } from "../../workspace/api/workspaceRequest";
+
+/** Tenant management behind Kong (contracts/openapi/tenant-management.v1.yaml). Extra keys are ignored. */
+export type TenantRole = "tenant_owner" | "tenant_admin" | "lecturer" | "student";
+export type CourseStatus = "active" | "draft" | "archived";
+
+export interface Member { id: string; userId: string; role: TenantRole; status: string }
+export interface Invitation { id: string; email: string; role: TenantRole; status: string; expiresAt: string; acceptedBy?: string }
+export interface Course { id: string; code: string; name: string; description: string; status: CourseStatus }
+export interface CourseDetail extends Course { lecturerIds: string[]; studentCount: number }
+export interface Page<T> { items: T[]; page: number; totalPages: number; total: number }
+
+const ROLES: readonly string[] = ["tenant_owner", "tenant_admin", "lecturer", "student"];
+const BASE = "/api/v1/admin/tenant";
+
+const role = (v: unknown): TenantRole => { if (typeof v !== "string" || !ROLES.includes(v)) throw invalid(); return v as TenantRole; };
+const courseStatus = (v: unknown): CourseStatus => { if (v !== "active" && v !== "draft" && v !== "archived") throw invalid(); return v; };
+const optionalText = (v: unknown) => (typeof v === "string" ? v : "");
+
+const member = (raw: unknown): Member => {
+  const m = object(raw);
+  return { id: id(m._id), userId: id(m.userId), role: role(m.role), status: text(m.status) };
+};
+const invitation = (raw: unknown): Invitation => {
+  const i = object(raw);
+  return { id: id(i._id), email: text(i.email), role: role(i.role), status: text(i.status), expiresAt: text(i.expiresAt),
+    ...(typeof i.acceptedBy === "string" ? { acceptedBy: i.acceptedBy } : {}) };
+};
+const course = (raw: unknown): Course => {
+  const c = object(raw);
+  return { id: id(c._id), code: text(c.code), name: text(c.name), description: optionalText(c.description), status: courseStatus(c.status) };
+};
+const paged = <T>(v: Record<string, unknown>, items: T[]): Page<T> => {
+  const p = v.pagination === undefined ? undefined : object(v.pagination);
+  const number = (x: unknown, fallback: number) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : fallback);
+  return { items, page: number(p?.page, 1), totalPages: number(p?.totalPages, 1), total: number(p?.total, items.length) };
+};
+
+/** Errors keep the service's message: Tenant writes these for the person doing the action. */
+export class ManagementError extends ApiError {
+  constructor(kind: ApiError["kind"], status?: number, readonly serverMessage?: string, code?: string) {
+    super("Yêu cầu không thành công.", kind, status, code);
+  }
+}
+
+export function createManagementApi(options: HttpOptions = {}) {
+  async function call(method: string, path: string, { csrf, body, signal }: { csrf?: string; body?: unknown; signal?: AbortSignal } = {}) {
+    const headers: Record<string, string> = {};
+    if (method !== "GET") {
+      if (!csrf?.trim()) throw new ManagementError("api", 403, undefined, "CSRF_INVALID");
+      headers["X-CSRF-Token"] = csrf;
+    }
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await sendHttp(path, { method, cache: "no-store", signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, options);
+    let value: unknown;
+    try { value = await response.json(); }
+    catch { throw new ManagementError(response.ok ? "invalid-response" : "http", response.status); }
+    const v = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+    if (!response.ok || v?.code === "error") {
+      throw new ManagementError("api", response.status, typeof v?.message === "string" ? v.message.slice(0, 200) : undefined,
+        typeof v?.reasonCode === "string" ? v.reasonCode : undefined);
+    }
+    if (v?.code !== "success") throw new ManagementError("invalid-response", response.status);
+    return v;
+  }
+  const t = (tenantId: string) => `${BASE}/${id(tenantId)}`;
+  const query = (values: Record<string, string | number | undefined>) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== "") params.set(key, String(value));
+    return params.size ? `?${params}` : "";
+  };
+
+  return {
+    async members(tenantId: string, filter: { role?: TenantRole | ""; page?: number; limit?: number }, signal?: AbortSignal) {
+      const v = await call("GET", `${t(tenantId)}/members/list${query({ role: filter.role, page: filter.page, limit: filter.limit })}`, { signal });
+      // Revoked memberships stay in the list; only current members are shown.
+      return paged(v, array(v.members, member));
+    },
+    async addMember(tenantId: string, userId: string, newRole: TenantRole, csrf: string) {
+      await call("POST", `${t(tenantId)}/members/add`, { csrf, body: { userId: id(userId), role: newRole } });
+    },
+    async changeRole(tenantId: string, memberId: string, newRole: TenantRole, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/members/${id(memberId)}/role`, { csrf, body: { role: newRole } });
+    },
+    async revokeMember(tenantId: string, memberId: string, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/members/${id(memberId)}/revoke`, { csrf });
+    },
+    async invitations(tenantId: string, page = 1, signal?: AbortSignal) {
+      const v = await call("GET", `${t(tenantId)}/invitations/list${query({ page, limit: 100 })}`, { signal });
+      return paged(v, array(v.invitations, invitation));
+    },
+    async invite(tenantId: string, email: string, newRole: TenantRole, csrf: string) {
+      await call("POST", `${t(tenantId)}/invitations/create`, { csrf, body: { email: email.trim().toLowerCase(), role: newRole } });
+    },
+    async resendInvitation(tenantId: string, invitationId: string, csrf: string) {
+      await call("POST", `${t(tenantId)}/invitations/${id(invitationId)}/resend`, { csrf });
+    },
+    async revokeInvitation(tenantId: string, invitationId: string, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/invitations/${id(invitationId)}/revoke`, { csrf });
+    },
+    async acceptInvitation(token: string, csrf: string) {
+      const v = await call("POST", `${BASE}/invitations/accept`, { csrf, body: { token } });
+      return { tenantId: typeof v.tenantId === "string" ? v.tenantId : undefined, role: typeof v.role === "string" ? role(v.role) : undefined };
+    },
+    async courses(tenantId: string, page = 1, signal?: AbortSignal) {
+      const v = await call("GET", `${t(tenantId)}/courses/list${query({ page, limit: 20 })}`, { signal });
+      return paged(v, array(v.courses, course));
+    },
+    async course(tenantId: string, courseId: string, signal?: AbortSignal): Promise<CourseDetail> {
+      const v = await call("GET", `${t(tenantId)}/courses/detail/${id(courseId)}`, { signal });
+      const c = object(v.course);
+      const studentCount = c.studentCount;
+      if (typeof studentCount !== "number") throw invalid();
+      return { ...course(c), studentCount, lecturerIds: array(c.lecturers, item => id(object(item).userId)) };
+    },
+    async students(tenantId: string, courseId: string, signal?: AbortSignal) {
+      const v = await call("GET", `${t(tenantId)}/courses/${id(courseId)}/students`, { signal });
+      return array(v.students, item => id(object(item).userId));
+    },
+    async createCourse(tenantId: string, input: { code: string; name: string; description: string }, csrf: string) {
+      const v = await call("POST", `${t(tenantId)}/courses/create`, { csrf, body: input });
+      return course(v.course);
+    },
+    async editCourse(tenantId: string, courseId: string, input: { name?: string; description?: string; status?: CourseStatus }, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/courses/edit/${id(courseId)}`, { csrf, body: input });
+    },
+    async deleteCourse(tenantId: string, courseId: string, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/courses/delete/${id(courseId)}`, { csrf });
+    },
+    async assignLecturer(tenantId: string, courseId: string, userId: string, csrf: string) {
+      await call("POST", `${t(tenantId)}/courses/${id(courseId)}/assign-lecturer`, { csrf, body: { userId: id(userId) } });
+    },
+    async removeLecturer(tenantId: string, courseId: string, userId: string, csrf: string) {
+      await call("DELETE", `${t(tenantId)}/courses/${id(courseId)}/remove-lecturer/${id(userId)}`, { csrf });
+    },
+    async enroll(tenantId: string, courseId: string, userId: string, csrf: string) {
+      await call("POST", `${t(tenantId)}/courses/${id(courseId)}/enroll`, { csrf, body: { userId: id(userId) } });
+    },
+    async unenroll(tenantId: string, courseId: string, userId: string, csrf: string) {
+      await call("DELETE", `${t(tenantId)}/courses/${id(courseId)}/unenroll/${id(userId)}`, { csrf });
+    },
+    async updateSettings(tenantId: string, input: { name?: string; description?: string }, csrf: string) {
+      await call("PATCH", `${t(tenantId)}/settings`, { csrf, body: input });
+    },
+    async createTenant(input: { name: string; code?: string; description?: string }, csrf: string) {
+      const v = await call("POST", `${BASE}/create`, { csrf, body: input });
+      return { tenantId: id(object(v.tenant)._id) };
+    },
+  };
+}
+
+export type ManagementApi = ReturnType<typeof createManagementApi>;
+export const managementApi = createManagementApi();

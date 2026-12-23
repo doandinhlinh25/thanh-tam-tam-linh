@@ -2154,3 +2154,5 @@ body:has(.real-auth-page) { min-width: 0; }
   .documents-table td:nth-child(6) .button { width: 100%; justify-content: center; border: 1px solid #dcdfe8; }
 }
 .course-pdf { display: block; width: 100%; height: min(70vh, 640px); margin-top: 12px; border: 1px solid #e3e5ee; border-radius: 10px; }
+.live-account-id { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.live-account-id code { overflow-wrap: anywhere; font-size: 13px; }

@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, Link, useSearchParams } from "react-router-dom";
 import { useAuthSession } from "../model/AuthSessionProvider";
 import { RetryAction } from "../components/RetryAction";
-import { workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import { tenantManagementEnabled, workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import { Button } from "../../../shared/ui/Primitives";
 import { pathWithTenant, tenantFromSearchParams } from "../../workspace/model/tenantScope";
 import { useShellTenant } from "../../workspace/model/useShellTenant";
 import { demoEnabled } from "../../demo/config/demoConfig";
@@ -10,6 +11,7 @@ import { LiveShell, formatTenantRole, initialsOf } from "../../../shared/layout/
 
 export function AccountPage() {
   const { state, session } = useAuthSession();
+  const [copied, setCopied] = useState(false);
   const [searchParams] = useSearchParams();
   const tenantId = tenantFromSearchParams(searchParams);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -66,6 +68,11 @@ export function AccountPage() {
             <dt>Email</dt>
             <dd>{state.account.email}</dd>
           </div>
+          {tenantManagementEnabled() && <div>
+            <dt>Mã tài khoản</dt>
+            <dd className="live-account-id"><code>{state.account.id}</code>
+              <Button onClick={() => { void navigator.clipboard?.writeText(state.account!.id).then(() => setCopied(true)); }}>{copied ? "Đã chép" : "Chép mã tài khoản"}</Button></dd>
+          </div>}
           {selectedTenant && (
             <div>
               <dt>Tổ chức</dt>

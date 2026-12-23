@@ -15,6 +15,10 @@ import {
   courseChatEnabled,
   courseChatPath,
   personalEnabled,
+  coursesPath,
+  membersPath,
+  organizationPath,
+  tenantManagementEnabled,
   personalPath,
   workspaceEnabled,
 } from "../../features/workspace/config/workspaceConfig";
@@ -47,6 +51,11 @@ function navGroups(role?: TenantSummary["role"]): { title: string; items: NavIte
   const audit = role === "tenant_owner" || role === "tenant_admin";
   const learn: NavItem[] = [];
   const manage: NavItem[] = [];
+  if (tenantManagementEnabled()) {
+    if (audit) manage.push({ path: membersPath, label: "Thành viên", icon: "users" });
+    if (staff) manage.push({ path: coursesPath, label: "Môn học", icon: "course" });
+    if (role === "tenant_owner") manage.push({ path: organizationPath, label: "Tổ chức", icon: "settings" });
+  }
   if (workspaceEnabled() && staff) learn.push({ path: "/workspace/dashboard", label: "Tổng quan", icon: "overview" });
   if (role && courseChatEnabled()) learn.push({ path: courseChatPath, label: "Hỏi đáp AI", icon: "sparkles" });
   if (workspaceEnabled()) learn.push(role ? { path: "/workspace/documents", label: "Tài liệu", icon: "file" } : { path: "/workspace", label: "Không gian tài liệu", icon: "file" });

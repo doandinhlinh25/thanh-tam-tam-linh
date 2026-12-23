@@ -1,3 +1,6 @@
+import AcceptInvitationPage from "../features/management/pages/AcceptInvitationPage";
+import { invitationPath } from "../features/management/model/invitationToken";
+import { tenantManagementEnabled } from "../features/workspace/config/workspaceConfig";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, Outlet } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -215,6 +218,7 @@ export default function App() {
       <Route path={routes.signup} element={<SignupPage />} />
       <Route path={routes.account} element={<AccountPage />} />
       <Route path={routes.notifications} element={<NotificationsPage />} />
+      {tenantManagementEnabled() && <Route path={invitationPath} element={<AcceptInvitationPage />} />}
       <Route path="/workspace/*" element={<WorkspacePage />} />
       {evaluationManagementEnabled() && <Route path={routes.admin.evaluation} element={<LiveEvaluationPage />} />}
     </Route>

@@ -11,6 +11,7 @@ interface ImportMetaEnv {
   readonly VITE_NOTIFICATIONS_ENABLED?: string;
   readonly VITE_CONVERSATION_LIBRARY_ENABLED?: string;
   readonly VITE_COURSE_CHAT_ENABLED?: string;
+  readonly VITE_TENANT_MANAGEMENT_ENABLED?: string;
   readonly VITE_COURSE_DOCUMENT_DELETION_ENABLED?: string;
   readonly VITE_PUBLIC_API_BASE_URL?: string;
 }

@@ -24,6 +24,10 @@ import {
   courseChatEnabled,
   courseChatPath,
   personalEnabled,
+  coursesPath,
+  membersPath,
+  organizationPath,
+  tenantManagementEnabled,
   personalPath,
   workspaceEnabled,
 } from "../config/workspaceConfig";
@@ -39,6 +43,11 @@ const AiUsagePage = lazy(() => import("../../aiUsage/pages/AiUsagePage"));
 const ActivityAuditPage = lazy(() => import("../../activityAudit/pages/ActivityAuditPage"));
 const ConversationLibraryPage = lazy(() => import("../../conversationLibrary/pages/ConversationLibraryPage"));
 const CourseChatPage = lazy(() => import("../../courseChat/pages/CourseChatPage"));
+const MembersPage = lazy(() => import("../../management/pages/MembersPage"));
+const CoursesPage = lazy(() => import("../../management/pages/CoursesPage"));
+const OrganizationPage = lazy(() => import("../../management/pages/OrganizationPage"));
+const CreateTenant = lazy(() => import("../../management/pages/OrganizationPage").then(module => ({ default: module.CreateTenant })));
+const managementLabels: Record<string, string> = { [membersPath]: "Thành viên", [coursesPath]: "Môn học", [organizationPath]: "Tổ chức" };
 
 export function WorkspacePage() {
   const { state, session } = useAuthSession();
@@ -54,12 +63,13 @@ export function WorkspacePage() {
     // Revalidation temporarily unmounts protected pages. Never carry a draft across owners or routes.
     if (!personal || (state.phase !== "checking" && state.account?.id !== memory?.userId)) remember(undefined);
   }, [personal, state.phase, state.account?.id, memory]);
-  if (personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : conversations ? !conversationLibraryEnabled() : assistant ? !courseChatEnabled() : !workspaceEnabled()) {
+  const management = pathname in managementLabels;
+  if (management ? !tenantManagementEnabled() : personal ? !personalEnabled() : aiUsage ? !aiUsageEnabled() : activity ? !activityAuditEnabled() : conversations ? !conversationLibraryEnabled() : assistant ? !courseChatEnabled() : !workspaceEnabled()) {
     return (
       <main className="real-auth-page">
         <section className="real-auth-card">
-          <h1>{aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : assistant ? "Hỏi đáp AI" : "Không gian tài liệu"}</h1>
-          <p>{personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : conversations ? "Thư viện hội thoại chưa được bật." : assistant ? "Hỏi đáp AI chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
+          <h1>{management ? managementLabels[pathname] : aiUsage ? "Báo cáo tiêu thụ AI" : activity ? "Nhật ký hoạt động" : assistant ? "Hỏi đáp AI" : "Không gian tài liệu"}</h1>
+          <p>{management ? "Chức năng quản lý tổ chức chưa được bật." : personal ? "Thư viện cá nhân chưa được bật." : aiUsage ? "Báo cáo tiêu thụ AI chưa được bật." : activity ? "Nhật ký hoạt động chưa được bật." : conversations ? "Thư viện hội thoại chưa được bật." : assistant ? "Hỏi đáp AI chưa được bật." : "Chức năng tài liệu chưa được bật."}</p>
           <Link to="/account">Về tài khoản</Link>
         </section>
       </main>
@@ -98,7 +108,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   const tenants = useQuery({ ...readOptions, queryKey: ["workspace", userId, "tenants", page], queryFn: ({ signal }) => workspaceApi.tenants(page, signal) });
   const tenant = tenants.data?.tenants.find(item => item.id === tenantId);
   useSyncTenantParam(tenantId, tenant, tenants, select);
-  const sectionLabel = personal
+  const sectionLabel = managementLabels[pathname] ?? (personal
     ? "Tài liệu · Của tôi"
     : aiUsage
       ? "Báo cáo AI"
@@ -110,7 +120,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
             ? "Hỏi đáp AI"
           : pathname === "/workspace/dashboard"
             ? "Tổng quan"
-            : "Tài liệu";
+            : "Tài liệu");
   const scope = <section className="live-side-scope" aria-label="Chọn tổ chức">
     <label htmlFor="live-tenant">Tổ chức</label>
     {tenants.isError ? <ReadError error={tenants.error} onRetry={() => void tenants.refetch()} /> : tenants.isPending ? <LoadingSkeleton label="Đang tải tổ chức…" lines={1} /> : tenants.data.tenants.length === 0 ? <p className="muted-copy">Không có tổ chức nào</p> : <SelectField id="live-tenant" value={tenantId} onChange={event => select(event.target.value)}><option value="" hidden>Chọn tổ chức</option>{tenants.data.tenants.map(item => <option key={item.id} value={item.id}>{tenants.data.pagination.total > 1 ? `${item.name} (${item.code})` : item.name}</option>)}</SelectField>}
@@ -120,16 +130,19 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
     sectionLabel={sectionLabel} scope={scope} retryAt={state.retryAt} onLogout={session.logout}>
     {state.message && <p role="alert">{state.message}</p>}
     {notice && <p role="alert">{notice}</p>}
-    {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} page={page}
+    {tenant && tenants.isSuccess ? <TenantWorkspace key={tenant.id} tenant={tenant} userId={userId} name={name} page={page}
       memory={memory} remember={remember} onDenied={message => { select(""); setNotice(message); void tenants.refetch(); }} />
       : tenants.data?.tenants.length ? <EmptyState title="Chọn tổ chức" description={personal ? "Chọn tổ chức để mở thư viện cá nhân." : aiUsage ? "Chọn tổ chức để xem báo cáo tiêu thụ AI." : activity ? "Chọn tổ chức để xem nhật ký hoạt động." : conversations ? "Chọn tổ chức để mở lịch sử hội thoại." : assistant ? "Chọn tổ chức để bắt đầu hỏi đáp." : "Chọn tổ chức để xem tài liệu và báo cáo."} />
-      : tenants.isSuccess ? <EmptyState title="Chưa có tổ chức" description="Tài khoản của bạn chưa thuộc tổ chức nào. Hãy liên hệ quản trị viên để được thêm vào." /> : null}
+      : tenants.isSuccess ? <>
+        <EmptyState title="Chưa có tổ chức" description="Tài khoản của bạn chưa thuộc tổ chức nào. Hãy gửi mã tài khoản ở trang Tài khoản cho quản trị viên để được thêm vào." />
+        {tenantManagementEnabled() && state.account?.platformRole === "platform_admin" && <Suspense fallback={null}><CreateTenant userId={userId} /></Suspense>}
+      </> : null}
   </LiveShell>;
 }
 
 type TenantProps = { tenant: TenantSummary; userId: string };
-function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: TenantProps & LibraryProps & {
-  page: number; onDenied: (message: string) => void;
+function TenantWorkspace({ tenant, userId, name, page, memory, remember, onDenied }: TenantProps & LibraryProps & {
+  name: string; page: number; onDenied: (message: string) => void;
 }) {
   const { pathname } = useLocation();
   const personal = pathname === personalPath;
@@ -137,6 +150,14 @@ function TenantWorkspace({ tenant, userId, page, memory, remember, onDenied }: T
   const activity = pathname === activityAuditPath;
   const conversations = pathname === conversationLibraryPath;
   const assistant = pathname === courseChatPath;
+  if (pathname in managementLabels) {
+    const role = tenant.role;
+    const allowed = pathname === coursesPath ? role !== "student" : pathname === membersPath ? role === "tenant_owner" || role === "tenant_admin" : role === "tenant_owner";
+    const Page = pathname === membersPath ? MembersPage : pathname === coursesPath ? CoursesPage : OrganizationPage;
+    return allowed ? <Suspense fallback={<LoadingSkeleton label="Đang mở trang quản lý…" lines={3} />}>
+      <Page userId={userId} userName={name} tenant={tenant} />
+    </Suspense> : <p role="alert">Bạn không có quyền mở trang này.</p>;
+  }
   return <>
     {personal ? <Suspense fallback={<LoadingSkeleton label="Đang mở thư viện…" lines={3} />}>
       <PersonalDocumentsPage userId={userId} tenant={tenant} tenantPage={page} memory={memory} remember={remember} onDenied={onDenied} />

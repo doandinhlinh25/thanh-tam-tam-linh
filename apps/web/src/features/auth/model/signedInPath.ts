@@ -1,5 +1,9 @@
 import { routes } from "../../../app/routes";
-import { workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import { tenantManagementEnabled, workspaceEnabled } from "../../workspace/config/workspaceConfig";
+import { invitationPath, pendingInvitation } from "../../management/model/invitationToken";
 
 /** Workspace picks the organization and opens the dashboard (documents for students). */
-export const signedInPath = () => (workspaceEnabled() ? "/workspace" : routes.account);
+export const signedInPath = () => {
+  if (tenantManagementEnabled() && pendingInvitation()) return invitationPath;
+  return workspaceEnabled() ? "/workspace" : routes.account;
+};

@@ -1,0 +1,56 @@
+.manage-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.manage-header h1 { margin: 0; font-size: 24px; }
+.manage-header h1:focus { outline: 0; }
+.manage-header .page-description { margin: 4px 0 0; font-size: 14px; }
+.manage-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.manage-switch { display: inline-flex; width: fit-content; gap: 4px; padding: 4px; border-radius: 12px; background: #eef0f6; }
+.manage-switch button { min-height: 34px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: #5d6479; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.manage-switch button[aria-pressed="true"] { background: #fff; color: #4a43c4; box-shadow: 0 1px 3px rgba(29, 39, 68, .1); }
+.manage-panel { padding: 18px; }
+.manage-toolbar { display: flex; gap: 10px; margin-bottom: 8px; }
+.manage-toolbar .select-field { min-width: 220px; }
+.manage-rows, .manage-people { margin: 0; padding: 0; list-style: none; }
+.manage-rows li { display: grid; grid-template-columns: minmax(0, 1fr) 190px auto; align-items: center; gap: 14px; padding: 12px 4px; border-bottom: 1px solid #eef0f5; }
+.manage-person { display: grid; gap: 3px; min-width: 0; }
+.manage-person strong { overflow-wrap: anywhere; font-size: 14px; }
+.manage-person small { color: #6b7288; font-size: 12px; }
+.manage-copy { margin-left: 6px; border: 0; background: none; padding: 0; color: #5b54d6; font: inherit; font-size: 12px; cursor: pointer; }
+.manage-tag { justify-self: start; padding: 3px 10px; border-radius: 999px; background: #eeedff; color: #4a43c4; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.manage-tag.is-draft { background: #fff4df; color: #865315; }
+.manage-tag.is-archived { background: #edf0f5; color: #535f77; }
+.manage-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.manage-success { margin: 0; padding: 10px 14px; border-radius: 10px; background: #eaf7f1; color: #1c6a4d; font-size: 14px; }
+.manage-error { margin: 0; }
+.manage-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+.manage-card { display: grid; gap: 8px; align-content: start; padding: 16px; }
+.manage-card > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #4a43c4; font-size: 13px; }
+.manage-card h2 { margin: 0; font-size: 16px; }
+.manage-card p { margin: 0; color: #5d6479; font-size: 13px; }
+.manage-form { display: grid; gap: 8px; max-width: 560px; }
+.manage-form h2, .manage-form h3 { margin: 0; }
+.manage-form label { margin-top: 4px; color: #1d2744; font-size: 14px; font-weight: 600; }
+.manage-form label span { color: #8a90a6; font-weight: 500; }
+.manage-form .muted-copy { margin: 0; font-size: 13px; line-height: 1.5; }
+.manage-input { width: 100%; min-height: 40px; box-sizing: border-box; padding: 8px 12px; border: 1px solid #dcdfe8; border-radius: 10px; background: #fff; color: #1d2744; font: inherit; font-size: 14px; }
+.manage-input:focus { outline: 0; border-color: #8f89ea; box-shadow: 0 0 0 3px rgba(102, 95, 225, .14); }
+textarea.manage-input { resize: vertical; }
+.manage-course { display: grid; gap: 20px; }
+.manage-course section { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid #eef0f5; justify-items: start; }
+.manage-course h3 { margin: 0; font-size: 15px; }
+.manage-people { width: 100%; }
+.manage-people li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #f2f3f7; font-size: 14px; overflow-wrap: anywhere; }
+.manage-add { display: flex; gap: 8px; width: 100%; max-width: 480px; }
+.manage-add .select-field { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .manage-header { flex-direction: column; align-items: stretch; }
+  .manage-header-actions > * { flex: 1 1 100%; }
+  .manage-switch { width: 100%; }
+  .manage-switch button { flex: 1; }
+  .manage-panel { padding: 14px; }
+  .manage-toolbar .select-field { width: 100%; min-width: 0; }
+  .manage-rows li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .manage-rows .manage-actions { justify-content: stretch; }
+  .manage-rows li > .button, .manage-rows .manage-actions > * { flex: 1; width: 100%; }
+  .manage-rows li > span:empty { display: none; }
+  .manage-add { flex-direction: column; }
+}
