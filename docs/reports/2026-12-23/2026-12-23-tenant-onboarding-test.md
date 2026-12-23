@@ -46,6 +46,17 @@ Chạy tạm `onb-auth`, `onb-tenant` từ image của stack với code mới (m
 | Gateway test | 6/6 |
 | Scope check (pin lại hợp đồng, `tenant.service.ts`, `tenant.route.ts`) | OK |
 
+## Bổ sung: route đọc qua Kong và merge #115
+Người dùng yêu cầu bổ sung route Kong cho các API chưa đi qua gateway. Đã thêm route `tenant-management-reads` (GET/HEAD/OPTIONS) cho `my-tenants`, `{tenantId}/detail`, `list`, `detail/{id}`, `stats/{id}`; hợp đồng 30 operation. `main` có #115 (tên thành viên) trùng mục 1.3 → giữ bản #115, bỏ phần trùng của nhánh này.
+| Lệnh | Kết quả |
+| - | - |
+| `npm test` toàn bộ (sau merge #115) + build + typecheck | pass; 0 fail (13 nhóm) |
+| Gateway test (30 operation, chiều ngược, route nội bộ không mở) | 6/6 |
+| Node test Kong/hợp đồng/scope | 59/59 |
+| Platform test: route đọc qua prefix `/api/v1/admin` (list/detail/stats cho platform, 403 cho owner; my-tenants có `role`; `{tenantId}/detail` có `role`) | pass |
+| **Kong thật (tạm `onb-kong` với `kong.yml` của nhánh, trên network gateway của stack)** | `my-tenants` 200, `{tenantId}/detail` 200 (giảng viên thử); `list`/`stats`/`detail` 403 từ tenant-service (chỉ platform); `POST owner-invitation` 403 CSRF từ tenant-service (đã tới service); `account-admin/list` 404 Kong "no Route matched" (đúng, không mở) |
+| Kong đang chạy của stack | không đổi (dùng `kong.yml` của worktree FE; route `owner-invitation` có khi FE đồng bộ `main`) |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |

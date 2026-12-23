@@ -53,3 +53,8 @@ Chấp nhận (Low, không sửa):
 - Gửi mail lỗi khi phát hành lại: lời mời cũ đã bị thu hồi trong transaction → không còn lời mời pending; platform admin phát hành lại lần nữa.
 - Hai lần phát hành lại đồng thời: bên thua vẫn có thể gửi mail với token đã bị thu hồi (link trả 403); không ảnh hưởng bảo mật.
 - Test 409 chưa kiểm nội dung lỗi; test đồng thời chỉ yêu cầu ít nhất một 200.
+
+## Bổ sung sau APPROVE (yêu cầu người dùng: "chưa qua kong thì sao gọi được, bổ sung nhé")
+- Kong: route `tenant-management-reads` cho `GET my-tenants`, `{tenantId}/detail`, `list`, `detail/{id}`, `stats/{id}`; hợp đồng thêm 5 operation (30); test gateway/platform cập nhật. Kiểm chứng qua Kong thật tạm (xem báo cáo test).
+- Merge `main` có #115 (mục 1.3 do nhánh FE làm): giữ `lookup-many`/`withAccounts` của #115 (không lỗi danh sách khi Auth không trả lời; giảng viên chỉ có `fullName`); bỏ bản trùng của nhánh này (route Joi, `getAccounts`, làm giàu trong service, stub test). Hợp đồng dùng `AccountSummary`/`AccountName` của #115; README auth và test onboarding chỉnh theo.
+- Phần còn lại của PR: mục 1.4 (email mời, `SET_PASSWORD_TOKEN_SECONDS`), mục 1.5 (`ownerEmail`, `owner-invitation`), route đọc Kong.
