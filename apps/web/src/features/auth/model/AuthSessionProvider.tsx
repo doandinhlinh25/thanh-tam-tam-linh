@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import { useQueryClient } from "@tanstack/react-query";
 import { clearDrafts } from "../../management/model/drafts";
 import { chatStore } from "../../courseChat/model/chatStore";
+import { rememberTenant } from "../../workspace/model/tenantScope";
 import { createAuthApi } from "../api/authApi";
 import type { AuthApi } from "../api/authApi.types";
 import { readAuthConfig } from "../config/authConfig";
@@ -19,7 +20,7 @@ export function AuthSessionProvider({ children, api, enabled }: PropsWithChildre
   }, [session, state.phase, state.challenge]);
   useEffect(() => {
     // Chat text outlives page remounts, so drop it as soon as the session is gone.
-    if (state.phase === "anonymous") { chatStore.clear(); clearDrafts(); }
+    if (state.phase === "anonymous") { chatStore.clear(); clearDrafts(); rememberTenant(""); }
     if (state.phase === "logout-pending") chatStore.clear({ forget: true });
   }, [state.phase]);
   useEffect(() => {

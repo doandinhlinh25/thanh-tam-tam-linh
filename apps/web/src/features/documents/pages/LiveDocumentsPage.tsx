@@ -57,7 +57,7 @@ export function LiveDocumentsPage({
   };
   const data = query.data;
   return <div className="page-stack">
-    <DocumentsHeader active="course" tenantId={scope.tenantId} canUploadCourse={canUpload}
+    <DocumentsHeader active="course" canUploadCourse={canUpload}
       onUploadHere={() => setUploadOpen(true)}
       actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={query.isFetching || query.isError} onClick={() => void query.refetch()}>Làm mới</Button>} />
     {courseFilter}

@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { Icon } from "../../../shared/ui/Icon";
 import { Button, Modal } from "../../../shared/ui/Primitives";
 import { courseDocumentWritesEnabled, personalEnabled, personalPath, workspaceEnabled } from "../../workspace/config/workspaceConfig";
-import { pathWithTenant } from "../../workspace/model/tenantScope";
 
 export type DocumentsTab = "course" | "mine";
 export const courseDocumentsPath = "/workspace/documents";
@@ -16,9 +15,8 @@ const tabs: { id: DocumentsTab; path: string; label: string; hint: string; enabl
 ];
 
 /** Shared heading for course and personal documents: one "Tài liệu" page with two tabs and one upload entry. */
-export function DocumentsHeader({ active, tenantId, canUploadCourse, actions, onUploadHere, headingRef }: {
+export function DocumentsHeader({ active, canUploadCourse, actions, onUploadHere, headingRef }: {
   active: DocumentsTab;
-  tenantId: string;
   canUploadCourse: boolean;
   actions?: React.ReactNode;
   /** Opens this tab's own upload form when the chooser picks the current tab. */
@@ -34,7 +32,7 @@ export function DocumentsHeader({ active, tenantId, canUploadCourse, actions, on
   const choose = (target: DocumentsTab) => {
     setChoosing(false);
     if (target === active) onUploadHere();
-    else navigate(pathWithTenant(`${tabs.find(tab => tab.id === target)!.path}?${UPLOAD_PARAM}=1`, tenantId));
+    else navigate(`${tabs.find(tab => tab.id === target)!.path}?${UPLOAD_PARAM}=1`);
   };
   const startUpload = () => {
     if (courseUpload && mineUpload) setChoosing(true);
@@ -54,7 +52,7 @@ export function DocumentsHeader({ active, tenantId, canUploadCourse, actions, on
     </div>
     {visibleTabs.length > 1 && <nav className="docs-tabs" aria-label="Loại tài liệu">
       {visibleTabs.map(tab => (
-        <Link key={tab.id} to={pathWithTenant(tab.path, tenantId)} aria-current={tab.id === active ? "page" : undefined} className="docs-tab">
+        <Link key={tab.id} to={tab.path} aria-current={tab.id === active ? "page" : undefined} className="docs-tab">
           <Icon name={tab.id === "course" ? "file" : "course"} size={16} />
           <span><strong>{tab.label}</strong><small>{tab.hint}</small></span>
         </Link>

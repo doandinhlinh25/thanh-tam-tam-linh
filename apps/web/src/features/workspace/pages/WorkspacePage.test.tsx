@@ -69,12 +69,12 @@ it("restores a selected organization from the URL without requiring a second sel
   await screen.findByText(document.fileName);
   expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue(tenantId);
 });
-it("preserves tenantId when /workspace redirects to the default workspace route", async () => {
+it("keeps the tenant from a link when /workspace redirects to the default workspace route", async () => {
   renderApp(<App />, `/workspace?tenantId=${tenantId}`);
   await screen.findByText(/Báo cáo chưa đầy đủ/);
   expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue(tenantId);
 });
-it("clears an unauthorized or unknown tenantId from the URL without rendering tenant data", async () => {
+it("drops an unauthorized or unknown tenant from a link without rendering tenant data", async () => {
   renderApp(<App />, "/workspace/documents?tenantId=000000000000000000000000");
   await screen.findByText("Chọn tổ chức để xem tài liệu và báo cáo.");
   expect(screen.getByLabelText("Tổ chức", { selector: "select" })).toHaveValue("");
@@ -83,7 +83,7 @@ it("clears an unauthorized or unknown tenantId from the URL without rendering te
 it("keeps the role navigation visible and opens it as a drawer on small screens", async () => {
   const { user } = renderApp(<App />, `/workspace/documents?tenantId=${tenantId}`);
   await screen.findByText(document.fileName);
-  expect(screen.getByRole("link", { name: "Tổng quan" })).toHaveAttribute("href", `/workspace/dashboard?tenantId=${tenantId}`);
+  expect(screen.getByRole("link", { name: "Tổng quan" })).toHaveAttribute("href", "/workspace/dashboard");
   expect(screen.getByRole("link", { name: "Tài liệu" })).toHaveAttribute("aria-current", "page");
   const menu = screen.getByRole("button", { name: "Mở menu điều hướng" });
   await user.click(menu);

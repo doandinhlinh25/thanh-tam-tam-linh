@@ -201,7 +201,7 @@ it.each([
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(operation === "read" ? "/me" : "/logout"))).toHaveLength(2);
 });
 
-it("filters admin links on AccountPage by selected tenant role and preserves tenantId", async () => {
+it("filters admin links on AccountPage by the selected tenant role, without putting the tenant in links", async () => {
   vi.stubEnv("VITE_REAL_AUTH_ENABLED", "true");
   vi.stubEnv("VITE_DOCUMENT_READS_ENABLED", "true");
   vi.stubEnv("VITE_EVALUATION_MANAGEMENT_ENABLED", "true");
@@ -232,14 +232,14 @@ it("filters admin links on AccountPage by selected tenant role and preserves ten
 
   const studentView = renderApp(<App />, `/account?tenantId=${studentTenantId}`);
   expect(await screen.findByText(account.fullName)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Mở không gian tài liệu" })).toHaveAttribute("href", `/workspace?tenantId=${studentTenantId}`);
+  expect(screen.getByRole("link", { name: "Mở không gian tài liệu" })).toHaveAttribute("href", "/workspace");
   expect(screen.queryByRole("link", { name: "Đánh giá AI" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Báo cáo AI" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Nhật ký hoạt động" })).not.toBeInTheDocument();
   studentView.unmount();
 
   renderApp(<App />, `/account?tenantId=${adminTenantId}`);
-  expect(await screen.findByRole("link", { name: "Đánh giá AI" })).toHaveAttribute("href", `/admin/evaluation?tenantId=${adminTenantId}`);
-  expect(screen.getByRole("link", { name: "Báo cáo AI" })).toHaveAttribute("href", `/workspace/ai-usage?tenantId=${adminTenantId}`);
-  expect(screen.getByRole("link", { name: "Nhật ký hoạt động" })).toHaveAttribute("href", `/workspace/activity?tenantId=${adminTenantId}`);
+  expect(await screen.findByRole("link", { name: "Đánh giá AI" })).toHaveAttribute("href", "/admin/evaluation");
+  expect(screen.getByRole("link", { name: "Báo cáo AI" })).toHaveAttribute("href", "/workspace/ai-usage");
+  expect(screen.getByRole("link", { name: "Nhật ký hoạt động" })).toHaveAttribute("href", "/workspace/activity");
 });

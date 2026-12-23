@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useSearchParams } from "react-router-dom";
-import { pathWithTenant, tenantFromSearchParams } from "../../workspace/model/tenantScope";
+import { Link } from "react-router-dom";
 import { Icon } from "../../../shared/ui/Icon";
 import { routes } from "../../../app/routes";
 import { notificationsEnabled } from "../config/notificationsConfig";
@@ -17,7 +16,6 @@ export interface NotificationBellProps {
 export function NotificationBell({ userId, enabled }: NotificationBellProps) {
   const active = enabled ?? notificationsEnabled();
   const [open, setOpen] = useState(false);
-  const [searchParams] = useSearchParams();
   const dialogId = useId();
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -124,7 +122,7 @@ export function NotificationBell({ userId, enabled }: NotificationBellProps) {
               <div className="notif-drawer-header-actions">
                 <Link
                   className="notif-drawer-all-link"
-                  to={pathWithTenant(routes.notifications, tenantFromSearchParams(searchParams))}
+                  to={routes.notifications}
                   onClick={() => setOpen(false)}
                 >
                   Xem tất cả

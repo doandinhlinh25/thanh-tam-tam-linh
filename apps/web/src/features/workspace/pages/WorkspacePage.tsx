@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthSession } from "../../auth/model/AuthSessionProvider";
 import { RetryAction } from "../../auth/components/RetryAction";
@@ -33,8 +33,8 @@ import {
   workspaceEnabled,
 } from "../config/workspaceConfig";
 import {
-  pathWithTenant,
-  tenantFromSearchParams,
+  rememberTenant,
+  useSelectedTenant,
   useClearTenantOnAccountChange,
   useSyncTenantParam,
 } from "../model/tenantScope";
@@ -91,21 +91,20 @@ interface LibraryProps {
 function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps & { userId: string; name: string }) {
   const { state, session } = useAuthSession();
   const { pathname } = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
   const personal = pathname === personalPath;
   const aiUsage = pathname === aiUsagePath;
   const activity = pathname === activityAuditPath;
   const conversations = pathname === conversationLibraryPath;
   const assistant = pathname === courseChatPath;
   const [page, setPage] = useState(memory?.tenantPage ?? 1);
-  const tenantId = tenantFromSearchParams(searchParams);
+  const tenantId = useSelectedTenant();
   const [notice, setNotice] = useState("");
-  const select = useCallback((id: string, replace = false) => {
+  const select = useCallback((id: string) => {
     if (id === tenantId) return;
     remember(undefined);
     setNotice("");
-    setSearchParams(id ? { tenantId: id } : {}, { replace });
-  }, [tenantId, remember, setSearchParams]);
+    rememberTenant(id);
+  }, [tenantId, remember]);
   const tenants = useQuery({ ...readOptions, queryKey: ["workspace", userId, "tenants", page], queryFn: ({ signal }) => workspaceApi.tenants(page, signal) });
   const tenant = tenants.data?.tenants.find(item => item.id === tenantId);
   useSyncTenantParam(tenantId, tenant, tenants, select);
@@ -130,7 +129,7 @@ function AuthenticatedWorkspace({ userId, name, memory, remember }: LibraryProps
   const platformAdmin = state.account?.platformRole === "platform_admin";
   // The platform page is about every organisation, so it does not wait for one to be selected.
   const platform = pathname === platformPath;
-  return <LiveShell platformAdmin={platformAdmin} name={name} userId={userId} tenantId={tenantId} tenantName={tenant?.name} tenantRole={tenant?.role}
+  return <LiveShell platformAdmin={platformAdmin} name={name} userId={userId} tenantName={tenant?.name} tenantRole={tenant?.role}
     sectionLabel={sectionLabel} scope={scope} retryAt={state.retryAt} onLogout={session.logout}>
     {state.message && <p role="alert">{state.message}</p>}
     {notice && <p role="alert">{notice}</p>}
@@ -190,7 +189,7 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
   const dashboard = tenant.role !== "student";
   const overview = pathname === "/workspace/dashboard";
   useEffect(() => { if (pathname !== "/workspace/documents") setSelected(null); }, [pathname]);
-  if (pathname === "/workspace" || pathname === "/workspace/") return <Navigate to={pathWithTenant(dashboard ? "/workspace/dashboard" : "/workspace/documents", tenant.id)} replace />;
+  if (pathname === "/workspace" || pathname === "/workspace/") return <Navigate to={dashboard ? "/workspace/dashboard" : "/workspace/documents"} replace />;
   const known = overview || pathname === "/workspace/documents";
   const courseToolbar = <>
     <section className="live-toolbar" aria-label="Chọn môn học">
@@ -204,7 +203,7 @@ function CourseWorkspace({ tenant, userId }: TenantProps) {
   return <>
     {(overview || !known || !courses.isSuccess) && courseToolbar}
     {!known ? <NotFoundPage /> : !courses.isError && courses.isSuccess && <div key={courseId || "all"}>
-      {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate(pathWithTenant("/workspace/documents", tenant.id)); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
+      {overview ? dashboard ? <LiveOverviewPage scope={scope} onOpen={document => { setSelected(document); navigate("/workspace/documents"); }} /> : <p role="alert">Bạn không có quyền xem báo cáo tổng quan.</p>
         : <LiveDocumentsPage scope={scope} courses={courses.data.courses} canUpload={dashboard} canManage={dashboard} selected={selected} onSelect={setSelected} courseFilter={courseToolbar} />}
     </div>}
     {known && (overview ? dashboard : true) && (

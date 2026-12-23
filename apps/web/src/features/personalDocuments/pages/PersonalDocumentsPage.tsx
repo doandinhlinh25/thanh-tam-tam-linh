@@ -144,7 +144,7 @@ function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "rememb
   const filtered = !!(filters.q || filters.status || filters.courseId);
   const items = data?.items.filter(doc => !removals.some(item => item.id === doc.id && (item.result || item.checking || list.isFetching)));
   return <div className="page-stack personal-library">
-    <DocumentsHeader active="mine" tenantId={tenant.id} canUploadCourse={tenant.role !== "student"} headingRef={heading}
+    <DocumentsHeader active="mine" canUploadCourse={tenant.role !== "student"} headingRef={heading}
       onUploadHere={focusUpload}
       actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới</Button>} />
     <UploadForm api={api} memory={memory} onAccepted={uploaded} onDenied={onDenied} update={draft => setMemory(current => ({ ...current, draft }))} />
