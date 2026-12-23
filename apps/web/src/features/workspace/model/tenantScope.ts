@@ -76,8 +76,11 @@ export function useSyncTenantParam(
 ): void {
   const total = tenants.data?.pagination.total;
   const list = tenants.data?.tenants;
+  // A tenant from a link is judged only once it has been taken over, or it would be stored unchecked.
+  const [searchParams] = useSearchParams();
+  const linked = searchParams.has(TENANT_QUERY_KEY);
   useLayoutEffect(() => {
-    if (!tenants.isSuccess || !list) return;
+    if (linked || !tenants.isSuccess || !list) return;
     if (tenantId && !tenant) {
       onSelect("", true);
       return;
@@ -85,5 +88,5 @@ export function useSyncTenantParam(
     if (!tenantId && total === 1 && list.length === 1) {
       onSelect(list[0].id, true);
     }
-  }, [tenantId, tenant, tenants.isSuccess, total, list, onSelect]);
+  }, [linked, tenantId, tenant, tenants.isSuccess, total, list, onSelect]);
 }
