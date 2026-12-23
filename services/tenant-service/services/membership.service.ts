@@ -29,7 +29,8 @@ export const invitationMail = (tenantName: string, role: TenantRole, expiresAt: 
     "",
     [process.env.APP_URL, "/accept-invitation#token=", token].join(""),
     "",
-    `Lời mời hết hạn lúc ${expiresAt.toISOString()} (UTC). Nếu bạn không mong đợi email này, hãy bỏ qua.`
+    `Lời mời hết hạn lúc ${expiresAt.toISOString()} (UTC). Nếu liên kết đặt mật khẩu đã hết hạn, hãy dùng "Quên mật khẩu" ở trang đăng nhập để nhận liên kết mới.`,
+    "Nếu bạn không mong đợi email này, hãy bỏ qua."
   ].join("\n")
 });
 

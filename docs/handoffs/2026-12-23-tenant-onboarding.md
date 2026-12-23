@@ -14,9 +14,22 @@
 - `members/list`, `courses/{id}/students`, `courses/detail/{id}.lecturers[]` có `account: {fullName, email} | null` (student chỉ có `fullName` cho lecturer).
 - `POST /api/v1/admin/tenant/create` nhận `ownerEmail`; response có `ownerInvitation` khi dùng.
 - Email đặt mật khẩu giờ hết hạn sau 24 giờ (cấu hình `SET_PASSWORD_TOKEN_SECONDS`).
+- `POST /api/v1/admin/tenant/owner-invitation/{id}` `{email}` cho platform admin gửi lại lời mời owner.
+- Môi trường local hiện chưa đặt `SMTP_URL`/`MAIL_FROM` cho auth/tenant → mời/ownerEmail/quên mật khẩu sẽ lỗi cho tới khi cấu hình SMTP (ví dụ Mailpit cho dev); `APP_URL` phải là địa chỉ người nhận truy cập được.
 
 ## Test — PASS
 `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-test.md`
 
-## Review
-(chờ reviewer độc lập)
+## Review (độc lập, vòng 1) — APPROVE WITH CONDITIONS
+Báo cáo: `docs/reports/2026-12-23/2026-12-23-tenant-onboarding-review.md`. Không có Critical/High. Bảo mật/quyền riêng tư: không thấy lỗi.
+
+## Fix sau review
+- M1: thêm `POST /api/v1/admin/tenant/owner-invitation/{id}` (platform admin): phát hành lại lời mời owner cho tenant chưa có owner (409 nếu đã có), thu hồi lời mời platform cũ; route Kong + hợp đồng + test.
+- M2: bù trừ bọc try/catch giữ lỗi gốc; xóa cả bản ghi audit của tenant vừa bị xóa; test giả lập SMTP từ chối người nhận `mailfail` → 5xx, không còn tenant, tạo lại cùng code thành công.
+- L1: tenant được ghi trước; provision Auth và gửi mail chỉ chạy sau khi tạo tenant thành công (trùng code/quota không còn tạo tài khoản thừa).
+- L2: lời mời owner do platform phát hành enqueue thông báo trong app (theo `NOTIFICATION_EVENTS_ENABLED`) giống `createInvitation`.
+- L3: README/.env.example nói rõ `SET_PASSWORD_TOKEN_SECONDS` áp cho mọi token đặt mật khẩu lần đầu (kể cả tài khoản admin tạo); giá trị sai → 500.
+- L4: các lô lookup chạy song song.
+- L5: `ownerInvitation` có `tenantId`; `account` là trường bắt buộc (nullable) trong Membership/Enrollment/LecturerAssignment.
+- L6: test thêm `account: null`, hạn `password_reset`, bù trừ, phát hành lại. Chưa có test riêng cho "Auth sập → 503".
+- L7: email mời nhắc dùng "Quên mật khẩu" khi link đặt mật khẩu hết hạn.

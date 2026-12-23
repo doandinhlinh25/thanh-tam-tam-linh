@@ -28,6 +28,15 @@ Chạy tạm `onb-auth`, `onb-tenant` từ image của stack với code mới (m
 | `POST /internal/account/lookup-many` (2 id thật + 1 id lạ) | 200; 2 tài khoản; khóa `id, email, fullName, status` |
 | `lookup-many` sai token | 401 |
 
+## Sau fix review (vòng 1)
+| Lệnh | Kết quả |
+| - | - |
+| `npm run test:platform` (test Onboarding mở rộng: `account: null`, hạn `password_reset` ≤ 30 phút, bù trừ khi gửi mail lỗi + tạo lại cùng code, phát hành lại lời mời owner: 403 cho người không phải platform, token cũ bị vô hiệu, 409 khi đã có owner) | 16/16 pass (lần đầu fail do test lấy link đặt mật khẩu cũ — phát hành lại tạo link mới, hành vi đúng; đã sửa test) |
+| Mutation: bỏ bước xóa tenant khi bù trừ | **FAIL** như mong đợi |
+| `npm test` toàn bộ (13 nhóm) + `npm run typecheck` | pass; 0 fail |
+| `node --test test/gateway-tenant-course-config.test.js` (25 operation) | 6/6 |
+| Scope check (pin lại hợp đồng, `tenant.service.ts`, thêm `routes/admin/tenant.route.ts`) | OK |
+
 ## Acceptance criteria
 | AC | Trạng thái | Bằng chứng |
 | - | - | - |
@@ -41,7 +50,7 @@ Chạy tạm `onb-auth`, `onb-tenant` từ image của stack với code mới (m
 | AC8 | pass | `npm test` toàn bộ |
 
 ## Giới hạn
-- Nhánh bù trừ khi gửi email lời mời owner lỗi (thu hồi lời mời + xóa tenant mới) chưa có test tự động.
+- Đường "Auth sập → 503" của danh sách chưa có test riêng (cơ chế dùng chung `AuthClient.call` đã có test hiện hữu).
 - Kiểm tra live chỉ đọc; luồng ghi (ownerEmail, mời) không chạy trên stack vì stack không cấu hình SMTP cho tenant và để tránh ghi dữ liệu.
 
 ## Overall: PASS

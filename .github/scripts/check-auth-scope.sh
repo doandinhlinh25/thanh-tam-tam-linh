@@ -4,7 +4,8 @@ while IFS= read -r file; do
   # Reviewed tenant onboarding (owner by email, directory names): exact regular-file snapshot only.
   tenant_onboarding_blob=
   case "$file" in
-    services/tenant-service/services/tenant.service.ts) tenant_onboarding_blob=8a7e8d0885bb512c51ab5afead49dd9cff16062e ;;
+    services/tenant-service/services/tenant.service.ts) tenant_onboarding_blob=e42b3d4960abf366d851df7d7019aaab05cc1084 ;;
+    services/tenant-service/routes/admin/tenant.route.ts) tenant_onboarding_blob=b39627d145fe66ccf13ee99811454a0abf2bcdac ;;
   esac
   if [[ -n "$tenant_onboarding_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_onboarding_blob 0"$'\t'"$file" ]] &&
@@ -101,7 +102,7 @@ while IFS= read -r file; do
   # Reviewed Tenant management contract for the Kong-published admin routes: exact snapshot only.
   tenant_management_blob=
   case "$file" in
-    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=ba10c0ebf063fd52ca62c2a4777a8a913da05c9a ;;
+    contracts/openapi/tenant-management.v1.yaml) tenant_management_blob=59546974d5011949458499907f5427617bd880ff ;;
   esac
   if [[ -n "$tenant_management_blob" ]] &&
      [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $tenant_management_blob 0"$'\t'"$file" ]] &&

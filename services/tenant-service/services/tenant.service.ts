@@ -14,6 +14,8 @@ import { receiptUsage } from "../helpers/chat-quota-history.helper";
 import { createToken, hashToken } from "../helpers/token.helper";
 import { sendMail } from "../helpers/mail.helper";
 import { invitationMail } from "./membership.service";
+import TenantAudit from "../models/tenant-audit.model";
+import { enqueueInvitationNotification } from "../helpers/notification-outbox.helper";
 
 interface TenantInput {
   name: string;
@@ -31,6 +33,7 @@ interface TenantInput {
 
 export interface OwnerInvitationSummary {
   id: string;
+  tenantId: string;
   email: string;
   role: "tenant_owner";
   expiresAt: Date;
@@ -96,21 +99,16 @@ export class TenantService {
     if (data.ownerId && data.ownerEmail)
       throw new ServiceError("Chỉ dùng ownerId hoặc ownerEmail!", 400, "VALIDATION_FAILED");
     const ownerEmail = data.ownerEmail?.trim().toLowerCase();
-    let ownerId = ownerEmail ? undefined : data.ownerId || data.createdBy;
+    const ownerId = ownerEmail ? undefined : data.ownerId || data.createdBy;
     if (ownerId !== undefined && !mongoose.Types.ObjectId.isValid(ownerId))
       throw new ServiceError("Owner không hợp lệ!");
     if (ownerId) await AuthClient.getAccount(ownerId);
-    const invitationSeconds = Number(process.env.INVITATION_SECONDS || 604800);
-    if (ownerEmail && (!Number.isSafeInteger(invitationSeconds) || invitationSeconds <= 0))
-      throw new ServiceError("Thời hạn lời mời không hợp lệ!", 500);
-    const ownerAccount = ownerEmail ? await AuthClient.provisionAccount(ownerEmail) : null;
-    const inviteToken = ownerEmail ? createToken() : "";
-    const issued: { invitation: OwnerInvitationSummary | null } = { invitation: null };
     const code = (data.code || slugify(data.name, { lower: true, strict: true }))
       .trim()
       .toLowerCase();
     if (!code) throw new ServiceError("Mã Tenant không hợp lệ!");
 
+    // The tenant is written first; with ownerEmail, Auth provisioning and email happen only after it exists.
     const tenant = await mongoose.connection.transaction(async (session) => {
       const quota = effectiveQuota({ plan: data.plan || "free", quota: data.quota });
       if (quota.maxUsers < 1) throw new ServiceError("Cần một chỗ cho owner của tenant!", 409, "QUOTA_USERS_EXCEEDED", { limit: quota.maxUsers, used: 1 });
@@ -131,48 +129,90 @@ export class TenantService {
         })
       });
       await tenant.save({ session });
-      if (ownerEmail) {
-        const [record] = await TenantInvitation.create(
-          [
-            {
-              tenantId: tenant._id,
-              email: ownerEmail,
-              role: "tenant_owner",
-              tokenHash: hashToken(inviteToken),
-              invitedBy: data.createdBy,
-              platformIssued: true,
-              recipientUserId: ownerAccount!.id,
-              expiresAt: new Date(Date.now() + invitationSeconds * 1000)
-            }
-          ],
-          { session }
-        );
-        issued.invitation = { id: record.id, email: record.email, role: "tenant_owner", expiresAt: record.expiresAt };
-      } else {
+      if (ownerId)
         await TenantMembership.create(
           [{ tenantId: tenant._id, userId: ownerId, role: "tenant_owner", status: "active" }],
           { session }
         );
-      }
       if (data.createdBy) await recordActivity(String(tenant._id), data.createdBy,
-        { action: "tenant:create", resourceType: "tenant", resourceId: String(tenant._id), targetUserId: ownerId || ownerAccount!.id }, session);
+        { action: "tenant:create", resourceType: "tenant", resourceId: String(tenant._id), targetUserId: ownerId }, session);
       return tenant;
     });
-    const ownerInvitation = issued.invitation;
-    if (ownerInvitation) {
-      const invited: OwnerInvitationSummary = ownerInvitation;
+    if (!ownerEmail) return { tenant, ownerInvitation: null };
+    try {
+      return { tenant, ownerInvitation: await this.issueOwnerInvitation(String(tenant._id), ownerEmail, data.createdBy) };
+    } catch (error) {
+      // Undo this request so the platform admin can retry with the same code: the tenant is brand new.
       try {
-        const mail = invitationMail(tenant.name, "tenant_owner", invited.expiresAt, inviteToken);
-        await sendMail(invited.email, mail.subject, mail.text);
-      } catch (error) {
-        // Undo the request so the platform admin can retry: the tenant is new and has no members.
-        await TenantInvitation.updateOne({ _id: invited.id, status: "pending" }, { status: "revoked" });
-        if (!(await TenantMembership.exists({ tenantId: tenant._id })))
+        await TenantInvitation.updateMany({ tenantId: tenant._id, status: "pending" }, { status: "revoked" });
+        if (!(await TenantMembership.exists({ tenantId: tenant._id }))) {
           await Tenant.deleteOne({ _id: tenant._id });
-        throw error;
+          await TenantAudit.deleteMany({ tenantId: tenant._id });
+        }
+      } catch {
+        // Keep the original failure; a leftover owner-less tenant can still receive a reissued invitation.
       }
+      throw error;
     }
-    return { tenant, ownerInvitation };
+  }
+
+  /**
+   * Platform-issued tenant_owner invitation for a tenant that has no active owner (new tenant or a lost/expired
+   * invitation). Earlier pending platform owner invitations are revoked; the account is provisioned in Auth.
+   */
+  static async issueOwnerInvitation(tenantId: string, email: string, actorId: string): Promise<OwnerInvitationSummary> {
+    if (!mongoose.Types.ObjectId.isValid(tenantId)) throw new ServiceError("ID Tenant không hợp lệ!");
+    const seconds = Number(process.env.INVITATION_SECONDS || 604800);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0)
+      throw new ServiceError("Thời hạn lời mời không hợp lệ!", 500);
+    const ownerEmail = email.trim().toLowerCase();
+    const token = createToken();
+    const tenantName = await mongoose.connection.transaction(async (session) => {
+      const tenant = await Tenant.findOneAndUpdate(
+        { _id: tenantId, deleted: false },
+        { $inc: { revision: 1 } },
+        { new: true, session }
+      );
+      if (!tenant) throw new ServiceError("Không tìm thấy Tenant!", 404);
+      if (await TenantMembership.exists({ tenantId, role: "tenant_owner", status: "active", deleted: false }).session(session))
+        throw new ServiceError("Tenant đã có chủ sở hữu!", 409);
+      await TenantInvitation.updateMany(
+        { tenantId, role: "tenant_owner", platformIssued: true, status: "pending" },
+        { status: "revoked" },
+        { session }
+      );
+      return tenant.name;
+    });
+    const account = await AuthClient.provisionAccount(ownerEmail);
+    const invitation = await mongoose.connection.transaction(async (session) => {
+      const [record] = await TenantInvitation.create(
+        [
+          {
+            tenantId,
+            email: ownerEmail,
+            role: "tenant_owner",
+            tokenHash: hashToken(token),
+            invitedBy: actorId,
+            platformIssued: true,
+            recipientUserId: account.id,
+            expiresAt: new Date(Date.now() + seconds * 1000)
+          }
+        ],
+        { session }
+      );
+      await recordActivity(tenantId, actorId, { action: "invitation:create", resourceType: "invitation", resourceId: String(record._id), targetUserId: account.id }, session);
+      if (process.env.NOTIFICATION_EVENTS_ENABLED === "true")
+        await enqueueInvitationNotification({ id: record.id, tenantId: record.tenantId }, account.id, session);
+      return record;
+    });
+    try {
+      const mail = invitationMail(tenantName, "tenant_owner", invitation.expiresAt, token);
+      await sendMail(ownerEmail, mail.subject, mail.text);
+    } catch (error) {
+      await TenantInvitation.updateOne({ _id: invitation._id, status: "pending" }, { status: "revoked" });
+      throw error;
+    }
+    return { id: invitation.id, tenantId: String(tenantId), email: invitation.email, role: "tenant_owner", expiresAt: invitation.expiresAt };
   }
 
   static async getTenants(params: {

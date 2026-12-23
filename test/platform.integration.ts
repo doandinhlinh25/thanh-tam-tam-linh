@@ -57,6 +57,7 @@ const smtp = createServer((socket) => {
           socket.write("250 accepted\r\n");
         } else lines.push(line);
       } else if (/^EHLO|^HELO/.test(line)) socket.write("250 localhost\r\n");
+      else if (/^RCPT/.test(line) && line.includes("mailfail")) socket.write("550 mailbox unavailable\r\n");
       else if (/^MAIL|^RCPT|^RSET|^NOOP/.test(line)) socket.write("250 OK\r\n");
       else if (line === "DATA") {
         dataMode = true;
@@ -1528,6 +1529,16 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/courses/${courseId}/students`, undefined, s.student)).status, 403);
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.student)).status, 403);
 
+  // A member whose Auth account is gone keeps its row with account: null.
+  const gone = { ...u.student, _id: new mongoose.Types.ObjectId(), email: "onb-gone@example.com", fullName: "onb-gone" };
+  await authDb.collection("accounts-admin").insertOne(gone);
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/${tenantId}/members/add`,
+    { userId: String(gone._id), role: "student" }, s.owner)).status, 200);
+  await authDb.collection("accounts-admin").updateOne({ _id: gone._id }, { $set: { deleted: true } });
+  const withGone = await request(tenantUrl, "GET", `/admin/tenant/${tenantId}/members/list`, undefined, s.owner);
+  assert.equal(withGone.status, 200, JSON.stringify(withGone.body));
+  assert.equal(withGone.body.members.find((m: any) => String(m.userId) === String(gone._id)).account, null);
+
   // Auth lookup-many is service-only, bounded, skips unknown ids and never returns credentials.
   const lookup = (body: unknown, token = serviceKey) => fetch(authUrl + "/internal/account/lookup-many", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(body)
@@ -1560,7 +1571,25 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   const lifetime = new Date(setToken!.expiresAt).getTime() - new Date(setToken!.createdAt ?? Date.now()).getTime();
   assert.ok(lifetime > 23 * 3600 * 1000 && lifetime <= 24 * 3600 * 1000 + 60000, "set-password window ~24h, got " + lifetime);
 
+  // Password resets keep the short window.
+  assert.equal((await request(authUrl, "POST", "/admin/account/password/forgot", { email: u.owner.email })).status, 200);
+  const resetToken = await authDb.collection("action_tokens").findOne({ userId: u.owner._id, purpose: "password_reset", consumedAt: null });
+  assert.ok(resetToken, "password reset token issued");
+  const resetLifetime = new Date(resetToken!.expiresAt).getTime() - new Date(resetToken!.createdAt).getTime();
+  assert.ok(resetLifetime <= 30 * 60 * 1000 + 60000, "password reset stays ~30 min, got " + resetLifetime);
+
   // 1.5: ownerEmail creates an ownerless tenant with a platform-issued owner invitation.
+  // If the invitation email fails, the new tenant is removed and the same code can be retried.
+  await authDb.collection("accounts-admin").insertOne({ ...u.owner, _id: new mongoose.Types.ObjectId(), email: "mailfail-owner@example.com", fullName: "mailfail" });
+  const failed = await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Compensated Org", code: "compensated-org", ownerEmail: "mailfail-owner@example.com" }, s.admin);
+  assert.ok(failed.status >= 500, JSON.stringify(failed.body));
+  assert.equal(await tenantDb.collection("tenants").countDocuments({ code: "compensated-org" }), 0);
+  assert.equal(await tenantDb.collection("tenant_invitations").countDocuments({ email: "mailfail-owner@example.com", status: "pending" }), 0);
+  const retried = await request(tenantUrl, "POST", "/admin/tenant/create",
+    { name: "Compensated Org", code: "compensated-org", ownerEmail: "retry-owner@example.com" }, s.admin);
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+  assert.equal(retried.body.ownerInvitation.tenantId, retried.body.tenant._id);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
     { name: "Both owners", ownerId: String(u.owner._id), ownerEmail: "x@example.com" }, s.admin)).status, 400);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/create",
@@ -1576,14 +1605,22 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   const ownerMail = latestMail(founderEmail, "/accept-invitation");
   assert.match(ownerMail, /Founder Org/);
   assert.match(ownerMail, /chủ sở hữu/);
-  const activation = tokenFromMail(founderEmail, "/reset-password");
+  const firstOwnerToken = tokenFromMail(founderEmail, "/accept-invitation");
+  // Platform admin can reissue while the tenant has no owner; the previous token stops working.
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${founderTenant}`, { email: founderEmail }, s.owner)).status, 403);
+  const reissued = await request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${founderTenant}`, { email: founderEmail }, s.admin);
+  assert.equal(reissued.status, 200, JSON.stringify(reissued.body));
   const ownerToken = tokenFromMail(founderEmail, "/accept-invitation");
+  assert.notEqual(ownerToken, firstOwnerToken);
+  // The account is still initial, so Auth issued a fresh set-password link and retired the previous one.
+  const activation = tokenFromMail(founderEmail, "/reset-password");
   assert.equal((await request(authUrl, "POST", "/admin/account/password/reset",
     { token: activation, password, confirmPassword: password })).status, 200);
   const founderLogin = await request(authUrl, "POST", "/admin/account/login", { email: founderEmail, password });
   assert.equal(founderLogin.status, 200, JSON.stringify(founderLogin.body));
   const founder = { cookie: founderLogin.cookie, csrfToken: founderLogin.body.csrfToken };
   assert.equal((await request(tenantUrl, "GET", `/admin/tenant/${founderTenant}/members/list`, undefined, founder)).status, 403);
+  assert.equal((await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: firstOwnerToken }, founder)).status, 403);
   const accepted = await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: ownerToken }, founder);
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
   assert.equal(accepted.body.role, "tenant_owner");
@@ -1592,4 +1629,5 @@ test("Onboarding: directory names and emails, descriptive invitations, set-passw
   assert.deepEqual(founderMembers.body.members.map((m: any) => [m.role, m.account.email]), [["tenant_owner", founderEmail]]);
   assert.equal((await request(tenantUrl, "PATCH", `/admin/tenant/${founderTenant}/settings`, { description: "Ready" }, founder)).status, 200);
   assert.equal((await request(tenantUrl, "POST", "/admin/tenant/invitations/accept", { token: ownerToken }, founder)).status, 403);
+  assert.equal((await request(tenantUrl, "POST", `/admin/tenant/owner-invitation/${founderTenant}`, { email: "other@example.com" }, s.admin)).status, 409);
 });

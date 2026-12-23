@@ -54,6 +54,14 @@ router.patch(
   tenantController.tenantChangeStatus
 );
 
+// Phát hành lại lời mời chủ sở hữu cho Tenant chưa có owner (platform admin)
+router.post(
+  "/owner-invitation/:id",
+  checkPermission("tenant-edit"),
+  upload.none(),
+  tenantValidate.ownerInvitation,
+  tenantController.reissueOwnerInvitation
+);
 // Xóa mềm Tenant
 router.patch("/delete/:id", checkPermission("tenant-delete"), tenantController.tenantDelete);
 

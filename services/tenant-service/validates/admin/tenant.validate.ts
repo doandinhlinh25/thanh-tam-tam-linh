@@ -43,6 +43,9 @@ export const editSettings = validateBody(
     logo: fields.logo
   }).min(1)
 );
+export const ownerInvitation = validateBody(
+  Joi.object({ email: Joi.string().trim().lowercase().email().max(254).required() })
+);
 export const changeStatus = validateBody(
   Joi.object({
     status: Joi.string().valid("active", "inactive", "suspended").required()

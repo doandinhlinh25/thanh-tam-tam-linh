@@ -147,7 +147,7 @@ test('tenant management contract and Kong management routes describe the same op
   const id = 'a'.repeat(24);
   const operations = Object.entries(contract.paths).flatMap(([path, item]) =>
     Object.keys(item).map((method) => [path.replace(/\{[^}]+\}/g, id), method.toUpperCase()]));
-  assert.equal(operations.length, 24);
+  assert.equal(operations.length, 25);
   for (const [path, method] of operations) {
     assert.deepEqual(owners(path, method), ['tenant-management-service'], `${method} ${path}`);
     assert.deepEqual(owners(path, 'OPTIONS'), ['tenant-management-service'], `OPTIONS ${path}`);

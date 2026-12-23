@@ -30,7 +30,7 @@ paths:
       summary: Create a tenant
       description: |
         Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
-        Owner, one of (not both, 400 otherwise): ownerId (an account active in Auth, 404 otherwise) or ownerEmail. Without either, the creating platform admin becomes the owner. With ownerId or the default, the tenant_owner membership is created at once. With ownerEmail, Auth provisions the account if needed (new accounts receive a set-password email valid 24 hours), the tenant starts without an owner, and a platform-issued tenant_owner invitation is emailed; the response then includes ownerInvitation. Accepting it makes that account the owner; until then the platform admin manages the tenant through the lifecycle routes. If the invitation email cannot be sent, the new tenant is removed and the call fails (500) so it can be retried. code defaults to a slug of name.
+        Owner, one of (not both, 400 otherwise): ownerId (an account active in Auth, 404 otherwise) or ownerEmail. Without either, the creating platform admin becomes the owner. With ownerId or the default, the tenant_owner membership is created at once. With ownerEmail, the tenant is created first and starts without an owner; then Auth provisions the account if needed (new accounts receive a set-password email valid 24 hours) and a platform-issued tenant_owner invitation is emailed; the response then includes ownerInvitation. Accepting it makes that account the owner; until then the platform admin manages the tenant through the lifecycle routes and can reissue the invitation with owner-invitation/{id}. If provisioning or the invitation email fails, the new tenant is removed and the call fails (500/503) so it can be retried with the same code. code defaults to a slug of name.
       parameters:
       - $ref: '#/components/parameters/origin'
       - $ref: '#/components/parameters/csrf'
@@ -198,6 +198,66 @@ paths:
           $ref: '#/components/responses/E403'
         '404':
           $ref: '#/components/responses/E404'
+        '413':
+          $ref: '#/components/responses/E413'
+        '500':
+          $ref: '#/components/responses/E500'
+        '503':
+          $ref: '#/components/responses/E503'
+  /api/v1/admin/tenant/owner-invitation/{id}:
+    post:
+      operationId: reissueOwnerInvitation
+      summary: Reissue the owner invitation of a tenant without an owner
+      description: |
+        Requires platformRole platform_admin (Tenant lifecycle only; grants no course content rights).
+        For a tenant with no active tenant_owner (409 otherwise; 404 if deleted or unknown): revokes pending platform-issued owner invitations, provisions the account in Auth if needed and emails a new platform-issued tenant_owner invitation. The email may differ from the previous one.
+      parameters:
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/origin'
+      - $ref: '#/components/parameters/csrf'
+      requestBody:
+        required: true
+        description: Send application/json or multipart/form-data text fields (multer none()). application/x-www-form-urlencoded
+          is not parsed and fails with 400 "value" is required. Unknown fields are rejected.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitation'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OwnerInvitation'
+      responses:
+        '200':
+          description: Sent
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - code
+                - invitation
+                properties:
+                  code:
+                    type: string
+                    enum:
+                    - success
+                  message:
+                    type: string
+                  invitation:
+                    $ref: '#/components/schemas/InvitationCreated'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
         '413':
           $ref: '#/components/responses/E413'
         '500':
@@ -1622,6 +1682,7 @@ components:
       - userId
       - role
       - status
+      - account
     Course:
       type: object
       additionalProperties: true
@@ -1694,6 +1755,7 @@ components:
       - tenantId
       - courseId
       - userId
+      - account
     Enrollment:
       type: object
       additionalProperties: true
@@ -1722,6 +1784,7 @@ components:
       - courseId
       - userId
       - status
+      - account
     Invitation:
       type: object
       additionalProperties: true
@@ -1912,6 +1975,16 @@ components:
           maxLength: 2000
           description: http(s) URL or empty
       minProperties: 1
+    OwnerInvitation:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+      required:
+      - email
     TenantStatus:
       type: object
       additionalProperties: false

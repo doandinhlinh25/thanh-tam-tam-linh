@@ -148,6 +148,8 @@ and [OpenAPI](../../contracts/openapi/management-actor.v1.yaml).
   gồm 1–100 ObjectId không trùng. Trả `{ code: "success", accounts: [{ id, email, fullName, status }] }`
   cho các tài khoản chưa xóa (kể cả `initial`) và Super Admin cấu hình; id không tồn tại bị bỏ qua.
   Không trả mật khẩu hay dữ liệu phiên. Tenant dùng để hiện tên/email thành viên, sinh viên và giảng viên.
-- `SET_PASSWORD_TOKEN_SECONDS` (mặc định 86400 = 24 giờ): hạn token đặt mật khẩu cho tài khoản được
-  tạo qua lời mời (`status: initial`). Token đặt lại mật khẩu vẫn dùng `ACTION_TOKEN_SECONDS`
-  (mặc định 1800).
+- `SET_PASSWORD_TOKEN_SECONDS` (mặc định 86400 = 24 giờ): hạn **mọi** token đặt mật khẩu lần đầu
+  (`set_password`) cho tài khoản `initial`, dù được tạo qua lời mời hay do admin tạo (`account-admin`
+  create, send-activation). Token đặt lại mật khẩu (`password_reset`) vẫn dùng `ACTION_TOKEN_SECONDS`
+  (mặc định 1800). Giá trị phải là số nguyên dương; giá trị sai làm yêu cầu cấp token lỗi 500.
+  Hết hạn thì người dùng dùng "Quên mật khẩu" để nhận link mới.
