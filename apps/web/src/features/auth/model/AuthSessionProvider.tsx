@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type PropsWithChildren } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { clearDrafts } from "../../management/model/drafts";
+import { chatStore } from "../../courseChat/model/chatStore";
 import { createAuthApi } from "../api/authApi";
 import type { AuthApi } from "../api/authApi.types";
 import { readAuthConfig } from "../config/authConfig";
@@ -15,6 +17,11 @@ export function AuthSessionProvider({ children, api, enabled }: PropsWithChildre
     const id = window.setTimeout(session.expireChallenge, Math.max(0, state.challenge.expiresAt - Date.now()));
     return () => window.clearTimeout(id);
   }, [session, state.phase, state.challenge]);
+  useEffect(() => {
+    // Chat text outlives page remounts, so drop it as soon as the session is gone.
+    if (state.phase === "anonymous") { chatStore.clear(); clearDrafts(); }
+    if (state.phase === "logout-pending") chatStore.clear({ forget: true });
+  }, [state.phase]);
   useEffect(() => {
     session.start();
     const visible = () => { if (document.visibilityState === "visible") session.revalidate(); };

@@ -95,6 +95,14 @@ describe("aiUsageApi", () => {
     expect(result.quota?.tenantReservations?.limit).toBe(0);
   });
 
+  it("decodes the Tenant quota v1 ledger with its Vietnam day and reset", () => {
+    const v1 = { day: "2026-12-20", limit: 100, consumed: 3, remaining: 97, source: "tenant.chat_quota_daily", timezone: "Asia/Ho_Chi_Minh", resetAt: "2026-12-20T17:00:00Z", asOf: "2026-12-20T06:00:00Z" };
+    const quota = (tenantReservations: unknown) => validPayload({ quota: { ...validPayload().quota, tenantReservations } });
+    expect(decodeAiUsageReport(quota(v1), TENANT_ID).quota?.tenantReservations).toMatchObject({ source: "tenant.chat_quota_daily", timezone: "Asia/Ho_Chi_Minh", resetAt: "2026-12-20T17:00:00Z", remaining: 97 });
+    expect(() => decodeAiUsageReport(quota({ ...v1, source: "tenant.something_else" }), TENANT_ID)).toThrow(WorkspaceError);
+    expect(() => decodeAiUsageReport(quota({ ...v1, timezone: "UTC" }), TENANT_ID)).toThrow(WorkspaceError);
+  });
+
   it("decodes lecturer report with quota: null", () => {
     const decoded = decodeAiUsageReport(validPayload({ quota: null }), TENANT_ID, "day");
     expect(decoded.quota).toBeNull();

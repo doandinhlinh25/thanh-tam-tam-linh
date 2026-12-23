@@ -109,6 +109,7 @@ describe("StorageQuotaCard integration", () => {
     const headings = within(screen.getByRole("main")).getAllByRole("heading");
     expect(headings[0].tagName).toBe("H1");
 
+    await user.click(screen.getByRole("button", { name: "Mở menu điều hướng" }));
     await user.click(screen.getByRole("link", { name: "Tài liệu" }));
     await screen.findByRole("heading", { name: "Tài liệu" });
     const compactCard = screen.getByRole("region", { name: "Dung lượng lưu trữ tổ chức" });

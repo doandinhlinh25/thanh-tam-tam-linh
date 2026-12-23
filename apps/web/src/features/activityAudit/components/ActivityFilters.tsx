@@ -1,5 +1,6 @@
 import type { FormEvent } from "react";
 import { Button, Pagination, SelectField } from "../../../shared/ui/Primitives";
+import { DateTimeField } from "../../../shared/ui/DateField";
 import type { CourseSummary, PageInfo } from "../../workspace/api/workspaceApi.types";
 import { ACTIVITY_ACTIONS, type ActivityAction } from "../api/activityAuditApi.types";
 import {
@@ -8,6 +9,14 @@ import {
   type ActivityFilterDraft,
   type ActivityValidationResult,
 } from "../model/filters";
+
+
+const ACTION_GROUPS: { label: string; match: (action: string) => boolean }[] = [
+  { label: "Tổ chức", match: action => action.startsWith("tenant") },
+  { label: "Môn học", match: action => action.startsWith("course:") },
+  { label: "Thành viên", match: action => action.startsWith("member:") },
+  { label: "Lời mời", match: action => action.startsWith("invitation:") },
+];
 
 interface ActivityFiltersProps {
   draft: ActivityFilterDraft;
@@ -45,10 +54,21 @@ export function ActivityFilters({
     onApply();
   }
 
+  const hasAdvancedActive = Boolean(
+    draft.userId ||
+    draft.targetUserId ||
+    draft.fromLocal ||
+    draft.toLocal ||
+    validation.courseIdError ||
+    validation.userIdError ||
+    validation.targetUserIdError ||
+    validation.dateError,
+  );
+
   return (
     <form className="panel activity-filters" onSubmit={handleSubmit} noValidate aria-label="Bộ lọc nhật ký hoạt động">
       <div className="activity-presets" role="group" aria-label="Chọn nhanh khoảng thời gian UTC">
-        <span className="activity-preset-label">Chọn nhanh (UTC):</span>
+        <span className="activity-preset-label">Chọn nhanh:</span>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(7)}>7 ngày qua</Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(30)}>30 ngày qua</Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={() => onPreset(90)}>90 ngày qua</Button>
@@ -56,7 +76,7 @@ export function ActivityFilters({
 
       <div className="activity-filter-grid">
         <div className="activity-field">
-          <label htmlFor="activity-q">Tìm kiếm hành động (q)</label>
+          <label htmlFor="activity-q">Tìm kiếm hành động</label>
           <input
             id="activity-q"
             type="text"
@@ -78,8 +98,10 @@ export function ActivityFilters({
             onChange={e => onChange({ ...draft, action: e.target.value as ActivityAction | "" })}
           >
             <option value="">Tất cả hành động</option>
-            {ACTIVITY_ACTIONS.map(act => (
-              <option key={act} value={act}>{act} — {ACTION_LABELS[act]}</option>
+            {ACTION_GROUPS.map(group => (
+              <optgroup key={group.label} label={group.label}>
+                {ACTIVITY_ACTIONS.filter(group.match).map(act => <option key={act} value={act}>{ACTION_LABELS[act]}</option>)}
+              </optgroup>
             ))}
           </SelectField>
         </div>
@@ -97,7 +119,7 @@ export function ActivityFilters({
               <option key={course.id} value={course.id}>{course.code} · {course.name}</option>
             ))}
           </SelectField>
-          {coursesError && <small role="status">Không tải được danh sách môn học; bạn vẫn có thể nhập Course ID bên cạnh.</small>}
+           {coursesError && <small role="status">Không tải được danh sách môn học; bạn vẫn có thể dùng mã môn học trong bộ lọc nâng cao.</small>}
           {coursePagination && coursePagination.totalPages > 1 && (
             <Pagination
               page={coursePagination.page}
@@ -108,87 +130,40 @@ export function ActivityFilters({
           )}
         </div>
 
-        <div className="activity-field">
-          <label htmlFor="activity-course-id">Course ID (hỗ trợ môn đã xóa)</label>
-          <input
-            id="activity-course-id"
-            type="text"
-            value={draft.courseId}
-            placeholder="24 ký tự hex"
-            maxLength={24}
-            aria-invalid={Boolean(validation.courseIdError)}
-            aria-describedby={validation.courseIdError ? "activity-course-error" : undefined}
-            onChange={e => onChange({ ...draft, courseId: e.target.value })}
-          />
-          {validation.courseIdError && <small id="activity-course-error" role="alert" className="activity-field-error">{validation.courseIdError}</small>}
-        </div>
-
-        <div className="activity-field">
-          <label htmlFor="activity-user-id">Actor ID (người thực hiện)</label>
-          <input
-            id="activity-user-id"
-            type="text"
-            value={draft.userId}
-            placeholder="24 ký tự hex"
-            maxLength={24}
-            aria-invalid={Boolean(validation.userIdError)}
-            aria-describedby={validation.userIdError ? "activity-user-error" : undefined}
-            onChange={e => onChange({ ...draft, userId: e.target.value })}
-          />
-          {validation.userIdError && <small id="activity-user-error" role="alert" className="activity-field-error">{validation.userIdError}</small>}
-        </div>
-
-        <div className="activity-field">
-          <label htmlFor="activity-target-user-id">Target User ID (người bị tác động)</label>
-          <input
-            id="activity-target-user-id"
-            type="text"
-            value={draft.targetUserId}
-            placeholder="24 ký tự hex"
-            maxLength={24}
-            aria-invalid={Boolean(validation.targetUserIdError)}
-            aria-describedby={validation.targetUserIdError ? "activity-target-error" : undefined}
-            onChange={e => onChange({ ...draft, targetUserId: e.target.value })}
-          />
-          {validation.targetUserIdError && <small id="activity-target-error" role="alert" className="activity-field-error">{validation.targetUserIdError}</small>}
-        </div>
-
-        <div className="activity-field">
-          <label htmlFor="activity-from">Từ thời điểm (UTC, gồm mốc này)</label>
-          <input
-            id="activity-from"
-            type="datetime-local"
-            value={draft.fromLocal}
-            aria-invalid={Boolean(validation.dateError)}
-            aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"}
-            onChange={e => onChange({ ...draft, fromLocal: e.target.value })}
-          />
-        </div>
-
-        <div className="activity-field">
-          <label htmlFor="activity-to">Đến thời điểm (UTC, không gồm mốc này)</label>
-          <input
-            id="activity-to"
-            type="datetime-local"
-            value={draft.toLocal}
-            aria-invalid={Boolean(validation.dateError)}
-            aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"}
-            onChange={e => onChange({ ...draft, toLocal: e.target.value })}
-          />
-        </div>
-
-        <div className="activity-field">
-          <label htmlFor="activity-pagesize">Số dòng mỗi trang</label>
-          <SelectField
-            id="activity-pagesize"
-            value={String(draft.pageSize)}
-            onChange={e => onChange({ ...draft, pageSize: Number(e.target.value) })}
-          >
-            {PAGE_SIZE_OPTIONS.map(size => (
-              <option key={size} value={size}>{size} dòng</option>
-            ))}
-          </SelectField>
-        </div>
+        <details className="activity-advanced-filters" open={hasAdvancedActive || undefined}>
+          <summary>Bộ lọc nâng cao</summary>
+          <div className="activity-filter-grid">
+            <div className="activity-field">
+              <label htmlFor="activity-course-id">Mã môn học (dành cho môn đã xóa)</label>
+              <input id="activity-course-id" type="text" value={draft.courseId} placeholder="Nhập mã 24 ký tự" maxLength={24} aria-invalid={Boolean(validation.courseIdError)} aria-describedby={validation.courseIdError ? "activity-course-error" : undefined} onChange={e => onChange({ ...draft, courseId: e.target.value })} />
+              {validation.courseIdError && <small id="activity-course-error" role="alert" className="activity-field-error">{validation.courseIdError}</small>}
+            </div>
+            <div className="activity-field">
+              <label htmlFor="activity-user-id">Mã người thực hiện <span className="sr-only">Actor ID</span></label>
+              <input id="activity-user-id" type="text" value={draft.userId} placeholder="Nhập mã 24 ký tự" maxLength={24} aria-invalid={Boolean(validation.userIdError)} aria-describedby={validation.userIdError ? "activity-user-error" : undefined} onChange={e => onChange({ ...draft, userId: e.target.value })} />
+              {validation.userIdError && <small id="activity-user-error" role="alert" className="activity-field-error">{validation.userIdError}</small>}
+            </div>
+            <div className="activity-field">
+              <label htmlFor="activity-target-user-id">Mã người bị tác động</label>
+              <input id="activity-target-user-id" type="text" value={draft.targetUserId} placeholder="Nhập mã 24 ký tự" maxLength={24} aria-invalid={Boolean(validation.targetUserIdError)} aria-describedby={validation.targetUserIdError ? "activity-target-error" : undefined} onChange={e => onChange({ ...draft, targetUserId: e.target.value })} />
+              {validation.targetUserIdError && <small id="activity-target-error" role="alert" className="activity-field-error">{validation.targetUserIdError}</small>}
+            </div>
+            <div className="activity-field">
+              <label htmlFor="activity-from">Từ thời điểm (UTC)</label>
+              <DateTimeField id="activity-from" utc value={draft.fromLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={value => onChange({ ...draft, fromLocal: value })} />
+            </div>
+            <div className="activity-field">
+              <label htmlFor="activity-to">Đến thời điểm (UTC)</label>
+              <DateTimeField id="activity-to" utc value={draft.toLocal} aria-invalid={Boolean(validation.dateError)} aria-describedby={validation.dateError ? "activity-date-error" : "activity-date-hint"} onChange={value => onChange({ ...draft, toLocal: value })} />
+            </div>
+            <div className="activity-field">
+              <label htmlFor="activity-pagesize">Số dòng mỗi trang</label>
+              <SelectField id="activity-pagesize" value={String(draft.pageSize)} onChange={e => onChange({ ...draft, pageSize: Number(e.target.value) })}>
+                {PAGE_SIZE_OPTIONS.map(size => <option key={size} value={size}>{size} dòng</option>)}
+              </SelectField>
+            </div>
+          </div>
+        </details>
       </div>
 
       {validation.dateError ? (

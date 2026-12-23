@@ -44,6 +44,12 @@ describe("workspace contract adapters", () => {
     await expect(client(shared({ ...pageOf(), totalPages: 10 })).api.documents(scope, filters)).rejects.toBeInstanceOf(WorkspaceError);
     await expect(client({ code: "success", data: { ...dashboard, partial: false } }).api.dashboard(scope)).rejects.toBeInstanceOf(WorkspaceError);
   });
+  it("leaves deleted course documents out of the dashboard's recent list", async () => {
+    const deleted = { ...dashboard.documents.values!.recentDocuments[0], id: "deleted-doc", fileName: null, rawStatus: "DELETED" };
+    const input = { ...dashboard, documents: { available: true, values: { total: 2, byStatus: { pending: 2, processing: 0, completed: 0, failed: 0 }, recentDocuments: [deleted, ...dashboard.documents.values!.recentDocuments] } } };
+    const result = await client({ code: "success", data: input }).api.dashboard(scope);
+    expect(result.documents.available && result.documents.values.recentDocuments.map(item => item.id)).toEqual(dashboard.documents.values!.recentDocuments.map(item => item.id));
+  });
   it("keeps dashboard and Document envelopes separate", async () => {
     await expect(client(shared(dashboard)).api.dashboard(scope)).rejects.toMatchObject({ kind: "invalid-response" });
     await expect(client({ code: "success", data: pageOf() }).api.documents(scope, filters)).rejects.toMatchObject({ kind: "invalid-response" });

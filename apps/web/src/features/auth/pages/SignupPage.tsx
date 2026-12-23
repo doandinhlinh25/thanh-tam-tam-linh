@@ -5,6 +5,8 @@ import { AuthError, createAuthApi } from "../api/authApi";
 import type { AuthApi, RegistrationInput } from "../api/authApi.types";
 import { RegistrationForm } from "../components/RegistrationForm";
 import { RetryAction } from "../components/RetryAction";
+import { signedInPath } from "../model/signedInPath";
+import { demoEnabled } from "../../demo/config/demoConfig";
 import { useAuthSession } from "../model/AuthSessionProvider";
 
 export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register"> }) {
@@ -63,10 +65,10 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
     }
   }
 
-  if (state.phase === "authenticated") return <Navigate to="/account" replace />;
+  if (state.phase === "authenticated") return <Navigate to={signedInPath()} replace />;
   if (["mfa", "factor-pending", "login-pending"].includes(state.phase)) return <Navigate to="/login" replace />;
-  return <main className="real-auth-page"><section className="real-auth-card" aria-label="Tạo tài khoản Minh Tâm">
-    <Link className="real-auth-brand" to="/login">Minh Tâm <small>AI Learning Assistant</small></Link>
+  return <main className="real-auth-page"><section className="real-auth-card" aria-label="Tạo tài khoản EduAssist">
+    <Link className="real-auth-brand" to="/login">EduAssist <small>Trợ lý học tập AI</small></Link>
     <h1 ref={heading} tabIndex={-1}>Tạo tài khoản</h1>
     {state.phase === "unavailable" ? <p role="status">Đăng ký tài khoản hiện chưa khả dụng. Vui lòng thử lại sau.</p>
       : state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">Đang kiểm tra phiên…</p>
@@ -79,6 +81,6 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
         {uncertain && <button className="real-auth-secondary" type="button" disabled={state.phase !== "anonymous" || pending} onClick={() => { setUncertain(false); setMessage(undefined); }}>Cho phép thử lại đăng ký</button>}
       </>}
     <Link className="real-auth-demo-link" to="/login" state={submittedEmail ? { email: submittedEmail } : undefined}>Đăng nhập</Link>
-    <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>
+    {demoEnabled() && <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>}
   </section></main>;
 }

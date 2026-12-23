@@ -168,7 +168,7 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
       const documents = section(v.documents, value => {
         const d = object(value), b = object(d.byStatus);
         const byStatus = { pending: count(b.pending), processing: count(b.processing), completed: count(b.completed), failed: count(b.failed) };
-        const total = count(d.total), recentDocuments = unique(array(d.recentDocuments, item => metadata(item, scope)));
+        const total = count(d.total), recentDocuments = unique(array(d.recentDocuments, item => item).filter(notDeleted).map(item => metadata(item, scope)));
         if (Object.values(byStatus).reduce((a, b) => a + b, 0) !== total || recentDocuments.length > Math.min(5, total)) throw invalid();
         return { total, byStatus, recentDocuments };
       });
@@ -285,3 +285,8 @@ export function createWorkspaceApi(options: HttpOptions = {}) {
   };
 }
 export const workspaceApi = createWorkspaceApi();
+
+/** Dashboard still lists course documents that were deleted (rawStatus DELETED, no file name); they are not shown. */
+function notDeleted(item: unknown): boolean {
+  return !(typeof item === "object" && item !== null && (item as { rawStatus?: unknown }).rawStatus === "DELETED");
+}

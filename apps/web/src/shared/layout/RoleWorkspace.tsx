@@ -32,7 +32,7 @@ export function RoleWorkspace({
     <div className={`role-shell role-shell-${user.role}`}>
       <a className="skip-link" href="#role-main">Đến nội dung chính</a>
       <aside className="role-sidebar" aria-label={`Điều hướng ${demoRoleLabels[user.role].toLocaleLowerCase("vi")}`}>
-        <div className="role-brand"><span className="role-brand-mark"><Icon name="sparkles" size={19} /></span><span><strong>Minh Tâm</strong><small>AI Learning Assistant</small></span></div>
+        <div className="role-brand"><span className="role-brand-mark"><Icon name="sparkles" size={19} /></span><span><strong>EduAssist</strong><small>Trợ lý học tập AI</small></span></div>
         <div className="role-workspace-card"><span className="role-workspace-icon">TT</span><span><strong>Trường Thành Tâm</strong><small>{demoRoleLabels[user.role]} · Không gian demo</small></span><span className="role-demo-pill">DEMO</span></div>
         <nav className="role-navigation" aria-label="Điều hướng chính">
           <p className="role-nav-label">KHÔNG GIAN CỦA BẠN</p>
@@ -43,7 +43,7 @@ export function RoleWorkspace({
       <div className="role-main-column">
         <header className="role-topbar"><div className="role-breadcrumb"><span>Trường Thành Tâm</span><Icon name="chevron" size={14} /><strong>{title}</strong></div><div className="role-topbar-actions"><span className="role-session-tag"><i /> Phiên demo</span><span className="role-topbar-identity"><strong>{user.name}</strong><small>{demoRoleLabels[user.role]}</small></span><span className={`demo-role-avatar demo-role-${user.role}`} aria-hidden="true">{initials}</span><button type="button" className="role-logout-button" onClick={onLogout}><Icon name="logout" size={15} /><span>Đăng xuất</span></button></div></header>
         <main className="role-main-content" id="role-main">{children}</main>
-        <footer className="role-footer"><span>Minh Tâm AI Learning Assistant</span><span>Giao diện minh họa · Không kết nối dịch vụ thật</span></footer>
+        <footer className="role-footer"><span>EduAssist — Trợ lý học tập AI</span><span>Giao diện minh họa · Không kết nối dịch vụ thật</span></footer>
       </div>
     </div>
   );

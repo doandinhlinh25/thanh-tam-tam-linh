@@ -138,7 +138,7 @@ export function ConversationDetailPanel({
   const courseLabel = detail.courseId
     ? course
       ? `${course.code} · ${course.name}`
-      : detail.courseId
+      : "Môn học không còn khả dụng"
     : "Không gắn môn học";
 
   return (
@@ -169,19 +169,13 @@ export function ConversationDetailPanel({
       )}
 
       <dl className="conversation-detail-meta">
-        <dt>Mã hội thoại</dt>
-        <dd>{detail.conversationId}</dd>
         <dt>Môn học</dt>
         <dd>{courseLabel}</dd>
-        <dt>Phạm vi nguồn</dt>
-        <dd>{detail.sourceScope}</dd>
         <dt>Trạng thái</dt>
         <dd>
           {detail.pinned ? "Đã ghim" : "Chưa ghim"} ·{" "}
           {detail.archived ? "Đã lưu trữ" : "Đang hoạt động"}
         </dd>
-        <dt>Phiên bản metadata (revision)</dt>
-        <dd>{detail.revision}</dd>
         <dt>Tạo lúc</dt>
         <dd>{formatDateTime(detail.createdAt)}</dd>
         <dt>Cập nhật lúc</dt>
@@ -189,6 +183,14 @@ export function ConversationDetailPanel({
         <dt>Tin nhắn cuối</dt>
         <dd>{formatDateTime(detail.lastMessageAt)}</dd>
       </dl>
+      <details className="technical-details">
+        <summary>Thông tin kỹ thuật</summary>
+        <dl className="conversation-detail-meta">
+          <dt>Mã hội thoại</dt><dd>{detail.conversationId}</dd>
+          <dt>Phạm vi nguồn</dt><dd>{detail.sourceScope}</dd>
+          <dt>Phiên bản metadata (revision)</dt><dd>{detail.revision}</dd>
+        </dl>
+      </details>
 
       <form className="conversation-rename-form" onSubmit={handleRenameSubmit}>
         <label htmlFor="conv-rename-input">Đổi tiêu đề hội thoại</label>

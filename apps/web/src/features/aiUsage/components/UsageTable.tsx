@@ -44,10 +44,10 @@ export function UsageTable({ groupBy, items, page, pageSize, totalGroups, totalP
                   {showCourse && <th scope="col">Môn học</th>}
                   {showModel && <th scope="col">Model</th>}
                   <th scope="col" className="num">Lượt phản hồi</th>
-                  <th scope="col" className="num">Lần gọi LLM</th>
-                  <th scope="col" className="num">Prompt tokens</th>
-                  <th scope="col" className="num">Completion tokens</th>
-                  <th scope="col" className="num">Tổng tokens</th>
+                  <th scope="col" className="num">Lần gọi AI</th>
+                  <th scope="col" className="num">Token đầu vào</th>
+                  <th scope="col" className="num">Token đầu ra</th>
+                  <th scope="col" className="num">Tổng token</th>
                   <th scope="col" className="num">Token lỗi</th>
                   <th scope="col" className="num">Thiếu model</th>
                 </tr>
