@@ -66,14 +66,14 @@ test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal en
   assert.equal(service.plugins, undefined);
   const accepts = (path, method) => service.routes.some((route) =>
     route.methods.includes(method) && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test(path)));
-  for (const name of ["register", "login", "login/2fa", "logout"]) {
+  for (const name of ["register", "login", "login/2fa", "logout", "password/forgot", "password/reset"]) {
     assert.ok(accepts("/api/v1/auth/" + name, "POST"));
     assert.ok(accepts("/api/v1/auth/" + name, "OPTIONS"));
     assert.equal(accepts("/api/v1/auth/" + name, "GET"), false);
   }
   for (const name of ["me", "csrf"]) for (const method of ["GET", "HEAD", "OPTIONS"])
     assert.ok(accepts("/api/v1/auth/" + name, method));
-  for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/api/v1/auth/logout-all", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/health/ready", "/prefix/api/v1/auth/login", "/api/v1/auth/login/suffix"])
+  for (const path of ["/internal/auth/introspect", "/admin/account/login", "/admin/account-admin/create", "/api/v1/auth/logout-all", "/api/v1/auth/change-password", "/api/v1/auth/password", "/api/v1/auth/password/", "/api/v1/auth/password/change", "/api/v1/auth/password/forgot/extra", "/api/v1/auth/password/reset/", "/api/v1/auth/password/forgotten", "/api/v1/auth/password/reset%2Fx", "/API/V1/AUTH/password/forgot", "/api/v1/auth//password/forgot", "/api/v1/auth/password/forgot ", "/api/v1/auth/password/forgot;x", "/admin/account/password/forgot", "/api/v1/auth/login/extra", "/api/v1/auth/login/", "/api/v1/authx/login", "/health/ready", "/prefix/api/v1/auth/login", "/api/v1/auth/login/suffix"])
     for (const method of ["POST", "GET", "OPTIONS"]) assert.equal(accepts(path, method), false);
   for (const route of service.routes) {
     assert.equal(route.strip_path, false);
@@ -81,6 +81,36 @@ test("gateway Auth exposes exact HTTPS methods/paths and never admin/internal en
     assert.deepEqual(route.protocols, ["https"]);
     assert.equal(route.plugins, undefined);
   }
+});
+
+test("auth contract public mutations match exactly the Kong auth routes", () => {
+  const contract = YAML.parse(read("contracts/openapi/auth-account.v1.yaml"));
+  const service = kong.services.find((item) => item.name === "auth-service");
+  const posted = (path) => service.routes.some((route) =>
+    route.methods.includes("POST") && route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test("/api/v1/auth/" + path)));
+  const exposed = contract["x-gateway-exposure"].mutationPaths;
+  assert.ok(exposed.includes("password/forgot") && exposed.includes("password/reset"));
+  for (const path of exposed) {
+    assert.ok(posted(path), "Kong must route " + path);
+    assert.ok(contract.paths["/" + path]?.post, "Contract must define " + path);
+  }
+  assert.equal(contract.paths["/password/forgot"].post.operationId, "forgotPassword");
+  assert.equal(contract.paths["/password/reset"].post.operationId, "resetPassword");
+  for (const path of ["/password/forgot", "/password/reset"]) {
+    assert.deepEqual(contract.paths[path].post.security, []);
+    assert.equal(contract.paths[path].post.parameters[0].name, "Origin");
+  }
+  // Every other Auth account route stays a direct-service API: derive them from the real router.
+  const exposedRoutes = new Set(["POST register", "POST login", "POST login/2fa", "POST logout", "POST password/forgot", "POST password/reset", "GET me", "GET csrf"]);
+  const source = read("services/auth-service/routes/admin/account.route.ts");
+  const routes = [...source.matchAll(/router\.(get|post|patch|delete)\(\s*"\/([^"]*)"/g)].map((m) => [m[1].toUpperCase(), m[2].replace(/:[A-Za-z]+/g, "x")]);
+  assert.ok(routes.length >= 18, "router parsing must find the account routes");
+  for (const [method, path] of routes) {
+    const accepted = service.routes.some((route) => route.methods.includes(method) &&
+      route.paths.some((pattern) => new RegExp("^" + pattern.slice(1)).test("/api/v1/auth/" + path)));
+    assert.equal(accepted, exposedRoutes.has(method + " " + path), method + " " + path);
+  }
+  for (const key of exposedRoutes) assert.ok(routes.some(([method, path]) => key === method + " " + path), "Router must still define " + key);
 });
 
 test("gateway retains fail-closed business OPA without placing it on session APIs", () => {

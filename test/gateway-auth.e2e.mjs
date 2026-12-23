@@ -150,6 +150,13 @@ async function main() {
       assert.equal((await send("POST", path, {})).status, 404, "Unlisted path must not reach Auth");
     }
     assert.equal((await send("GET", "/api/v1/auth/login")).status, 404);
+    const forgot = await send("POST", "/api/v1/auth/password/forgot", { email: "nobody-gateway@example.com" });
+    assert.equal(forgot.status, 200, "Public forgot-password route reaches Auth with a generic answer");
+    assert.equal((await send("POST", "/api/v1/auth/password/reset", { token: "A".repeat(43), password: "SyntheticPassword2026!", confirmPassword: "SyntheticPassword2026!" })).status, 400);
+    for (const path of ["/api/v1/auth/password", "/api/v1/auth/password/change", "/api/v1/auth/change-password", "/api/v1/auth/password/forgot/x"])
+      assert.equal((await send("POST", path, {})).status, 404, "Neighbouring account route must not reach Auth");
+    assert.equal((await send("GET", "/api/v1/auth/password/forgot")).status, 404);
+    await db.collection("rate_limits").deleteMany({});
     assert.ok([301, 426].includes((await send("GET", "/api/v1/auth/me", undefined, {}, {}, "http://kong:8000")).status), "Auth requires HTTPS");
     assert.equal((await send("POST", "/api/v1/auth/logout", {}, { cookie: session.cookie })).status, 403);
     assert.equal((await send("POST", "/api/v1/auth/logout", {}, { cookie: session.cookie, csrfToken: "wrong" })).status, 403);
