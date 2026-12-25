@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../../shared/api/apiError";
+import { PdfPreview, saveBlob } from "../../../shared/ui/PdfPreview";
 import { Button, Modal } from "../../../shared/ui/Primitives";
 import { RetryAction } from "../../auth/components/RetryAction";
 import { WorkspaceError } from "../../workspace/api/workspaceRequest";
@@ -12,12 +13,11 @@ import { downloadName, originalAvailable } from "../model/files";
 import { problem, stateLabel } from "../model/library";
 
 function Original({ api, doc, onMissing }: { api: PersonalApi; doc: PersonalDocument; onMissing: () => void }) {
-  const [preview, setPreview] = useState<string>();
+  const [preview, setPreview] = useState<Blob>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const request = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => request.current?.abort(), []);
-  useLayoutEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   async function read(view: boolean) {
     if (request.current) return;
     const controller = new AbortController();
@@ -26,14 +26,8 @@ function Original({ api, doc, onMissing }: { api: PersonalApi; doc: PersonalDocu
     try {
       const blob = await api.content(doc, controller.signal);
       if (controller.signal.aborted) return;
-      const url = URL.createObjectURL(blob);
-      if (view) setPreview(url);
-      else {
-        const link = document.createElement("a");
-        link.href = url; link.download = downloadName(doc);
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 0);
-      }
+      if (view) setPreview(blob);
+      else saveBlob(blob, downloadName(doc));
     } catch (cause) {
       if (controller.signal.aborted) return;
       setPreview(undefined);
@@ -54,9 +48,7 @@ function Original({ api, doc, onMissing }: { api: PersonalApi; doc: PersonalDocu
     {busy && <p role="status">Đang lấy bản gốc…</p>}
     {!!error && <p role="alert">{problem(error)}</p>}
     {waitUntil && <RetryAction retryAt={waitUntil} onRetry={async () => setError(undefined)}>Tiếp tục</RetryAction>}
-    {preview && <object className="personal-pdf" data={preview} type="application/pdf" aria-label="Xem trước PDF">
-      Trình duyệt không hỗ trợ xem PDF tại đây. Hãy chọn Tải bản gốc.
-    </object>}
+    {preview && <PdfPreview file={preview} />}
   </section>;
 }
 
@@ -72,7 +64,7 @@ const stages = new Map([
 function statusText(data: Processing) {
   if (data.blocked) return "Không chuyển được tệp đến bộ xử lý. Vui lòng liên hệ hỗ trợ.";
   if (data.reasonCode === "WORKER_NOT_READY" || (!data.processingAvailable && data.document.status === "UPLOADED")) {
-    return "Đã lưu bản gốc. Chưa thể xử lý nội dung.";
+    return "Đã tải lên thành công. Bạn xem và tải lại được tệp này; trợ lý AI chưa đọc được tài liệu cá nhân.";
   }
   if (data.leaseExpired) return "Bộ xử lý đã ngừng phản hồi.";
   if (data.document.status === "FAILED_UPLOAD") return "Chưa lưu được bản gốc. Nếu không còn lượt tải cũ, hãy kiểm tra danh sách trước khi gửi lại.";

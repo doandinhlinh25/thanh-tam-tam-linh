@@ -1,5 +1,9 @@
+import { lazy, Suspense } from "react";
 import type { AnswerFeedback, AnswerStatus, ChatCitation } from "../api/courseChatApi.types";
 import { FeedbackBar } from "./FeedbackBar";
+
+/** Loaded with the first answer: the Markdown and formula code is large and only needed here. */
+const AnswerMarkdown = lazy(() => import("./AnswerMarkdown"));
 
 export interface ThreadMessage {
   key: string;
@@ -38,7 +42,7 @@ export function CitationList({ citations }: { citations: ChatCitation[] }) {
   );
 }
 
-/** Model text is untrusted: it is rendered as plain text with line breaks only. */
+/** Questions stay plain text; answers are rendered as Markdown without raw HTML (see AnswerMarkdown). */
 export function MessageBubble({ message, feedback, onRate }: {
   message: ThreadMessage;
   feedback?: AnswerFeedback;
@@ -51,7 +55,7 @@ export function MessageBubble({ message, feedback, onRate }: {
   return (
     <article className={`chat-msg chat-msg-ai${refused ? " chat-msg-refused" : ""}`} aria-label={refused ? "Trợ lý chưa đủ thông tin" : "Câu trả lời của trợ lý"}>
       {refused && <p className="chat-msg-flag">Chưa đủ thông tin trong tài liệu môn học</p>}
-      <p>{message.content}</p>
+      <Suspense fallback={<p>{message.content}</p>}><AnswerMarkdown text={message.content} /></Suspense>
       {refused && <p className="chat-msg-hint">Gợi ý: hỏi cụ thể về nội dung có trong tài liệu, ví dụ nêu tên chương hoặc khái niệm. Câu hỏi kiến thức nằm ngoài tài liệu sẽ không được trả lời.</p>}
       {message.citations.length > 0 && <CitationList citations={message.citations} />}
       <FeedbackBar value={feedback ?? message.feedback} canReportSource={message.citations.length > 0} onRate={next => onRate(message.key, next)} />

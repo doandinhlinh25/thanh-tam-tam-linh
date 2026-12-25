@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import { ApiError } from "../../../shared/api/apiError";
 import { AuthError, createAuthApi } from "../api/authApi";
 import type { AuthApi, RegistrationInput } from "../api/authApi.types";
+import { AuthEntry } from "../components/AuthEntry";
 import { RegistrationForm } from "../components/RegistrationForm";
 import { RetryAction } from "../components/RetryAction";
 import { signedInPath } from "../model/signedInPath";
@@ -67,8 +68,7 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
 
   if (state.phase === "authenticated") return <Navigate to={signedInPath()} replace />;
   if (["mfa", "factor-pending", "login-pending"].includes(state.phase)) return <Navigate to="/login" replace />;
-  return <main className="real-auth-page"><section className="real-auth-card" aria-label="Tạo tài khoản EduAssist">
-    <Link className="real-auth-brand" to="/login">EduAssist <small>Trợ lý học tập AI</small></Link>
+  return <AuthEntry label="Tạo tài khoản EduAssist">
     <h1 ref={heading} tabIndex={-1}>Tạo tài khoản</h1>
     {state.phase === "unavailable" ? <p role="status">Đăng ký tài khoản hiện chưa khả dụng. Vui lòng thử lại sau.</p>
       : state.phase === "checking" || state.phase === "logout-pending" ? <p role="status">Đang kiểm tra phiên…</p>
@@ -76,11 +76,11 @@ export function SignupPage({ api: providedApi }: { api?: Pick<AuthApi, "register
       : null}
     {/* Keep the same form instance through background checks/errors; secrets remain form-local. */}
     {state.phase !== "unavailable" && (formStarted || state.phase === "anonymous") && <>
-        <p>Tạo tài khoản, sau đó đăng nhập để tiếp tục. Quyền tổ chức và khóa học được cấp riêng.</p>
+        <p>Chỉ mất một phút. Quyền vào tổ chức và môn học được cấp riêng sau đó.</p>
         <RegistrationForm pending={pending} disabled={state.phase !== "anonymous"} message={message} emailError={emailError} retryAt={retryAt} uncertain={uncertain} onSubmit={register} onEdit={() => { setEmailError(undefined); if (!uncertain) setMessage(undefined); }} />
         {uncertain && <button className="real-auth-secondary" type="button" disabled={state.phase !== "anonymous" || pending} onClick={() => { setUncertain(false); setMessage(undefined); }}>Cho phép thử lại đăng ký</button>}
       </>}
-    <Link className="real-auth-demo-link" to="/login" state={submittedEmail ? { email: submittedEmail } : undefined}>Đăng nhập</Link>
+    <div className="auth-entry-switch"><span>Đã có tài khoản?</span><Link className="auth-entry-secondary" to="/login" state={submittedEmail ? { email: submittedEmail } : undefined}>Đăng nhập</Link></div>
     {demoEnabled() && <Link className="real-auth-demo-link" to="/demo/login">Xem bản demo</Link>}
-  </section></main>;
+  </AuthEntry>;
 }

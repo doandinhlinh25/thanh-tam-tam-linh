@@ -56,11 +56,16 @@ it("keeps the token in memory only and removes it from the address bar", () => {
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(token);
 });
 
-it("carries the typed email from sign in to the request and answers without revealing accounts", async () => {
-  const { user, sent } = setup("/login");
+it("does not offer a reset email that the server cannot send", async () => {
+  setup("/login");
+  await screen.findByLabelText("Email");
+  expect(screen.getByRole("link", { name: "Tạo tài khoản" })).toHaveAttribute("href", "/signup");
+  expect(screen.queryByRole("link", { name: /Quên mật khẩu/ })).not.toBeInTheDocument();
+});
+
+it("requests a link without revealing accounts", async () => {
+  const { user, sent } = setup("/forgot-password");
   await user.type(await screen.findByLabelText("Email"), "Student@Example.test");
-  await user.click(screen.getByRole("link", { name: "Quên mật khẩu?" }));
-  expect(screen.getByLabelText("Email")).toHaveValue("Student@Example.test");
   await user.click(screen.getByRole("button", { name: "Gửi liên kết" }));
   expect(await screen.findByText(/có tài khoản, liên kết đặt lại mật khẩu sẽ được gửi/)).toHaveFocus();
   expect(Object.keys(sent()[0].body).sort()).toEqual(required("ForgotPassword"));
@@ -110,7 +115,7 @@ it("rejects more than 72 bytes before sending", async () => {
   expect(sent()).toHaveLength(0);
 });
 
-it("offers a new link when the token is spent, and keeps the form when the server is down", async () => {
+it("says whom to ask when the token is spent, and keeps the form when the server is down", async () => {
   let status = 502;
   const { user } = setup(`/reset-password#token=${token}`, () => status === 502 ? new Response("bad gateway", { status }) : json({ code: "error", message: "Token" }, status));
   await screen.findByLabelText("Mật khẩu mới");
@@ -119,7 +124,8 @@ it("offers a new link when the token is spent, and keeps the form when the serve
   status = 400;
   await user.click(screen.getByRole("button", { name: "Lưu mật khẩu" }));
   expect(await screen.findByText(/đã hết hạn hoặc đã được dùng/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Gửi liên kết mới" })).toHaveAttribute("href", "/forgot-password");
+  expect(screen.getByText(/liên hệ người đã gửi liên kết/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Gửi liên kết mới" })).not.toBeInTheDocument();
 });
 
 it("uses a second link opened in the same tab", async () => {
@@ -142,9 +148,9 @@ it("clears the address bar again when the same link is opened twice", async () =
   }
 });
 
-it("asks for the email link when there is no token", async () => {
+it("asks for the link when there is no token", async () => {
   setup("/reset-password");
-  expect(await screen.findByText(/cần liên kết trong email/)).toBeVisible();
+  expect(await screen.findByText(/cần liên kết đặt mật khẩu/)).toBeVisible();
   expect(screen.queryByLabelText("Mật khẩu mới")).not.toBeInTheDocument();
 });
 

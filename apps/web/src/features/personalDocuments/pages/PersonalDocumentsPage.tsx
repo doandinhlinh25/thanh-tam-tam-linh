@@ -148,7 +148,7 @@ function Library({ api, saved, remember, tenant, onDenied }: Pick<Props, "rememb
       onUploadHere={focusUpload}
       actions={<Button icon="refresh" aria-label="Làm mới danh sách" disabled={list.isFetching || list.isError} onClick={refresh}>Làm mới</Button>} />
     <UploadForm api={api} memory={memory} onAccepted={uploaded} onDenied={onDenied} update={draft => setMemory(current => ({ ...current, draft }))} />
-    {accepted && <div className="personal-notice"><p role="status">{"Đã lưu bản gốc · " + accepted.fileName}</p>
+    {accepted && <div className="personal-notice"><p role="status">{"Đã tải lên thành công · " + accepted.fileName}</p>
       <Button onClick={() => setSelected(accepted.id)}>Mở tệp vừa tải</Button></div>}
     {notice && <p className="live-notice" role="alert">{notice}</p>}
     {removals.map(entry => <RemovalNotice key={entry.id} entry={entry} onConfirm={() => setConfirm(entry)} onCheck={() => removeOrCheck(entry, false)} />)}
