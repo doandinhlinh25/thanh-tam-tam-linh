@@ -21,6 +21,8 @@ it.each([
   "Từ $5 đến $10 mỗi tháng",
   "Giá $5+$10",
   "`$x^2$` và \n```\n\\(a\\) $n$\n```",
+  "1. $$\n   \\begin{cases}\n   x+y=1\n   \\end{cases}\n   $$\n2. b",
+  "Ta có: $$\n\\begin{cases}\nx=1\n\\end{cases}\n$$ xong",
   "~~~\n$x^2$\n~~~",
   "`` `$x^2$` ``",
   "[nguồn](https://x.example/?q=$a_b$)",

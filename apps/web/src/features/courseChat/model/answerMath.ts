@@ -5,11 +5,16 @@ const formula = (body: string) => /[\\^_=<>+*/|]/.test(body) || /^\d*[A-Za-z]$/.
 const BRACKET = String.raw`\\\[((?:(?!\\\]|\n[ \t]*\n)[\s\S])+?)\\\]`;
 const DOLLARS = String.raw`\$\$((?:(?!\$\$|\n[ \t]*\n)[\s\S])+?)\$\$`;
 const PAREN = String.raw`\\\(((?:(?!\\\)|\n[ \t]*\n)[\s\S])+?)\\\)`;
-const ENVIRONMENT = String.raw`(\\begin\{([a-z]+\*?)\}(?:(?!\n[ \t]*\n)[\s\S])+?\\end\{\5\})`;
-const display = new RegExp(String.raw`^([ \t]*)(?:${BRACKET}|${DOLLARS}|${ENVIRONMENT})[ \t]*$`, "gm");
+const ENVIRONMENT = String.raw`(?<body>\\begin\{(?<name>[a-z]+\*?)\}(?:(?!\n[ \t]*\n)[\s\S])+?\\end\{\k<name>\})`;
+const display = new RegExp(String.raw`^([ \t]*)(?:${BRACKET}|${DOLLARS})[ \t]*$`, "gm");
+// Existing formulas match first, so an environment already inside one is left alone.
+const environment = new RegExp(String.raw`${BRACKET}|${DOLLARS}|^(?<indent>[ \t]*)${ENVIRONMENT}[ \t]*$`, "gm");
 const inlineBracket = new RegExp(BRACKET, "g");
 const inlineParen = new RegExp(PAREN, "g");
 const oneLine = (body: string) => `$$${body.trim().replace(/\s*\n\s*/g, " ")}$$`;
+
+const asBlock = (indent: string, body: string) =>
+  `${indent}$$\n${body.trim().split("\n").map(line => indent + line.trim()).join("\n")}\n${indent}$$`;
 
 function convert(text: string): string {
   return text
@@ -17,9 +22,10 @@ function convert(text: string): string {
     .replace(/^[ \t]*\|.*$/gm, row => row.replace(inlineParen, (_all, body: string) =>
       `\\(${body.replace(/\\\|/g, "\\Vert ").replace(/\|/g, "\\vert ")}\\)`))
     // A formula alone on its lines becomes a display block, keeping the list indentation.
-    .replace(display, (_all, indent: string, bracket?: string, dollars?: string, environment?: string) => {
-      const lines = (bracket ?? dollars ?? environment ?? "").trim().split("\n").map(line => indent + line.trim());
-      return `${indent}$$\n${lines.join("\n")}\n${indent}$$`;
+    .replace(display, (_all, indent: string, bracket?: string, dollars?: string) => asBlock(indent, bracket ?? dollars ?? ""))
+    .replace(environment, (all: string, ...rest: unknown[]) => {
+      const { indent, body } = rest[rest.length - 1] as { indent?: string; body?: string };
+      return body === undefined ? all : asBlock(indent ?? "", body);
     })
     .replace(inlineBracket, (_all, body: string) => oneLine(body))
     .replace(inlineParen, (_all, body: string) => oneLine(body))
