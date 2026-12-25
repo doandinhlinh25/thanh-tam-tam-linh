@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AuthError, createPasswordApi, type PasswordApi } from "../api/authApi";
-import { capturePasswordToken, clearPasswordToken, forgotPasswordPath } from "../model/passwordToken";
+import { capturePasswordToken, clearPasswordToken, forgotPasswordPath, passwordEmailAvailable } from "../model/passwordToken";
 import { describeRateLimit, focusResult } from "../model/passwordFailure";
 import { useAuthSession } from "../model/AuthSessionProvider";
 
@@ -44,7 +44,7 @@ export function ResetPasswordPage({ api: providedApi }: { api?: PasswordApi }) {
     } finally { setPending(false); }
   }
 
-  const askAgain = <Link to={forgotPasswordPath}>Gửi liên kết mới</Link>;
+  const askAgain = passwordEmailAvailable ? <Link to={forgotPasswordPath}>Gửi liên kết mới</Link> : "Hãy liên hệ người đã gửi liên kết cho bạn để nhận liên kết mới.";
   return <main className="real-auth-page"><section className="real-auth-card" aria-label="Đặt mật khẩu">
     <Link className="real-auth-brand" to="/login">EduAssist <small>Trợ lý học tập AI</small></Link>
     <h1>Đặt mật khẩu</h1>
@@ -53,7 +53,7 @@ export function ResetPasswordPage({ api: providedApi }: { api?: PasswordApi }) {
         <p role="status" tabIndex={-1} ref={focusResult}>Đã đặt mật khẩu mới. Hãy đăng nhập bằng mật khẩu này.</p>
         <p>Nếu bạn được mời vào tổ chức, sau khi đăng nhập hãy mở lại link trong email mời.</p>
       </> : outcome === "expired" ? <><p role="alert" tabIndex={-1} ref={focusResult}>Liên kết đã hết hạn hoặc đã được dùng.</p><p>{askAgain}</p></>
-      : !token ? <><p>Trang này cần liên kết trong email. Hãy mở lại đúng link đó, hoặc yêu cầu liên kết mới.</p><p>{askAgain}</p></>
+      : !token ? <><p>Trang này cần liên kết đặt mật khẩu đã gửi cho bạn. Hãy mở lại đúng liên kết đó.</p><p>{askAgain}</p></>
       : <form className="auth-form" aria-label="Đặt mật khẩu mới" noValidate onSubmit={submit} aria-busy={pending}>
         <div className="auth-field"><label htmlFor="new-password">Mật khẩu mới</label><input id="new-password" type="password" autoComplete="new-password" required maxLength={128} value={password} disabled={pending} onChange={event => setPassword(event.target.value)} aria-describedby="new-password-help" /><small id="new-password-help">Ít nhất 12 ký tự, tối đa 72 byte UTF-8. Ký tự có dấu có thể dùng nhiều byte.</small></div>
         <div className="auth-field"><label htmlFor="confirm-password">Xác nhận mật khẩu</label><input id="confirm-password" type="password" autoComplete="new-password" required maxLength={128} value={confirm} disabled={pending} onChange={event => setConfirm(event.target.value)} /></div>

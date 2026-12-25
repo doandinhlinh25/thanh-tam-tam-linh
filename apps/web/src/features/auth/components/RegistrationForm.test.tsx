@@ -67,3 +67,32 @@ it.each([{ pending: true, uncertain: false }, { pending: false, uncertain: true 
   fireEvent.submit(screen.getByRole("form", { name: "Đăng ký tài khoản" }));
   expect(submit).not.toHaveBeenCalled();
 });
+
+it("shows both passwords on request and confirms the rules as they are met", async () => {
+  const user = userEvent.setup();
+  render(<RegistrationForm pending={false} onSubmit={vi.fn()} />);
+  await user.type(screen.getByLabelText("Mật khẩu"), "long-enough-password");
+  expect(screen.getByLabelText("Mật khẩu")).toHaveAccessibleDescription(/Ít nhất 12 ký tự.*đã đạt/);
+  await user.type(screen.getByLabelText("Xác nhận mật khẩu"), "long-enough-password");
+  expect(screen.getByLabelText("Xác nhận mật khẩu")).toHaveAccessibleDescription(/khớp nhau/);
+  await user.click(screen.getByRole("button", { name: "Hiện mật khẩu" }));
+  expect(screen.getByLabelText("Mật khẩu")).toHaveAttribute("type", "text");
+  expect(screen.getByLabelText("Xác nhận mật khẩu")).toHaveAttribute("type", "text");
+});
+
+it("does not approve an accented password that is too long to accept", () => {
+  render(<RegistrationForm pending={false} onSubmit={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Mật khẩu"), { target: { value: "ệ".repeat(25) } });
+  expect(screen.getByLabelText("Mật khẩu")).toHaveAccessibleDescription(/quá dài/);
+  expect(screen.queryByText("Ít nhất 12 ký tự")).not.toBeInTheDocument();
+});
+
+it("hides the passwords again when they are sent", async () => {
+  const user = userEvent.setup(); const submit = vi.fn(async () => {});
+  render(<RegistrationForm pending={false} onSubmit={submit} />);
+  fill();
+  await user.click(screen.getByRole("button", { name: "Hiện mật khẩu" }));
+  await user.click(screen.getByRole("button", { name: "Tạo tài khoản" }));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Mật khẩu")).toHaveAttribute("type", "password");
+});

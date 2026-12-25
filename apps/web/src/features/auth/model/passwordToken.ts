@@ -4,6 +4,8 @@
  */
 let pending = "";
 
+/** Turn on once the server can send email; until then nobody could receive a reset link. */
+export const passwordEmailAvailable: boolean = false;
 export const forgotPasswordPath = "/forgot-password";
 export const resetPasswordPath = "/reset-password";
 
