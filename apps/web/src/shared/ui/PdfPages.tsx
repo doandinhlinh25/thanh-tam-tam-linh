@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 // The legacy build also runs on phones that are a few years old.
-import { getDocument, PDFWorker, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, PDFWorker, version, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import Worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker";
+
+/** Decoders for scanned pages, character maps and standard fonts, served by this site (see vite.config.ts). */
+const files = new URL(import.meta.env.DEV ? "/node_modules/pdfjs-dist/" : `/pdfjs-${version}/`, window.location.origin).href;
 
 const zooms = [1, 1.5, 2, 3];
 /** iOS refuses canvases above about 16 million pixels; pages stay well below that. */
@@ -65,18 +68,25 @@ export default function PdfPages({ file, failed }: { file: Blob; failed: string 
     let stopped = false;
     const port = new Worker();
     const worker = new PDFWorker({ port: port as unknown as null }); // The published type wrongly allows only null.
-    let close = () => {};
+    let close: () => Promise<unknown> = async () => {};
     setOpened(undefined); setBroken(false); setCurrent(1);
     void (async () => {
       const data = new Uint8Array(await file.arrayBuffer());
       if (stopped) return;
-      const task = getDocument({ data, worker });
-      close = () => void task.destroy().catch(() => {});
+      const task = getDocument({
+        data, worker, wasmUrl: files + "wasm/", cMapUrl: files + "cmaps/", cMapPacked: true, standardFontDataUrl: files + "standard_fonts/",
+      });
+      close = () => task.destroy();
       const pdf = await task.promise;
       const { width, height } = (await pdf.getPage(1)).getViewport({ scale: 1 });
       if (!stopped) setOpened({ pdf, size: { width, height } });
     })().catch(() => { if (!stopped) setBroken(true); });
-    return () => { stopped = true; close(); worker.destroy(); port.terminate(); };
+    return () => {
+      stopped = true;
+      // The worker must answer before pdf.js frees the embedded fonts, but never outlives a short wait.
+      void Promise.race([close().catch(() => {}), new Promise(done => window.setTimeout(done, 2000))])
+        .finally(() => { worker.destroy(); port.terminate(); });
+    };
   }, [file]);
 
   useEffect(() => {

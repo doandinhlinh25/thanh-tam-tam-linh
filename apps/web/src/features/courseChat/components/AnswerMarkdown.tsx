@@ -27,6 +27,7 @@ function AnswerMarkdown({ text }: { text: string }) {
       <Markdown
         remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
         rehypePlugins={[[rehypeKatex, { trust: false, strict: "ignore", maxSize: 20, maxExpand: 200 }]]}
+        remarkRehypeOptions={{ footnoteLabel: "Chú thích", footnoteBackLabel: "Về nội dung" }}
         disallowedElements={["img"]}
         components={components}
       >{normalizeMath(text)}</Markdown>
