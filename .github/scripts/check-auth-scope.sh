@@ -15,6 +15,48 @@ while IFS= read -r file; do
   if [[ -n "$local_full_blob" && "$(git ls-files --stage -- "$file")" == "100644 $local_full_blob 0"$'\t'"$file" ]] && git diff --quiet -- "$file"; then
     continue
   fi
+  # Reviewed web answers, phone PDFs and sign-in screens (docs/reports/2026-12-25/2026-12-25-web-answers-pdf-auth-review.md): exact regular-file snapshots only.
+  web_reading_blob=
+  case "$file" in
+    apps/web/e2e/personal-documents.fixture.spec.ts) web_reading_blob=efa6b1267b62a0c1244c93f83110a5e327a65a37 ;;
+    apps/web/package-lock.json) web_reading_blob=e1f06868f8b43f7c5af21a307c80da020b731151 ;;
+    apps/web/package.json) web_reading_blob=0f6f2bd29e4104ad974604d5f9899c332c6129e3 ;;
+    apps/web/src/app/App.tsx) web_reading_blob=f619bd9982342c9b986f553d02c3ae30ae1f9db5 ;;
+    apps/web/src/features/auth/components/AuthEntry.tsx) web_reading_blob=25bfcd31f8d2612722eabd282c66591e153ccc09 ;;
+    apps/web/src/features/auth/components/LoginForm.tsx) web_reading_blob=6edaad9c570971cb76580b97ef5d02367487e77a ;;
+    apps/web/src/features/auth/components/RegistrationForm.test.tsx) web_reading_blob=04e14348390f2b11cbf051d2c260af04152e5c46 ;;
+    apps/web/src/features/auth/components/RegistrationForm.tsx) web_reading_blob=f859fcb43a8dd5d5e84a513ae71413a94897f0c7 ;;
+    apps/web/src/features/auth/model/passwordToken.ts) web_reading_blob=9f714fd347cff906ccfcdd7ca8b012c5aea0a2e7 ;;
+    apps/web/src/features/auth/pages/LoginPage.tsx) web_reading_blob=f17343acd78b00025e3ad59d33ba374af1a983ea ;;
+    apps/web/src/features/auth/pages/PasswordPages.test.tsx) web_reading_blob=e63a89c7dd89c0ea099cc51a757c403eb41f1b11 ;;
+    apps/web/src/features/auth/pages/ResetPasswordPage.tsx) web_reading_blob=4bff0187643d4d2a2b849e56c35522c799b6a6b1 ;;
+    apps/web/src/features/auth/pages/SignupPage.tsx) web_reading_blob=bb229d6d927438065035d5bc5252a692e0e50ed9 ;;
+    apps/web/src/features/courseChat/components/AnswerMarkdown.test.tsx) web_reading_blob=83268c2b40e0e87f84b03e7c7a5b8b7a2998f530 ;;
+    apps/web/src/features/courseChat/components/AnswerMarkdown.tsx) web_reading_blob=165416a5fc2a20553070db45327b7197f751e45d ;;
+    apps/web/src/features/courseChat/components/ChatMessages.tsx) web_reading_blob=e9c365509e270ea0716ef49e438443198fec18aa ;;
+    apps/web/src/features/courseChat/components/courseChat.css) web_reading_blob=03e9934289bb18d808ff645ab481ec4595eeb664 ;;
+    apps/web/src/features/courseChat/model/answerMath.test.ts) web_reading_blob=69012ceed9e2735f98b64c769e4386c74917e890 ;;
+    apps/web/src/features/courseChat/model/answerMath.ts) web_reading_blob=df0055c98bf24080b2ea2d63ec02748805a47522 ;;
+    apps/web/src/features/documents/components/CourseOriginal.test.tsx) web_reading_blob=a6407035d95cf03b30fb3282ae15d44a5310c4af ;;
+    apps/web/src/features/documents/components/CourseOriginal.tsx) web_reading_blob=d1977490da0b1b89188ea5407991ec4c52d05533 ;;
+    apps/web/src/features/personalDocuments/components/PersonalDetails.tsx) web_reading_blob=8e51bd0c5bfe1a5fa9f6f6cc8ce4d7c06b5bd770 ;;
+    apps/web/src/features/personalDocuments/model/library.ts) web_reading_blob=d0c8b7e4dab1ef97ce781039a5557e1372dffd2a ;;
+    apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.test.tsx) web_reading_blob=775ac985f182530b4b095debff06602aa34bf28e ;;
+    apps/web/src/features/personalDocuments/pages/PersonalDocumentsPage.tsx) web_reading_blob=e0765fce2c2722f9c539bafd9eb98df7339cd35a ;;
+    apps/web/src/features/personalDocuments/pages/personalDocuments.css) web_reading_blob=7b2cfea16a1cb46670ddf051bd6a1df929bc8f5f ;;
+    apps/web/src/main.tsx) web_reading_blob=ce64af8164ef2932f1ed9761007238d5211d615c ;;
+    apps/web/src/shared/theme/styles.css) web_reading_blob=7c2aa2f5e935c60a6df4493003974da81e09f7dc ;;
+    apps/web/src/shared/ui/PdfPages.tsx) web_reading_blob=10ee06258da721d58ac3e6990672cdb721f4810e ;;
+    apps/web/src/shared/ui/PdfPreview.test.tsx) web_reading_blob=989bb6a9ed754422eec6eab14fb83ce129165031 ;;
+    apps/web/src/shared/ui/PdfPreview.tsx) web_reading_blob=70573201f03243dcf49ed59d438da39556f124d0 ;;
+    apps/web/src/test/inlinePdf.ts) web_reading_blob=ba64a4b9e2b75c07514f618bb1a2309e0eb7436c ;;
+    apps/web/vite.config.ts) web_reading_blob=60a1d40df34af0e49ebb1e374c70042dd9e47008 ;;
+  esac
+  if [[ -n "$web_reading_blob" ]] &&
+     [[ "$(git ls-files --stage -- "$file" 2>/dev/null)" == "100644 $web_reading_blob 0"$'\t'"$file" ]] &&
+     git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed web clean address and tab icon (docs/reports/2026-12-23/2026-12-23-web-clean-url-review.md): exact regular-file snapshots only.
   clean_url_blob=
   case "$file" in
