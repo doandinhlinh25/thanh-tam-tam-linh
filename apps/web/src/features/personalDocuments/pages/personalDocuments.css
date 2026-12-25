@@ -38,7 +38,6 @@
 .personal-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .personal-detail > .button { justify-self: start; }
 .personal-detail .live-metrics { padding: 14px; background: var(--canvas); border-radius: 8px; }
-.personal-pdf { width: 100%; height: min(55vh, 600px); margin-top: 16px; border: 1px solid var(--line); }
 .personal-library .modal-header h2 { font-size: 18px; }
 .personal-library .modal-footer { flex-wrap: wrap; }
 @media (max-width: 880px) {

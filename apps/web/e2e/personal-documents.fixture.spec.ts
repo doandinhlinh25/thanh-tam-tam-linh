@@ -109,7 +109,7 @@ for (const width of [390, 768, 1440]) {
     expect(contrast.filter(sample => sample.ratio < 4.5)).toEqual([]);
     await open.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Chi tiết tệp cá nhân" });
-    await expect(dialog.getByText(/Chưa thể xử lý nội dung/)).toBeVisible();
+    await expect(dialog.getByText(/trợ lý AI chưa đọc được/)).toBeVisible();
     await expect(dialog.locator("h3 b")).toHaveCount(0);
     await expect(dialog.getByText("Chưa có dữ liệu")).toHaveCount(2);
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

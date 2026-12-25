@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { courseId, tenantId } from "../../../test/workspaceFixtures";
+import { stubInlinePdf } from "../../../test/inlinePdf";
 import { createCourseContentApi } from "../api/courseContentApi";
 import { CourseOriginal, pdfName } from "./CourseOriginal";
 
@@ -18,6 +19,7 @@ describe("CourseOriginal", () => {
   it("fetches with the tenant header and shows the PDF from a blob URL", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response(pdf));
     URL.createObjectURL = vi.fn(() => "blob:course-pdf"); URL.revokeObjectURL = vi.fn();
+    stubInlinePdf(true);
     const { unmount } = show(fetcher);
     await userEvent.click(screen.getByRole("button", { name: "Xem PDF" }));
     expect(await screen.findByLabelText("Xem trước PDF")).toHaveAttribute("data", "blob:course-pdf");

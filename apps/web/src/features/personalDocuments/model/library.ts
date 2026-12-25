@@ -23,7 +23,7 @@ export function stateLabel(doc: PersonalDocument) {
   switch (doc.status) {
     case "UPLOADING": return "Đang lưu bản gốc";
     case "FAILED_UPLOAD": return "Chưa lưu được bản gốc";
-    case "UPLOADED": return "Đã lưu bản gốc";
+    case "UPLOADED": return "Đã tải lên";
     case "QUEUED": return "Chờ xử lý";
     case "PROCESSING": return "Đang xử lý";
     case "COMPLETED": return "Đã xử lý";

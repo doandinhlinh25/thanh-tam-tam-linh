@@ -130,7 +130,7 @@ it("keeps file and key across uncertain writes, refreshes CSRF, and only retries
   await screen.findByText("Thử lại cùng lượt tải"); expect(post).toHaveBeenCalledTimes(4);
   list.mockResolvedValueOnce(fail(500, "DOCUMENT_INTERNAL_ERROR"));
   await user.click(button("Thử lại cùng lượt tải")); await screen.findByText(/Không thể tải dữ liệu/);
-  await user.click(button("Mở tệp vừa tải")); await screen.findByText(/Chưa thể xử lý nội dung/);
+  await user.click(button("Mở tệp vừa tải")); await screen.findByText(/trợ lý AI chưa đọc được/);
   expect(post).toHaveBeenCalledTimes(5);
   expect(new Set(post.mock.calls.map(([init]) => new Headers(init.headers).get("Idempotency-Key"))).size).toBe(1);
   expect(new Headers(post.mock.calls[4][0].headers).get("X-CSRF-Token")).toBe("fixture-csrf-2");
