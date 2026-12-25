@@ -1,4 +1,5 @@
 infrastructure/sandbox/s3-init.sh text eol=lf
+apps/web/docker-entrypoint.d/* text eol=lf
 # The evaluation manifest hashes file bytes; preserve LF on every platform.
 services/retrieval-service/evaluation/datasets/** text eol=lf
 # Chat evaluation dataset manifest also hashes file bytes; preserve LF on every platform.

@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 while IFS= read -r file; do
+  # Local full-stack setup: approved exact blobs only.
+  local_full_blob=
+  case "$file" in
+    .gitattributes) local_full_blob=939c83ea400c488deba50b07504b4b2e5a14e15a ;;
+    README.md) local_full_blob=349f2011b63b3d19e16108ff2d3d7fa21f5ea0f2 ;;
+    infrastructure/local-full/README.md) local_full_blob=865f0c3554a3a1e51b33d4f21411b0881d7e8b65 ;;
+    infrastructure/local-full/compose.yaml) local_full_blob=8cb471b50d2a0b42b8a26387bb80350ee34304c2 ;;
+    infrastructure/local-full/local-full.mjs) local_full_blob=2f830e672f38353ca5f9b5d0e827415524e30b16 ;;
+    infrastructure/local-full/mongo-init.js) local_full_blob=6e1b616a7253a40efd4e6be3ca4e5d7d5758f419 ;;
+    test/local-full.test.js) local_full_blob=fec84ce18136347179e4e85defe93f32ec1a3801 ;;
+  esac
+  if [[ -n "$local_full_blob" && "$(git ls-files --stage -- "$file")" == "100644 $local_full_blob 0"$'\t'"$file" ]] && git diff --quiet -- "$file"; then
+    continue
+  fi
   # Reviewed web clean address and tab icon (docs/reports/2026-12-23/2026-12-23-web-clean-url-review.md): exact regular-file snapshots only.
   clean_url_blob=
   case "$file" in

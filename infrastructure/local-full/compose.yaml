@@ -1,0 +1,557 @@
+# Toàn bộ hệ thống cho môi trường phát triển trên một máy. Không dùng cho production.
+# Chạy qua `node infrastructure/local-full/local-full.mjs`; xem README.md cùng thư mục.
+name: ${COMPOSE_PROJECT_NAME:-eduassist-local}
+
+services:
+  mongo:
+    image: mongo:7.0.24
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASS}
+      MONGO_REPLICA_KEY: ${MONGO_REPLICA_KEY}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        rm -f /tmp/replica-key
+        printf '%s' "$$MONGO_REPLICA_KEY" > /tmp/replica-key
+        chmod 400 /tmp/replica-key
+        chown mongodb:mongodb /tmp/replica-key
+        exec /usr/local/bin/docker-entrypoint.sh mongod --replSet main-rs --bind_ip_all --keyFile /tmp/replica-key --wiredTigerCacheSizeGB 0.25
+    volumes:
+      - mongo-data:/data/db
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval ''quit(db.adminCommand({ping:1}).ok ? 0 : 1)''']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+
+  mongo-init:
+    image: mongo:7.0.24
+    depends_on:
+      mongo: { condition: service_healthy }
+    environment:
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}
+      MONGO_ROOT_PASS: ${MONGO_ROOT_PASS}
+      AUTH_MONGO_USER: ${AUTH_MONGO_USER}
+      AUTH_MONGO_PASS: ${AUTH_MONGO_PASS}
+      TENANT_MONGO_USER: ${TENANT_MONGO_USER}
+      TENANT_MONGO_PASS: ${TENANT_MONGO_PASS}
+      DOC_MONGO_USER: ${DOC_MONGO_USER}
+      DOC_MONGO_PASS: ${DOC_MONGO_PASS}
+      CHAT_MONGO_USER: ${CHAT_MONGO_USER}
+      CHAT_MONGO_PASS: ${CHAT_MONGO_PASS}
+      NOTIF_MONGO_USER: ${NOTIF_MONGO_USER}
+      NOTIF_MONGO_PASS: ${NOTIF_MONGO_PASS}
+    entrypoint: ["mongosh", "--quiet", "--nodb", "--file", "/bootstrap/mongo-init.js"]
+    volumes:
+      - ./mongo-init.js:/bootstrap/mongo-init.js:ro
+    networks: [internal]
+    restart: "no"
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Nhóm đọc hàng đợi mà worker trích xuất tài liệu cần có sẵn.
+  redis-init:
+    image: redis:7.4-alpine
+    depends_on:
+      redis: { condition: service_healthy }
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        out=$$(redis-cli -h redis XGROUP CREATE document-ingestion d03-ready 0-0 MKSTREAM 2>&1)
+        case "$$out" in OK|*BUSYGROUP*) echo "consumer group ready" ;; *) echo "$$out"; exit 1 ;; esac
+    networks: [internal]
+    restart: "no"
+
+  # Index bổ sung do các script migration của repo tạo; chạy lại nhiều lần vẫn an toàn.
+  migrate:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/tenant-service"
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+    environment:
+      DOCUMENT_URI: mongodb://${DOC_MONGO_USER}:${DOC_MONGO_PASS}@mongo:27017/document_db?authSource=document_db&replicaSet=main-rs
+      CHAT_URI: mongodb://${CHAT_MONGO_USER}:${CHAT_MONGO_PASS}@mongo:27017/chat_db?authSource=chat_db&replicaSet=main-rs
+      TENANT_URI: mongodb://${TENANT_MONGO_USER}:${TENANT_MONGO_PASS}@mongo:27017/tenant_db?authSource=tenant_db&replicaSet=main-rs
+    volumes:
+      - ../../scripts:/app/scripts:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        OPERATIONS_MIGRATION_URI="$$DOCUMENT_URI" node scripts/operations-migrate.mjs document --apply
+        OPERATIONS_MIGRATION_URI="$$CHAT_URI" node scripts/operations-migrate.mjs chat --apply
+        ACTIVITY_MIGRATION_URI="$$TENANT_URI" node scripts/activity-audit-migrate.mjs --apply
+        # tenant-service chờ bước này, nên lúc migrate chưa có ai ghi vào bộ đếm hạn mức.
+        TENANT_QUOTA_MIGRATION_URI="$$TENANT_URI" npx --no-install tsx scripts/tenant-chat-quota-migrate.mjs --apply --writers-stopped
+    networks: [internal]
+    restart: "no"
+
+  s3:
+    build:
+      context: ../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes:
+      - s3-data:/data
+    networks: [internal]
+
+  s3-init:
+    build:
+      context: ../..
+      dockerfile: infrastructure/sandbox/S3.Dockerfile
+      target: mc
+    depends_on:
+      s3: { condition: service_started }
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      DOCUMENT_S3_BUCKET: document-main-private
+    entrypoint: ["/bin/sh", "/bootstrap/s3-init.sh"]
+    volumes:
+      - ../../infrastructure/sandbox/s3-init.sh:/bootstrap/s3-init.sh:ro
+    networks: [internal]
+    restart: "no"
+
+  opa:
+    image: ${OPA_IMAGE}
+    restart: unless-stopped
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies"]
+    volumes:
+      - ../../infrastructure/gateway/opa/policies:/policies:ro
+    networks:
+      gateway:
+        ipv4_address: ${OPA_IP}
+
+  auth-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/auth-service"
+    restart: unless-stopped
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+    environment:
+      NODE_ENV: test
+      PORT: 8080
+      MONGODB_URI: mongodb://${AUTH_MONGO_USER}:${AUTH_MONGO_PASS}@mongo:27017/auth_db?authSource=auth_db&replicaSet=main-rs
+      JWT_SECRET: ${JWT_SECRET}
+      AUTH_MFA_ENCRYPTION_KEY: ${AUTH_MFA_ENCRYPTION_KEY}
+      AUTH_MFA_KEY_ID: main-live-v1
+      AUTH_MFA_ISSUER: EduAssist AI
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN}
+      MANAGEMENT_ACTOR_ENABLED: "true"
+      ACTOR_DELEGATION_ENABLED: "true"
+      CHAT_SERVICE_TOKEN: ${CHAT_SERVICE_TOKEN}
+      CHAT_REPORTING_TOKEN: ${CHAT_REPORTING_TOKEN}
+      DOCUMENT_REPORTING_TOKEN: ${DOCUMENT_REPORTING_TOKEN}
+      AUTH_TRUSTED_PROXY_CIDRS: ${KONG_IP}/32
+      ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-8080},http://127.0.0.1:${WEB_PORT:-8080}
+      APP_URL: http://localhost:${WEB_PORT:-8080}
+      AUTH_REGISTRATION_ENABLED: "true"
+      SUPER_ADMIN_ID: ${SUPER_ADMIN_ID}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD}
+      SESSION_SECONDS: 86400
+      REMEMBER_SECONDS: 604800
+      ACTION_TOKEN_SECONDS: 1800
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    networks: [internal, gateway]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  tenant-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/tenant-service"
+    restart: unless-stopped
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      auth-service: { condition: service_healthy }
+    environment:
+      NODE_ENV: test
+      PORT: 8080
+      MONGODB_URI: mongodb://${TENANT_MONGO_USER}:${TENANT_MONGO_PASS}@mongo:27017/tenant_db?authSource=tenant_db&replicaSet=main-rs
+      AUTH_SERVICE_URL: http://auth-service:8080
+      AUTH_TENANT_TOKEN: ${AUTH_TENANT_TOKEN}
+      GATEWAY_TENANT_TOKEN: ${GATEWAY_TENANT_TOKEN}
+      DOCUMENT_SERVICE_TOKEN: ${DOCUMENT_SERVICE_TOKEN}
+      CHAT_SERVICE_TOKEN: ${CHAT_SERVICE_TOKEN}
+      DOCUMENT_SERVICE_URL: http://document-service:8080
+      CHAT_SERVICE_URL: http://chat-service:8000
+      RETRIEVAL_SERVICE_TOKEN: ${RETRIEVAL_TENANT_TOKEN}
+      DOCUMENT_REPORTING_TOKEN: ${DOCUMENT_REPORTING_TOKEN}
+      CHAT_REPORTING_TOKEN: ${CHAT_REPORTING_TOKEN}
+      NOTIFICATION_EVENTS_ENABLED: "true"
+      NOTIFICATION_SERVICE_TOKEN: ${TENANT_NOTIFICATION_TOKEN}
+      ACTIVITY_AUDIT_ENABLED: "true"
+      DASHBOARD_ENABLED: "true"
+      ACTOR_DELEGATION_ENABLED: "true"
+      ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-8080},http://127.0.0.1:${WEB_PORT:-8080}
+      APP_URL: http://localhost:${WEB_PORT:-8080}
+      INVITATION_SECONDS: 604800
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    networks: [internal, gateway]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  document-service:
+    build:
+      context: ../..
+      dockerfile: services/document-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis: { condition: service_healthy }
+      redis-init: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+      s3-init: { condition: service_completed_successfully }
+      tenant-service: { condition: service_healthy }
+    environment:
+      PORT: 8080
+      MAX_UPLOAD_BYTES: 10485760
+      DOCUMENT_MONGODB_URI: mongodb://${DOC_MONGO_USER}:${DOC_MONGO_PASS}@mongo:27017/document_db?authSource=document_db&replicaSet=main-rs
+      DOCUMENT_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      DOCUMENT_S3_BUCKET: document-main-private
+      DOCUMENT_S3_REGION: us-east-1
+      DOCUMENT_S3_ENDPOINT: http://s3:9000
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_EC2_METADATA_DISABLED: "true"
+      DOCUMENT_UPLOAD_AUTH_URL: http://tenant-service:8080/internal/authorization/course
+      DOCUMENT_ACTOR_AUTH_URL: http://tenant-service:8080/internal/authorization/actor-delegation
+      DOCUMENT_REPORTING_AUTH_URL: http://tenant-service:8080/internal/reporting/authorize
+      PERSONAL_DOCUMENT_CONTEXT_URL: http://tenant-service:8080/internal/authorization/personal-documents
+      DOCUMENT_STORAGE_TENANT_URL: http://tenant-service:8080
+      DOCUMENT_SERVICE_TOKEN: ${DOCUMENT_SERVICE_TOKEN}
+      DOCUMENT_REPORTING_TOKEN: ${DOCUMENT_REPORTING_TOKEN}
+      DOCUMENT_AUTH_TIMEOUT_MS: 5000
+      DOCUMENT_ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-8080},http://127.0.0.1:${WEB_PORT:-8080}
+      ACTOR_DELEGATION_ENABLED: "true"
+      DOCUMENT_OPERATIONS_ENABLED: "true"
+      DOCUMENT_REPROCESS_ENABLED: "true"
+      PERSONAL_DOCUMENTS_ENABLED: "true"
+      DOCUMENT_VERSIONING_ENABLED: "true"
+      DOCUMENT_VERSION_MAX_BYTES: 10485760
+      DOCUMENT_STORAGE_QUOTA_ENABLED: "true"
+      # Cần các index do service "migrate" tạo.
+      DOCUMENT_COURSE_DELETION_ENABLED: "true"
+      RETRIEVAL_TO_DOCUMENT_TOKEN: ${RETRIEVAL_DOCUMENT_TOKEN}
+      # Indexing: needs the embedding-model sidecar (profile "embedding") and the
+      # Redis group d03-ready. Turn on with DOCUMENT_INDEXING=true in .env.
+      DOCUMENT_CHUNKING_ENABLED: ${DOCUMENT_INDEXING:-false}
+      DOCUMENT_EMBEDDING_ENABLED: ${DOCUMENT_INDEXING:-false}
+      DOCUMENT_EXTRACTION_WORKER_ENABLED: ${DOCUMENT_INDEXING:-false}
+      DOCUMENT_EXTRACTION_PENDING_RECOVERY_ENABLED: ${DOCUMENT_INDEXING:-false}
+      DOCUMENT_EXTRACTION_PENDING_RECOVERY_GROUP: d03-ready
+      DOCUMENT_EXTRACTION_PENDING_RECOVERY_CONSUMER: document-1
+      DOCUMENT_EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      DOCUMENT_EMBEDDING_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      DOCUMENT_EMBEDDING_INDEX_VERSION: qwen3e-0.6b-1024-v1
+      DOCUMENT_EMBEDDING_DIMENSION: "1024"
+      DOCUMENT_EMBEDDING_REQUEST_DIMENSIONS: "false"
+      DOCUMENT_EMBEDDING_BATCH_SIZE: "1"
+      DOCUMENT_EMBEDDING_LOCAL_PORT: "8000"
+      DOCUMENT_EMBEDDING_TIMEOUT_MS: "60000"
+      NOTIFICATION_EVENTS_ENABLED: "true"
+      NOTIFICATION_SERVICE_TOKEN: ${DOC_NOTIFICATION_TOKEN}
+    networks: [internal, gateway]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 30s
+
+  chat-service:
+    build:
+      context: ../../services/chat-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+      tenant-service: { condition: service_healthy }
+    environment:
+      APP_ENV: development
+      APP_NAME: chat-service
+      APP_PORT: 8000
+      LOG_LEVEL: INFO
+      MONGODB_URI: mongodb://${CHAT_MONGO_USER}:${CHAT_MONGO_PASS}@mongo:27017/chat_db?authSource=chat_db&replicaSet=main-rs
+      MONGODB_DATABASE: chat_db
+      READINESS_CHECK_MONGODB: "true"
+      LLM_PROVIDER: openai
+      OPENAI_API_KEY: ${CHAT_OPENAI_API_KEY:-sk-placeholder}
+      LLM_BASE_URL: ${CHAT_LLM_BASE_URL:-}
+      LLM_MODEL: ${CHAT_LLM_MODEL:-}
+      LLM_API_KEY: ${CHAT_LLM_API_KEY:-}
+      LLM_API_ACCESS_TOKEN: ${CHAT_LLM_API_ACCESS_TOKEN:-}
+      LLM_TIMEOUT_SECONDS: ${CHAT_LLM_TIMEOUT_SECONDS:-60}
+      LLM_MAX_OUTPUT_TOKENS: ${CHAT_LLM_MAX_OUTPUT_TOKENS:-1024}
+      LLM_MAX_RETRIES: ${CHAT_LLM_MAX_RETRIES:-1}
+      LLM_MAX_INPUT_CHARS: ${CHAT_LLM_MAX_INPUT_CHARS:-24000}
+      LLM_FALLBACK_BASE_URL: ${CHAT_LLM_FALLBACK_BASE_URL:-}
+      LLM_FALLBACK_MODEL: ${CHAT_LLM_FALLBACK_MODEL:-}
+      LLM_FALLBACK_API_KEY: ${CHAT_LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_AFTER_SECONDS: ${CHAT_LLM_FALLBACK_AFTER_SECONDS:-20}
+      RETRIEVAL_SERVICE_URL: http://retrieval-service:8002
+      RETRIEVAL_TIMEOUT_SECONDS: "30"
+      CHAT_TO_RETRIEVAL_SERVICE_TOKEN: ${CHAT_RETRIEVAL_TOKEN}
+      AUTH_SERVICE_URL: http://auth-service:8080
+      TENANT_SERVICE_URL: http://tenant-service:8080
+      CHAT_SERVICE_TOKEN: ${CHAT_SERVICE_TOKEN}
+      CHAT_REPORTING_TOKEN: ${CHAT_REPORTING_TOKEN}
+      CORS_ORIGINS: '["http://localhost:${WEB_PORT:-8080}","http://127.0.0.1:${WEB_PORT:-8080}"]'
+      AUTH_SECRET_KEY: ${JWT_SECRET}
+      CHAT_IDEMPOTENCY_HMAC_KEY_RING: '{"v1":"${CHAT_HMAC_KEY}"}'
+      CHAT_IDEMPOTENCY_CURRENT_KEY_VERSION: v1
+      FEEDBACK_REVIEW_ENABLED: "true"
+      EVALUATION_MANAGEMENT_ENABLED: "true"
+      EVALUATION_DAILY_CASE_LIMIT: "100"
+      AI_USAGE_REPORTS_ENABLED: "true"
+      CONVERSATION_LIBRARY_ENABLED: "true"
+    networks: [internal, gateway]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health/ready\", timeout=3)'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  # Đường hỏi đáp theo môn: chat -> retrieval -> tìm trong tài liệu.
+  # Chỉ chạy khi init với --ai (profile "retrieval" và "embedding").
+  retrieval-service:
+    profiles: [retrieval]
+    build:
+      context: ../../services/retrieval-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      tenant-service: { condition: service_healthy }
+      document-service: { condition: service_healthy }
+    environment:
+      APP_ENV: development
+      LOG_LEVEL: INFO
+      RETRIEVAL_HTTP_HOST: 0.0.0.0
+      RETRIEVAL_HTTP_PORT: "8002"
+      RETRIEVAL_RERANKER_ENABLED: "false"
+      CHAT_TO_RETRIEVAL_SERVICE_TOKEN: ${CHAT_RETRIEVAL_TOKEN}
+      TENANT_BASE_URL: http://tenant-service:8080
+      RETRIEVAL_TO_TENANT_TOKEN: ${RETRIEVAL_TENANT_TOKEN}
+      DOCUMENT_BASE_URL: http://document-service:8080
+      RETRIEVAL_TO_DOCUMENT_TOKEN: ${RETRIEVAL_DOCUMENT_TOKEN}
+    networks: [internal]
+    mem_limit: 1g
+
+  # Qwen3-Embedding-0.6B on CPU, sharing document-service's network so the
+  # provider reaches it on 127.0.0.1:8000. Needs the weights volume first:
+  # `--profile embedding-download up embedding-download`.
+  embedding-download:
+    profiles: [embedding-download]
+    image: vllm/vllm-openai-cpu:v0.35.0-x86_64
+    volumes: [qwen3-weights:/models]
+    environment: &qwen
+      MODEL_ID: Qwen/Qwen3-Embedding-0.6B
+      MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      HF_HOME: /models
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      VLLM_NO_USAGE_STATS: "1"
+    entrypoint: [python3, -c]
+    command:
+      - |
+        import os
+        from huggingface_hub import snapshot_download
+        snapshot_download(os.environ["MODEL_ID"], revision=os.environ["MODEL_REVISION"],
+                          allow_patterns=["*.json", "*.txt", "*.safetensors", "*.jinja"],
+                          max_workers=2)
+
+  embedding-model:
+    profiles: [embedding]
+    image: vllm/vllm-openai-cpu:v0.35.0-x86_64
+    restart: unless-stopped
+    network_mode: service:document-service
+    # Low-RAM Transformers server from the repo runbook (one input per request);
+    # vLLM needed more than 3 GB here. Local test use only.
+    mem_limit: 1700m
+    cpus: 2
+    volumes:
+      - qwen3-weights:/models:ro
+      - ../../infrastructure/sandbox/qwen_cpu_fixture.py:/sandbox/qwen_cpu_fixture.py:ro
+      - ../../infrastructure/sandbox/qwen_smoke.py:/sandbox/qwen_smoke.py:ro
+    environment:
+      <<: *qwen
+      QWEN_SANDBOX: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+    entrypoint: [python3, -B, /sandbox/qwen_cpu_fixture.py]
+
+  notification-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/node/Dockerfile
+      args:
+        SERVICE_PACKAGE: "@saas/notification-service"
+    restart: unless-stopped
+    depends_on:
+      mongo-init: { condition: service_completed_successfully }
+      tenant-service: { condition: service_healthy }
+      document-service: { condition: service_healthy }
+    environment:
+      NODE_ENV: test
+      PORT: 8080
+      HOST: 0.0.0.0
+      NOTIFICATIONS_ENABLED: "true"
+      NOTIFICATION_WORKER_ENABLED: "true"
+      NOTIFICATION_DOCUMENT_DELETED_ENABLED: "true"
+      MONGODB_URI: mongodb://${NOTIF_MONGO_USER}:${NOTIF_MONGO_PASS}@mongo:27017/notification_db?authSource=notification_db&replicaSet=main-rs
+      MONGODB_DATABASE: notification_db
+      TENANT_SERVICE_URL: http://tenant-service:8080
+      TENANT_NOTIFICATION_TOKEN: ${TENANT_NOTIFICATION_TOKEN}
+      DOCUMENT_SERVICE_URL: http://document-service:8080
+      DOCUMENT_NOTIFICATION_TOKEN: ${DOC_NOTIFICATION_TOKEN}
+      ALLOWED_ORIGINS: http://localhost:${WEB_PORT:-8080},http://127.0.0.1:${WEB_PORT:-8080}
+    networks: [internal, gateway]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  kong:
+    build:
+      context: ../../infrastructure/gateway/kong
+      args:
+        KONG_BASE_IMAGE: ${KONG_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      opa: { condition: service_started }
+      auth-service: { condition: service_healthy }
+      tenant-service: { condition: service_healthy }
+      document-service: { condition: service_healthy }
+      chat-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kong.yml
+      KONG_PLUGINS: bundled,opa-authorizer
+      KONG_NGINX_MAIN_ENV: GATEWAY_UPLOAD_CONFIG
+      GATEWAY_UPLOAD_CONFIG: ${GATEWAY_UPLOAD_CONFIG}
+      KONG_ROUTER_FLAVOR: traditional_compatible
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_ADMIN_LISTEN: 127.0.0.1:8001
+      KONG_PROXY_LISTEN: 0.0.0.0:8000, 0.0.0.0:8443 ssl
+      KONG_SSL_CERT: /etc/kong/tls/cert.pem
+      KONG_SSL_CERT_KEY: /etc/kong/tls/key.pem
+      KONG_TRUSTED_IPS: ""
+      KONG_REAL_IP_HEADER: X-Forwarded-For
+      KONG_REAL_IP_RECURSIVE: "on"
+      # Không ghi query string (có thể chứa token) vào log.
+      KONG_NGINX_HTTP_LOG_FORMAT: >-
+        auth_safe '$$request_method $$uri $$status $$request_time $$request_id'
+      KONG_PROXY_ACCESS_LOG: /dev/stdout auth_safe
+      KONG_ADMIN_ACCESS_LOG: "off"
+    volumes:
+      - ../../infrastructure/gateway/kong/kong.yml:/etc/kong/kong.yml:ro
+      - ${LOCAL_FULL_DATA:?Run local-full.mjs init first}/cert.pem:/etc/kong/tls/cert.pem:ro
+      - ${LOCAL_FULL_DATA:?Run local-full.mjs init first}/key.pem:/etc/kong/tls/key.pem:ro
+    networks:
+      gateway:
+        ipv4_address: ${KONG_IP}
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+      args:
+        VITE_REAL_AUTH_ENABLED: "true"
+        VITE_PERSONAL_DOCUMENTS_ENABLED: "true"
+        VITE_AI_USAGE_REPORTS_ENABLED: "true"
+        VITE_ACTIVITY_AUDIT_ENABLED: "true"
+        VITE_DOCUMENT_READS_ENABLED: "true"
+        VITE_COURSE_DOCUMENT_WRITES_ENABLED: "true"
+        VITE_DOCUMENT_VERSIONS_ENABLED: "true"
+        VITE_EVALUATION_MANAGEMENT_ENABLED: "true"
+        VITE_STORAGE_QUOTA_ENABLED: "true"
+        VITE_NOTIFICATIONS_ENABLED: "true"
+        VITE_CONVERSATION_LIBRARY_ENABLED: "true"
+        VITE_COURSE_CHAT_ENABLED: "true"
+        VITE_TENANT_MANAGEMENT_ENABLED: "true"
+        VITE_COURSE_DOCUMENT_DELETION_ENABLED: "true"
+        VITE_PUBLIC_API_BASE_URL: ""
+    restart: unless-stopped
+    depends_on:
+      kong: { condition: service_healthy }
+    environment:
+      GATEWAY_UPSTREAM: https://kong:8443
+      GATEWAY_TLS_SERVER_NAME: kong
+      GATEWAY_TLS_CA_FILE: /run/tls/cert.pem
+    volumes:
+      - ${LOCAL_FULL_DATA:?Run local-full.mjs init first}/cert.pem:/run/tls/cert.pem:ro
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    networks: [gateway]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+networks:
+  internal:
+    internal: true
+  gateway:
+    ipam:
+      config:
+        - subnet: ${GATEWAY_SUBNET}
+          ip_range: ${GATEWAY_IP_RANGE}
+
+volumes:
+  mongo-data:
+  redis-data:
+  s3-data:
+  qwen3-weights:
